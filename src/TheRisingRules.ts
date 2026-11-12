@@ -3181,9 +3181,10 @@ export function evaluateConfirmedMatchOutcome(
 // least one of its own characters in each of the five slots** controls the
 // whole timeline and wins regardless of the VP balance. The producer's three
 // decisions are fixed: control is *own* occupancy, so an opposing character may
-// share a slot (Q1=A); the condition is decided only at the immobility end
-// trigger (RISE-0MW7V58ZP0058NMI supersedes the parent's last-slot trigger) and
-// never ends a match early (Q2=B); and a simultaneous double control falls back
+// share a slot (Q1=A); the wall **ends** the match the moment a single side
+// completes it (Q2=A, reversed on 2026-11-12 — the earlier Q2=B "never ends
+// early" answer is superseded by the manual-review rejection) and, at the
+// immobility end, decides who won; and a simultaneous double control falls back
 // to the unchanged VP rule (Q3=A).
 
 /**
@@ -3309,9 +3310,9 @@ export interface MatchOutcomeOptions extends TimelineControlOptions {
  * `decidedBy: 'victory-points'`.
  *
  * This function decides **who won**, never **whether the match is over**: the
- * immobility end condition ({@link evaluateProgressiveEndCondition}) is the
- * only end trigger, so full timeline control never ends a match early (Q2=B,
- * RISE-0MW7V58ZP0058NMI).
+ * end triggers are the immobility end condition and the completed whole-timeline
+ * wall ({@link evaluateProgressiveEndCondition}), so the wall can now end a
+ * match as well as decide it (Q2=A, RISE-0MW7V58ZP0058NMI).
  *
  * Pure and total: it reads the board and the two VP totals, and no new RNG or
  * persisted state is involved.
@@ -3338,37 +3339,49 @@ export function evaluateMatchOutcome(
   };
 }
 
-// ── Immobility end condition (progressiveFaceOff / instantFaceOff, AC5) ────
+// ── End condition (progressiveFaceOff / instantFaceOff, AC5) ────────────
 //
-// RISE-0MW7V58ZP0058NMI decisions Q1=B / Q2=B / Q3=A. The only way a match ends
-// is **full immobility**: a side can make no legal action at all — it cannot
-// place a card (its hand is empty), cannot draw (its deck is empty) and cannot
-// discard (its hand is empty). Because a side holding any card can always
-// discard, that reduces to an empty hand **and** an empty deck. The old
-// last-slot trigger is gone: occupying the last (rightmost) slot no longer ends
-// a match, and building a wall across the whole timeline never ends one either.
+// RISE-0MW7V58ZP0058NMI decisions Q1=B / Q2=A / Q3=A. A match ends when **either**
+// end holds:
+//
+// 1. **Full immobility** — a side can make no legal action at all (empty hand
+//    and empty deck; it cannot place, draw or discard).
+// 2. **The whole-timeline wall is complete** (Q2=A, reversed on 2026-11-12) — a
+//    side holds at least one of its **own** characters in **every** timeline
+//    slot, so the wall it built wins the match then and there. The wall is an
+//    end trigger exactly like immobility; it no longer waits for deck
+//    exhaustion (the earlier Q2=B "never ends a match early" answer is
+//    superseded). When **both** sides hold every slot, no single side owns the
+//    timeline and the wall does NOT end the match (Q3=A: the unchanged
+//    victory-point rule decides at the immobility trigger, AC4).
 //
 // The winner of a match that ends this way is decided by the unchanged
 // whole-timeline "wall" rule when the build-time flag is on
 // ({@link evaluateMatchOutcome} → {@link evaluateTimelineControl}), otherwise
 // by the victory-point rule (most VP wins, a level standing is a player win —
-// decision D2). This predicate is pure and renderer-free, and it only reports
-// **whether** the match is over and **which** sides are immobile; the winner is
-// always graded by {@link evaluateMatchOutcome}.
+// decision D2). This predicate is pure and renderer-free; it reports
+// **whether** the match is over and **which** end (immobility or wall) fired;
+// the winner is always graded by {@link evaluateMatchOutcome}.
 
 /**
  * Options for {@link evaluateProgressiveEndCondition}.
  *
- * The immobility condition reads only each side's hand and deck sizes, so the
- * roster and adversary deck are no longer consulted. They are retained on the
- * options type (and ignored) so existing callers keep compiling; new callers
- * may omit them.
+ * The immobility clause reads only each side's hand and deck sizes, and the
+ * wall clause reads only the board; the roster and adversary deck are no longer
+ * consulted. They are retained on the options type (and ignored) so existing
+ * callers keep compiling; new callers may omit them.
  */
-export interface ProgressiveEndConditionOptions {
-  /** Retained for compatibility; the immobility condition does not read it. */
+export interface ProgressiveEndConditionOptions extends TimelineControlOptions {
+  /** Retained for compatibility; the end condition does not read it. */
   readonly roster?: Roster;
-  /** Retained for compatibility; the immobility condition does not read it. */
+  /** Retained for compatibility; the end condition does not read it. */
   readonly adversaryDeck?: AdversaryDeck;
+  /**
+   * Whether the timeline-victory ruleset applies — and therefore whether a
+   * completed whole-timeline wall ends the match (Q2=A). Defaults to the
+   * build-time flag ({@link getTimelineVictory}).
+   */
+  readonly timelineVictory?: boolean;
 }
 
 /**
@@ -3391,6 +3404,19 @@ export interface ProgressiveEndConditionEvaluation {
   /** Whether the adversary can make no legal action at all. */
   readonly adversaryImmobile: boolean;
   /**
+   * The side that holds at least one of its **own** characters in **every**
+   * timeline slot, or `null` when neither side does — or when **both** do
+   * (simultaneous double control is not a wall end; Q3=A). The board fact is
+   * reported regardless of the build-time flag, exactly like
+   * {@link evaluateTimelineControl}.
+   */
+  readonly controllingSide: BoardSide | null;
+  /**
+   * Whether the whole-timeline wall **ended** the match: a single side holds
+   * every slot and the timeline-victory ruleset is on (Q2=A / Q3=A).
+   */
+  readonly wallEnded: boolean;
+  /**
    * The **victory-point** outcome if the match ended now: most VP wins and a
    * level standing is a player win (decision D2 — the match-level rule,
    * distinct from a drawn face-off's mutual destruction). This is deliberately
@@ -3410,21 +3436,28 @@ function sideIsImmobile(state: RisingState, side: BoardSide): boolean {
 }
 
 /**
- * Whether a match has ended, and which sides can no longer act (AC2).
+ * Whether a match has ended, and which end fired (AC2/Q2=A).
  *
  * The match ends when a side can make **no legal action at all**: no card to
  * place, no card to draw and no card to discard. Because discarding is always
  * legal while a side holds a card, that is exactly an **empty hand and an empty
  * deck** — the headless harness's `deck-exhausted` end. Last-slot occupancy is
- * deliberately **not** an end trigger (AC1), and whole-timeline control never
- * ends a match early either (Q2=B): the wall is graded by
- * {@link evaluateMatchOutcome} only after the match has already ended.
+ * deliberately **not** an end trigger (AC1).
+ *
+ * The match also ends when the **whole-timeline wall is complete** (Q2=A,
+ * reversed 2026-11-12): a single side holds at least one of its **own**
+ * characters in **every** timeline slot, so it has built the wall that wins the
+ * match. The wall is an end trigger evaluated after every action, exactly like
+ * the immobility clause; it no longer waits for deck exhaustion. When **both**
+ * sides hold every slot, no single side controls the timeline, so the wall does
+ * not end the match and the unchanged victory-point rule decides at the
+ * immobility trigger (Q3=A / AC4).
  *
  * Pure and total: the same state always gives the same evaluation.
  */
 export function evaluateProgressiveEndCondition(
   state: RisingState,
-  _options: ProgressiveEndConditionOptions = {},
+  options: ProgressiveEndConditionOptions = {},
 ): ProgressiveEndConditionEvaluation {
   const playerImmobile = sideIsImmobile(state, 'player');
   const adversaryImmobile = sideIsImmobile(state, 'adversary');
@@ -3435,11 +3468,16 @@ export function evaluateProgressiveEndCondition(
   if (adversaryImmobile) {
     immobileSides.push('adversary');
   }
+  const control = evaluateTimelineControl(state, options);
+  const timelineVictory = options.timelineVictory ?? getTimelineVictory();
+  const wallEnded = timelineVictory && control.controllingSide !== null;
   return {
-    over: playerImmobile || adversaryImmobile,
+    over: playerImmobile || adversaryImmobile || wallEnded,
     immobileSides,
     playerImmobile,
     adversaryImmobile,
+    controllingSide: control.controllingSide,
+    wallEnded,
     outcome: evaluateConfirmedMatchOutcome(state.playerVp, state.adversaryVp),
   };
 }

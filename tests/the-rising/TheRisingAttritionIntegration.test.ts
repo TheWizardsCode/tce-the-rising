@@ -214,7 +214,13 @@ describe('attrition flag on — a headless match survives save/load and reuses d
       expect(summary.illegalTransitions, String(summary.seed)).toEqual([]);
       expect(summary.maskedStalls, String(summary.seed)).toEqual([]);
       expect(summary.gameOver, String(summary.seed)).toBe(true);
-      expect(summary.endReason, String(summary.seed)).toBe('deck-exhausted');
+      // A clean match ends on either rule-driven end: immobility
+      // (`deck-exhausted`) or a completed whole-timeline wall
+      // (`timeline-control`, Q2=A — the wall is now an end trigger).
+      expect(
+        ['deck-exhausted', 'timeline-control'],
+        String(summary.seed),
+      ).toContain(summary.endReason);
       // Attrition actually fired: at least one contest damaged a surviving stack.
       expect(summary.faceOffs.length, String(summary.seed)).toBeGreaterThan(0);
     }

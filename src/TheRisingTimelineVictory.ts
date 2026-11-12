@@ -3,10 +3,11 @@
  *
  * The timeline-victory ruleset adds a second way to win: a side that holds at
  * least one of its **own** characters in every slot of the timeline wins the
- * match regardless of the victory-point (VP) balance. It is decided once the
- * match has ended on the single immobility end trigger — full timeline control
- * never ends a match early. The producer chooses whether a build plays that
- * ruleset **at build
+ * match regardless of the victory-point (VP) balance. It is decided at the
+ * match's end triggers — the wall itself is one (Q2=A, RISE-0MW7V58ZP0058NMI:
+ * completing a single-side wall ends the match immediately) and the immobility
+ * end is the other; control is also read at the immobility trigger. The
+ * producer chooses whether a build plays that ruleset **at build
  * time only**: there is no Settings entry, no runtime toggle and no persisted
  * preference, so two players of the same build always play the same ruleset.
  *

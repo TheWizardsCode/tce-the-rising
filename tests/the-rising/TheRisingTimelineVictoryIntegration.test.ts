@@ -12,9 +12,10 @@
  *   (`decidedBy: 'victory-points'`), while the control **fact** (a board
  *   observation, never a decision) is still reported under both settings.
  *
- * The rule is graded at the match end by the single immobility trigger —
- * full timeline control never ends a match early (decision Q2=B) — which the
- * rule's own unit suite pins; this file asserts the composed grade.
+ * The rule is graded at the match's end triggers — the immobility end and the
+ * completed whole-timeline wall (the wall is now an end trigger of its own,
+ * Q2=A, RISE-0MW7V58ZP0058NMI) — which the rule's own unit suite pins; this
+ * file asserts the composed grade.
  *
  * **No seeded AI matches are replayed here (RISE-0MW4XICXH006AEVS).** The
  * previous version pinned two seeded whole matches (`rising-sweep-207` /

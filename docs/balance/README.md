@@ -71,7 +71,9 @@ npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
 The reference opponent is the seeded **strategic** player, and it *does* stack:
 multi-card plays are 8.0% of its `progressiveFaceOff` plays and 14.3% of its
 `instantFaceOff` plays, leaving stacks up to 7 / 7 deep. The figures are
-re-measured under the immobility end (RISE-0MW7V58ZP0058NMI). That makes the
+re-measured under the immobility end and the whole-timeline wall end
+(RISE-0MW7V58ZP0058NMI; the wall has been an end trigger since 2026-11-12,
+Q2=A). That makes the
 deep-stack contest trigger measurable for the first time — the constructive
 player never stacked, so the trigger had nothing to fire on
 (RISE-0MW3GUJUA000XKGB).
@@ -143,8 +145,9 @@ the 250-seed `progressiveFaceOff` batch records **0.552 win rate / spread 5.81**
 (player 12.88 / adversary 7.07); the `hold: 1` baseline recorded 0.564 / 6.66.
 
 **That 5.81 is not the shipped game.** On the **current feature-flag
-configuration** (all defaults on, including the immobility end from
-RISE-0MW7V58ZP0058NMI and the later ordering change) the committed 250-seed
+configuration** (all defaults on, including the immobility end and the
+whole-timeline wall end from RISE-0MW7V58ZP0058NMI — a completed wall now ends
+the match, Q2=A, plus the later ordering change) the committed 250-seed
 sweeps record:
 
 | Player | Win rate | Player / adversary VP | VP spread | Verdict vs current 1.9 ceiling |

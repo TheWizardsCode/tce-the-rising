@@ -584,11 +584,11 @@ describe('The Rising — hand reorder help copy (RISE-0MWCQA5VB003H029)', () => 
  *
  * The second win condition ships **on** by default behind a build-time flag, so
  * the in-game help must describe it: the condition (a side holds at least one of
- * its own characters in every slot), the interaction with the single
- * immobility end trigger (control never ends a match early), the both/neither
- * fallback to the victory-point rule, and the rule that decided the match. The
- * copy names the ruleset this build plays through `{{timelineVictory}}`, so the
- * help never claims a ruleset the build does not play and never invents a
+ * its own characters in every slot), the interaction with the end triggers (the
+ * wall itself ends the match — Q2=A; immobility remains the other end), the
+ * both/neither fallback to the victory-point rule, and the rule that decided the
+ * match. The copy names the ruleset this build plays through `{{timelineVictory}}`,
+ * so the help never claims a ruleset the build does not play and never invents a
  * Settings toggle.
  */
 describe('The Rising — timeline-victory help copy (RISE-0MW2AYXJZ005NT97)', () => {
@@ -625,11 +625,11 @@ describe('The Rising — timeline-victory help copy (RISE-0MW2AYXJZ005NT97)', ()
     expect(allHelpText()).toContain(`${BOARD_SLOT_COUNT}-slot timeline`);
   });
 
-  it('states that control never ends a match early and the immobility trigger still decides', () => {
+  it('states that completing the wall ends the match and immobility is the other end', () => {
     const body = helpSectionBody('Timeline Victory');
-    expect(body).toMatch(/never earlier/);
-    expect(body).toMatch(/does not end the match by doing so/);
-    expect(body).toMatch(/can make no legal action/);
+    expect(body).toMatch(/wall ends the match/);
+    expect(body).toMatch(/ends the match in that side's victory/);
+    expect(body).toMatch(/immobility end \(a side with no legal action\) remains the other end trigger/);
   });
 
   it('states the both/neither fallback and the decisive timeline-control win', () => {

@@ -446,8 +446,9 @@ How a match ends is the same under both shipped mechanics —
 `progressiveFaceOff` and `instantFaceOff` (see
 [Progression mechanics](#progression-mechanics)): a side can make **no legal
 action at all** — no card to place, draw or discard, so it has an empty hand
-and an empty deck (RISE-0MW7V58ZP0058NMI). The old last-slot trigger is gone;
-the wall across the timeline decides a finished match, it never ends one early.
+and an empty deck — or a single side completes the **whole-timeline wall** (a
+character in every slot; RISE-0MW7V58ZP0058NMI). The old last-slot trigger is
+gone; the wall both ends and decides the match.
 
 Victory points come from **won face-offs**: a won face-off scores the **losing
 stack's summed base strength** (each member 1–3 — the support bonus never scores
@@ -467,11 +468,10 @@ A build can also play the **timeline-victory** ruleset
 (`VITE_RISING_TIMELINE_VICTORY`, on by default — see
 [Build-time gameplay configuration](#build-time-gameplay-configuration)). A
 side that holds **at least one of its own characters in every slot** then wins
-the match **regardless of the victory-point balance**. It adds **no new end
-trigger**: the condition is read once the match has already ended on immobility
-(described above) and **never ends a match early**, so holding the whole
-timeline ("a wall across history") is a way to win the endgame, not a way to
-bypass it. When both sides control the timeline, or
+the match **regardless of the victory-point balance**. It **ends the match**: a
+wall completed by one side is an end trigger on its own (RISE-0MW7V58ZP0058NMI,
+Q2=A), so building the whole timeline (“a wall across history”) wins the Match
+immediately. When both sides control the timeline, or
 neither does, the victory-point rule above decides — including the level
 standing as a player win — while a timeline-control win is decisive even with
 level totals.
@@ -897,10 +897,10 @@ side that holds **at least one of its own characters in every slot** of the
 timeline wins the match **regardless of the victory-point balance**. An opposing
 character in a slot does not break control; only the side's own coverage counts.
 
-It adds **no new end trigger**. The match ends only on the single immobility
-end (a side can make no legal action), and a side that controls the whole
-timeline never ends a match early — control is read once immobility has ended
-the match. When **both** sides
+It adds **one new end trigger**: the immobility end (a side can make no legal
+action) and — when a single side completes it — the whole-timeline **wall**
+(RISE-0MW7V58ZP0058NMI, Q2=A: a side that controls the whole timeline ends the
+match immediately). When **both** sides
 control the timeline, or **neither** does, the canonical victory-point rule
 decides (most VP wins; a level standing is a player win, decision D2), while a
 timeline-control win is reported as **decisive** even when the VP totals are

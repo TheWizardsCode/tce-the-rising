@@ -147,10 +147,12 @@ function expectMatchesCommittedBaseline(
 
 /** The only legitimate terminal end reasons per mechanic (AC1). */
 const TERMINAL_END_REASONS = {
-  // The only rule-driven end now is immobility, which the harness reports as
-  // `deck-exhausted` (RISE-0MW7V58ZP0058NMI retired the last-slot trigger).
-  progressiveFaceOff: ['deck-exhausted'],
-  instantFaceOff: ['deck-exhausted'],
+  // The rule-driven ends are immobility (`deck-exhausted`, an empty hand and
+  // deck) and the completed whole-timeline wall (`timeline-control`, Q2=A —
+  // RISE-0MW7V58ZP0058NMI retired the last-slot trigger and made the wall an
+  // end trigger on 2026-11-12).
+  progressiveFaceOff: ['deck-exhausted', 'timeline-control'],
+  instantFaceOff: ['deck-exhausted', 'timeline-control'],
 } as const;
 
 // Measured sweep cost is ~0.4–0.5 s/seed on the shared host (250 seeds ≈
@@ -198,16 +200,21 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
     assertCleanSweep(sweep);
     expectMatchesCommittedBaseline('progressiveFaceOff', sweep);
     expect(sweep.cadence.mechanic).toBe('progressiveFaceOff');
-    // Every end is the single rule-driven immobility end.
+    // Every end is one of the two rule-driven ends.
     for (const summary of sweep.summaries) {
       expect(
         TERMINAL_END_REASONS.progressiveFaceOff,
         `seed ${summary.seed} ended as "${summary.endReason}"`,
       ).toContain(summary.endReason);
     }
-    // The immobility end genuinely drives matches — the sweep is not passing
-    // because the batch never reaches it.
+    // The rule-driven ends genuinely drive matches — the sweep is not passing
+    // because the batch never reaches them (both the immobility end and the
+    // completed-wall end are exercised).
     expect(sweep.cadence.deckExhaustedMatches, 'immobility ends').toBeGreaterThan(0);
+    expect(
+      sweep.cadence.endReasons['timeline-control'],
+      'completed-wall ends',
+    ).toBeGreaterThan(0);
     // The conveyor mechanic bypasses the end-of-board resolution round by
     // design: no boards are ever resolved, and every match ends on the start
     // year. Its cadence is measured in immediate face-offs and timeline shifts
@@ -225,9 +232,10 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
     assertCleanSweep(sweep);
     expectMatchesCommittedBaseline('instantFaceOff', sweep);
     expect(sweep.cadence.mechanic).toBe('instantFaceOff');
-    // Every end is the single rule-driven immobility end. The disposal recycles
+    // Every end is one of the two rule-driven ends. The disposal recycles
     // winners back into their deck, so a deck can recycle rather than empty; a
-    // match that exhausts both a hand and a deck still ends on immobility.
+    // match that exhausts both a hand and a deck still ends on immobility, and
+    // a match that completes the whole-timeline wall ends on it (Q2=A).
     for (const summary of sweep.summaries) {
       expect(
         TERMINAL_END_REASONS.instantFaceOff,

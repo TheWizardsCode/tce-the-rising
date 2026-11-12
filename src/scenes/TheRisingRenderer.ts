@@ -3509,9 +3509,11 @@ export function risingEndStateTitle(state: RisingState): 'Victory' | 'Defeat' {
  * Both shipped mechanics — `progressiveFaceOff` and `instantFaceOff` — end the
  * match the same way (RISE-0MW7V58ZP0058NMI): a side can make **no legal action
  * at all** (no card to place, draw or discard), i.e. an empty hand and an empty
- * deck. Last-slot occupancy is no longer an end trigger, so the copy never
- * words a last-slot race. The retired death-date clock wording ("The Rising
- * reaches <year>.") was deleted with the clock (RISE-0MVRZKAKN002SFWM).
+ * deck, or a single side completes the **whole-timeline wall** (a character in
+ * every slot — Q2=A, the wall ends the match immediately). Last-slot occupancy
+ * is no longer an end trigger, so the copy never words a last-slot race. The
+ * retired death-date clock wording ("The Rising reaches <year>.") was deleted
+ * with the clock (RISE-0MVRZKAKN002SFWM).
  *
  * When the composed match outcome ({@link evaluateMatchOutcome}) reports that
  * the **timeline-control** rule decided the match, the copy names the side
