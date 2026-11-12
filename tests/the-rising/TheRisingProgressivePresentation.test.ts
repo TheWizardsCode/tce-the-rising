@@ -49,6 +49,7 @@ import {
   type TheRisingTranscriptEvent,
 } from '../../src/TheRisingTranscript';
 import {
+  RISING_BOARD_CARD_OFFSET,
   RISING_BOTH_CARD_VP_LABEL,
   RISING_TIMELINE_SHIFT_LABEL,
   repaintStrengthBadgeOn,
@@ -589,7 +590,14 @@ function makeProgressiveHarness(initial: RisingState, reducedMotion = false) {
       const stored = view.disposable.get(key);
       if (!stored) return undefined;
       view.disposable.delete(key);
-      return { x: stored.x, y: stored.y, alpha: 1, scaleX: 1, destroy: vi.fn() };
+      return {
+        x: stored.x,
+        y: stored.y,
+        alpha: 1,
+        scaleX: 1,
+        destroy: vi.fn(),
+        setPosition: vi.fn(),
+      };
     },
     setBoardFaceOffMarker: vi.fn(),
     showFaceOffIndication: vi.fn((_battle: unknown) => undefined),
@@ -2299,6 +2307,208 @@ describe('instantFaceOff controller wiring (RISE-0MVPXOD4E009V20N)', () => {
     harness.fireBeats();
     expect(harness.animator.discardToPile).toHaveBeenCalledTimes(1);
     expect(harness.renderer.releaseDiscardPile).toHaveBeenCalledWith('adversary');
+  });
+});
+
+// ── Disposal and cascade parity (RISE-0MWC4CAAE004KRTI, parent AC9) ────────
+//
+// The duel choreography (RISE-0MWC4C49S0019AZK) rewrote `paintCascadeStep`
+// around `presentStepDuel`; this slice verifies the disposal/cascade behaviour
+// it must not disturb. Under `instantFaceOff` a winner always leaves the board
+// (its deck bottom), so these steps present through the legacy decided beat —
+// the parity contract is that the **capture** still starts each disposal flight
+// at the slot the card fought on, the held piles still release on their own
+// step's landing (never stranded until the gate), the slot-0 cascade still
+// plays step by step at the fixed interval, the gate still releases after the
+// last step's settled repaint, and reduced motion still skips the flights
+// outright.
+
+describe('instantFaceOff cascade-disposal parity (RISE-0MWC4CAAE004KRTI)', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  /**
+   * A slot-0 placement that resolves a **two-step decided** cascade: step 0
+   * clears diarmait (2) vs henry-ii (1) at slot 0 (player wins, both leave),
+   * the shift re-contests slot 0 with hugh-de-lacy (2) vs william-de-burgh
+   * (3), which the adversary wins — every resolved card leaves under
+   * `instantFaceOff`, so each step carries exactly one `discard`-destination
+   * loser (henry-ii on step 0, hugh-de-lacy on step 1) and one deck-bound
+   * winner.
+   */
+  function decidedCascadeState(): RisingState {
+    const base = createInitialState({
+      seed: 'instant-cascade-parity',
+      drawDeck: ['diarmait-mac-murchada'],
+      startingHand: [],
+      // A spare keeps the adversary mobile under the immobility end.
+      adversaryDeck: ['henry-ii'],
+      adversaryHand: [],
+    });
+    const board: BoardSlot[] = base.board.map((_slot, index) => {
+      if (index === 0) {
+        return { player: [], adversary: [{ adversaryId: 'henry-ii', eraId: 'norman' }] };
+      }
+      if (index === 2) {
+        // Hugh de Lacy (2, d. 1243) is adult-contemporary with William de
+        // Burgh (3, c. 1160–1206): the shifted pair re-contests slot 0 as a
+        // decided adversary win, so step 1 has a single discard-bound loser.
+        return {
+          player: [{ spiritId: 'hugh-de-lacy', eraId: 'gaelic', year: 1176 }],
+          adversary: [{ adversaryId: 'william-de-burgh', eraId: 'norman' }],
+        };
+      }
+      return { player: [], adversary: [] };
+    });
+    return { ...base, board, hand: ['diarmait-mac-murchada'], playerVp: 0, adversaryVp: 0 };
+  }
+
+  it('AC1/AC2 — a post-shift loser flies from the slot it fought on, and each pile releases on its own landing', async () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    const harness = makeProgressiveHarness(decidedCascadeState());
+    // Step 0's loser (henry-ii) is a slot-0 occupant: its current sprite
+    // position **is** where it fought. Step 1's loser (hugh-de-lacy) is a
+    // slot-2 occupant whose sprite still sits at its pre-shift slot when the
+    // capture runs — the flight must start from slot 0 (the slot the shift
+    // re-contested), never from its original slot 2.
+    harness.view.disposable.set('adversary:henry-ii', { x: 12, y: 280 });
+    harness.view.disposable.set('player:hugh-de-lacy', { x: 205, y: 300 });
+    const landings: Array<() => void> = [];
+    (harness.animator.discardToPile as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+      (_options: DiscardToPileOptions) => ({
+        tween: { stop: vi.fn() },
+        landing: new Promise<void>((resolve) => {
+          landings.push(resolve);
+        }),
+      }),
+    );
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(0).legal).toBe(true);
+
+    const resolution = harness.controller.lastImmediateResolution;
+    expect(resolution?.steps).toHaveLength(2);
+    expect(resolution?.steps[0]).toMatchObject({ slotIndex: 0, outcome: 'player', shifted: true });
+    expect(resolution?.steps[1]).toMatchObject({ slotIndex: 0, outcome: 'adversary', shifted: true });
+
+    // Both receiving piles are held **before** the settled repaint paints their
+    // new top cards — one pile per side of the two-step cascade (AC2).
+    expect(harness.renderer.holdDiscardPile.mock.calls).toEqual([['adversary'], ['player']]);
+    expect(
+      harness.renderer.holdDiscardPile.mock.invocationCallOrder[0]!,
+      'the piles are held before the settled repaint',
+    ).toBeLessThan(harness.renderer.refreshAll.mock.invocationCallOrder[0]!);
+    // Nothing flies at the commit: each flight belongs to its own step's beat.
+    expect(harness.animator.discardToPile).not.toHaveBeenCalled();
+
+    // AC3 — the fixed cascade cadence is unchanged by the disposals: step 0,
+    // then step 1 one interval later, then the gate at the derived release.
+    expect(harness.beats.map((beat) => beat.offset)).toEqual([
+      0,
+      RISING_CASCADE_STEP_INTERVAL,
+      cascadeReleaseOffset(2),
+    ]);
+
+    // Step 0's beat: henry-ii flies from where it fought (its own sprite).
+    const step0Beat = harness.beats.find((beat) => beat.offset === 0);
+    expect(step0Beat).toBeTruthy();
+    step0Beat!.fn();
+    expect(harness.animator.discardToPile).toHaveBeenCalledTimes(1);
+    expect(harness.animator.discardToPile.mock.calls[0]![0].source).toEqual({ x: 12, y: 280 });
+    expect(harness.animator.discardToPile.mock.calls[0]![0].destination).toEqual({ x: 0, y: 0 });
+    expect(harness.animator.discardToPile.mock.calls[0]![0].destroyAfter).toBe(true);
+    // The adversary pile stays held while its card is in the air.
+    expect(harness.renderer.releaseDiscardPile).not.toHaveBeenCalled();
+
+    // AC2 — the adversary pile releases on its own landing, while the player
+    // pile (whose flight belongs to step 1) stays held across the cascade.
+    landings[0]!();
+    await Promise.resolve();
+    expect(harness.renderer.releaseDiscardPile).toHaveBeenCalledTimes(1);
+    expect(harness.renderer.releaseDiscardPile).toHaveBeenCalledWith('adversary');
+    expect(harness.renderer.releaseDiscardPile).not.toHaveBeenCalledWith('player');
+
+    // Step 1's beat: the post-shift loser flies from the slot it fought on
+    // (slot 0's player cell) — never from its original slot 2 (AC1).
+    const step1Beat = harness.beats.find((beat) => beat.offset === RISING_CASCADE_STEP_INTERVAL);
+    expect(step1Beat).toBeTruthy();
+    step1Beat!.fn();
+    expect(harness.animator.discardToPile).toHaveBeenCalledTimes(2);
+    const slot0 = harness.renderer.boardSlots()[0]!;
+    const foughtSource = { x: slot0.x, y: slot0.y + RISING_BOARD_CARD_OFFSET };
+    const flight1 = harness.animator.discardToPile.mock.calls[1]![0];
+    expect(flight1.source).toEqual(foughtSource);
+    expect(flight1.source).not.toEqual({ x: 205, y: 300 });
+    // The captured sprite was repositioned to the fought cell, so the visible
+    // flight starts there rather than teleporting from its original slot.
+    expect(flight1.target.setPosition).toHaveBeenCalledWith(foughtSource.x, foughtSource.y);
+
+    landings[1]!();
+    await Promise.resolve();
+    expect(harness.renderer.releaseDiscardPile).toHaveBeenCalledWith('player');
+
+    // AC4 — the gate fires last, after both steps' settled repaints; the turn
+    // continuation is exactly the gate's job, never an early flight landing.
+    expect(harness.controller.isResolutionSequencePlaying).toBe(true);
+    const release = harness.beats.find((beat) => beat.offset === cascadeReleaseOffset(2));
+    expect(release).toBeTruthy();
+    release!.fn();
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+    expect(harness.onSpiritTurnSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC2/AC4 — the gate release is the safety net: it releases every held pile and settles the turn exactly once', () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    const harness = makeProgressiveHarness(decidedCascadeState());
+    harness.view.disposable.set('adversary:henry-ii', { x: 12, y: 280 });
+    harness.view.disposable.set('player:hugh-de-lacy', { x: 205, y: 300 });
+    // A transport that never reports a landing: the flights leave, but their
+    // piles stay held until the gate-release safety net.
+    (harness.animator.discardToPile as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
+      tween: { stop: vi.fn() },
+      landing: new Promise<never>(() => undefined),
+    });
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(0).legal).toBe(true);
+    expect(harness.renderer.holdDiscardPile.mock.calls).toEqual([['adversary'], ['player']]);
+
+    harness.fireBeats();
+    // Both flights left on their steps' beats.
+    expect(harness.animator.discardToPile).toHaveBeenCalledTimes(2);
+    // The gate released the turn and the safety net released both held piles —
+    // an interrupted transport can never strand a held pile (parent AC9).
+    expect(harness.renderer.releaseDiscardPile).toHaveBeenCalledTimes(2);
+    expect(harness.renderer.releaseDiscardPile).toHaveBeenCalledWith('adversary');
+    expect(harness.renderer.releaseDiscardPile).toHaveBeenCalledWith('player');
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+    expect(harness.onResolutionSequenceReleased).toHaveBeenCalledTimes(1);
+    expect(harness.onSpiritTurnSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC5 — reduced motion: no captures, no holds, no flights; the settled repaint carries every disposal', () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    const harness = makeProgressiveHarness(decidedCascadeState(), true);
+    harness.view.disposable.set('adversary:henry-ii', { x: 12, y: 280 });
+    harness.view.disposable.set('player:hugh-de-lacy', { x: 205, y: 300 });
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(0).legal).toBe(true);
+
+    // The whole two-step cascade collapses to one tick: no beats, no captures,
+    // no holds and no flights (AC5) — the settled repaint and the panel's
+    // read-outs carry the disposal state unchanged.
+    expect(harness.beats).toHaveLength(0);
+    expect(harness.view.disposable.has('adversary:henry-ii')).toBe(true);
+    expect(harness.view.disposable.has('player:hugh-de-lacy')).toBe(true);
+    expect(harness.renderer.holdDiscardPile).not.toHaveBeenCalled();
+    expect(harness.animator.discardToPile).not.toHaveBeenCalled();
+    expect(harness.renderer.releaseDiscardPile).not.toHaveBeenCalled();
+    expect(harness.current.adversaryDiscard).toContain('henry-ii');
+    expect(harness.current.playerDiscard).toContain('hugh-de-lacy');
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+    expect(harness.onSpiritTurnSettled).toHaveBeenCalledTimes(1);
   });
 });
 

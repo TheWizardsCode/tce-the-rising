@@ -173,7 +173,7 @@ interface CapturedDisposal {
   readonly cardId: string;
   /** The detached board sprite the flight animates and destroys on landing. */
   readonly target: RisingCardTarget;
-  /** The board position the card was standing on (the flight's source). */
+  /** The board position the card fought on (the flight's source, AC9). */
   readonly source: { x: number; y: number };
 }
 
@@ -2330,8 +2330,9 @@ export class TheRisingTurnController {
    * resolves and before `undoRedo.execute` / `setState(cascade.next)` +
    * `refresh`. Each card is detached by **id** (`detachBoardCardById`), so the
    * repaint cannot destroy it and a losing stack's every member keeps its own
-   * face, and the detached sprite is remembered with the position it stood on,
-   * which is where its flight starts.
+   * face, and the detached sprite is remembered with the position it fought
+   * on, which is where its flight starts (a step that fought after a timeline
+   * shift is repositioned to its fought slot cell — see {@link captureDisposal}).
    *
    * Only `discard`-destination disposals are captured, and only for a
    * **decided** step: a tied step has no loser and keeps its
@@ -2364,7 +2365,11 @@ export class TheRisingTurnController {
       const flights: CapturedDisposal[] = [];
       for (const disposal of step.disposals) {
         if (disposal.destination !== 'discard') continue;
-        const flight = this.captureDisposal(disposal, step.slotIndex, slots);
+        // A step after the first always fought after a timeline shift (the
+        // cascade only advances by shifting): the loser's sprite still sits at
+        // its pre-shift slot when the capture runs, so the flight must start
+        // from the slot it fought on, never from that original slot (AC9/AC1).
+        const flight = this.captureDisposal(disposal, step.slotIndex, slots, index > 0);
         if (!flight) continue;
         flights.push(flight);
         receiving.add(disposal.side);
@@ -2381,46 +2386,67 @@ export class TheRisingTurnController {
 
   /**
    * Resolve one disposal's flying sprite and its captured start position
-   * (RISE-0MW3MIV5U0031FK9 AC1/AC7).
+   * (RISE-0MW3MIV5U0031FK9 AC1/AC7; fought-position refinement following the
+   * duel choreography, RISE-0MWC4CAAE004KRTI AC9/AC1).
    *
    * An already-painted board card is detached by id, so it keeps its own
    * sprite, fan position and face; the card just played has no board sprite
    * (the cascade owned the motion) and gets a disposable copy at its slot cell
    * instead. `undefined` means neither was available — the degraded path,
    * where the settled repaint carries the card.
+   *
+   * The captured start position is the slot cell the card **fought on**
+   * (`slotIndex`): on the first step the detached sprite already stands there,
+   * so its own position (fan offset included) is kept; on a post-shift step
+   * (`foughtAfterShift`) the sprite is still standing at its pre-shift slot
+   * when the capture runs, so it is repositioned to the fought cell and the
+   * flight starts there — never from the original slot (AC9/AC1).
    */
   private captureDisposal(
     disposal: CardDisposal,
     slotIndex: number,
     slots: readonly { x: number; y: number }[],
+    foughtAfterShift: boolean,
   ): CapturedDisposal | undefined {
-    const detached = this.renderer.detachBoardCardById(disposal.side, disposal.cardId);
-    if (detached) {
-      return {
-        side: disposal.side,
-        cardId: disposal.cardId,
-        target: detached as unknown as RisingCardTarget,
-        source: { x: detached.x, y: detached.y },
-      };
-    }
     const slotCentre = slots[slotIndex];
     if (!slotCentre) return undefined;
-    const source = {
+    // The slot cell the card fought on, offset to its side of the cell — the
+    // fight's own geometry, used for every post-shift step and as the ghost
+    // fallback's start point below.
+    const fought = {
       x: slotCentre.x,
       y: slotCentre.y
         + (disposal.side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
     };
+    const detached = this.renderer.detachBoardCardById(disposal.side, disposal.cardId);
+    if (detached) {
+      // On the first step the sprite's position **is** where the card fought
+      // (its own board slot and fan offset), so the flight starts there
+      // untouched. A post-shift step is different: the sprite still stands at
+      // its pre-shift slot while the settled repaint has not run, so the card
+      // is repositioned to the slot cell it fought on and the flight starts
+      // there (AC9/AC1: "not from the original slot or the hand").
+      if (foughtAfterShift) {
+        detached.setPosition(fought.x, fought.y);
+      }
+      return {
+        side: disposal.side,
+        cardId: disposal.cardId,
+        target: detached as unknown as RisingCardTarget,
+        source: foughtAfterShift ? fought : { x: detached.x, y: detached.y },
+      };
+    }
     const ghost = this.renderer.createDisposalFlightGhost(
       disposal.side,
       disposal.cardId,
-      source,
+      fought,
     );
     if (!ghost) return undefined;
     return {
       side: disposal.side,
       cardId: disposal.cardId,
       target: ghost as unknown as RisingCardTarget,
-      source,
+      source: fought,
     };
   }
 

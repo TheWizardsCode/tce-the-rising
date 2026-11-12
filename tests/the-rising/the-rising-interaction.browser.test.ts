@@ -8887,4 +8887,100 @@ describe('TheRisingScene instantFaceOff disposal flights (parent AC7, slice RISE
     expect(stub).not.toHaveBeenCalled();
     expect(await waitUntil(() => !scene.turnController.isResolutionSequencePlaying)).toBe(true);
   });
+
+  /**
+   * A slot-0 play that resolves a **two-step decided** cascade under
+   * `instantFaceOff` (RISE-0MWC4CAAE004KRTI AC9/AC1): diarmait clears
+   * henry-ii at slot 0, the shift re-contests slot 0 with hugh-de-lacy (2)
+   * vs william-de-burgh (3), which the adversary wins — so step 1's loser is
+   * a player card whose **original** board slot (2) is not the slot it fought
+   * on (0).
+   */
+  function decidedCascadeState(): RisingState {
+    return sessionState({
+      hand: [EARLIEST],
+      drawDeck: ['art-macmurrough-kavanagh'],
+      adversaryHand: [],
+      adversaryDeck: ['robert-fitzstephen'],
+      board: [
+        { player: [], adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }] },
+        { player: [], adversary: [] },
+        {
+          player: [{ spiritId: 'hugh-de-lacy', eraId: 'norman-lordship', year: 1176 }],
+          adversary: [{ adversaryId: 'william-de-burgh', eraId: 'norman-lordship' }],
+        },
+        { player: [], adversary: [] },
+        { player: [], adversary: [] },
+      ],
+    });
+  }
+
+  it('AC9/AC1 — a decided two-step slot-0 cascade flies each loser from the slot it fought on, step by step', async () => {
+    const scene = await bootScene();
+    setState(scene, decidedCascadeState());
+    const layout = scene.boardRenderer.getLayout();
+    const renderer = scene.boardRenderer as unknown as {
+      adversaryDiscardPile: { getSprite(): Phaser.GameObjects.Image; getCountText(): { text: string } };
+      playerDiscardPile: { getSprite(): Phaser.GameObjects.Image; getCountText(): { text: string } };
+    };
+    const stub = wireDiscardStub(scene);
+    const slots = scene.boardRenderer.boardSlots();
+
+    // The losers' positions before the play: henry-ii stands on slot 0 (his
+    // fought slot), hugh-de-lacy stands on slot 2 (his **original** slot —
+    // step 1 fights after the shift, on slot 0).
+    const henrySprite = scene.boardRenderer.findBoardCard('adversary', 0);
+    const hughSprite = scene.boardRenderer.findBoardCard('player', 2);
+    expect(henrySprite).toBeTruthy();
+    expect(hughSprite).toBeTruthy();
+    const henrySource = { x: henrySprite!.x, y: henrySprite!.y };
+    const hughOriginal = { x: hughSprite!.x, y: hughSprite!.y };
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    const played = scene.turnController.handleBoardSlotClick(0);
+    expect(played.legal).toBe(true);
+    expect(scene.turnController.lastImmediateResolution?.steps).toHaveLength(2);
+    expect(scene.turnController.lastImmediateResolution?.steps[1]).toMatchObject({
+      slotIndex: 0,
+      outcome: 'adversary',
+    });
+
+    // Step 0's flight leaves from where henry-ii stood on the board; step 1's
+    // flight leaves from the slot 0 player cell — the slot the shifted pair
+    // fought on — never from hugh-de-lacy's original slot 2 (AC9 part 1).
+    expect(await waitUntil(() => stub.mock.calls.length === 2)).toBe(true);
+    const first = stub.mock.calls[0]![0] as {
+      source: { x: number; y: number };
+      destination: { x: number; y: number };
+      destroyAfter?: boolean;
+    };
+    const second = stub.mock.calls[1]![0] as {
+      source: { x: number; y: number };
+      destination: { x: number; y: number };
+      destroyAfter?: boolean;
+    };
+    expect(first.source.x).toBeCloseTo(henrySource.x, 3);
+    expect(first.source.y).toBeCloseTo(henrySource.y, 3);
+    expect(first.destination.x).toBeCloseTo(layout.adversaryDiscard.center.x, 5);
+    expect(first.destination.y).toBeCloseTo(layout.adversaryDiscard.center.y, 5);
+    expect(first.destroyAfter).toBe(true);
+    expect(second.source.x).toBeCloseTo(slots[0]!.x, 3);
+    expect(second.source.y).toBeCloseTo(slots[0]!.y + RISING_BOARD_CARD_OFFSET, 3);
+    expect(
+      Math.abs(second.source.x - hughOriginal.x) > RISING_CARD_W / 2,
+      'the step-1 loser flies from the fought slot, not its original slot',
+    ).toBe(true);
+    expect(second.destination.x).toBeCloseTo(layout.discard.center.x, 5);
+    expect(second.destination.y).toBeCloseTo(layout.discard.center.y, 5);
+
+    // Both piles receive their owner's loser and reveal it face-up once the
+    // flights land and the gate releases (AC9 part 2: no stranded hold).
+    expect(await waitUntil(() => renderer.adversaryDiscardPile.getSprite().texture.key.includes('henry-ii')))
+      .toBe(true);
+    expect(await waitUntil(() => renderer.playerDiscardPile.getSprite().texture.key.includes('hugh-de-lacy')))
+      .toBe(true);
+    expect(renderer.adversaryDiscardPile.getCountText().text).toBe('1');
+    expect(renderer.playerDiscardPile.getCountText().text).toBe('1');
+    expect(await waitUntil(() => !scene.turnController.isResolutionSequencePlaying)).toBe(true);
+  });
 });
