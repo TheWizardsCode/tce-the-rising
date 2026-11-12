@@ -216,10 +216,14 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
     '442f60742bb76c55a0c66ba839c252bec10d7f1b923801ae09ffeb4ca23fe6b5',
   'docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.json':
     'a295c43995cebf7e8afa1788fc8a8c741f906f90fcd81c935a705035bdd46b23',
+  // RISE-0MW9NLYJV00113AC: the two strategic baselines were re-recorded at a
+  // clean commit under the shipped default (loser attenuation on), growing the
+  // structured `generation.ruleset` block with the flag they measured. The
+  // measured figures are unchanged; the pins track the deliberate re-record.
   'docs/balance/rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.json':
-    '71acd4b2aba9597026645f248bfcead61329def4c417f0d3a592deae7d14e38d',
+    'bc346eb9cdb9081c4592e82b442b9094601ea13ce8d37a4e0b3296b06a9ec341',
   'docs/balance/rising-sweep-250-strategic-player/confirmed-clock-cadence.json':
-    'f8d97b39c719c7b54250f5bcf19ef7c11f65499f0f7e39c2147681007a6cb470',
+    '76f81cfd85546907f9aa4f6b96ee66324ff3dbfaafc9b36a27807e8f848d8cd7',
   // RISE-0MWAVDPYP009O77V: the current-configuration non-stacking sweep, added
   // as deliberate corpus growth (a payload added is pinned here per the AC3
   // note above), not a rewrite of a historical figure.
