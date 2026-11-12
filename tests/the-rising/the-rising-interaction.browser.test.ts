@@ -4288,13 +4288,105 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
       await settlePointer();
     }
 
-    // A touch release is the fifth dismissal path: POINTER_UP with `wasTouch`
-    // calls the same `hideCardTooltip` → `restoreRaisedCard` this test proves
-    // restores the raise (see the card-tooltip AC2 touch spec, which pins that
-    // a real finger release reaches that handler). It is not re-driven here
-    // because Phaser's mouse pointer and touch pointer cannot be interleaved
-    // reliably in this harness (a mouse move before the touch sequence stops
-    // the release reaching the scene).
+    // The help panel is the same pointer-owning overlay family: while it is
+    // open the board behind it is not hoverable, so a raise under it drops
+    // (AC1/AC3 — the fix treats settings and help together).
+    {
+      const { member, rest } = await raiseCoveredMember(scene, 'player', 4, 4, 2);
+      (scene as unknown as { helpPanel?: { open(): void; close(): void } }).helpPanel?.open();
+      await settlePointer();
+      const trigger = visibleSliverPoint(member);
+      await movePointerTo(scene, trigger.x, trigger.y);
+      expectAtRest(member, rest);
+      expect(tooltipNode()!.style.display).toBe('none');
+      (scene as unknown as { helpPanel?: { open(): void; close(): void } }).helpPanel?.close();
+      await settlePointer();
+    }
+
+    // A touch release is the fifth dismissal path and IS re-driven here (a
+    // pure touch sequence — a fresh touch-enabled game, finger down on the
+    // sliver, finger up) so the AC1 touch dismissal is pinned by a real
+    // `wasTouch` release, not inferred from the shared handler.
+  });
+
+  it('AC1 — a touch release restores the raise (pure touch sequence)', async () => {
+    // Phaser enables touch input only when the device reports touch support
+    // (`Device.input.touch`), which a headless desktop Chromium does not, so
+    // this boot opts touch in explicitly (RISE-0MVRM9RQA00247DK AC1). A fresh
+    // game keeps the sequence mouse-free: interleaving a mouse move before the
+    // touch events stops the release reaching the scene in this harness.
+    if (game) game.destroy(true, false);
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      input: { touch: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const renderer = scene.boardRenderer;
+    setStack(scene, 'player', 2, 2);
+    await settlePointer();
+
+    const members = renderer.findBoardStack('player', 2);
+    expect(members).toHaveLength(2);
+    const covered = members[0]!;
+    const rest = restTransform(covered);
+    const sliver = visibleSliverPoint(covered);
+
+    // Finger down on the covered member's exposed sliver raises it.
+    touchDownAt(scene, sliver.x, sliver.y);
+    expect(covered.depth).toBe(RISING_CARD_RAISE_DEPTH);
+
+    // Lifting the finger ends the hold: `POINTER_UP` with `wasTouch` runs the
+    // same `hideCardTooltip` → `restoreRaisedCard` every other dismissal path
+    // uses, restoring the exact resting fan transform.
+    touchUpAt(scene, sliver.x, sliver.y);
+    expectAtRest(covered, rest);
+    expect(tooltipNode()!.style.display).toBe('none');
+  });
+
+  it('AC2 — a realistic multi-step leave path restores exactly (no per-move churn)', async () => {
+    // The other dismissals jump the pointer to the destination in one event;
+    // a real mouse leaves in many small steps, crossing other faces and the
+    // board background, with the router re-owning on every move. This drives
+    // that path: raise a covered member, then step away diagonally with the
+    // pointer never landing back on the raised face, and assert the exact
+    // resting transform at the end (AC1/AC5).
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+    setStack(scene, 'player', 2, 4);
+    await settlePointer();
+
+    const members = renderer.findBoardStack('player', 2);
+    const raised = members[2]!; // right of the fan centre, covered by index 3
+    const rest = restTransform(raised);
+    const sliver = visibleSliverPoint(raised);
+    await movePointerTo(scene, sliver.x, sliver.y);
+    expect(raised.depth).toBe(RISING_CARD_RAISE_DEPTH);
+
+    // Step away over the empty board background, up-left of the raised face,
+    // so no step re-enters the face or a stack-mate's sliver.
+    const face = cardFacePoint(raised, { x: -RISING_CARD_W / 2, y: -RISING_CARD_H / 2 });
+    for (let step = 1; step <= 10; step += 1) {
+      dispatchPointerAt(
+        scene,
+        'mousemove',
+        face.x - step * 32,
+        Math.max(40, face.y - step * 14),
+      );
+      await settlePointer();
+    }
+
+    expectAtRest(raised, rest);
+    expect(renderer.findBoardStack('player', 2)).toHaveLength(4);
   });
 });
 

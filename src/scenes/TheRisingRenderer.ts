@@ -1765,11 +1765,11 @@ export class TheRisingRenderer {
    * One router drives **both** the tooltip and the hover raise so they can
    * never disagree (RISE-0MW11SN8O005WV49 AC3). In order:
    *
-   * 0. While a pointer-owning overlay is open (the settings panel, a game-over
-   *    modal) the board behind it is **not** hoverable: any raise is dropped
-   *    and no face answers. The geometric `cardTooltipEntryAt` cannot see the
-   *    overlay, so without this a raised card would survive the player moving
-   *    onto the panel (AC1/AC3).
+   * 0. While a pointer-owning overlay is open (the settings panel, the help
+   *    panel, a game-over modal) the board behind it is **not** hoverable: any
+   *    raise is dropped and no face answers. The geometric
+   *    `cardTooltipEntryAt` cannot see the overlay, so without this a raised
+   *    card would survive the player moving onto the panel (AC1/AC3).
    * 1. A **raised card owns the hover** while the pointer stays inside its
    *    raised face. This stickiness is what stops raising a card from
    *    re-targeting it to a neighbour or oscillating as the face moves.
@@ -1948,20 +1948,25 @@ export class TheRisingRenderer {
   /**
    * Whether a pointer-owning overlay currently covers the board.
    *
-   * The shipped settings panel and the game-over modal are painted **above**
-   * every card, but {@link cardTooltipEntryAt} tests card faces geometrically
-   * and cannot see them, and a raised card's own stickiness would keep the
-   * hover alive over the overlay. So the board is treated as not hoverable
-   * while one is open: moving onto it restores any raise and hides the tooltip
-   * (AC1/AC3). Read through the scene's public fields, so a replay/test scene
-   * without them simply never blocks.
+   * The shipped settings and help panels and the game-over modal are painted
+   * **above** every card, but {@link cardTooltipEntryAt} tests card faces
+   * geometrically and cannot see them, and a raised card's own stickiness
+   * would keep the hover alive over the overlay. So the board is treated as
+   * not hoverable while one is open: moving onto it restores any raise and
+   * hides the tooltip (AC1/AC3). Read through the scene's public fields, so a
+   * replay/test scene without them simply never blocks.
    */
   private cardHoverBlocked(): boolean {
     const scene = this.scene as unknown as {
       settingsPanel?: { isOpen?: boolean };
+      helpPanel?: { isOpen?: boolean };
       gameOverOverlay?: unknown;
     };
-    return Boolean(scene.settingsPanel?.isOpen || scene.gameOverOverlay);
+    return Boolean(
+      scene.settingsPanel?.isOpen ||
+        scene.helpPanel?.isOpen ||
+        scene.gameOverOverlay,
+    );
   }
 
   /**

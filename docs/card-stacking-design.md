@@ -411,8 +411,9 @@ depth fans one card either side of the centre. Every member is **tilted** in
   describes the card the player is looking at. **Leaving always restores**: on
   every dismissal path — moving to empty board, another slot, another stack,
   the hand row or a HUD point; leaving the canvas (`GAME_OUT`); moving onto a
-  pointer-owning overlay (the settings panel or the game-over modal, which
-  block the board behind them); window **blur** / tab hidden; a touch release;
+  pointer-owning overlay (the settings panel, the help panel or the game-over
+  modal, which block the board behind them); window **blur** / tab hidden; a
+  touch release;
   a board repaint, turn resolution, undo or `destroy`; or a drag starting — the
   member returns to the **exact** resting fan transform, the offset, rotation
   and depth `stackFanSpreads` prescribes for its index, with no residual lift
