@@ -828,6 +828,43 @@ export interface HelperTuckOptions {
   readonly moves: readonly HelperTuckMove[];
   /** Called once every move's tuck-and-return has completed. */
   readonly onComplete?: () => void;
+  /**
+   * Deferred-return mode (RISE-0MWC4C49S0019AZK, parent AC7): the helpers
+   * slide in behind the champion and **stay** — {@link onTucked} fires once
+   * they are all in place, and {@link TheRisingAnimator.tuckHelpers} returns
+   * a handle that triggers their return. The duel choreography interposes
+   * between tuck and return, so the supporters remain visible for it.
+   *
+   * Callers that omit it keep the existing auto-return behaviour unchanged.
+   */
+  readonly deferReturn?: boolean;
+  /** In deferred-return mode: fires once every move is tucked in (badges
+   * painted), before any return. */
+  readonly onTucked?: () => void;
+}
+
+/**
+ * One helper's tuck-in state, held for the deferred return
+ * (RISE-0MWC4C49S0019AZK, parent AC7).
+ *
+ * Built by {@link tuckInAndDeferReturn}; the same object records every side's
+ * helper so {@link returnTuckedHelpers} can slide them all back and destroy
+ * the badges with no display object outliving the beat (parent AC5/AC7).
+ */
+interface TuckedHelper {
+  readonly card: {
+    x: number;
+    y: number;
+    depth?: number;
+    setDepth?: (depth: number) => void;
+  };
+  /** The helper's resting position (its board slot) to return to. */
+  readonly x: number;
+  readonly y: number;
+  /** The depth to restore on the return. */
+  readonly restDepth: number;
+  /** The tuck badge to destroy on the return. */
+  readonly badge: Phaser.GameObjects.Text;
 }
 
 /**
@@ -1898,18 +1935,67 @@ export class TheRisingAnimator {
    *
    * Presentation only: rules state is never touched.
    */
-  tuckHelpers(options: HelperTuckOptions): void {
+  /**
+   * Slide a side's eligible helpers from their board slots to tuck **behind**
+   * the contested card, hold them there with their base strength visible,
+   * then slide them back to their own slots (parent AC6).
+   *
+   * The beat runs in parallel with the pair's attack beat: its fixed total
+   * {@link RISING_HELPER_TUCK_BEAT_DURATION} fits inside
+   * {@link RISING_ATTACK_BEAT_DURATION}, so the tuck adds no wall-clock time
+   * to the pair and the per-slot beat budget holds (AC9 — asserted by
+   * `pairBeatFits` in the unit tests). Each helper is lifted below the board
+   * cards ({@link RISING_HELPER_TUCK_DEPTH}) so it reads as stepping in
+   * **behind** the contested card, and a base-strength badge
+   * (`helper-tuck-strength-<slot>-<cardId>`) is painted above the tuck at
+   * {@link RISING_HELPER_TUCK_BADGE_DEPTH} for the hold, then destroyed on
+   * the return — no display object lingers past the beat (AC5). The helper's
+   * own card stays on the board the whole time: support never removes a
+   * helper, win or lose (AC6).
+   *
+   * In deferred-return mode (`deferReturn`, RISE-0MWC4C49S0019AZK) the return
+   * half is held back: the helpers slide in, {@link HelperTuckOptions.onTucked}
+   * fires once they are all in place, and the method returns a handle that
+   * triggers their return (so the duel can interpose, AC7). The handle fires
+   * the call's {@link HelperTuckOptions.onComplete} once every returned helper
+   * lands; on the reduced-motion or empty-move paths the call completes
+   * immediately and the handle is a no-op.
+   *
+   * Under reduced motion there is no travel: the same information (each
+   * helper's strength and the side's support bonus) is carried by the face-off
+   * panel's support read-out, which paints on the same tick — the beat
+   * collapses and the callback fires immediately (AC6, the existing
+   * reduced-motion contract).
+   *
+   * Presentation only: rules state is never touched.
+   */
+  tuckHelpers(options: HelperTuckOptions): (() => void) | undefined {
     const { moves } = options;
     if (moves.length === 0) {
+      options.onTucked?.();
       options.onComplete?.();
-      return;
+      return undefined;
     }
     if (this.reducedMotion) {
       // No travel and no badge: the read-out on the panel paints the same
       // strengths and bonus on this tick (AC6 reduced-motion contract).
+      options.onTucked?.();
       options.onComplete?.();
-      return;
+      return undefined;
     }
+    if (options.deferReturn) {
+      return this.tuckInAndDeferReturn(options);
+    }
+    this.tuckAndReturn(options);
+    return undefined;
+  }
+
+  /**
+   * The existing tuck → hold → return beat, byte-for-byte (the auto-return
+   * mode of {@link TheRisingAnimator.tuckHelpers}).
+   */
+  private tuckAndReturn(options: HelperTuckOptions): void {
+    const { moves } = options;
     const target = (move: HelperTuckMove): {
       x: number;
       y: number;
@@ -1957,6 +2043,86 @@ export class TheRisingAnimator {
               }
             },
           });
+        },
+      });
+    }
+  }
+
+  /**
+   * One helper's tuck-in state, held for the deferred return
+   * (RISE-0MWC4C49S0019AZK, parent AC7).
+   */
+  private tuckInAndDeferReturn(options: HelperTuckOptions): () => void {
+    const pending: TuckedHelper[] = [];
+    let tucked = 0;
+    for (const move of options.moves) {
+      const card = move.target as unknown as {
+        x: number;
+        y: number;
+        depth?: number;
+        setDepth?: (depth: number) => void;
+      };
+      // Restart from the helper's resting position, as the auto-return beat
+      // does (the caller captured it from the live sprite).
+      card.x = move.from.x;
+      card.y = move.from.y;
+      const restDepth = card.depth ?? 0;
+      card.setDepth?.(RISING_HELPER_TUCK_DEPTH);
+      this.scene.tweens.add({
+        targets: card as object,
+        x: move.to.x,
+        y: move.to.y,
+        duration: RISING_HELPER_TUCK_SLIDE_DURATION,
+        ease: 'Sine.inOut',
+        onComplete: () => {
+          pending.push({
+            card,
+            x: move.from.x,
+            y: move.from.y,
+            restDepth,
+            badge: this.paintHelperStrengthBadge(options.slotIndex, move),
+          });
+          tucked += 1;
+          if (tucked < options.moves.length) return;
+          options.onTucked?.();
+        },
+      });
+    }
+    return () => this.returnTuckedHelpers(pending, options.onComplete);
+  }
+
+  /**
+   * Slide every deferred helper back to its slot and depth, then fire the
+   * call's completion callback once the last return lands (parent AC7: "the
+   * surviving supporters that tucked in animate back to their original board
+   * slot and depth after the duel completes").
+   */
+  private returnTuckedHelpers(
+    pending: readonly TuckedHelper[],
+    onComplete?: () => void,
+  ): void {
+    let remaining = pending.length;
+    if (remaining === 0) {
+      onComplete?.();
+      return;
+    }
+    for (const move of pending) {
+      this.scene.tweens.add({
+        targets: move.card as object,
+        x: move.x,
+        y: move.y,
+        delay: RISING_HELPER_TUCK_HOLD_DURATION,
+        duration: RISING_HELPER_TUCK_RETURN_DURATION,
+        ease: 'Sine.inOut',
+        onComplete: () => {
+          // The helper returns to its slot and its depth: the board is
+          // exactly as it was before the beat (AC6).
+          move.card.setDepth?.(move.restDepth);
+          move.badge.destroy();
+          remaining -= 1;
+          if (remaining === 0) {
+            onComplete?.();
+          }
         },
       });
     }

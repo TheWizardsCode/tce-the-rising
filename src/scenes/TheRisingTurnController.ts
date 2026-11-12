@@ -114,6 +114,7 @@ import {
   cascadeStepOffset,
   dragFanOffsets,
   type DragFanMember,
+  type DuelCombatant,
   type HelperTuckMove,
   type RisingCardTarget,
   type TimelineShiftCardMove,
@@ -2029,17 +2030,36 @@ export class TheRisingTurnController {
       // A drawn duel: both tied cards are struck down together. There is no
       // winner to lunge at the loser, no both-card award and no attack beat.
       this.animator.playTieRemoval({ stepIndex: 0, strikes });
-    } else {
-      this.animator.playCascadeStep({
-        stepIndex: 0,
-        winnerSide: duel!.winner,
-        bothCardVp: step.ownStrengthVp,
-        ...(duel!.attacker ? { attacker: duel!.attacker as unknown as RisingCardTarget } : {}),
-        ...(duel!.target ? { target: duel!.target } : {}),
-        ...(slotCentre ? { vpAt: { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET } } : {}),
-      });
+      this.finishStepPresentation(step, disposalFlights);
+      return;
     }
 
+    // A decided step (RISE-0MWC4C49S0019AZK, parent AC6/AC7): when the winner
+    // still has a live sprite and the loser's fought sprite can be staged, the
+    // beat is the duel — support tuck → duel exchanges → supporter return —
+    // with the settled board, VP award and transcript exactly the rules layer
+    // produced. When no live foe pair exists (a slot-0 winner that left with
+    // the shift, a loser with no sprite), the legacy decided beat — the
+    // both-card award pop and the winner's lunge when it still has a sprite —
+    // then the disposals and the helpers' auto-return tuck play unchanged.
+    this.presentStepDuel(
+      step as ImmediateFaceOffStep & { readonly outcome: 'player' | 'adversary' },
+      duel!,
+      slotCentre,
+      disposalFlights,
+    );
+  }
+
+  /**
+   * The shared cascade-step tail for a step without a duel (a tie, or a
+   * decided step whose loser has no staged sprite): the disposal flights leave
+   * on this same beat and the support helpers tuck behind the contested card
+   * with their auto-return beat (parent AC6/AC7, unchanged behaviour).
+   */
+  private finishStepPresentation(
+    step: ImmediateFaceOffStep,
+    disposalFlights: readonly CapturedDisposal[],
+  ): void {
     // The disposed losers leave on this same beat: each flies from the board
     // position it fought on to its own discard pile (AC2/AC6) and is destroyed
     // on landing. Nothing is presented for a step with no capture, so a tie or
@@ -2057,6 +2077,204 @@ export class TheRisingTurnController {
         this.animator.tuckHelpers({ slotIndex: step.slotIndex, moves });
       }
     }
+  }
+
+  /**
+   * Present a **decided** cascade step's duel: the support tuck → the duel
+   * exchanges → the supporters' return (RISE-0MWC4C49S0019AZK, parent AC6/AC7).
+   *
+   * The both-card award pop that the legacy lunge beat carried still plays (a
+   * slot-0 win's own-strength award), then both sides' eligible helpers tuck
+   * in behind their champion **and stay** (deferred return), the two primary
+   * cards duel (the winner lunges, the loser counter-strikes and crumbles) and
+   * only then do the surviving supporters animate back to their board slot and
+   * depth and the disposal flights leave. The settled board, VP award,
+   * transcript and end-condition evaluation are exactly what the rules layer
+   * produced — the duel is derived from the step record and never mutates it.
+   *
+   * When the loser also flies (a `discard`-destined capture), its own sprite
+   * is the duel's defender: it counter-strikes and crumbles where it fought,
+   * and the captured flight then leaves for the owner's pile on the duel's
+   * completion (the fought-position refinement lives with the disposal sibling,
+   * RISE-0MWC4CAAE004KRTI).
+   *
+   * Fallback: when no live foe pair can be staged (a slot-0 winner that left
+   * with the shift, or a loser whose sprite is gone), the legacy decided beat
+   * plays — the both-card award pop and the winner's lunge when it still has a
+   * sprite — then the disposal flights and the helpers' auto-return tuck,
+   * byte-for-byte the pre-duel presentation.
+   */
+  private presentStepDuel(
+    step: ImmediateFaceOffStep & { readonly outcome: 'player' | 'adversary' },
+    duel: {
+      readonly winner: BoardSide;
+      readonly attacker: (Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform) | undefined;
+      readonly target: { x: number; y: number } | undefined;
+    },
+    slotCentre: { x: number; y: number } | undefined,
+    disposalFlights: readonly CapturedDisposal[],
+  ): void {
+    const combatants = this.resolveStepDuelCombatants(step, duel, disposalFlights);
+    if (!combatants) {
+      // No live foe pair: the legacy decided beat (the award pop and, when the
+      // winner still has a sprite, its lunge; a removed winner still presents
+      // its indication and award).
+      this.animator.playCascadeStep({
+        stepIndex: 0,
+        winnerSide: duel.winner,
+        bothCardVp: step.ownStrengthVp,
+        ...(duel.attacker ? { attacker: duel.attacker as unknown as RisingCardTarget } : {}),
+        ...(duel.target ? { target: duel.target } : {}),
+        ...(slotCentre ? { vpAt: { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET } } : {}),
+      });
+      this.finishStepPresentation(step, disposalFlights);
+      return;
+    }
+
+    // The both-card award pop the legacy beat carried, played at the duel's
+    // start (the slot-0 own-strength award only).
+    if (step.ownStrengthVp > 0 && slotCentre) {
+      this.animator.popVp(step.ownStrengthVp, duel.winner, {
+        x: slotCentre.x,
+        y: slotCentre.y - RISING_BOARD_CARD_OFFSET,
+      });
+    }
+
+    // Tuck the helpers in behind their champions and keep them there while the
+    // duel plays (parent AC7); each call's returned handle triggers its own
+    // side's return after the duel. The sides are counted **before** any tuck
+    // lands, so the duel starts exactly once, when the last side's helpers are
+    // in place — whether `onTucked` fires synchronously (a stub or an empty
+    // tuck) or after the slide tween (the live animator).
+    const returnHelpers: Array<() => void> = [];
+    const tucks: Array<{ moves: HelperTuckMove[] }> = [];
+    for (const side of ['player', 'adversary'] as const) {
+      const support = side === 'player' ? step.playerSupport : step.adversarySupport;
+      const moves = this.collectHelperTuckMoves(step.slotIndex, side, support);
+      if (moves.length > 0) tucks.push({ moves });
+    }
+    let remainingTuckSides = tucks.length;
+    const startDuel = (): void => {
+      this.animator.duelExchange({
+        attacker: combatants!.attacker,
+        defender: combatants!.defender,
+        attackerFinalStrength: combatants!.attackerFinal,
+        defenderFinalStrength: combatants!.defenderFinal,
+        onStrengthChange: (cardId, side, slotIndex, strength) => {
+          this.renderer.repaintCardStrength(cardId, side, slotIndex, strength);
+        },
+        onComplete: () => {
+          // The duel has settled: the disposed losers leave for their piles and
+          // the surviving supporters animate back to their slots and depths.
+          this.flyDisposalFlights(disposalFlights);
+          for (const returnHelpersEntry of returnHelpers) returnHelpersEntry();
+        },
+      });
+    };
+    if (remainingTuckSides === 0) {
+      startDuel();
+      return;
+    }
+    for (const tuck of tucks) {
+      const handle = this.animator.tuckHelpers({
+        slotIndex: step.slotIndex,
+        moves: tuck.moves,
+        deferReturn: true,
+        onTucked: () => {
+          remainingTuckSides -= 1;
+          if (remainingTuckSides === 0) startDuel();
+        },
+      });
+      if (handle) returnHelpers.push(handle);
+    }
+  }
+
+  /**
+   * Resolve a decided step's two duel combatants from the step record and the
+   * staged geometry (RISE-0MWC4C49S0019AZK, parent AC3/AC6).
+   *
+   * The attacker is the winner's live board sprite; the defender is the
+   * loser's own sprite — the captured `discard`-destination flight target when
+   * one exists, else a disposable ghost at the position it fought on — with
+   * each card's displayed strength read from the step's own member records
+   * (the truthful effective values the resolution ran on). The attacker falls
+   * only by the attrition this step actually charged it
+   * ({@link StackStrengthReduction.strengthAfter} when present); the defender
+   * falls to zero and crumbles.
+   *
+   * Returns `undefined` when no live foe pair can be staged — the decided step
+   * then plays the legacy lunge beat instead.
+   */
+  private resolveStepDuelCombatants(
+    step: ImmediateFaceOffStep & { readonly outcome: 'player' | 'adversary' },
+    duel: {
+      readonly winner: BoardSide;
+      readonly attacker: (Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform) | undefined;
+    },
+    disposalFlights: readonly CapturedDisposal[],
+  ): {
+    readonly attacker: DuelCombatant;
+    readonly defender: DuelCombatant;
+    readonly attackerFinal: number;
+    readonly defenderFinal: number;
+  } | undefined {
+    const attackerSprite = duel.attacker;
+    const loser: BoardSide = duel.winner === 'player' ? 'adversary' : 'player';
+    const loserCardId = step.loserCardId;
+    if (!attackerSprite || !loserCardId) return undefined;
+
+    const winnerCardId = duel.winner === 'player' ? step.playerId : step.adversaryId;
+    const winnerMembers = duel.winner === 'player' ? step.playerMembers : step.adversaryMembers;
+    const loserMembers = duel.winner === 'player' ? step.adversaryMembers : step.playerMembers;
+    const winnerDisplayed = winnerMembers
+      .find((member) => member.cardId === winnerCardId)?.strength ?? 0;
+    const loserDisplayed = loserMembers
+      .find((member) => member.cardId === loserCardId)?.strength ?? 0;
+    // A duel needs both cards to hold strength: a zero-strength side is
+    // already gone and its fight is the settled repaint's — degrade to the
+    // legacy beat rather than staging an empty duel.
+    if (winnerDisplayed <= 0 || loserDisplayed <= 0) return undefined;
+
+    const captured = disposalFlights.find((flight) => flight.cardId === loserCardId);
+    const slotCentre = this.renderer.boardSlots()[step.slotIndex];
+    const fought = captured?.source
+      ?? (slotCentre
+        ? {
+            x: slotCentre.x,
+            y: slotCentre.y
+              + (loser === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
+          }
+        : undefined);
+    const defenderSprite = captured?.target
+      ?? (fought ? this.renderer.createDisposalFlightGhost(loser, loserCardId, fought) : undefined);
+    if (!defenderSprite) return undefined;
+
+    // Truthful display: the attacker falls only by the attrition it actually
+    // paid — the surviving member's recorded strength after absorption — and
+    // holds its displayed value when the damage never touched it.
+    const paid = step.attrition?.absorbed.find(
+      (member) => member.cardId === winnerCardId,
+    )?.strengthAfter;
+    const attackerFinal = paid !== undefined && paid >= 0 ? paid : winnerDisplayed;
+
+    return {
+      attacker: {
+        cardId: winnerCardId,
+        side: duel.winner,
+        slotIndex: step.slotIndex,
+        sprite: attackerSprite,
+        displayedStrength: winnerDisplayed,
+      },
+      defender: {
+        cardId: loserCardId,
+        side: loser,
+        slotIndex: step.slotIndex,
+        sprite: defenderSprite,
+        displayedStrength: loserDisplayed,
+      },
+      attackerFinal,
+      defenderFinal: 0,
+    };
   }
 
   /**
