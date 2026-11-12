@@ -21,6 +21,7 @@ import {
   isSlotFree,
   isValidSlotIndex,
   playerAtSlot,
+  reorderHand,
   serializeRisingState,
   stackDepth,
   stackMembers,
@@ -4526,5 +4527,116 @@ describe('TheRisingState — resolve-slot folds the support sweep (RISE-0MW3FPMT
       stackMembers(folded.state.board, 1, 'player').map((entry) => entry.spiritId),
     ).toEqual([LOSING_HELPER]);
     expect(stackMembers(folded.state.board, 2, 'player')).toEqual([]);
+  });
+});
+
+// ── AC1: the inside-hand reorder transition (RISE-0MWCQ9MFQ00532WH) ──
+//
+// Hand order is presentation only — legality never comes from a card's
+// position — but the order the player arranges must be the order the model
+// holds, so the move is a pure hand-array transition here and an undoable
+// command in `src/scenes/TheRisingCommands`. The transition returns a fresh
+// array (the input is never mutated), clamps out-of-range indices, is a no-op
+// for `from === to`, and reports the moved card id.
+
+describe('TheRisingState — inside-hand reorder (RISE-0MWCQ9MFQ00532WH AC1)', () => {
+  const HAND = ['front', 'middle', 'last'];
+
+  it('moves the front card to the middle and to the end', () => {
+    const toMiddle = reorderHand(HAND, 0, 1);
+    expect(toMiddle.hand).toEqual(['middle', 'front', 'last']);
+    expect(toMiddle.moved).toBe(true);
+    expect(toMiddle.movedCardId).toBe('front');
+
+    const toEnd = reorderHand(HAND, 0, 2);
+    expect(toEnd.hand).toEqual(['middle', 'last', 'front']);
+    expect(toEnd.moved).toBe(true);
+    expect(toEnd.movedCardId).toBe('front');
+  });
+
+  it('moves a card between positions in either direction', () => {
+    expect(reorderHand(HAND, 1, 0).hand).toEqual(['middle', 'front', 'last']);
+    expect(reorderHand(HAND, 1, 2).hand).toEqual(['front', 'last', 'middle']);
+    expect(reorderHand(HAND, 2, 0).hand).toEqual(['last', 'front', 'middle']);
+  });
+
+  it('appends a card to the end and moves a card to the front', () => {
+    const appended = reorderHand(HAND, 1, HAND.length - 1);
+    expect(appended.hand).toEqual(['front', 'last', 'middle']);
+    expect(appended.movedCardId).toBe('middle');
+
+    const fronted = reorderHand(HAND, HAND.length - 1, 0);
+    expect(fronted.hand).toEqual(['last', 'front', 'middle']);
+    expect(fronted.movedCardId).toBe('last');
+  });
+
+  it('is a no-op when from === to, reporting no moved card', () => {
+    const result = reorderHand(HAND, 1, 1);
+    expect(result.hand).toEqual(HAND);
+    expect(result.moved).toBe(false);
+    expect(result.movedCardId).toBeNull();
+  });
+
+  it('clamps out-of-range indices onto the hand bounds', () => {
+    // `from` past the end clamps to the last card; `to` before the start
+    // clamps to the front.
+    const highFrom = reorderHand(HAND, 99, -5);
+    expect(highFrom.hand).toEqual(['last', 'front', 'middle']);
+    expect(highFrom.moved).toBe(true);
+    expect(highFrom.movedCardId).toBe('last');
+
+    const highTo = reorderHand(HAND, -1, 99);
+    expect(highTo.hand).toEqual(['middle', 'last', 'front']);
+    expect(highTo.movedCardId).toBe('front');
+
+    // Non-finite indices clamp to the corresponding bound, never escape it.
+    expect(reorderHand(HAND, Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY).hand).toEqual([
+      'middle',
+      'last',
+      'front',
+    ]);
+    expect(reorderHand(HAND, Number.NaN, 2).hand).toEqual(['middle', 'last', 'front']);
+  });
+
+  it('is a no-op when out-of-range indices clamp to the same position', () => {
+    const result = reorderHand(HAND, 99, 99);
+    expect(result.hand).toEqual(HAND);
+    expect(result.moved).toBe(false);
+    expect(result.movedCardId).toBeNull();
+  });
+
+  it('is a no-op for an empty hand', () => {
+    const result = reorderHand([], 0, 1);
+    expect(result.hand).toEqual([]);
+    expect(result.moved).toBe(false);
+    expect(result.movedCardId).toBeNull();
+  });
+
+  it('never mutates the input array and returns a fresh array', () => {
+    const input = [...HAND];
+    const snapshot = JSON.stringify(input);
+    const result = reorderHand(input, 0, 2);
+
+    expect(JSON.stringify(input)).toBe(snapshot);
+    expect(result.hand).not.toBe(input);
+
+    // A no-op still returns a hand array the caller can hand to the model
+    // without sharing the caller's array.
+    const noop = reorderHand(input, 1, 1);
+    expect(noop.hand).not.toBe(input);
+  });
+
+  it('produces the hand array the model reads, so the order survives a save/load', () => {
+    const state = handState(HAND);
+    const result = reorderHand(state.hand, 0, 2);
+    expect(result.moved).toBe(true);
+
+    // The reorder is applied by replacing `RisingState.hand` — the array the
+    // renderer's `resolveSpirits` and the save layer both read.
+    const reordered: RisingState = { ...state, hand: result.hand };
+    expect(reordered.hand).toEqual(['middle', 'last', 'front']);
+
+    const reloaded = deserializeRisingState(serializeRisingState(reordered));
+    expect(reloaded.hand).toEqual(['middle', 'last', 'front']);
   });
 });

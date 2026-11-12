@@ -150,3 +150,46 @@ export class DiscardSpiritCommand implements Command {
     this.host.applyState(this.before);
   }
 }
+
+/**
+ * A reversible inside-hand reorder command (RISE-0MWCQ9MFQ00532WH AC2).
+ *
+ * Swaps the whole {@link RisingState} before/after a hand reorder produced by
+ * {@link ../TheRisingState.reorderHand}: `execute()` applies the new order and
+ * `undo()` restores the previous one, so one undo reverses the move and one
+ * redo reapplies it. The swap repaints through
+ * {@link RisingCommandHost.applyState}, so the hand view rebuilds from the
+ * model's `hand` — the same array `refreshAll` and the save layer read — and
+ * the new order survives the next repaint, autosave and reload.
+ *
+ * The command deliberately performs **no** animation: the drag interaction
+ * owns the animated row re-layout (through the engine reorder API) and commits
+ * this command for the model/history half, so animating here would double the
+ * motion.
+ *
+ * **No transcript event.** Hand order is not part of the `TheRisingTranscript` /
+ * `TheRisingEventLog` vocabulary, so there is no event to emit; the move is
+ * recorded consistently wherever hand order already lives — the persisted
+ * {@link RisingState.hand} snapshot — and the undo history holds it as its own
+ * step.
+ */
+export class ReorderHandCommand implements Command {
+  readonly description: string;
+
+  constructor(
+    private readonly host: RisingCommandHost,
+    private readonly before: RisingState,
+    private readonly after: RisingState,
+    movedCardId: string,
+  ) {
+    this.description = `Move ${movedCardId} within hand`;
+  }
+
+  execute(): void {
+    this.host.applyState(this.after);
+  }
+
+  undo(): void {
+    this.host.applyState(this.before);
+  }
+}

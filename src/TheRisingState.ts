@@ -1407,6 +1407,77 @@ export function drawCard(hand: readonly string[], deck: readonly string[]): Free
   return { hand: [...hand, drawn], deck: rest, drawn, result };
 }
 
+/**
+ * The result of an inside-hand reorder ({@link reorderHand}).
+ *
+ * Both the hand and the report are renderer-free, so the drag interaction's
+ * model half is unit-testable in Node exactly like the rest of this module.
+ */
+export interface ReorderHandResult {
+  /**
+   * The hand in its new order — always a **fresh** array, never the input
+   * (even for a no-op), so a caller can hand it straight to
+   * {@link RisingState.hand} without sharing the caller's array.
+   */
+  readonly hand: readonly string[];
+  /** Whether the card actually changed position (`false` for a no-op). */
+  readonly moved: boolean;
+  /**
+   * The moved card's id, or `null` when {@link ReorderHandResult.moved} is
+   * `false` (nothing moved, so there is no moved card to report).
+   */
+  readonly movedCardId: string | null;
+}
+
+/** Clamp a hand index onto the hand's bounds (`0 … length - 1`). */
+function clampHandIndex(index: number, length: number): number {
+  // `NaN` names no position; treat it as the front. `±Infinity` clamps to the
+  // corresponding bound through the same `min`/`max`. Fractions truncate.
+  if (Number.isNaN(index)) {
+    return 0;
+  }
+  return Math.min(length - 1, Math.max(0, Math.trunc(index)));
+}
+
+/**
+ * Move the hand card at `from` to `to`, returning the new hand order.
+ *
+ * Hand order is **presentation only** — legality still comes from
+ * {@link ./TheRisingRules.applyPlay}, never from a card's position — but the
+ * order the player arranges must be the order the model holds, so the move is
+ * applied to {@link RisingState.hand} (the array `resolveSpirits` /
+ * `refreshAll` read) rather than only to the view. That is what lets the new
+ * order survive the next repaint, autosave and reload.
+ *
+ * Pure: returns a fresh hand array (the input is never mutated) plus the moved
+ * card id, so the caller can build the undoable
+ * {@link ./scenes/TheRisingCommands.ReorderHandCommand}. `from` and `to` are
+ * **clamped** onto the hand's bounds, `from === to` (including after clamping)
+ * is a no-op that reports `moved: false`, and an empty hand is a no-op too.
+ *
+ * @param hand - The current hand, in order.
+ * @param from - The index of the card to move.
+ * @param to   - The index the card should end up at in the returned hand.
+ */
+export function reorderHand(
+  hand: readonly string[],
+  from: number,
+  to: number,
+): ReorderHandResult {
+  if (hand.length === 0) {
+    return { hand: [], moved: false, movedCardId: null };
+  }
+  const fromIndex = clampHandIndex(from, hand.length);
+  const toIndex = clampHandIndex(to, hand.length);
+  if (fromIndex === toIndex) {
+    return { hand: [...hand], moved: false, movedCardId: null };
+  }
+  const next = [...hand];
+  const [movedCardId] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, movedCardId);
+  return { hand: next, moved: true, movedCardId };
+}
+
 // ── State machine ───────────────────────────────────────────
 
 /**
