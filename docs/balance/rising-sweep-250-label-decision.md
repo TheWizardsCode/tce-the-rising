@@ -25,9 +25,11 @@ on the **non-shipped calibration ruleset** (`VITE_RISING_FACE_OFF_ATTRITION=fals
 `VITE_RISING_FACE_OFF_LOSER_ATTENUATION=false`), chosen so the batch matched the
 original 6.66 premise. That is a calibration-ruleset figure, *not* a shipped-game
 one. On the **current configuration** (all default flags on, including the
-immobility end from RISE-0MW7V58ZP0058NMI) the committed 250-seed sweeps record a
-**double-digit strategic spread** (0.84 win rate, VP 25.09 / 15.06 → spread
-**10.03** at the base `4895c61` payload) and a non-stacking spread of **0.84**
+immobility end and the whole-timeline wall end, Q2=A, from
+RISE-0MW7V58ZP0058NMI) the committed 250-seed sweeps record an
+**8.27 strategic spread** (0.812 win rate, VP 21.84 / 13.57 at the base
+`4bf921d` payload, re-measured under the wall end) and a non-stacking spread of
+**0.84**
 (0.472 win rate, 15.73 / 16.57). The strategic spread **breaches the current
 accepted 1.9 ceiling** (producer ruling A, RISE-0MVZEOVQG0075XSU); the legacy
 spread is inside it. The required retune is carried by **RISE-0MWC9J1OD001CT26**
@@ -101,12 +103,13 @@ guard (the per-epoch deck-parity guard is separate and unaffected).
 ## Current-configuration verdict: the shipped game breaches and needs a retune
 
 The producer's directive is that balance is judged on the **current feature-flag
-configuration**. On the default flags (including the immobility end) the
+configuration**. On the default flags (including the immobility end and the
+wall end, Q2=A) the
 committed 250-seed `rising-sweep` payloads record:
 
 | Player | Win rate | Player / adversary VP | VP spread | Verdict vs current 1.9 ceiling |
 | --- | --- | --- | --- | --- |
-| strategic (calibrated, `hold: 0.25`) | **0.84** | **25.09 / 15.06** | **10.03** | **BREACH** |
+| strategic (calibrated, `hold: 0.25`) | **0.812** | **21.84 / 13.57** | **8.27** | **BREACH** |
 | legacy-single (non-stacking) | **0.472** | **15.73 / 16.57** | **0.84** | met |
 
 - **Governing ceiling.** The **current accepted** ceiling is a win-rate floor
@@ -132,8 +135,8 @@ committed 250-seed `rising-sweep` payloads record:
   — calibrated sweep (`hold: 0.25`, base `52eb249`): 0.552 win rate, VP
   12.88 / 7.07, spread 5.81.
 - [`rising-sweep-250-strategic-player/`](./rising-sweep-250-strategic-player/confirmed-clock-cadence.md)
-  — the **current-configuration** strategic sweep (base `4895c61`): 0.84 win
-  rate, VP 25.09 / 15.06, spread **10.03**.
+  — the **current-configuration** strategic sweep (base `4bf921d`, re-measured
+  under the wall end): 0.812 win rate, VP 21.84 / 13.57, spread **8.27**.
 - [`rising-sweep-250-legacy-single/`](./rising-sweep-250-legacy-single/confirmed-clock-cadence.md)
   — the **current-configuration** non-stacking sweep (base `6dc17bf`): 0.472 win
   rate, VP 15.73 / 16.57, spread **0.84**.

@@ -69,7 +69,7 @@ npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
 ### Strategic-opponent baseline — armed vs disarmed trigger (RISE-0MW3N3LMI0081XZ7)
 
 The reference opponent is the seeded **strategic** player, and it *does* stack:
-multi-card plays are 8.0% of its `progressiveFaceOff` plays and 14.3% of its
+multi-card plays are 8.2% of its `progressiveFaceOff` plays and 14.6% of its
 `instantFaceOff` plays, leaving stacks up to 7 / 7 deep. The figures are
 re-measured under the immobility end and the whole-timeline wall end
 (RISE-0MW7V58ZP0058NMI; the wall has been an end trigger since 2026-11-12,
@@ -91,12 +91,12 @@ reachable player stack) on the **same** 250 seeds, in one payload:
 | Metric (250 seeds, strategic player) | progressiveFaceOff armed | progressiveFaceOff disarmed | instantFaceOff armed | instantFaceOff disarmed |
 | --- | --- | --- | --- | --- |
 | Deep-stack threshold | 2 | 68 | 2 | 68 |
-| Stacking rate (multi-card plays) | 8.0% | 8.0% | 14.3% | 14.0% |
-| Mean / max player stack depth | 1.45 / 7 | 1.53 / 7 | 0.96 / 7 | 0.92 / 7 |
-| Contest stacks | 323 | 49 | 352 | 2 |
-| Deep-contest placements (trigger hits) | **322** | **0** | **352** | **0** |
-| Player win rate (ties count as wins) | 84.0% | 98.8% | 97.6% | 99.2% |
-| Average victory points (player / adversary) | 25.09 / 15.06 | 27.33 / 9.37 | 52.40 / 26.52 | 53.65 / 20.20 |
+| Stacking rate (multi-card plays) | 8.2% | 8.2% | 14.6% | 14.2% |
+| Mean / max player stack depth | 1.44 / 7 | 1.52 / 7 | 0.96 / 7 | 0.92 / 7 |
+| Contest stacks | 287 | 46 | 345 | 2 |
+| Deep-contest placements (trigger hits) | **286** | **0** | **345** | **0** |
+| Player win rate (ties count as wins) | 81.2% | 97.6% | 97.2% | 99.2% |
+| Average victory points (player / adversary) | 21.84 / 13.57 | 23.30 / 8.17 | 50.38 / 25.62 | 51.86 / 19.34 |
 
 The comparison is attributable to the trigger alone: the same seeds, the same
 strategic player and the same ruleset, with the trigger provably unable to fire
@@ -152,11 +152,12 @@ sweeps record:
 
 | Player | Win rate | Player / adversary VP | VP spread | Verdict vs current 1.9 ceiling |
 | --- | --- | --- | --- | --- |
-| strategic (calibrated, `hold: 0.25`) | **0.84** | **25.09 / 15.06** | **10.03** | **BREACH** |
+| strategic (calibrated, `hold: 0.25`) | **0.812** | **21.84 / 13.57** | **8.27** | **BREACH** |
 | legacy-single (non-stacking) | **0.472** | **15.73 / 16.57** | **0.84** | met |
 
-The immobility end raised the VP totals and let the strategic instrument run
-away (a double-digit spread), while the non-stacking player is inside the
+The immobility end and the wall end raised the VP totals and let the strategic
+instrument run away (a single-digit but far-from-envelope spread), while the
+non-stacking player is inside the
 envelope. **The ceiling is scoped to the configuration it was measured on.** The
 **≤ 6.0** re-baselined ceiling is **retired as a shipped-game ceiling** (it is the
 non-shipped calibration ruleset's historical bar; the shipped config now exceeds
@@ -178,8 +179,9 @@ Committed evidence:
   — calibrated sweep on the calibration ruleset (`hold: 0.25`): 55.2% win rate,
   spread 5.81.
 - [`rising-sweep-250-strategic-player/`](./rising-sweep-250-strategic-player/confirmed-clock-cadence.md)
-  — the **current-configuration** strategic sweep (base `4895c61`): 0.84 win
-  rate, VP 25.09 / 15.06, spread **10.03** (breach).
+  — the **current-configuration** strategic sweep (base `4bf921d`, re-measured
+  under the wall end, Q2=A): 0.812 win rate, VP 21.84 / 13.57, spread **8.27**
+  (breach).
 - [`rising-sweep-250-legacy-single/`](./rising-sweep-250-legacy-single/confirmed-clock-cadence.md)
   — the **current-configuration** non-stacking sweep (base `6dc17bf`): 0.472 win
   rate, VP 15.73 / 16.57, spread **0.84** (met).
@@ -262,21 +264,25 @@ selected from the grid, no weight is chosen because it produces trigger hits,
 and no default changes here** — the table exists to show whether the finding is a
 property of the game's arithmetic or of one vector (RISE-0MW3N3N95008SJ0O AC4).
 
-**Finding — existence is weight-robust, magnitude is not.** Every one of the 17
-cells per mechanic forms player stacks and produces deep-contest hits, so the
-stacking behaviour and the trigger's exposure are properties of the game's
-arithmetic rather than of the shipped vector. The *size* of that exposure does
-move with the weights: `progressiveFaceOff` spans a 7.7–18.8% stacking rate and
-66–130 deep-contest placements (default cell 18.5% / 124), and `instantFaceOff`
-spans 6.7–29.7% and 4–142 (default cell 29.0% / 139). In both tables
-`tempox0.5` and `handScarcityx2` fall below the declared parity band (half the
-default cell's stacking rate and hits) — halving the per-extra-card reward and
-doubling the per-card cost suppress the same stacking trade-off from opposite
-sides. The other weights move the figures only slightly, and the two `hold` cells
-are identical under `instantFaceOff` because the durability term is published as
-`0` there. The verdict is therefore "the finding exists everywhere; its magnitude
-is materially weight-dependent", and the baseline above should be quoted as a
-range, not a point, until the `tempo`/`handScarcity` balance is itself re-derived.
+**Finding — existence is weight-robust; magnitude is weight-dependent under
+`instantFaceOff` only.** Every one of the 17 cells per mechanic forms player
+stacks and produces deep-contest hits, so the stacking behaviour and the
+trigger's exposure are properties of the game's arithmetic rather than of the
+shipped vector. The *size* of that exposure moves with the weights:
+`progressiveFaceOff` spans a 4.3–8.3% stacking rate and 217–296 deep-contest
+placements (default cell 8.2% / 286), and `instantFaceOff` spans 3.6–15.6% and
+127–379 (default cell 14.6% / 345). Under the wall-end ruleset the
+`progressiveFaceOff` grid is **weight-robust** — every cell sits at or above the
+declared parity band. Under `instantFaceOff`, `tempox0.5` and `handScarcityx2`
+fall below the parity band (half the default cell's stacking rate and hits):
+halving the per-extra-card reward and doubling the per-card cost suppress the
+same stacking trade-off from opposite sides. The other weights move the figures
+only slightly, and the two `hold` cells are identical under `instantFaceOff`
+because the durability term is published as `0` there. The verdict is therefore
+"the finding exists everywhere; its magnitude is weight-dependent under
+`instantFaceOff` but robust under `progressiveFaceOff`", and the baseline above
+should be quoted as a range, not a point, until the `tempo`/`handScarcity`
+balance is itself re-derived.
 
 ### Ruleset selection (attrition build flag)
 
