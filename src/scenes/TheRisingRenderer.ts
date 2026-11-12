@@ -40,6 +40,7 @@ import Phaser from 'phaser';
 import { FONT_FAMILY, HandView, PileView } from '@ui';
 import type { TooltipManager } from '@ui';
 import type { Card } from '@card-system/Card';
+import type { SoundManager } from '@core-engine';
 import {
   RISING_ADVERSARY_BACK_KEY,
   RISING_PLAYER_BACK_KEY,
@@ -642,6 +643,15 @@ export class TheRisingRenderer {
   public readonly handView: HandView;
   /** Cards held in the adversary's hand (cap {@link HAND_CAP}). */
   public readonly adversaryHandView: HandView;
+  /**
+   * The scene's shared sound manager, handed to the player hand view.
+   *
+   * The player row is the only reorderable row, and its engine reorder commit
+   * plays `sfx-card-swap` through this manager so mute/volume are honoured
+   * (RISE-0MWCQA5VB003H029 AC1). The adversary row shares the `createRow`
+   * factory but never receives it, so it can never reorder or play the SFX.
+   */
+  private readonly soundManager: SoundManager | null;
 
   /** HUD: the player's victory-point total. */
   public readonly playerVpText: Phaser.GameObjects.Text;
@@ -745,6 +755,8 @@ export class TheRisingRenderer {
   /** Every rendered board card, per side/slot. */
   private boardSprites: BoardCardSprite[] = [];
 
+  private _reducedMotion = false;
+
   /**
    * Whether reduced motion is requested (mirrors the animator's flag).
    *
@@ -753,8 +765,20 @@ export class TheRisingRenderer {
    * is a no-op while it is `true`, because a reduced-motion face-off resolves on
    * one tick and the settled repaint already paints every badge at its final
    * value — there is no mid-animation reduction to show.
+   *
+   * The setter also forwards the flag to both hand views, so a reorder driven
+   * through the engine's public API snaps instantly instead of tweening
+   * (RISE-0MWCQA5VB003H029 AC1).
    */
-  public reducedMotion = false;
+  get reducedMotion(): boolean {
+    return this._reducedMotion;
+  }
+
+  set reducedMotion(value: boolean) {
+    this._reducedMotion = value;
+    this.handView?.setReducedMotion(value);
+    this.adversaryHandView?.setReducedMotion(value);
+  }
 
   /**
    * The duel's per-card strength display, keyed by `side:slotIndex:cardId`.
@@ -824,10 +848,16 @@ export class TheRisingRenderer {
   private readonly cardTooltipPoint = new Phaser.Math.Vector2();
   private state: RisingState;
 
-  constructor(scene: Phaser.Scene, state: RisingState, layout: TheRisingLayout) {
+  constructor(
+    scene: Phaser.Scene,
+    state: RisingState,
+    layout: TheRisingLayout,
+    soundManager: SoundManager | null = null,
+  ) {
     this.scene = scene;
     this.state = state;
     this.layout = layout;
+    this.soundManager = soundManager;
     this.boardSlotPositions = boardSlotCentres(layout.board, BOARD_SLOT_COUNT);
     this.rosterById = new Map(ROSTER.spirits.map((spirit) => [spirit.id, spirit]));
     this.adversaryById = new Map(ADVERSARIES.map((adversary) => [adversary.id, adversary]));
@@ -885,8 +915,10 @@ export class TheRisingRenderer {
     });
     this.adversaryDiscardPile.setPile(this.adversaryDiscardModel);
 
-    this.handView = this.createRow(layout.hand, (card) =>
-      this.renderSpiritFace('hand', card as unknown as Spirit),
+    this.handView = this.createRow(
+      layout.hand,
+      (card) => this.renderSpiritFace('hand', card as unknown as Spirit),
+      { reorderEnabled: true },
     );
     this.adversaryHandView = this.createRow(layout.adversaryHand, (card) =>
       this._adversaryFacesHidden
@@ -1257,7 +1289,9 @@ export class TheRisingRenderer {
   private createRow(
     band: TheRisingLayout['hand'],
     renderCard: (card: Card) => Phaser.GameObjects.Container,
+    options: { reorderEnabled?: boolean } = {},
   ): HandView {
+    const reorderEnabled = options.reorderEnabled ?? false;
     return new HandView(this.scene, {
       baseX: band.center.x,
       baseY: band.center.y,
@@ -1269,6 +1303,12 @@ export class TheRisingRenderer {
       showLabels: false,
       clickEnabled: false,
       selectionEnabled: false,
+      reducedMotion: this._reducedMotion,
+      // Reorder is opt-in per row: only the player's hand adopts it, so the
+      // adversary hand — built by this same factory — stays un-reorderable
+      // (RISE-0MWCQA5VB003H029 AC5).
+      reorderEnabled,
+      soundManager: reorderEnabled ? this.soundManager : null,
       renderCard,
     });
   }
@@ -2103,7 +2143,7 @@ export class TheRisingRenderer {
    * Presentation only: the depth is a rendering detail, so no rule, state or
    * save behaviour reads it.
    */
-  private applyHandDepths(view: HandView): void {
+  applyHandDepths(view: HandView = this.handView): void {
     const sprites = view.getSprites() as Array<
       Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Depth
     >;

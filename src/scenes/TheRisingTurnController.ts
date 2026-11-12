@@ -87,6 +87,7 @@ import {
 import { ROSTER, ADVERSARIES, type Spirit, type Adversary } from '../TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
+  reorderHand,
   stackDepth,
   stackMembers,
   stackStrength,
@@ -121,18 +122,28 @@ import {
 import type { TheRisingTranscriptRecorder } from '../TheRisingTranscript';
 import { TheRisingEventLog } from '../TheRisingEvents';
 import type { GameEventEmitter } from '@core-engine/GameEventEmitter';
-import { DiscardSpiritCommand, PlaceSpiritCommand } from './TheRisingCommands';
+import { DiscardSpiritCommand, PlaceSpiritCommand, ReorderHandCommand } from './TheRisingCommands';
 
 // The turn's undo/redo commands live in a Phaser-free module
 // (`TheRisingCommands.ts`) so they can be unit-tested in Node; they are
 // re-exported here for callers that referenced them on the controller.
-export { DiscardSpiritCommand, PlaceSpiritCommand } from './TheRisingCommands';
+export { DiscardSpiritCommand, PlaceSpiritCommand, ReorderHandCommand } from './TheRisingCommands';
 
 /** The UI interaction mode (separate from the pure state-machine phase). */
 export type RisingUiPhase = 'idle' | 'placing';
 
 /** Distance (px) a selected hand card is raised out of the hand row. */
 export const HAND_SELECTION_LIFT = 20;
+
+/**
+ * Vertical tolerance (px) around the hand card centres for the reorder zone.
+ *
+ * Mirrors the core `HandView` hand-row band (`REORDER_ROW_BAND_PADDING`), so a
+ * release the engine's `isPointerInHandRowBand` accepts is always inside the
+ * zone that offers it — a narrower zone would silently refuse edge releases
+ * (RISE-0MWCQA5VB003H029 AC1).
+ */
+const HAND_REORDER_BAND_PADDING = 24;
 
 /**
  * The toast shown when a multi-card drag's fan straddles two timeline slots.
@@ -175,8 +186,8 @@ export interface HandDragData {
 /** Any draggable card in the scene. */
 export type RisingDragData = HandDragData;
 
-/** Drop-zone data attached to a registered drop target: a board slot index, or the discard zone. */
-export type RisingDropZoneData = number | 'discard';
+/** Drop-zone data attached to a registered drop target: a board slot index, the discard zone, or the player's hand row. */
+export type RisingDropZoneData = number | 'discard' | 'hand-row';
 
 /**
  * The settled outcome of one immediate face-off action (both flag mechanics,
@@ -434,10 +445,38 @@ export class TheRisingTurnController {
 
   private dragManager: DragDropManager | null = null;
   private registeredDraggables: Phaser.GameObjects.Container[] = [];
+  /**
+   * The drag data registered for each hand card sprite.
+   *
+   * The drag manager captures the data object at registration, so the
+   * controller keeps its own index from sprite → data: the scene-level drag
+   * listener needs the source hand index for the reorder preview, and a reorder
+   * re-registers every sprite with its new index
+   * (RISE-0MWCQA5VB003H029 AC3).
+   */
+  private readonly handDragData = new Map<Phaser.GameObjects.Container, HandDragData>();
   private boardSlots: Phaser.GameObjects.Zone[] = [];
   private drawZone: Phaser.GameObjects.Zone | null = null;
   /** The player's discard-zone hit zone (RISE-0MVLJDY46000S9I7 AC2/AC3). */
   private discardZone: Phaser.GameObjects.Zone | null = null;
+  /**
+   * The player hand row's drop zone (RISE-0MWCQA5VB003H029 AC1/AC2).
+   *
+   * Registered like any other `DragDropManager` drop target so the existing
+   * `onDrop` owns the gesture; it is re-built on every repaint from the live
+   * hand-row geometry and never overlaps the discard pile or the board slots.
+   */
+  private handRowZone: Phaser.GameObjects.Zone | null = null;
+  /**
+   * True while a reorder's `ReorderHandCommand` applies its state.
+   *
+   * `commitReorder` has already animated the hand row, so the command's
+   * `applyState` must not run the full `refresh()`/`setCards` repaint — that
+   * would snap the animation. The controller re-wires the lighter state (model,
+   * draggables, selection, depth) itself right after (RISE-0MWCQA5VB003H029
+   * AC1/AC3).
+   */
+  private reorderRepaintSuppressed = false;
   private gestureDragged = false;
   /**
    * True while the current drag was refused at pickup (`canPickUp` vetoed).
@@ -450,7 +489,9 @@ export class TheRisingTurnController {
   private attached = false;
   /**
    * The scene-level drag listener that keeps a multi-card fan under the
-   * pointer, kept by reference so {@link destroy} can remove exactly it.
+   * pointer and previews an inside-hand reorder.
+   *
+   * Kept by reference so {@link destroy} can remove exactly it.
    */
   private readonly onSceneDrag = (
     _pointer: Phaser.Input.Pointer,
@@ -458,11 +499,19 @@ export class TheRisingTurnController {
     dragX: number,
     dragY: number,
   ): void => {
-    if (!this.dragFan) return;
-    // Only the card the pointer actually holds drives the fan; any other drag
-    // (the fan is one gesture) is ignored.
-    if (!this.dragFan.some((member) => member.target === gameObject)) return;
-    this.animator.moveDragFan(this.dragFan, { x: dragX, y: dragY });
+    if (this.dragFan) {
+      // Only the card the pointer actually holds drives the fan; any other
+      // drag (the fan is one gesture) is ignored. A multi-card fan is a play,
+      // never a reorder, so no insertion marker may appear (AC5).
+      this.clearHandReorderPreview();
+      if (this.dragFan.some((member) => member.target === gameObject)) {
+        this.animator.moveDragFan(this.dragFan, { x: dragX, y: dragY });
+      }
+      return;
+    }
+    const dragged = this.handDragData.get(gameObject as Phaser.GameObjects.Container);
+    if (!dragged) return;
+    this.previewHandReorder(dragged.handIndex, dragX, dragY);
   };
 
   /**
@@ -475,6 +524,33 @@ export class TheRisingTurnController {
   private readonly onEscape = (): void => {
     if (this.selection.length === 0) return;
     this.clearSelection();
+  };
+
+  /**
+   * Handle the engine's committed inside-hand reorder
+   * (RISE-0MWCQA5VB003H029 AC1/AC3/AC4).
+   *
+   * `HandView.commitReorder` has already spliced its own display order and
+   * emitted `cardreorder`, so this handler only applies the matching move to
+   * the model (`reorderHand` on `RisingState.hand`), records it as one
+   * `ReorderHandCommand` undo step, and re-wires the light state the animated
+   * row did not touch. It deliberately does **not** repaint the hand: a full
+   * `setCards` rebuild here would snap the reorder tween.
+   */
+  private readonly onHandReorder = (event: { from: number; to: number }): void => {
+    const before = this.getState();
+    const result = reorderHand(before.hand, event.from, event.to);
+    if (!result.moved || result.movedCardId === null) return;
+
+    const after: RisingState = { ...before, hand: result.hand };
+    const command = new ReorderHandCommand(this, before, after, result.movedCardId);
+    this.reorderRepaintSuppressed = true;
+    try {
+      this.undoRedo.execute(command);
+    } finally {
+      this.reorderRepaintSuppressed = false;
+    }
+    this.afterHandReorder(before, after);
   };
 
   constructor(options: RisingTurnControllerOptions) {
@@ -544,6 +620,10 @@ export class TheRisingTurnController {
         this.dragInFlight = false;
         this.renderer.clearBoardSlotHighlights();
         this.endSelectionDrag();
+        // The reorder marker is transient: it must never outlive the gesture,
+        // whether the release reordered, returned to the hand or went to a
+        // pile (AC2).
+        this.clearHandReorderPreview();
       },
       onIllegal: (payload) => {
         const data = payload.data as RisingDragData | undefined;
@@ -559,7 +639,16 @@ export class TheRisingTurnController {
           const vetoedAtPickup = this.pickupVetoed;
           this.pickupVetoed = false;
           const deliveredToZone = payload.zone !== undefined;
-          if (!vetoedAtPickup && !deliveredToZone && this.isReturnToHandRelease(payload.pointer)) {
+          // A release on the hand-row zone that did not move the card is the
+          // "put it back" cancel: the zone exists only to make reorders work,
+          // so its own refusals (own slot, multi-card fan) must stay silent
+          // (RISE-0MWCQA5VB003H029 AC1/AC2). Delivered pile drops still
+          // explain — the discard pile shares the bottom band.
+          const returnedToHandRow = payload.zoneData === 'hand-row';
+          if (
+            !vetoedAtPickup &&
+            (returnedToHandRow || (!deliveredToZone && this.isReturnToHandRelease(payload.pointer)))
+          ) {
             return;
           }
           // The reason comes from the drop zone's `illegalReason` resolver (or
@@ -574,6 +663,10 @@ export class TheRisingTurnController {
     // already been applied when the fan's followers are placed around it.
     this.scene.input.on('drag', this.onSceneDrag);
     this.scene.input.keyboard?.on('keydown-ESC', this.onEscape);
+    // The engine's public reorder API reports a committed move; the controller
+    // owns the model/history half and the light re-wire that follows it
+    // (RISE-0MWCQA5VB003H029 AC1/AC3/AC4).
+    this.renderer.handView.on('cardreorder', this.onHandReorder);
 
     this.refresh();
   }
@@ -582,10 +675,12 @@ export class TheRisingTurnController {
   destroy(): void {
     this.clearDrawZone();
     this.clearDiscardZone();
+    this.clearHandRowZone();
     this.unregisterDraggables();
     this.clearBoardSlotZones();
     this.scene.input.off('drag', this.onSceneDrag);
     this.scene.input.keyboard?.off('keydown-ESC', this.onEscape);
+    this.renderer.handView.off('cardreorder', this.onHandReorder);
     this.endSelectionDrag();
     this.dragInFlight = false;
     this.dragManager?.destroy();
@@ -604,6 +699,7 @@ export class TheRisingTurnController {
     this.rebuildDrawZone();
     this.rebuildDiscardZone();
     this.rebuildBoardSlotZones();
+    this.rebuildHandRowZone();
     this.wireCardInteractivity();
     this.reapplySelection();
   }
@@ -624,7 +720,14 @@ export class TheRisingTurnController {
   applyState(state: RisingState): void {
     const previous = this.getState();
     this.setState(state);
-    this.refresh();
+    if (this.reorderRepaintSuppressed) {
+      // The reorder's animated row already shows this order; a full repaint
+      // here would rebuild the sprites and snap the tween. Keep the renderer's
+      // model in step and let `afterHandReorder` do the light re-wire.
+      this.renderer.setState(state);
+    } else {
+      this.refresh();
+    }
     this.emitRoundBoundary(previous, state);
     if (this.deferSettleNotification) return;
     this.onStateSettled?.(state.turn, state.phase);
@@ -2417,13 +2520,8 @@ export class TheRisingTurnController {
 
   /** Wire per-sprite pointer handlers for the hand. */
   private wireCardInteractivity(): void {
-    const state = this.getState();
-
-    this.renderer.handView.getSprites().forEach((sprite, index) => {
+    this.renderer.handView.getSprites().forEach((sprite) => {
       const gameObject = sprite as Phaser.GameObjects.Container;
-      const spiritId = state.hand[index];
-      if (!spiritId) return;
-      const data: HandDragData = { kind: 'hand', handIndex: index, spiritId };
 
       gameObject.on('pointerdown', () => {
         this.gestureDragged = false;
@@ -2433,48 +2531,93 @@ export class TheRisingTurnController {
           this.gestureDragged = false;
           return;
         }
-        this.handleHandCardClick(index);
+        // Derived on demand, not captured: after an animated reorder the
+        // sprites keep their objects in a new order, so a captured index would
+        // select the wrong card (RISE-0MWCQA5VB003H029 AC3/AC5).
+        const index = this.handIndexForSprite(gameObject);
+        if (index >= 0) this.handleHandCardClick(index);
       });
-
-      if (this.dragManager) {
-        this.dragManager.registerDraggable({
-          gameObject,
-          data,
-          canPickUp: (payload) => {
-            const dragged = payload.data as HandDragData | undefined;
-            const pickupable = dragged
-              ? this.getState().hand.includes(dragged.spiritId)
-              : false;
-            this.pickupVetoed = !pickupable;
-            if (!pickupable && dragged) {
-              // Inline reason: `resolveReason` only fills one when the callback
-              // left it unset, so this names the actual cause of the veto and
-              // the fallback below stays the "no drop target" explanation.
-              payload.reason = 'That card is no longer in your hand.';
-            }
-            return pickupable;
-          },
-          // Explains a vetoed pickup and a release that hit no drop target —
-          // the case that used to shake the card without a word and made a
-          // missed drop look like a broken control (RISE-0MVN2GP71001C6M5 AC3).
-          illegalReason: () =>
-            this.resolutionSequenceActive
-              ? 'The end-of-round resolution is still playing.'
-              : 'Release the card on a highlighted timeline slot or on your discard pile.',
-          onDrop: (payload) => {
-            const dragged = payload.data as HandDragData | undefined;
-            if (!dragged) return;
-            const zone = payload.zoneData as RisingDropZoneData | undefined;
-            if (zone === 'discard') {
-              this.handleDiscardDrop(dragged.handIndex);
-            } else if (typeof zone === 'number') {
-              this.handleHandDrop(dragged.handIndex, zone);
-            }
-          },
-        });
-        this.registeredDraggables.push(gameObject);
-      }
     });
+
+    this.registerHandDraggables();
+  }
+
+  /**
+   * The sprite's **current** hand index.
+   *
+   * Derived on demand instead of captured, so a reorder that re-lays the row
+   * without a repaint cannot leave a click handler pointing at the card's old
+   * position (RISE-0MWCQA5VB003H029 AC3/AC5).
+   */
+  private handIndexForSprite(gameObject: Phaser.GameObjects.GameObject): number {
+    return this.renderer.handView.getSprites().indexOf(gameObject);
+  }
+
+  /** Register (or re-register) every hand sprite as a draggable card. */
+  private registerHandDraggables(): void {
+    if (!this.dragManager) return;
+    const state = this.getState();
+    this.renderer.handView.getSprites().forEach((sprite, index) => {
+      const gameObject = sprite as Phaser.GameObjects.Container;
+      const spiritId = state.hand[index];
+      if (!spiritId) return;
+      this.registerHandDraggable(gameObject, { kind: 'hand', handIndex: index, spiritId });
+    });
+  }
+
+  /**
+   * Register one hand sprite with the drag manager and remember its data.
+   *
+   * Extracted so a reorder can refresh `HandDragData.handIndex` without
+   * touching the sprite's pointer handlers (RISE-0MWCQA5VB003H029 AC3).
+   */
+  private registerHandDraggable(
+    gameObject: Phaser.GameObjects.Container,
+    data: HandDragData,
+  ): void {
+    if (!this.dragManager) return;
+    this.dragManager.registerDraggable({
+      gameObject,
+      data,
+      canPickUp: (payload) => {
+        const dragged = payload.data as HandDragData | undefined;
+        const pickupable = dragged
+          ? this.getState().hand.includes(dragged.spiritId)
+          : false;
+        this.pickupVetoed = !pickupable;
+        if (!pickupable && dragged) {
+          // Inline reason: `resolveReason` only fills one when the callback
+          // left it unset, so this names the actual cause of the veto and
+          // the fallback below stays the "no drop target" explanation.
+          payload.reason = 'That card is no longer in your hand.';
+        }
+        return pickupable;
+      },
+      // Explains a vetoed pickup and a release that hit no drop target —
+      // the case that used to shake the card without a word and made a
+      // missed drop look like a broken control (RISE-0MVN2GP71001C6M5 AC3).
+      illegalReason: () =>
+        this.resolutionSequenceActive
+          ? 'The end-of-round resolution is still playing.'
+          : 'Release the card on a highlighted timeline slot or on your discard pile.',
+      onDrop: (payload) => {
+        const dragged = payload.data as HandDragData | undefined;
+        if (!dragged) return;
+        const zone = payload.zoneData as RisingDropZoneData | undefined;
+        if (zone === 'discard') {
+          this.handleDiscardDrop(dragged.handIndex);
+        } else if (zone === 'hand-row') {
+          // A release inside the player's hand row on a different slot: the
+          // reorder owns the gesture, and the engine has already animated the
+          // row by the time `commitReorder` returns (AC1/AC2).
+          this.commitHandReorder(dragged.handIndex, payload.pointer);
+        } else if (typeof zone === 'number') {
+          this.handleHandDrop(dragged.handIndex, zone);
+        }
+      },
+    });
+    this.registeredDraggables.push(gameObject);
+    this.handDragData.set(gameObject, data);
   }
 
   /** Rebuild the draw-deck hit zone (a click draws the front card). */
@@ -2547,6 +2690,193 @@ export class TheRisingTurnController {
     this.dragManager?.unregisterDropZone(this.discardZone);
     this.discardZone.destroy();
     this.discardZone = null;
+  }
+
+  // ── Inside-hand reorder (RISE-0MWCQA5VB003H029) ─────────
+
+  /**
+   * Rebuild the player hand row's drop zone.
+   *
+   * The zone is the `DragDropManager` drop target that makes the existing
+   * `onDrop` own the reorder gesture (rather than a second, engine-internal
+   * drag lifecycle on the same pointer — see the parent plan). Its geometry is
+   * the **card row envelope**, so it never overlaps the discard pile to its
+   * left or the board slots above it: a pile release therefore keeps the pile
+   * path and only a release inside the row can reorder (AC2).
+   */
+  private rebuildHandRowZone(): void {
+    this.clearHandRowZone();
+    if (!this.dragManager) return;
+    const envelope = this.handRowEnvelope();
+    if (!envelope) return;
+
+    const zone = this.scene.add.zone(
+      envelope.centerX,
+      envelope.centerY,
+      envelope.width,
+      envelope.height,
+    );
+    zone.setRectangleDropZone(envelope.width, envelope.height);
+    zone.setName('hand-row-zone');
+
+    this.dragManager.registerDropZone({
+      zone,
+      data: 'hand-row' as const,
+      canAccept: (payload) => {
+        const dragged = payload.data as RisingDragData | undefined;
+        if (!dragged) return false;
+        // Only a **single** hand card reorders: the multi-card fan is a play,
+        // and releasing it back on the hand row stays the silent cancel it
+        // always was (AC2/AC5).
+        if (this.selection.length > 1 && this.selection.includes(dragged.handIndex)) {
+          return false;
+        }
+        const to = this.reorderTargetForPointer(payload.pointer, dragged.handIndex);
+        return to !== null && to !== dragged.handIndex;
+      },
+      // A release on the card's own slot (or with no real move) is a silent
+      // "put it back": `onIllegal` recognises the hand-row zone and never
+      // raises a toast for it.
+      illegalReason: () => undefined,
+    });
+    this.handRowZone = zone;
+  }
+
+  /** Destroy the hand-row drop zone and unregister it. */
+  private clearHandRowZone(): void {
+    if (!this.handRowZone) return;
+    this.dragManager?.unregisterDropZone(this.handRowZone);
+    this.handRowZone.destroy();
+    this.handRowZone = null;
+  }
+
+  /**
+   * The player hand row's screen envelope, in scene coordinates.
+   *
+   * Derived from the engine's own resting positions (`getBasePosition`), never
+   * from layout guesses, so it follows the row when the hand changes size. The
+   * X span is the card row itself (leaving the discard pile to its left
+   * untouched); the Y span mirrors the engine's hand-row band so a release a
+   * little above or below the row still reorders.
+   */
+  private handRowEnvelope(): {
+    centerX: number;
+    centerY: number;
+    width: number;
+    height: number;
+  } | null {
+    const count = this.getState().hand.length;
+    if (count === 0) return null;
+    const view = this.renderer.handView;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let index = 0; index < count; index += 1) {
+      const base = view.getBasePosition(index);
+      if (!base) continue;
+      minX = Math.min(minX, base.x);
+      maxX = Math.max(maxX, base.x);
+      minY = Math.min(minY, base.y);
+      maxY = Math.max(maxY, base.y);
+    }
+    if (!Number.isFinite(minX) || !Number.isFinite(maxX)) return null;
+    const left = minX - RISING_CARD_W / 2;
+    const right = maxX + RISING_CARD_W / 2;
+    return {
+      centerX: (left + right) / 2,
+      centerY: (minY + maxY) / 2,
+      width: Math.max(1, right - left),
+      height: (maxY - minY) + RISING_CARD_H + 2 * HAND_REORDER_BAND_PADDING,
+    };
+  }
+
+  /** The insertion index a reorder of `sourceIndex` would land on, or `null`. */
+  private reorderTargetForPointer(
+    pointer: Phaser.Input.Pointer | undefined,
+    sourceIndex: number,
+  ): number | null {
+    if (!pointer) return null;
+    const x = typeof pointer.worldX === 'number' ? pointer.worldX : pointer.x;
+    const y = typeof pointer.worldY === 'number' ? pointer.worldY : pointer.y;
+    return this.reorderTargetFromPoint(x, y, sourceIndex);
+  }
+
+  /**
+   * The reorder target for a scene point, or `null` when the point is not a
+   * reorder (outside the row band, outside the row's X span, or no move).
+   */
+  private reorderTargetFromPoint(x: number, y: number, sourceIndex: number): number | null {
+    const view = this.renderer.handView;
+    if (!view.isPointerInHandRowBand(y)) return null;
+    const envelope = this.handRowEnvelope();
+    if (!envelope) return null;
+    if (Math.abs(x - envelope.centerX) > envelope.width / 2) return null;
+    return view.computeReorderInsertionIndex(x, sourceIndex);
+  }
+
+  /**
+   * Show the engine's insertion marker while a lone hand card is dragged over
+   * the row (AC1). The marker lives in the view and is cleared whenever the
+   * pointer leaves the row or the release is a no-op.
+   */
+  private previewHandReorder(sourceIndex: number, x: number, y: number): void {
+    const to = this.reorderTargetFromPoint(x, y, sourceIndex);
+    if (to === null || to === sourceIndex) {
+      this.clearHandReorderPreview();
+      return;
+    }
+    this.renderer.handView.previewReorder(x, y, sourceIndex);
+  }
+
+  /**
+   * Clear the engine's transient insertion marker, if any.
+   *
+   * The engine has no dedicated `hide` call, so this previews a point far
+   * outside the hand-row band: `previewReorder` clears the marker and returns
+   * `null` when nothing will move.
+   */
+  private clearHandReorderPreview(): void {
+    this.renderer.handView.previewReorder(0, Number.NEGATIVE_INFINITY, 0);
+  }
+
+  /**
+   * Commit a release inside the hand row.
+   *
+   * The view performs the animated re-layout, plays `sfx-card-swap` through the
+   * scene's sound manager and emits `cardreorder`; {@link onHandReorder} then
+   * owns the model, history and re-wire. A release that is not a real move is
+   * a no-op here (the zone's `canAccept` normally prevents this path).
+   */
+  private commitHandReorder(
+    from: number,
+    pointer: Phaser.Input.Pointer | undefined,
+  ): void {
+    const to = this.reorderTargetForPointer(pointer, from);
+    if (to === null || to === from) return;
+    this.renderer.handView.commitReorder(from, to);
+  }
+
+  /**
+   * Re-wire the light state an animated reorder does not repaint (AC3).
+   *
+   * - every draggable is re-registered so `HandDragData.handIndex` points at
+   *   the card's new position (and the next drag's `onDrop` reads the new
+   *   index);
+   * - the hand depth band is re-applied, because the engine commit re-assigns
+   *   `depth = index` for its row tween;
+   * - the controller's index-based selection is remapped by **card identity**,
+   *   never by index, so it can never end up pointing at a different card. Its
+   *   painted highlight is repainted by the next `refresh()` like any other
+   *   selection repaint.
+   */
+  private afterHandReorder(before: RisingState, after: RisingState): void {
+    this.unregisterDraggables();
+    this.registerHandDraggables();
+    this.renderer.applyHandDepths(this.renderer.handView);
+    this.selection = this.selection
+      .map((index) => after.hand.indexOf(before.hand[index] ?? ''))
+      .filter((index) => index >= 0);
   }
 
   /**
@@ -2858,11 +3188,13 @@ export class TheRisingTurnController {
 
   /** Unregister every draggable hand card (call before a renderer rebuild). */
   private unregisterDraggables(): void {
-    if (!this.dragManager) return;
-    for (const gameObject of this.registeredDraggables) {
-      this.dragManager.unregisterDraggable(gameObject);
+    if (this.dragManager) {
+      for (const gameObject of this.registeredDraggables) {
+        this.dragManager.unregisterDraggable(gameObject);
+      }
     }
     this.registeredDraggables = [];
+    this.handDragData.clear();
   }
 
   /** Re-apply the current hand selection after a repaint. */

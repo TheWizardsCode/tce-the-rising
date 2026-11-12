@@ -320,7 +320,12 @@ export class TheRisingScene extends CardGameScene {
     // session-scoped reveal toggle so a fresh/resumed session cannot inherit a
     // revealed hand from a previous one (RISE-0MVCFSM9B0019M8L AC4).
     resetRevealAdversaryHandToolState();
-    this.boardRenderer = new TheRisingRenderer(this, state, this.risingLayout);
+    this.boardRenderer = new TheRisingRenderer(
+      this,
+      state,
+      this.risingLayout,
+      this.soundManager,
+    );
     this.boardRenderer.refreshAll();
 
     this.animator = new TheRisingAnimator(this, this.soundManager);

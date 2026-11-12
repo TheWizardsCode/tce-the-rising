@@ -2066,6 +2066,160 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
   });
 });
 
+// ── Inside-hand drag-to-reorder (RISE-0MWCQA5VB003H029) ──
+//
+// The hand row is a real `DragDropManager` drop target, so the browser tests
+// drive the same DOM pointer drags a player does. The engine owns the animated
+// re-layout; the controller owns the model, the single undo step and the
+// lighter re-wire that must not snap the animation.
+
+describe('TheRisingScene hand reorder drag (RISE-0MWCQA5VB003H029)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** Replace the scene's state and repaint (the controller reads via closure). */
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  async function simulateDrag(
+    scene: TheRisingScene,
+    sx: number,
+    sy: number,
+    dx: number,
+    dy: number,
+  ): Promise<void> {
+    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
+    const rect = canvas.getBoundingClientRect();
+    const at = (type: string, x: number, y: number) =>
+      canvas.dispatchEvent(new MouseEvent(type, {
+        clientX: rect.left + (x / scene.scale.width) * rect.width,
+        clientY: rect.top + (y / scene.scale.height) * rect.height,
+        bubbles: true, cancelable: true, view: window, button: 0,
+      }));
+    at('mousedown', sx, sy);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    at('mousemove', sx + 6, sy);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    at('mousemove', dx, dy);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    at('mouseup', dx, dy);
+    // Long enough for the engine's reorder tween (240 ms) to settle.
+    await new Promise((resolve) => setTimeout(resolve, 320));
+  }
+
+  /** Card ids in the order the hand row paints them. */
+  function renderedHandOrder(scene: TheRisingScene): string[] {
+    return scene.boardRenderer.handView
+      .getSprites()
+      .map((sprite) => sprite.name.replace(/^hand-spirit-/, ''));
+  }
+
+  it('AC1/AC7 — dragging a hand card right inside the row reorders the hand and survives the next repaint', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({ hand: [EARLIEST, MIDDLE, LATEST] }));
+    const view = scene.boardRenderer.handView;
+
+    // Only the player row opts in (AC5); the adversary row shares the factory.
+    expect(view.getReorderEnabled()).toBe(true);
+    expect(scene.boardRenderer.adversaryHandView.getReorderEnabled()).toBe(false);
+
+    const source = view.getBasePosition(0)!;
+    const last = view.getBasePosition(2)!;
+    // Aim just right of the last card's centre so the engine's insertion
+    // geometry resolves the end of the row.
+    await simulateDrag(scene, source.x, source.y, last.x + 20, last.y);
+
+    expect(scene.risingState.hand).toEqual([MIDDLE, LATEST, EARLIEST]);
+    expect(renderedHandOrder(scene)).toEqual([MIDDLE, LATEST, EARLIEST]);
+
+    // The model is authoritative: a full repaint renders the new order.
+    scene.turnController.refresh();
+    expect(scene.risingState.hand).toEqual([MIDDLE, LATEST, EARLIEST]);
+    expect(renderedHandOrder(scene)).toEqual([MIDDLE, LATEST, EARLIEST]);
+  });
+
+  it('AC1/AC7 — releasing a card on its own slot is a no-op', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({ hand: [EARLIEST, MIDDLE, LATEST] }));
+    const view = scene.boardRenderer.handView;
+    const source = view.getBasePosition(1)!;
+
+    // A small drag that still resolves to the card's own slot.
+    await simulateDrag(scene, source.x, source.y, source.x + 8, source.y);
+
+    expect(scene.risingState.hand).toEqual([EARLIEST, MIDDLE, LATEST]);
+    expect(renderedHandOrder(scene)).toEqual([EARLIEST, MIDDLE, LATEST]);
+  });
+
+  it('AC4/AC7 — the reorder is one undo step: undo restores the order and redo reapplies it', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({ hand: [EARLIEST, MIDDLE, LATEST] }));
+    const view = scene.boardRenderer.handView;
+    const source = view.getBasePosition(0)!;
+    const last = view.getBasePosition(2)!;
+
+    await simulateDrag(scene, source.x, source.y, last.x + 20, last.y);
+    expect(scene.risingState.hand).toEqual([MIDDLE, LATEST, EARLIEST]);
+
+    expect(scene.turnController.undo()).toBe(true);
+    expect(scene.risingState.hand).toEqual([EARLIEST, MIDDLE, LATEST]);
+
+    expect(scene.turnController.redo()).toBe(true);
+    expect(scene.risingState.hand).toEqual([MIDDLE, LATEST, EARLIEST]);
+  });
+
+  it('AC2/AC7 — a release on a board slot still plays the card after a reorder', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({ hand: [EARLIEST, MIDDLE, LATEST] }));
+    const view = scene.boardRenderer.handView;
+
+    // Reorder so LATEST sits in the middle, then play it from there.
+    await simulateDrag(scene, view.getBasePosition(0)!.x, view.getBasePosition(0)!.y,
+      view.getBasePosition(2)!.x + 20, view.getBasePosition(2)!.y);
+    expect(scene.risingState.hand).toEqual([MIDDLE, LATEST, EARLIEST]);
+
+    const source = view.getBasePosition(1)!;
+    const target = scene.boardRenderer.boardSlots()[2];
+    await simulateDrag(scene, source.x, source.y, target.x, target.y);
+
+    expect(topOfStack(scene.risingState.board, 2, 'player')?.spiritId).toBe(LATEST);
+    expect(scene.risingState.hand).not.toContain(LATEST);
+  });
+});
+
 // ── Conveyor shift and both-card VP feedback (progressiveFaceOff) ─────
 //
 // RISE-0MVM8CMMN004MDYR (parent AC8): browser-level proof of the shipped

@@ -213,6 +213,10 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    either side and still shifts. A stack that sits alone in a slot scores
    nothing on its own: points come only from won face-offs.
 
+### Reordering your hand
+
+Drag a single hand card **left or right inside the hand row** — keeping the pointer on the row, not over a timeline slot or the discard pile — and release it over a different slot to reorder your hand. The row previews where the card will land, the cards slide into their new places on release, the order is kept for the rest of the session (and in the save), and releasing on the card's own slot changes nothing. Reordering is **purely presentational**: it never spends your turn, never plays or discards a card, and is distinct from drag-to-play (release on a highlighted slot) and the drag-back-to-hand cancel (release with no target). One undo restores the previous order.
+
 ### Stacking and combined plays
 
 A slot may hold a **stack** of one side's cards — several of your spirits, or

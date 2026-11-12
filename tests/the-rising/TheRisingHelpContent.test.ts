@@ -553,6 +553,32 @@ describe('The Rising — legal-target guidance help copy (RISE-0MVTPB2XZ0081Y0Q)
 });
 
 /**
+ * The inside-hand reorder help copy (RISE-0MWCQA5VB003H029 AC6).
+ *
+ * Drag-to-reorder is a new hand gesture that sits beside drag-to-play and the
+ * drag-back-to-hand cancel, so the Controls copy must name the gesture, the
+ * no-op own-slot release and its relationship to the two drag behaviours
+ * players already know.
+ */
+describe('The Rising — hand reorder help copy (RISE-0MWCQA5VB003H029)', () => {
+  it('documents drag-to-reorder and its relationship to play and cancel', () => {
+    const controls = helpSectionBody('Controls');
+    // The gesture and the direction it works in.
+    expect(controls).toMatch(/left or right inside the hand row/);
+    expect(controls).toMatch(/reorder your hand/);
+    // The move persists and an own-slot release is a no-op.
+    expect(controls).toMatch(/order is kept for the rest of the session/);
+    expect(controls).toMatch(/own slot changes nothing/);
+    // It is distinct from the existing drag behaviours.
+    expect(controls).toMatch(/drag-to-play/);
+    expect(controls).toMatch(/drag back to your hand/);
+    // And it is free, undoable and never a turn action.
+    expect(controls).toMatch(/never spends your turn/);
+    expect(controls).toMatch(/one undo restores the previous order/);
+  });
+});
+
+/**
  * The timeline-victory help copy (parent RISE-0MW12YSRB007979Y, docs slice
  * RISE-0MW2AYXJZ005NT97 — AC1).
  *
