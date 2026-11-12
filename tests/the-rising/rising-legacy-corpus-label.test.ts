@@ -215,7 +215,7 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   'docs/balance/rising-sweep-250-strategic-player-sensitivity/weight-sensitivity.json':
     'd0c63bea0b11cae1effbe292b323a6ecccfc6b4312a7e714f6c4b33fdb8ed5df',
   'docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.json':
-    'a295c43995cebf7e8afa1788fc8a8c741f906f90fcd81c935a705035bdd46b23',
+    'afc2d6de897df4bada8b2d204141f8f89d6068e54e4c97ca6aef75401e0b7440',
   // RISE-0MW9NLYJV00113AC: the two strategic baselines were re-recorded at a
   // clean commit under the shipped default (loser attenuation on), growing the
   // structured `generation.ruleset` block with the flag they measured. The
