@@ -1906,6 +1906,13 @@ export class TheRisingTurnController {
    * simply skips the attack travel while its indication and VP award still
    * present. Presentation only: no rules state is touched.
    *
+   * Under reduced motion (parent AC8, RISE-0MWC4CA23006YAD7) the step's
+   * presentation snaps: the indication above already carries every strength
+   * value and outcome on the commit tick, the decided fight beat collapses to
+   * its audio (slash SFX and VP pop), and the tie strokes, disposal flights
+   * and helper tucks are skipped outright — the settled repaint and the
+   * panel's read-outs carry them. The sequenced duel never runs on this path.
+   *
    * `disposalFlights` are this step's captured `discard`-destination losers
    * (`instantFaceOff`, RISE-0MW3MIV5U0031FK9 AC2): each flies from the board
    * position it fought on to its **owner's** discard pile centre on this same
@@ -1978,34 +1985,57 @@ export class TheRisingTurnController {
           { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET },
         ]
       : [];
+    // The **decided** step's duel geometry — the winner's live board sprite
+    // and its strike point — is resolved once here and shared by the full
+    // fight and the reduced-motion audio snap, so the two presentational
+    // paths can never read the settled board differently (parent AC8). A
+    // removed winner simply contributes no travel while its indication and VP
+    // award still present.
+    const duel = step.outcome === 'tie'
+      ? undefined
+      : this.resolveStepWinnerGeometry(
+          step as ImmediateFaceOffStep & { readonly outcome: 'player' | 'adversary' },
+          settled,
+          slotCentre,
+        );
+
+    if (this.animator.reducedMotion) {
+      // Reduced-motion snap (parent AC8): the face-off resolves on this tick
+      // — no flights, no slash strokes, no crumble. The face-off indication
+      // (and the both-card indication above) landed instantly and already
+      // carries every strength value and outcome, so the decided step's fight
+      // beat collapses to its **audio** — the slash SFX and the VP pop still
+      // play (the animator's reduced-motion contract), so nothing is lost
+      // (AC3/AC6). The tie strokes, the disposal flights and the helper tucks
+      // are pure travel that carries nothing the panel's read-outs and the
+      // settled repaint do not already paint, so they are skipped outright
+      // (AC4/AC5). This branch is the duel-free shortcut the sequencing
+      // sibling's reduced-motion contract relies on: the choreographed duel
+      // never runs here — presentation goes straight to the settled state.
+      if (duel) {
+        this.animator.playCascadeStep({
+          stepIndex: 0,
+          winnerSide: duel.winner,
+          bothCardVp: step.ownStrengthVp,
+          ...(duel.attacker ? { attacker: duel.attacker as unknown as RisingCardTarget } : {}),
+          ...(duel.target ? { target: duel.target } : {}),
+          ...(slotCentre ? { vpAt: { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET } } : {}),
+        });
+      }
+      return;
+    }
+
     if (step.outcome === 'tie') {
       // A drawn duel: both tied cards are struck down together. There is no
       // winner to lunge at the loser, no both-card award and no attack beat.
       this.animator.playTieRemoval({ stepIndex: 0, strikes });
     } else {
-      const winner: BoardSide = step.outcome;
-      const loser: BoardSide = winner === 'player' ? 'adversary' : 'player';
-      const winnerId = winner === 'player' ? step.playerId : step.adversaryId;
-      const winnerSlot = settled.board.findIndex((_slot, index) =>
-        winner === 'player'
-          ? topOfStack(settled.board, index, 'player')?.spiritId === winnerId
-          : topOfStack(settled.board, index, 'adversary')?.adversaryId === winnerId,
-      );
-      const attacker = winnerSlot >= 0
-        ? this.renderer.findBoardCard(winner, winnerSlot)
-        : undefined;
-      const target = slotCentre
-        ? {
-            x: slotCentre.x,
-            y: slotCentre.y + (loser === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
-          }
-        : undefined;
       this.animator.playCascadeStep({
         stepIndex: 0,
-        winnerSide: winner,
+        winnerSide: duel!.winner,
         bothCardVp: step.ownStrengthVp,
-        ...(attacker ? { attacker: attacker as unknown as RisingCardTarget } : {}),
-        ...(target ? { target } : {}),
+        ...(duel!.attacker ? { attacker: duel!.attacker as unknown as RisingCardTarget } : {}),
+        ...(duel!.target ? { target: duel!.target } : {}),
         ...(slotCentre ? { vpAt: { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET } } : {}),
       });
     }
@@ -2027,6 +2057,49 @@ export class TheRisingTurnController {
         this.animator.tuckHelpers({ slotIndex: step.slotIndex, moves });
       }
     }
+  }
+
+  /**
+   * Resolve a **decided** step's duel geometry from the settled board
+   * (RISE-0MWC4CA23006YAD7, parent AC8).
+   *
+   * The attacker — the winning side's live board sprite — is resolved against
+   * the **settled** board by card id, so a winner a later shift moved or
+   * removed contributes no travel while its indication and VP award still
+   * present; the strike point is the loser's side of the slot centre. The
+   * full fight beat and the reduced-motion audio snap both derive from this
+   * one record, so the two presentational paths can never read the board
+   * differently.
+   *
+   * Presentation only — the caller has already branched on a non-tie outcome.
+   */
+  private resolveStepWinnerGeometry(
+    step: ImmediateFaceOffStep & { readonly outcome: 'player' | 'adversary' },
+    settled: RisingState,
+    slotCentre: { x: number; y: number } | undefined,
+  ): {
+    readonly winner: BoardSide;
+    readonly attacker: (Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform) | undefined;
+    readonly target: { x: number; y: number } | undefined;
+  } {
+    const winner: BoardSide = step.outcome;
+    const loser: BoardSide = winner === 'player' ? 'adversary' : 'player';
+    const winnerId = winner === 'player' ? step.playerId : step.adversaryId;
+    const winnerSlot = settled.board.findIndex((_slot, index) =>
+      winner === 'player'
+        ? topOfStack(settled.board, index, 'player')?.spiritId === winnerId
+        : topOfStack(settled.board, index, 'adversary')?.adversaryId === winnerId,
+    );
+    const attacker = winnerSlot >= 0
+      ? this.renderer.findBoardCard(winner, winnerSlot)
+      : undefined;
+    const target = slotCentre
+      ? {
+          x: slotCentre.x,
+          y: slotCentre.y + (loser === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
+        }
+      : undefined;
+    return { winner, attacker, target };
   }
 
   /**

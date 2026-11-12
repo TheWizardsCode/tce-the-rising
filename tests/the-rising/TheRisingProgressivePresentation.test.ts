@@ -806,6 +806,70 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
     ]);
   });
 
+  it('resolves every face-off on one tick under reduced motion with the full-information panel and collapsed audio (parent AC8)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const harness = makeProgressiveHarness(cascadeState(), true);
+    placeAtSlotZero(harness);
+
+    // AC1: the whole cascade resolved on the commit tick — no scheduled
+    // beats, the gate already open, the turn handed on exactly once.
+    expect(harness.beats).toHaveLength(0);
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+    expect(harness.onSpiritTurnSettled).toHaveBeenCalledTimes(1);
+
+    // AC2: the face-off indication panel carries every strength value and the
+    // three-state outcome for each step — base strength, support bonus, total
+    // and outcome ride on the battle record unchanged by reduced motion.
+    const battles = harness.renderer.showFaceOffIndication.mock.calls.map(
+      (call) => call[0] as Record<string, unknown>,
+    );
+    expect(battles).toHaveLength(2);
+    const resolution = harness.controller.lastImmediateResolution;
+    const wonStep = resolution!.steps[0]!;
+    expect(battles[0]).toMatchObject({
+      slotIndex: wonStep.slotIndex,
+      playerBaseStrength: wonStep.playerBaseStrength,
+      adversaryBaseStrength: wonStep.adversaryBaseStrength,
+      playerSupport: wonStep.playerSupport,
+      adversarySupport: wonStep.adversarySupport,
+      playerTotal: wonStep.playerTotal,
+      adversaryTotal: wonStep.adversaryTotal,
+      outcome: wonStep.outcome,
+    });
+    expect(battles[1]).toMatchObject({ outcome: 'tie' });
+
+    // AC3/AC6: the decided step's fight beat still runs collapsed — the slash
+    // SFX and the VP pop are preserved inside the animator's reduced-motion
+    // contract — while the tie beat is skipped outright (its strokes are pure
+    // travel and carry nothing the drawn panel does not).
+    expect(harness.animator.playCascadeStep).toHaveBeenCalledTimes(1);
+    expect(harness.animator.playCascadeStep).toHaveBeenCalledWith(
+      expect.objectContaining({
+        winnerSide: wonStep.outcome,
+        bothCardVp: wonStep.ownStrengthVp,
+      }),
+    );
+    expect(harness.animator.playTieRemoval).not.toHaveBeenCalled();
+
+    // AC4: supporters never travel and no tuck badge is painted — the panel's
+    // support read-out carries the strengths.
+    expect(harness.animator.tuckHelpers).not.toHaveBeenCalled();
+
+    // AC5: disposal cards never leave for their piles (nothing is captured and
+    // nothing flies); the settled repaint carries the removal.
+    expect(harness.renderer.holdDiscardPile).not.toHaveBeenCalled();
+    expect(harness.animator.discardToPile).not.toHaveBeenCalled();
+
+    // AC7: the snap is presentation only — the settled VP, the board and the
+    // transcript are exactly the rules result, byte-identical to the full-motion
+    // path (the transcript shape is asserted above and by the full-motion spec).
+    expect(harness.current.playerVp).toBe(resolution?.playerVpGained);
+    expect(harness.current.adversaryVp).toBe(resolution?.adversaryVpGained);
+    expect(harness.current.board.every(
+      (slot) => slot.player.length === 0 && slot.adversary.length === 0,
+    )).toBe(true);
+  });
+
   it('restores the whole cascade as one undo step', () => {
     setProgressionMechanicOverride('progressiveFaceOff');
     const before = cascadeState();

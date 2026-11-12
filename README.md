@@ -997,6 +997,12 @@ game-specific notes:
   delay) while the deal/reveal/place/discard SFX still play in order; the
   animator
   plays them itself because the core helper's reduced-motion branch is silent.
+  A contested **face-off resolves on one tick too** (RISE-0MWC4CA23006YAD7):
+  no flights, no slash strokes, no crumble and no helper tucks — the face-off
+  indication panel lands instantly carrying every strength value and outcome
+  (each side's base strength, support bonus and total, plus the result), the
+  decided combats still play their slash and VP-pop audio beats, and the
+  settled repaint paints the removals, so nothing is lost.
 - **Discard flights** — a discard is **seen and heard**: the discarded card
   flies from where the player saw it — its hand position is captured **before**
   the repaint destroys the sprite — to its owner's discard pile centre, and the
