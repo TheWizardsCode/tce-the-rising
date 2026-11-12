@@ -2184,6 +2184,33 @@ describe('TheRisingScene hand reorder drag (RISE-0MWCQA5VB003H029)', () => {
     expect(renderedHandOrder(scene)).toEqual([EARLIEST, MIDDLE, LATEST]);
   });
 
+  it('AC1/AC7 — a committed reorder keeps the hand shape: no card tilts and a repaint does not change the shape', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({ hand: [EARLIEST, MIDDLE, LATEST] }));
+    const view = scene.boardRenderer.handView;
+
+    const handRotations = (): number[] =>
+      view.getSprites().map((sprite) => (sprite as { rotation?: number }).rotation ?? 0);
+
+    // The game's hand rests flat — cards are never tilted by the game's own
+    // rendering (RISE-0MWCPEVTM005I20B audit). The engine commit tween must
+    // reproduce that flat shape, not apply its default reorder tilt.
+    expect(handRotations().map(Math.abs)).toEqual([expect.closeTo(0, 6), expect.closeTo(0, 6), expect.closeTo(0, 6)]);
+
+    await simulateDrag(scene, view.getBasePosition(0)!.x, view.getBasePosition(0)!.y,
+      view.getBasePosition(2)!.x + 20, view.getBasePosition(2)!.y);
+    expect(scene.risingState.hand).toEqual([MIDDLE, LATEST, EARLIEST]);
+
+    // After the animated re-layout every card is still flat: the reorder
+    // changed the order, never the hand's shape.
+    expect(handRotations().map(Math.abs)).toEqual([expect.closeTo(0, 6), expect.closeTo(0, 6), expect.closeTo(0, 6)]);
+
+    // And a repaint (next draw / refreshAll) keeps the same flat shape — it
+    // must not "remove" a tilt the reorder introduced.
+    scene.turnController.refresh();
+    expect(handRotations().map(Math.abs)).toEqual([expect.closeTo(0, 6), expect.closeTo(0, 6), expect.closeTo(0, 6)]);
+  });
+
   it('AC4/AC7 — the reorder is one undo step: undo restores the order and redo reapplies it', async () => {
     const scene = await bootScene();
     setState(scene, sessionState({ hand: [EARLIEST, MIDDLE, LATEST] }));

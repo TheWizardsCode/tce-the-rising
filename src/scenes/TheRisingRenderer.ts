@@ -1300,6 +1300,13 @@ export class TheRisingRenderer {
       cardWidth: RISING_CARD_W,
       cardHeight: RISING_CARD_H,
       maxWidth: band.maxWidth,
+      // The game's hand is a flat row: cards are never tilted by the game's
+      // own rendering, so the engine's fan tilt (default `maxRotationDegrees`
+      // 25°) must be turned off. Otherwise the reorder commit tween tilts the
+      // row relative to its resting flat shape — and the next `setCards`
+      // rebuild (e.g. drawing a card) snaps it flat again, breaking the hand's
+      // shape mid-game (RISE-0MWCPEVTM005I20B audit).
+      maxRotationDegrees: 0,
       showLabels: false,
       clickEnabled: false,
       selectionEnabled: false,
