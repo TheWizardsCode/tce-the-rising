@@ -1487,6 +1487,26 @@ describe('duelExchangePlan (AC4/AC5)', () => {
     // One crumble (the defender) and plan.length exchanges must fit.
     expect(() => duelStepFitsBudget(plan.length, 1)).not.toThrow();
   });
+
+  it('plans a 5+ exchange duel with a strictly shrinking cadence floored at the minimum (AC4)', () => {
+    // A five-point defender swing (5 → 0) runs five exchanges — the AC4
+    // "5+" exchange count alongside the 1- and 3-exchange cases pinned above.
+    const plan = duelExchangePlan(5, 5, 5, 0);
+    expect(plan).toHaveLength(5);
+    expect(plan.map((step) => step.defenderStrength)).toEqual([4, 3, 2, 1, 0]);
+    // The attacker paid no attrition: its displayed strength never moves.
+    expect(plan.every((step) => step.attackerStrength === 5)).toBe(true);
+    // The first exchange is the longest and every later one is strictly
+    // shorter until the floor pins the tail: 600 → 420 → 294 → 205.8 → 200.
+    expect(plan[0]!.duration).toBe(RISING_EXCHANGE_DURATION_FIRST);
+    for (let i = 1; i < plan.length; i += 1) {
+      expect(plan[i]!.duration).toBeLessThan(plan[i - 1]!.duration);
+    }
+    expect(plan[plan.length - 1]!.duration).toBe(RISING_EXCHANGE_DURATION_MIN);
+    // The whole five-exchange step plus the defender's crumble still fits the
+    // recorded beat budget.
+    expect(duelStepFitsBudget(plan.length, 1)).toBe(true);
+  });
 });
 
 describe('duelExchange (AC3/AC5/AC6)', () => {
@@ -1618,6 +1638,143 @@ describe('duelExchange (AC3/AC5/AC6)', () => {
     ).toThrow(/Duel step exceeds budget/);
     // Nothing animated: the assertion fires before any tween.
     expect(scene.tweens.add).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Drive a duel's scheduled tweens/delays to completion, recording the
+   * observable events in the order the choreography fires them.
+   *
+   * Tweens are fired newest-first (each exchange's return tween completes
+   * before its predecessor's), and an inter-exchange pause is drained as the
+   * `pause` event. The crumble is identified by its unique {@link RISING_CRUMBLE_DURATION}
+   * tween; the caller's completion mock swings when the beat settles.
+   */
+  function driveDuel(
+    scene: FakeScene,
+    onSettle: ReturnType<typeof vi.fn>,
+    onStrengthChange: ReturnType<typeof vi.fn>,
+  ): string[] {
+    const trace: string[] = [];
+    onStrengthChange.mockImplementation(
+      (cardId: string, _side: string, _slot: number, strength: number) => {
+        trace.push(`repaint:${cardId}:${strength}`);
+      },
+    );
+    let guard = 0;
+    while (!onSettle.mock.calls.length && guard < 200) {
+      guard += 1;
+      const calls = scene.tweens.add.mock.calls;
+      let fired = false;
+      for (let i = calls.length - 1; i >= 0; i -= 1) {
+        const candidate = calls[i]?.[0] as
+          | { onComplete?: () => void; _fired?: boolean; duration?: number }
+          | undefined;
+        if (candidate && typeof candidate.onComplete === 'function' && !candidate._fired) {
+          candidate._fired = true;
+          if (candidate.duration === RISING_CRUMBLE_DURATION) trace.push('crumble');
+          candidate.onComplete();
+          fired = true;
+          break;
+        }
+      }
+      if (!fired) {
+        const delayed = scene.time.delayedCall.mock.calls;
+        const next = delayed.find((call) => !(call as unknown as { _fired?: boolean })._fired);
+        if (next) {
+          (next as unknown as { _fired?: boolean })._fired = true;
+          trace.push('pause');
+          (next[1] as () => void)();
+        } else if (!onSettle.mock.calls.length) {
+          // Nothing left to drive but not complete — fail loudly.
+          break;
+        }
+      }
+    }
+    expect(guard).toBeLessThan(200);
+    expect(onSettle).toHaveBeenCalledTimes(1);
+    trace.push('settle');
+    return trace;
+  }
+
+  it('fires exchange → badge repaint → pause → next exchange → crumble → settle in order (AC1)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    const onSettle = vi.fn();
+    const onStrengthChange = vi.fn();
+    const attacker = combatant('winner', 'player', 200, 360, 3);
+    const defender = combatant('loser', 'adversary', 200, 230, 3);
+
+    animator.duelExchange({
+      attacker: attacker as never,
+      defender: defender as never,
+      attackerFinalStrength: 3,
+      defenderFinalStrength: 0,
+      onStrengthChange,
+      onComplete: () => onSettle(),
+    });
+
+    const trace = driveDuel(scene, onSettle, onStrengthChange);
+
+    // The defender (3 → 0) trades three exchanges: each repaints both badges
+    // truthfully (attacker steady at 3, defender 2 → 1 → 0), a readable pause
+    // leads into the next exchange, the zero exchange crumbles the defender
+    // out, and only then does the beat settle.
+    expect(trace).toEqual([
+      'repaint:winner:3', 'repaint:loser:2', 'pause',
+      'repaint:winner:3', 'repaint:loser:1', 'pause',
+      'repaint:winner:3', 'repaint:loser:0',
+      'crumble',
+      'settle',
+    ]);
+
+    // The choreography derives each exchange's motion from the shrinking
+    // cadence: the first lunge is 35% of the longest exchange duration, the
+    // inter-exchange pauses use the named pause constant, and the crumble
+    // uses the named crumble duration.
+    const tweenConfigs = scene.tweens.add.mock.calls.map(
+      (call) => call[0] as Record<string, unknown>,
+    );
+    const firstLunge = tweenConfigs[0];
+    expect(firstLunge?.duration).toBe(Math.round(duelExchangeDuration(0) * 0.35));
+    expect(scene.time.delayedCall.mock.calls.map((call) => call[0])).toEqual([
+      RISING_EXCHANGE_PAUSE,
+      RISING_EXCHANGE_PAUSE,
+    ]);
+    const crumble = tweenConfigs.find((config) => config.duration === RISING_CRUMBLE_DURATION);
+    expect(crumble).toBeTruthy();
+  });
+
+  it('runs a single exchange straight to crumble and settle with no pause (AC1/AC4)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    const onSettle = vi.fn();
+    const onStrengthChange = vi.fn();
+    const attacker = combatant('winner', 'player', 200, 360, 1);
+    const defender = combatant('loser', 'adversary', 200, 230, 1);
+
+    animator.duelExchange({
+      attacker: attacker as never,
+      defender: defender as never,
+      attackerFinalStrength: 1,
+      defenderFinalStrength: 0,
+      onStrengthChange,
+      onComplete: () => onSettle(),
+    });
+
+    const trace = driveDuel(scene, onSettle, onStrengthChange);
+    // One exchange: the truthful repaints, then the defender at zero crumbles
+    // and the beat settles — no pause (there is no next exchange to separate).
+    expect(trace).toEqual([
+      'repaint:winner:1', 'repaint:loser:0',
+      'crumble',
+      'settle',
+    ]);
+    expect(scene.time.delayedCall).not.toHaveBeenCalled();
+    const tweenConfigs = scene.tweens.add.mock.calls.map(
+      (call) => call[0] as Record<string, unknown>,
+    );
+    // The single exchange uses the longest (first) cadence duration.
+    expect(tweenConfigs[0]?.duration).toBe(Math.round(duelExchangeDuration(0) * 0.35));
   });
 });
 

@@ -1249,6 +1249,31 @@ enough that each stage can be followed:
   shift and the `RISING_END_ROUND_REVEAL_HOLD` read hold (1,400 ms) —
   `cascadeReleaseOffset` is therefore ~11.2 s across a full five-slot cascade.
   The won VP pops settle on the same path.
+- **The duel** (RISE-0MWBX02H2005S77V) — a decided step whose winner keeps a
+  live board card and whose loser can be staged presents as a paced duel of
+  shrinking exchanges instead of a single lunge-and-slash: the winner lunges
+  and draws a slash across the loser, the loser counter-strikes, both cards'
+  strength badges repaint to their **truthful** reduced values, a readable
+  pause separates exchanges, and the exchange that takes a card to zero
+  **crumbles** it out (scales down and fades over `RISING_CRUMBLE_DURATION`,
+  500 ms) before the beat settles. The duel is **derived from the resolution
+  record** (`duelExchangePlan`): the loser falls one point per exchange to
+  zero, the winner falls only by the attrition it actually paid, and the
+  exchange count is the loser's point swing — so the animation can never
+  disagree with the rules. The cadence is a named, tested schedule, not
+  ad-hoc arithmetic: the first exchange is the longest (`RISING_EXCHANGE_DURATION_FIRST`,
+  600 ms), each later one is `× RISING_EXCHANGE_SHRINK_FACTOR` (0.7) shorter,
+  floored at `RISING_EXCHANGE_DURATION_MIN` (200 ms) so a long duel
+  accelerates without blurring, with `RISING_EXCHANGE_PAUSE` (150 ms) between
+  exchanges; the step's total is asserted against `RISING_FACEOFF_STEP_BUDGET`
+  (3,500 ms) via `duelStepFitsBudget` **before** any tween runs, so a future
+  re-tune fails loudly instead of silently lengthening the face-off. Both
+  sides' support helpers tuck in behind their champions for the duel's
+  duration (the deferred-return `tuckHelpers` mode) and animate back to their
+  own slots and depths once it settles. Presentation only: the settled board,
+  the VP award, the transcript and the end-condition evaluation are exactly
+  what the rules layer produced — the choreography never mutates them (the
+  state-parity contract the unit tests pin).
 
 With **reduced motion** enabled the resolution is instantaneous — no lunge and
 no slash stroke: the winner does not move, each loser disappears immediately

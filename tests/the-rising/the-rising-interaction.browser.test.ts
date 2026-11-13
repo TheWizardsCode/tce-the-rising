@@ -3151,6 +3151,174 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
 
 });
 
+// ── Progressive duel flow (RISE-0MWC4BGC8000KMCG, parent AC10) ────────
+//
+// A decided non-slot-0 face-off presents as the visible duel in the **real**
+// scene: the winner's live card holds the contested slot, the defender fights
+// as a staged ghost, the two trade shrinking exchanges with each card's badge
+// repainting to its truthful reduced value, the defender crumbles at zero, the
+// support helpers that tucked in for the duel return, and the settled board is
+// exactly the rules resolution (nothing the choreography does changes it).
+
+describe('TheRisingScene progressive duel flow (RISE-0MWC4BGC8000KMCG)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** Replace the scene's state and repaint (the controller reads via closure). */
+  function setState(scene: TheRisingScene, state: RisingState): RisingState {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+    return state;
+  }
+
+  /** Poll for an observable outcome, capped by the shared safety ceiling. */
+  async function waitUntil(predicate: () => boolean): Promise<boolean> {
+    return waitForCondition(predicate, SCENE_WAIT_WALL_LIMIT_MS);
+  }
+
+  const rendererOf = (scene: TheRisingScene): ProgressiveRendererProbe =>
+    scene.boardRenderer as unknown as ProgressiveRendererProbe;
+
+  /**
+   * One placement away from a staged duel at slot 2.
+   *
+   * Mirrors the controller-sequencing fixture's board: king-john (base 3)
+   * holds slot 2, richard-de-clare-strongbow (base 3) supports the player from
+   * slot 3 and henry-ii (base 1 after the balance pass) supports the adversary
+   * from slot 1, so the player wins 6:4 and the winner keeps its board slot —
+   * a live foe pair the duel can stage, with a three-point defender swing to
+   * run three visibly shrinking exchanges.
+   */
+  function duelBoard(): BoardSlot[] {
+    const empty: BoardSlot = { player: [], adversary: [] };
+    return [
+      empty,
+      { player: [], adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }] },
+      { player: [], adversary: [{ adversaryId: 'king-john', eraId: 'norman-lordship' }] },
+      {
+        player: [{ spiritId: 'richard-de-clare-strongbow', eraId: 'norman-lordship', year: 1150 }],
+        adversary: [],
+      },
+      empty,
+    ];
+  }
+
+  function duelState(): RisingState {
+    return sessionState({
+      hand: ['john-de-courcy'],
+      drawDeck: [EARLIEST],
+      adversaryHand: [],
+      adversaryDeck: ['robert-fitzstephen'],
+      board: duelBoard(),
+    });
+  }
+
+  it('plays the visible duel: cards stage, exchanges drain strength, the loser crumbles, supporters return and the settled board matches the resolution (AC6)', async () => {
+    const scene = await bootScene();
+    const renderer = rendererOf(scene);
+    const boardRenderer = scene.boardRenderer as TheRisingRenderer;
+    setState(scene, duelState());
+
+    // Capture the staged defender's ghost so its crumble can be observed as
+    // the scale collapsing to zero on screen.
+    const createGhost = scene.boardRenderer.createDisposalFlightGhost.bind(scene.boardRenderer);
+    const ghosts: Phaser.GameObjects.Container[] = [];
+    vi.spyOn(scene.boardRenderer, 'createDisposalFlightGhost').mockImplementation((...args) => {
+      const ghost = createGhost(...args);
+      if (ghost) ghosts.push(ghost);
+      return ghost;
+    });
+
+    // The player's placement into the contested slot is legal and resolves a
+    // decided contest.
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
+    const resolution = scene.turnController.lastImmediateResolution;
+    expect(resolution?.steps).toHaveLength(1);
+    const [step] = resolution!.steps;
+    expect(step.outcome).toBe('player');
+
+    // The cards arrive: the settled repaint stages the winner's live card at
+    // the contested slot and the face-off panel carries the contest.
+    expect(await waitUntil(() => renderer.findBoardCard('player', 2) !== undefined)).toBe(true);
+    expect(await waitUntil(() => renderer.getFaceOffIndications().get(2) !== undefined)).toBe(true);
+
+    // Exchange 1: the duel drains the loser's badge in place (king-john 3 → 2)
+    // while the winner's stays truthful (3) — visible strength loss mid-duel.
+    expect(await waitUntil(() => boardRenderer.getDuelCardStrength('king-john', 'adversary', 2) === 2)).toBe(true);
+    expect(boardRenderer.getDuelCardStrength('john-de-courcy', 'player', 2)).toBe(3);
+
+    // Exchanges 2 and 3: the loser falls one point per exchange — 2 → 1 → 0.
+    expect(await waitUntil(() => boardRenderer.getDuelCardStrength('king-john', 'adversary', 2) === 1)).toBe(true);
+    expect(await waitUntil(() => boardRenderer.getDuelCardStrength('king-john', 'adversary', 2) === 0)).toBe(true);
+
+    // The exchange that took it to zero crumbles the defender out: the staged
+    // ghost's scale collapses to ~0.
+    expect(ghosts).toHaveLength(1);
+    const ghost = ghosts[0]!;
+    expect(await waitUntil(() => (ghost.scaleX ?? 1) < 0.05 && (ghost.scaleY ?? 1) < 0.05)).toBe(true);
+
+    // The surviving supporters — both sides' tucked helpers — return to their
+    // own board slots.
+    const slotCentres = renderer.boardSlots();
+    expect(
+      await waitUntil(() => {
+        const card = renderer.findBoardCard('player', 3);
+        return card ? Math.abs(card.x - slotCentres[3]!.x) < 1 : false;
+      }),
+    ).toBe(true);
+    expect(
+      await waitUntil(() => {
+        const card = renderer.findBoardCard('adversary', 1);
+        return card ? Math.abs(card.x - slotCentres[1]!.x) < 1 : false;
+      }),
+    ).toBe(true);
+
+    // The settled board matches the rules resolution: the winner holds the
+    // contested slot, the defender is gone, the support stays put and only the
+    // resolution's own VP landed.
+    expect(topOfStack(scene.risingState.board, 2, 'player')?.spiritId).toBe('john-de-courcy');
+    expect(topOfStack(scene.risingState.board, 2, 'adversary')).toBeUndefined();
+    expect(topOfStack(scene.risingState.board, 3, 'player')?.spiritId).toBe('richard-de-clare-strongbow');
+    expect(topOfStack(scene.risingState.board, 1, 'adversary')?.adversaryId).toBe('henry-ii');
+    expect(scene.risingState.playerVp).toBe(step.playerVp);
+    expect(scene.risingState.adversaryVp).toBe(0);
+  });
+});
+
 // ── instantFaceOff disposal presentation (RISE-0MVPXOD4E009V20N) ──────
 //
 // The third mechanic routes through the same conveyor cascade, settle and

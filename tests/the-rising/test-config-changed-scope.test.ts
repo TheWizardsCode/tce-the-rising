@@ -27,11 +27,13 @@
  *    assertions above still run everywhere.
  *
  * Mixed changes are intentionally not optimised: group `commands` are static
- * strings, so a changed browser test plus a non-test source selects only the
- * `browser` group (unit tests are skipped at changed scope), and a browser
- * test plus a unit *test* selects the `unit` group (the browser test is
- * skipped). Both residuals are accepted — the dev-push gate still runs the
- * full pinned `suiteCommands` on every push (see docs/dev/pre-push-hook.md).
+ * strings, so a changed browser test plus a non-test source keeps the
+ * `browser` group, while the changed source's direct unit-test importers are
+ * additionally selected at changed scope by the runner's AST import-graph
+ * expansion (SA-0MT6BYQHB008DOGC) — an accepted residual, since the dev-push
+ * gate still runs the full pinned `suiteCommands` on every push (see
+ * docs/dev/pre-push-hook.md). A browser test plus a unit *test* still selects
+ * the `unit` group (the browser test is skipped).
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -220,7 +222,13 @@ describe.skipIf(runnerMissing)(
       expect(selection).not.toBeNull();
       if (selection!.commands !== null) {
         expect(selection!.group).toBe('browser');
-        expect(selection!.commands).toEqual(['npx vitest run --project browser']);
+        // The browser group stays; the changed source's direct unit-test
+        // importer (`TheRisingRules.test.ts`) is additionally selected by the
+        // AST import-graph expansion — the accepted changed-scope residual.
+        expect(selection!.commands).toContain('npx vitest run --project browser');
+        expect(selection!.commands).toContain(
+          'node_modules/.bin/vitest run tests/the-rising/TheRisingRules.test.ts',
+        );
       }
     });
   },
