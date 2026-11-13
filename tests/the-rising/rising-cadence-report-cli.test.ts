@@ -28,9 +28,15 @@ import {
   parseArgs,
   renderMarkdown,
   REPRODUCTION_SUB_BATCH,
+  STRATEGIC_WEIGHT_NAMES,
 } from '../../scripts/rising-cadence-report';
 import {
   DEEP_STACK_THRESHOLD,
+  DENIAL_COMMIT_COST_WEIGHT,
+  DENIAL_ENEMY_STACK_WEIGHT,
+  DENIAL_NET_THRESHOLD,
+  DENIAL_SUPPORT_WEIGHT,
+  FOLLOW_UP_HELD_CERTAINTY,
   SLOT_ZERO_CONTEST_WEIGHT,
 } from '../../src/TheRisingAdversary';
 import {
@@ -77,6 +83,12 @@ describe('rising-cadence-report CLI contract (RISE-0MVRZKK34008WTXJ)', () => {
       deepStackThreshold: DEEP_STACK_THRESHOLD,
       triggerCompanion: false,
       weightSensitivity: false,
+      denialThreshold: DENIAL_NET_THRESHOLD,
+      denialEnemyStackWeight: DENIAL_ENEMY_STACK_WEIGHT,
+      denialSupportWeight: DENIAL_SUPPORT_WEIGHT,
+      denialCommitCostWeight: DENIAL_COMMIT_COST_WEIGHT,
+      followUpCertainty: FOLLOW_UP_HELD_CERTAINTY,
+      playerWeightOverrides: {},
     });
     expect('mechanic' in options).toBe(false);
   });
@@ -386,5 +398,204 @@ describe('rising-cadence-report CLI contract (RISE-0MVRZKK34008WTXJ)', () => {
       adversaryOptions: { deepStackThreshold: 1 },
     });
     expect(() => buildReport(sweep, options, [], [], stillArmed)).toThrow(/does not exceed/);
+  });
+
+  // ── RISE-0MWCQ6JZ60079KN7 — candidate overrides (denial/follow-up appetite and player weights) ──
+
+  it('parses the denial/follow-up appetite overrides and repeatable --player-weight terms (AC1/AC2)', () => {
+    const options = parseArgs([
+      '--seeds',
+      '3',
+      '--denial-threshold',
+      '6',
+      '--denial-enemy-stack-weight',
+      '2',
+      '--denial-support-weight',
+      '1.5',
+      '--denial-commit-cost-weight',
+      '0.5',
+      '--follow-up-certainty',
+      '2',
+      '--player-weight',
+      'denial=0.8',
+      '--player-weight',
+      'tempo=0.25',
+    ]);
+    expect(options.denialThreshold).toBe(6);
+    expect(options.denialEnemyStackWeight).toBe(2);
+    expect(options.denialSupportWeight).toBe(1.5);
+    expect(options.denialCommitCostWeight).toBe(0.5);
+    expect(options.followUpCertainty).toBe(2);
+    expect(options.playerWeightOverrides).toEqual({ denial: 0.8, tempo: 0.25 });
+
+    // Every declared term of the shipped strategic player weights is accepted
+    // (AC2), and repeated flags merge into one override vector.
+    for (const term of STRATEGIC_WEIGHT_NAMES) {
+      expect(parseArgs(['--player-weight', `${term}=1`]).playerWeightOverrides, term).toEqual({
+        [term]: 1,
+      });
+    }
+
+    // A plain run keeps every shipped default and carries no override.
+    const plain = parseArgs([]);
+    expect(plain.denialThreshold).toBe(DENIAL_NET_THRESHOLD);
+    expect(plain.denialEnemyStackWeight).toBe(DENIAL_ENEMY_STACK_WEIGHT);
+    expect(plain.denialSupportWeight).toBe(DENIAL_SUPPORT_WEIGHT);
+    expect(plain.denialCommitCostWeight).toBe(DENIAL_COMMIT_COST_WEIGHT);
+    expect(plain.followUpCertainty).toBe(FOLLOW_UP_HELD_CERTAINTY);
+    expect(plain.playerWeightOverrides).toEqual({});
+  });
+
+  it('rejects a non-numeric override and an unknown player weight term, naming the offending input (AC1/AC2)', () => {
+    for (const [flag, raw] of [
+      ['--denial-threshold', 'nope'],
+      ['--denial-enemy-stack-weight', 'x'],
+      ['--denial-support-weight', '-1'],
+      ['--denial-commit-cost-weight', '0.5x'],
+      ['--follow-up-certainty', 'nope'],
+    ] as const) {
+      expect(() => parseArgs([flag, raw]), flag).toThrow(/expects a non-negative number/);
+      expect(() => parseArgs([flag, raw]), flag).toThrow(raw);
+    }
+    // An unknown term names itself; a non-numeric value names flag, term and value.
+    expect(() => parseArgs(['--player-weight', 'unknown=1'])).toThrow(
+      /--player-weight: unknown player weight term "unknown"/,
+    );
+    expect(() => parseArgs(['--player-weight', 'denial=abc'])).toThrow(
+      /--player-weight expects a non-negative number for "denial", got "abc"/,
+    );
+    // A flag without its `term=value` shape fails loudly too.
+    expect(() => parseArgs(['--player-weight', 'denial'])).toThrow(
+      /--player-weight expects <term>=<value>/,
+    );
+  });
+
+  it('forwards the overrides into the harness sweep and records the candidate vector alongside the weights block (AC3/AC5)', () => {
+    const options = parseArgs([
+      '--seeds',
+      '2',
+      '--denial-threshold',
+      '6',
+      '--denial-enemy-stack-weight',
+      '2',
+      '--denial-support-weight',
+      '1.5',
+      '--denial-commit-cost-weight',
+      '0.5',
+      '--follow-up-certainty',
+      '2',
+      '--player-weight',
+      'denial=0.8',
+    ]);
+    // Exactly the object main() hands every adversary-policy call, and the
+    // player override vector it hands the harness: measured end-to-end on the
+    // same committed batch a plain run uses, without touching a shipped constant.
+    const seeds = sweepSeeds(options.seeds, options.seedPrefix);
+    const sweep = runHeadlessSweep(seeds, {
+      playerPolicy: options.playerPolicy,
+      playerWeights: options.playerWeightOverrides,
+      adversaryOptions: {
+        slotZeroContestWeight: options.slotZeroWeight,
+        deepStackThreshold: options.deepStackThreshold,
+        denialThreshold: options.denialThreshold,
+        denialEnemyStackWeight: options.denialEnemyStackWeight,
+        denialSupportWeight: options.denialSupportWeight,
+        denialCommitCostWeight: options.denialCommitCostWeight,
+        followUpHeldCertainty: options.followUpCertainty,
+      },
+    });
+    const report = buildReport(sweep, options, []);
+
+    // The weights block records the appetite the run actually used...
+    expect(report.weights.adversary).toMatchObject({
+      denialNetThreshold: 6,
+      denialEnemyStackWeight: 2,
+      denialSupportWeight: 1.5,
+      denialCommitCostWeight: 0.5,
+      followUpHeldCertainty: 2,
+    });
+    // ...and the candidate vector names every overridable lever with the value
+    // the run used, the shipped value it overrides and the override mark
+    // (mirroring `deepStackThresholdOverridden`).
+    expect(report.candidateVector.adversary).toEqual([
+      { lever: 'denialThreshold', value: 6, shippedValue: DENIAL_NET_THRESHOLD, overridden: true },
+      { lever: 'denialEnemyStackWeight', value: 2, shippedValue: DENIAL_ENEMY_STACK_WEIGHT, overridden: true },
+      { lever: 'denialSupportWeight', value: 1.5, shippedValue: DENIAL_SUPPORT_WEIGHT, overridden: true },
+      { lever: 'denialCommitCostWeight', value: 0.5, shippedValue: DENIAL_COMMIT_COST_WEIGHT, overridden: true },
+      { lever: 'followUpHeldCertainty', value: 2, shippedValue: FOLLOW_UP_HELD_CERTAINTY, overridden: true },
+    ]);
+    expect(report.candidateVector.player).toEqual([
+      { term: 'vpSwing', value: 1, shippedValue: 1, overridden: false },
+      { term: 'denial', value: 0.8, shippedValue: 0.5, overridden: true },
+      { term: 'ownLoss', value: 0.5, shippedValue: 0.5, overridden: false },
+      { term: 'claim', value: 1, shippedValue: 1, overridden: false },
+      { term: 'hold', value: 0.25, shippedValue: 0.25, overridden: false },
+      { term: 'supportDelta', value: 0.5, shippedValue: 0.5, overridden: false },
+      { term: 'tempo', value: 0.5, shippedValue: 0.5, overridden: false },
+      { term: 'handScarcity', value: 0.25, shippedValue: 0.25, overridden: false },
+    ]);
+  });
+
+  it('records every override in use in the reproduce command and the markdown header (AC6)', () => {
+    const options = parseArgs([
+      '--seeds',
+      '2',
+      '--denial-threshold',
+      '6',
+      '--player-weight',
+      'denial=0.8',
+      '--player-weight',
+      'tempo=0.25',
+    ]);
+    const sweep = runHeadlessSweep(sweepSeeds(options.seeds, options.seedPrefix), {
+      playerWeights: options.playerWeightOverrides,
+      adversaryOptions: { denialThreshold: options.denialThreshold },
+    });
+    const report = buildReport(sweep, options, []);
+
+    // The payload command and the markdown reproduce line carry every flag a
+    // committed candidate row needs to regenerate identically.
+    expect(report.generation.command).toContain('--denial-threshold 6');
+    expect(report.generation.command).toContain('--player-weight denial=0.8');
+    expect(report.generation.command).toContain('--player-weight tempo=0.25');
+    const markdown = renderMarkdown(report);
+    expect(markdown).toContain('--denial-threshold 6');
+    expect(markdown).toContain('--player-weight denial=0.8');
+    expect(markdown).toContain('--player-weight tempo=0.25');
+
+    // A plain run's command and markdown mention none of the new flags, so the
+    // pre-existing committed rows stay byte-identical (AC7).
+    const plain = parseArgs(['--seeds', '2']);
+    const plainReport = buildReport(
+      runHeadlessSweep(sweepSeeds(plain.seeds, plain.seedPrefix)),
+      plain,
+      [],
+    );
+    expect(plainReport.generation.command).not.toContain('--denial-threshold');
+    expect(plainReport.generation.command).not.toContain('--follow-up-certainty');
+    expect(plainReport.generation.command).not.toContain('--player-weight');
+    expect(renderMarkdown(plainReport)).not.toContain('--player-weight');
+  });
+
+  it('leaves an unflagged run’s pre-existing payload fields at their shipped values (AC7)', () => {
+    const options = parseArgs(['--seeds', '2']);
+    const report = buildReport(
+      runHeadlessSweep(sweepSeeds(options.seeds, options.seedPrefix)),
+      options,
+      [],
+    );
+    // The new levers are recorded at their shipped constants, marked un-overridden...
+    expect(report.weights.adversary.denialEnemyStackWeight).toBe(DENIAL_ENEMY_STACK_WEIGHT);
+    expect(report.weights.adversary.denialNetThreshold).toBe(DENIAL_NET_THRESHOLD);
+    expect(report.candidateVector.adversary.every((entry) => !entry.overridden)).toBe(true);
+    expect(report.candidateVector.player.every((entry) => !entry.overridden)).toBe(true);
+    // ...and every block that predates this child keeps its exact figures.
+    expect(report.weights.player).toEqual(DEFAULT_STRATEGIC_PLAYER_WEIGHTS);
+    expect(report.slotZeroContest).toEqual({
+      weight: SLOT_ZERO_CONTEST_WEIGHT,
+      shippedConstant: SLOT_ZERO_CONTEST_WEIGHT,
+      overridden: false,
+    });
+    expect(report.player.deepStackThresholdOverridden).toBe(false);
   });
 });

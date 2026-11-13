@@ -111,6 +111,7 @@ import {
   DENIAL_ENEMY_STACK_WEIGHT,
   DENIAL_NET_THRESHOLD,
   DENIAL_SUPPORT_WEIGHT,
+  FOLLOW_UP_HELD_CERTAINTY,
   INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT,
   SACRIFICE_COST_WEIGHT,
   SACRIFICE_ENEMY_STRENGTH_WEIGHT,
@@ -339,6 +340,44 @@ export interface ReportOptions {
    */
   readonly triggerCompanion: boolean;
   /**
+   * The net a denial attack must exceed before it is admissible, forwarded as
+   * `AdversaryTurnOptions.denialThreshold` (RISE-0MWCQ6JZ60079KN7 AC1/AC3).
+   * Defaults to the shipped {@link DENIAL_NET_THRESHOLD}, so a plain run
+   * measures exactly what the build plays.
+   */
+  readonly denialThreshold: number;
+  /**
+   * Value per point of enemy stack strength a denial removes, forwarded as
+   * `AdversaryTurnOptions.denialEnemyStackWeight` (RISE-0MWCQ6JZ60079KN7
+   * AC1/AC3). Defaults to the shipped {@link DENIAL_ENEMY_STACK_WEIGHT}.
+   */
+  readonly denialEnemyStackWeight: number;
+  /**
+   * Value per point of support bonus the removed enemy stack was lending,
+   * forwarded as `AdversaryTurnOptions.denialSupportWeight`
+   * (RISE-0MWCQ6JZ60079KN7 AC1/AC3). Defaults to the shipped
+   * {@link DENIAL_SUPPORT_WEIGHT}.
+   */
+  readonly denialSupportWeight: number;
+  /**
+   * Cost of one own card the denial play commits, forwarded as
+   * `AdversaryTurnOptions.denialCommitCostWeight` (RISE-0MWCQ6JZ60079KN7
+   * AC1/AC3). Defaults to the shipped {@link DENIAL_COMMIT_COST_WEIGHT}.
+   */
+  readonly denialCommitCostWeight: number;
+  /**
+   * The price a held-card follow-up plan is worth, forwarded as
+   * `AdversaryTurnOptions.followUpHeldCertainty` (RISE-0MWCQ6JZ60079KN7
+   * AC1/AC3/AC4). Defaults to the shipped {@link FOLLOW_UP_HELD_CERTAINTY}.
+   */
+  readonly followUpCertainty: number;
+  /**
+   * Per-term strategic player weight overrides, forwarded to the harness as
+   * `playerWeights` (RISE-0MWCQ6JZ60079KN7 AC1/AC3). Empty by default: a
+   * plain run plays the declared {@link DEFAULT_STRATEGIC_PLAYER_WEIGHTS}.
+   */
+  readonly playerWeightOverrides: Readonly<Partial<StrategicPlayerWeights>>;
+  /**
    * Whether to run the strategic player's **declared weight sensitivity grid**
    * instead of the cadence report (RISE-0MW3N3N95008SJ0O AC1).
    *
@@ -386,6 +425,12 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
   let slotZeroWeightCandidates: readonly number[] = [];
   let playerPolicy: PlayerPolicy = 'strategic';
   let deepStackThreshold = DEEP_STACK_THRESHOLD;
+  let denialThreshold = DENIAL_NET_THRESHOLD;
+  let denialEnemyStackWeight = DENIAL_ENEMY_STACK_WEIGHT;
+  let denialSupportWeight = DENIAL_SUPPORT_WEIGHT;
+  let denialCommitCostWeight = DENIAL_COMMIT_COST_WEIGHT;
+  let followUpCertainty = FOLLOW_UP_HELD_CERTAINTY;
+  const playerWeightOverrides: Partial<Record<StrategicWeightName, number>> = {};
   let triggerCompanion = false;
   let weightSensitivity = false;
   for (let index = 0; index < argv.length; index += 1) {
@@ -422,6 +467,44 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
     } else if (arg === '--deep-stack-threshold') {
       deepStackThreshold = parseDeepStackThreshold(argv[index + 1]);
       index += 1;
+    } else if (arg === '--denial-threshold') {
+      denialThreshold = parseWeight(argv[index + 1], '--denial-threshold');
+      index += 1;
+    } else if (arg === '--denial-enemy-stack-weight') {
+      denialEnemyStackWeight = parseWeight(argv[index + 1], '--denial-enemy-stack-weight');
+      index += 1;
+    } else if (arg === '--denial-support-weight') {
+      denialSupportWeight = parseWeight(argv[index + 1], '--denial-support-weight');
+      index += 1;
+    } else if (arg === '--denial-commit-cost-weight') {
+      denialCommitCostWeight = parseWeight(argv[index + 1], '--denial-commit-cost-weight');
+      index += 1;
+    } else if (arg === '--follow-up-certainty') {
+      followUpCertainty = parseWeight(argv[index + 1], '--follow-up-certainty');
+      index += 1;
+    } else if (arg === '--player-weight') {
+      // Repeatable per-term strategic player weight override
+      // `<term>=<value>` (RISE-0MWCQ6JZ60079KN7 AC1/AC2): terms are the
+      // declared scorer names and values are finite non-negative numbers, so
+      // an unknown term or a mistyped value fails loudly naming the input.
+      const assignment = argv[index + 1];
+      if (assignment === undefined || !assignment.includes('=')) {
+        throw new Error(
+          `--player-weight expects <term>=<value>, got "${assignment ?? ''}"`,
+        );
+      }
+      const [term, raw] = assignment.split('=') as [string, string];
+      if (!(STRATEGIC_WEIGHT_NAMES as readonly string[]).includes(term)) {
+        throw new Error(`--player-weight: unknown player weight term "${term}"`);
+      }
+      const value = Number(raw);
+      if (!Number.isFinite(value) || value < 0) {
+        throw new Error(
+          `--player-weight expects a non-negative number for "${term}", got "${raw}"`,
+        );
+      }
+      playerWeightOverrides[term as StrategicWeightName] = value;
+      index += 1;
     } else if (arg === '--trigger-companion') {
       triggerCompanion = true;
     } else if (arg === '--weight-sensitivity') {
@@ -449,6 +532,12 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
     slotZeroWeightCandidates,
     playerPolicy,
     deepStackThreshold,
+    denialThreshold,
+    denialEnemyStackWeight,
+    denialSupportWeight,
+    denialCommitCostWeight,
+    followUpCertainty,
+    playerWeightOverrides,
     triggerCompanion,
     weightSensitivity,
   };
@@ -723,6 +812,27 @@ export function reproduceCommand(
   if (options.slotZeroWeight !== SLOT_ZERO_CONTEST_WEIGHT) {
     parts.push(`--slot-zero-weight ${options.slotZeroWeight}`);
   }
+  if (options.denialThreshold !== DENIAL_NET_THRESHOLD) {
+    parts.push(`--denial-threshold ${options.denialThreshold}`);
+  }
+  if (options.denialEnemyStackWeight !== DENIAL_ENEMY_STACK_WEIGHT) {
+    parts.push(`--denial-enemy-stack-weight ${options.denialEnemyStackWeight}`);
+  }
+  if (options.denialSupportWeight !== DENIAL_SUPPORT_WEIGHT) {
+    parts.push(`--denial-support-weight ${options.denialSupportWeight}`);
+  }
+  if (options.denialCommitCostWeight !== DENIAL_COMMIT_COST_WEIGHT) {
+    parts.push(`--denial-commit-cost-weight ${options.denialCommitCostWeight}`);
+  }
+  if (options.followUpCertainty !== FOLLOW_UP_HELD_CERTAINTY) {
+    parts.push(`--follow-up-certainty ${options.followUpCertainty}`);
+  }
+  for (const term of STRATEGIC_WEIGHT_NAMES) {
+    const value = options.playerWeightOverrides[term];
+    if (value !== undefined) {
+      parts.push(`--player-weight ${term}=${value}`);
+    }
+  }
   if (options.compare) {
     parts.push('--compare');
   }
@@ -738,7 +848,10 @@ export function reproduceCommand(
 /** The weights the headline sweep ran with, recorded for traceability (AC3). */
 function weightsOf(options: ReportOptions) {
   return {
-    player: { ...DEFAULT_STRATEGIC_PLAYER_WEIGHTS },
+    player: {
+      ...DEFAULT_STRATEGIC_PLAYER_WEIGHTS,
+      ...options.playerWeightOverrides,
+    },
     adversary: {
       slotZeroContestWeight: options.slotZeroWeight,
       dateFitWeight: DATE_FIT_WEIGHT,
@@ -751,10 +864,11 @@ function weightsOf(options: ReportOptions) {
       instantFaceOffContestLossWeight: INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT,
       timelineCoverageWeight: TIMELINE_COVERAGE_WEIGHT,
       deepStackThreshold: options.deepStackThreshold,
-      denialEnemyStackWeight: DENIAL_ENEMY_STACK_WEIGHT,
-      denialSupportWeight: DENIAL_SUPPORT_WEIGHT,
-      denialCommitCostWeight: DENIAL_COMMIT_COST_WEIGHT,
-      denialNetThreshold: DENIAL_NET_THRESHOLD,
+      denialEnemyStackWeight: options.denialEnemyStackWeight,
+      denialSupportWeight: options.denialSupportWeight,
+      denialCommitCostWeight: options.denialCommitCostWeight,
+      denialNetThreshold: options.denialThreshold,
+      followUpHeldCertainty: options.followUpCertainty,
     },
   };
 }
@@ -860,6 +974,53 @@ export function buildReport(
      * weight the run did not use.
      */
     weights: weightsOf(options),
+    /**
+     * The candidate vector (RISE-0MWCQ6JZ60079KN7 AC5): every overridable
+     * lever with the value this run used and the shipped value it overrides,
+     * marked the same way `deepStackThresholdOverridden` marks a candidate
+     * deep-stack threshold. A committed candidate row therefore names its
+     * levers without guessing from the reproduce command alone.
+     */
+    candidateVector: {
+      adversary: [
+        {
+          lever: 'denialThreshold',
+          value: options.denialThreshold,
+          shippedValue: DENIAL_NET_THRESHOLD,
+          overridden: options.denialThreshold !== DENIAL_NET_THRESHOLD,
+        },
+        {
+          lever: 'denialEnemyStackWeight',
+          value: options.denialEnemyStackWeight,
+          shippedValue: DENIAL_ENEMY_STACK_WEIGHT,
+          overridden: options.denialEnemyStackWeight !== DENIAL_ENEMY_STACK_WEIGHT,
+        },
+        {
+          lever: 'denialSupportWeight',
+          value: options.denialSupportWeight,
+          shippedValue: DENIAL_SUPPORT_WEIGHT,
+          overridden: options.denialSupportWeight !== DENIAL_SUPPORT_WEIGHT,
+        },
+        {
+          lever: 'denialCommitCostWeight',
+          value: options.denialCommitCostWeight,
+          shippedValue: DENIAL_COMMIT_COST_WEIGHT,
+          overridden: options.denialCommitCostWeight !== DENIAL_COMMIT_COST_WEIGHT,
+        },
+        {
+          lever: 'followUpHeldCertainty',
+          value: options.followUpCertainty,
+          shippedValue: FOLLOW_UP_HELD_CERTAINTY,
+          overridden: options.followUpCertainty !== FOLLOW_UP_HELD_CERTAINTY,
+        },
+      ],
+      player: STRATEGIC_WEIGHT_NAMES.map((term) => ({
+        term,
+        value: options.playerWeightOverrides[term] ?? DEFAULT_STRATEGIC_PLAYER_WEIGHTS[term],
+        shippedValue: DEFAULT_STRATEGIC_PLAYER_WEIGHTS[term],
+        overridden: options.playerWeightOverrides[term] !== undefined,
+      })),
+    },
     /**
      * The slot-0 contest weight the headline sweep ran with (decision D4).
      * `shippedConstant` is the value compiled into the build, so a mismatch
@@ -1944,9 +2105,15 @@ export function main(): void {
   const adversaryOptions = {
     slotZeroContestWeight: options.slotZeroWeight,
     deepStackThreshold: options.deepStackThreshold,
+    denialThreshold: options.denialThreshold,
+    denialEnemyStackWeight: options.denialEnemyStackWeight,
+    denialSupportWeight: options.denialSupportWeight,
+    denialCommitCostWeight: options.denialCommitCostWeight,
+    followUpHeldCertainty: options.followUpCertainty,
   } as const;
   const sweep = runHeadlessSweep(seeds, {
     playerPolicy: options.playerPolicy,
+    playerWeights: options.playerWeightOverrides,
     adversaryOptions,
   });
   // The armed/disarmed comparison runs the **same** seeds with the trigger
@@ -1956,6 +2123,7 @@ export function main(): void {
   const triggerCompanionSweep = options.triggerCompanion
     ? runHeadlessSweep(seeds, {
         playerPolicy: options.playerPolicy,
+        playerWeights: options.playerWeightOverrides,
         adversaryOptions: {
           ...adversaryOptions,
           // Above every *reachable* stack, not just this batch's observed
@@ -1975,6 +2143,7 @@ export function main(): void {
           runHeadlessSweep(seeds, {
             mechanic,
             playerPolicy: options.playerPolicy,
+            playerWeights: options.playerWeightOverrides,
             adversaryOptions,
           }),
         )
@@ -1988,6 +2157,7 @@ export function main(): void {
         ? sweep
         : runHeadlessSweep(seeds, {
           playerPolicy: options.playerPolicy,
+          playerWeights: options.playerWeightOverrides,
           adversaryOptions: { ...adversaryOptions, slotZeroContestWeight: weight },
         }),
   }));

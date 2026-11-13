@@ -84,7 +84,14 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { buildReport, type ReportOptions } from '../../scripts/rising-cadence-report';
-import { DEEP_STACK_THRESHOLD } from '../../src/TheRisingAdversary';
+import {
+  DEEP_STACK_THRESHOLD,
+  DENIAL_COMMIT_COST_WEIGHT,
+  DENIAL_ENEMY_STACK_WEIGHT,
+  DENIAL_NET_THRESHOLD,
+  DENIAL_SUPPORT_WEIGHT,
+  FOLLOW_UP_HELD_CERTAINTY,
+} from '../../src/TheRisingAdversary';
 import { drawCard } from '../../src/TheRisingEconomy';
 import { ADVERSARIES, ROSTER, deathYear } from '../../src/TheRisingContent';
 import type { Seed } from '../../src/TheRisingContent';
@@ -209,6 +216,15 @@ const REPORT_OPTIONS: ReportOptions = {
   // shipped deep-stack threshold; naming both keeps the legacy report honest.
   playerPolicy: 'legacy-single',
   deepStackThreshold: DEEP_STACK_THRESHOLD,
+  // The historical payloads predate the candidate overrides; the legacy
+  // reproduction measures the shipped constants, so every lever is at its
+  // shipped value with no player weight override.
+  denialThreshold: DENIAL_NET_THRESHOLD,
+  denialEnemyStackWeight: DENIAL_ENEMY_STACK_WEIGHT,
+  denialSupportWeight: DENIAL_SUPPORT_WEIGHT,
+  denialCommitCostWeight: DENIAL_COMMIT_COST_WEIGHT,
+  followUpCertainty: FOLLOW_UP_HELD_CERTAINTY,
+  playerWeightOverrides: {},
   // The historical payloads have no disarmed companion; the legacy reproduction
   // measures the armed profile only.
   triggerCompanion: false,

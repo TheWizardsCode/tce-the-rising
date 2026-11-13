@@ -407,6 +407,14 @@ export interface AdversaryTurnOptions {
    * RISE-0MW18TL9N000NHS2.
    */
   readonly denialThreshold?: number;
+  /**
+   * The price a **held-card follow-up plan** is worth (defaults to
+   * {@link FOLLOW_UP_HELD_CERTAINTY}). The sweep driver's 
+   * `--follow-up-certainty` lever (RISE-0MWCQ6JZ60079KN7 AC4): a candidate
+   * certainty is measured end-to-end without touching the shipped constant,
+   * and an unset option prices the plan exactly as before.
+   */
+  readonly followUpHeldCertainty?: number;
 }
 
 /** The number of timeline bands (one per board slot). */
@@ -1331,8 +1339,10 @@ export interface FollowUpPlan {
   /** The deck expectation of the affected slot ({@link evaluateDeckExpectation}). */
   readonly deckExpectation: number;
   /**
-   * The plan’s value: {@link FOLLOW_UP_HELD_CERTAINTY} for a held card, the
-   * deck expectation for a luck-dependent plan (`0`–`1`, certainty highest).
+   * The plan’s value: {@link FOLLOW_UP_HELD_CERTAINTY} for a held card (or the
+   * overridden {@link AdversaryTurnOptions.followUpHeldCertainty} candidate
+   * value), the deck expectation for a luck-dependent plan (`0`–`1`, certainty
+   * highest).
    */
   readonly value: number;
 }
@@ -1401,8 +1411,9 @@ function stateAfterDenialAttack(
  *   luck-dependent plan ({@link evaluateDeckExpectation}).
  *
  * The two are ranked by value, never merged: a held card is a certainty
- * ({@link FOLLOW_UP_HELD_CERTAINTY}) and the deck plan is its expectation, so
- * held-card certainty > deck expectation > no plan.
+ * ({@link FOLLOW_UP_HELD_CERTAINTY} by default, overridable via
+ * {@link AdversaryTurnOptions.followUpHeldCertainty}) and the deck plan is its
+ * expectation, so held-card certainty > deck expectation > no plan.
  *
  * Pure and deterministic: the same state, play and options always report the
  * same plan, no `Math.random()` is involved, and nothing is mutated. Returns
@@ -1474,7 +1485,7 @@ export function evaluateFollowUpPlan(
       slotIndex,
       heldCardIds,
       deckExpectation,
-      value: FOLLOW_UP_HELD_CERTAINTY,
+      value: weightOption(options.followUpHeldCertainty, FOLLOW_UP_HELD_CERTAINTY),
     };
   }
   if (deckExpectation > 0) {

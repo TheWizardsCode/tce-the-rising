@@ -2886,6 +2886,30 @@ describe('The Rising — denial pricing and the follow-up gate (RISE-0MW18TL9N00
     expect(noSupportValue?.denialValue).toBe(4);
   });
 
+  it('pins the follow-up held-card certainty to the shipped constant unless overridden (RISE-0MWCQ6JZ60079KN7 AC4)', () => {
+    const held = denialTargetFixture({ hand: [...ATTACK, HELD_FOLLOW_UP] });
+
+    // Unset, the option defaults to the shipped constant: the held-card plan is
+    // priced at FOLLOW_UP_HELD_CERTAINTY exactly as before this child.
+    expect(evaluateFollowUpPlan(held, 3, {}, ATTACK)?.value).toBe(FOLLOW_UP_HELD_CERTAINTY);
+    expect(scoreDenialAttack(held, 3, ATTACK, DENIAL_GATE_BOUNDARY)?.followUp?.value).toBe(
+      FOLLOW_UP_HELD_CERTAINTY,
+    );
+
+    // Overriding the option re-prices the same plan without touching the
+    // constant — a sweep can measure a candidate certainty end-to-end.
+    expect(evaluateFollowUpPlan(held, 3, { followUpHeldCertainty: 2 }, ATTACK)?.value).toBe(2);
+    const overridden = scoreDenialAttack(held, 3, ATTACK, {
+      ...DENIAL_GATE_BOUNDARY,
+      followUpHeldCertainty: 2,
+    });
+    expect(overridden?.followUp?.value).toBe(2);
+    // The value is a price, not a gate boolean: the plan stays a plan and the
+    // gate stays admissible under the override.
+    expect(overridden?.admissible).toBe(true);
+    expect(FOLLOW_UP_HELD_CERTAINTY).toBe(1);
+  });
+
   it('is deterministic and leaves the state untouched (AC1)', () => {
     const state = denialTargetFixture({ hand: [...ATTACK, HELD_FOLLOW_UP] });
     const snapshot = structuredClone(state);
