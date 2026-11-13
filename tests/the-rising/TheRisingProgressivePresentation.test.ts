@@ -1204,6 +1204,91 @@ describe('progressive cascade duel sequencing (RISE-0MWC4C49S0019AZK)', () => {
     expect(harness.onResolutionSequenceReleased).toHaveBeenCalledTimes(1);
     expect(harness.onSpiritTurnSettled).toHaveBeenCalledTimes(1);
   });
+
+  it('leaves the settled state, VP and transcript byte-identical while the choreographed duel plays (AC3 state parity)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const harness = makeProgressiveHarness(duelSequencingState());
+    harness.view.boardSprite = { x: 200, y: 300 };
+    (harness.renderer as unknown as { createDisposalFlightGhost: ReturnType<typeof vi.fn> })
+      .createDisposalFlightGhost = vi.fn(
+      (_side: unknown, _cardId: unknown, source: { x: number; y: number }) => ({
+        x: source.x,
+        y: source.y,
+        alpha: 1,
+        scaleX: 1,
+        destroy: vi.fn(),
+      }),
+    );
+    // Deferred tucks must report themselves in place (the harness's default
+    // tuck mock never fires `onTucked`), so the duel starts exactly once.
+    const tuck = harness.animator.tuckHelpers as unknown as ReturnType<typeof vi.fn>;
+    tuck.mockImplementation((options: {
+      deferReturn?: boolean;
+      onTucked?: () => void;
+      onComplete?: () => void;
+    }) => {
+      if (options.deferReturn) {
+        options.onTucked?.();
+        return () => {
+          options.onComplete?.();
+        };
+      }
+      options.onComplete?.();
+      return undefined;
+    });
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(2).legal).toBe(true);
+
+    // The rules settled the contest before any presentation ran: capture the
+    // record the choreography must reproduce exactly.
+    const resolution = harness.controller.lastImmediateResolution;
+    const settled = {
+      board: JSON.parse(JSON.stringify(harness.current.board)) as unknown,
+      playerVp: harness.current.playerVp,
+      adversaryVp: harness.current.adversaryVp,
+      hand: [...harness.current.hand],
+    };
+    const transcriptBefore = harness.transcript.getTranscript().events.map((event) => ({ ...event }));
+
+    // Drive the presentation: the step beat (tuck → duel start), the duel's
+    // per-exchange repaints and its completion (supporters return).
+    const duel = harness.animator.duelExchange as unknown as ReturnType<typeof vi.fn>;
+    let duelOptions: {
+      onStrengthChange?: (cardId: string, side: string, slotIndex: number, strength: number) => void;
+      onComplete?: () => void;
+    } | undefined;
+    duel.mockImplementation((options: typeof duelOptions) => {
+      duelOptions = options;
+    });
+    const stepBeat = harness.beats.find((beat) => beat.offset === 0);
+    expect(stepBeat).toBeTruthy();
+    stepBeat!.fn();
+    expect(duelOptions).toBeTruthy();
+
+    // Mid-duel: every exchange repaint routes to the renderer's mid-animation
+    // badge repaint, and none of it touches rules state — the board and VP are
+    // still exactly the rules result while the duel is animating.
+    duelOptions?.onStrengthChange?.('king-john', 'adversary', 2, 2);
+    duelOptions?.onStrengthChange?.('king-john', 'adversary', 2, 1);
+    duelOptions?.onStrengthChange?.('king-john', 'adversary', 2, 0);
+    expect(harness.renderer.repaintCardStrength).toHaveBeenCalledTimes(3);
+    expect(harness.current.board).toEqual(settled.board);
+    expect(harness.current.playerVp).toBe(settled.playerVp);
+    expect(harness.current.adversaryVp).toBe(settled.adversaryVp);
+
+    // The duel settles (supporters return) — and the settled state, VP and
+    // transcript are exactly the rules result, unchanged by the choreography.
+    duelOptions?.onComplete?.();
+    expect(harness.current.board).toEqual(settled.board);
+    expect(harness.current.playerVp).toBe(settled.playerVp);
+    expect(harness.current.adversaryVp).toBe(settled.adversaryVp);
+    expect(harness.current.hand).toEqual(settled.hand);
+    expect(harness.transcript.getTranscript().events).toEqual(transcriptBefore);
+    // The presentation added no VP: the award is the resolution's own.
+    expect(harness.current.playerVp).toBe(resolution?.playerVpGained);
+    expect(harness.current.adversaryVp).toBe(resolution?.adversaryVpGained);
+  });
 });
 
 // ── Placement flight → duel integration (RISE-0MWC4XM3V00439UN) ──
