@@ -26,9 +26,11 @@
  *    (no framework install), the behavioural tests skip — the config-shape
  *    assertions above still run everywhere.
  *
- * Mixed changes are intentionally not optimised: group `commands` are static
- * strings, so a changed browser test plus a non-test source selects only the
- * `browser` group (unit tests are skipped at changed scope), and a browser
+ * Mixed changes follow the installed skill's current contract: group
+ * `commands` are static strings, so a changed browser test plus a changed
+ * non-test source selects the `browser` group **and** appends a per-file unit
+ * command for the source's mapped unit test file (the changed unit test is no
+ * longer skipped at changed scope, RISE-0MWEI7J17000YXRS), while a browser
  * test plus a unit *test* selects the `unit` group (the browser test is
  * skipped). Both residuals are accepted — the dev-push gate still runs the
  * full pinned `suiteCommands` on every push (see docs/dev/pre-push-hook.md).
@@ -212,15 +214,22 @@ describe.skipIf(runnerMissing)(
       }
     });
 
-    it('documents the mixed-change residual: browser test + non-test source keeps the browser group', () => {
+    it('documents the mixed-change residual: browser test + non-test source keeps the browser group and runs the changed unit test', () => {
       const files = browserTestFiles();
       expect(files.length).toBeGreaterThan(0);
       const source = 'src/TheRisingRules.ts';
       const selection = selectorFor([files[0]!, source]);
       expect(selection).not.toBeNull();
       if (selection!.commands !== null) {
+        // The browser group keeps the whole browser project; the changed
+        // source's mapped unit test file is appended as a per-file command so
+        // it is not skipped at changed scope (RISE-0MWEI7J17000YXRS).
         expect(selection!.group).toBe('browser');
-        expect(selection!.commands).toEqual(['npx vitest run --project browser']);
+        expect(selection!.commands![0]).toEqual('npx vitest run --project browser');
+        expect(selection!.commands).toHaveLength(2);
+        expect(selection!.commands![1]).toEqual(
+          'node_modules/.bin/vitest run tests/the-rising/TheRisingRules.test.ts',
+        );
       }
     });
   },
