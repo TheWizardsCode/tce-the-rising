@@ -69,9 +69,12 @@ npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
 ### Strategic-opponent baseline — armed vs disarmed trigger (RISE-0MW3N3LMI0081XZ7)
 
 The reference opponent is the seeded **strategic** player, and it *does* stack:
-multi-card plays are 8.0% of its `progressiveFaceOff` plays and 14.3% of its
-`instantFaceOff` plays, leaving stacks up to 7 / 7 deep. The figures are
-re-measured under the immobility end (RISE-0MW7V58ZP0058NMI). That makes the
+multi-card plays are 6.8% of its `progressiveFaceOff` plays and 13.8% of its
+`instantFaceOff` plays, leaving stacks up to 8 / 6 deep. The figures are
+re-measured under the immobility end and the whole-timeline wall end
+(RISE-0MW7V58ZP0058NMI; the wall has been an end trigger since 2026-11-12,
+Q2=A) with the shipped face-off loser attenuation on
+(RISE-0MW7VGD1X0024R2X). That makes the
 deep-stack contest trigger measurable for the first time — the constructive
 player never stacked, so the trigger had nothing to fire on
 (RISE-0MW3GUJUA000XKGB).
@@ -89,18 +92,18 @@ reachable player stack) on the **same** 250 seeds, in one payload:
 | Metric (250 seeds, strategic player) | progressiveFaceOff armed | progressiveFaceOff disarmed | instantFaceOff armed | instantFaceOff disarmed |
 | --- | --- | --- | --- | --- |
 | Deep-stack threshold | 2 | 68 | 2 | 68 |
-| Stacking rate (multi-card plays) | 6.4% | 6.5% | 13.6% | 13.7% |
-| Mean / max player stack depth | 1.44 / 8 | 1.54 / 9 | 0.84 / 6 | 0.81 / 6 |
-| Contest stacks | 350 | 66 | 314 | 2 |
-| Deep-contest placements (trigger hits) | **347** | **0** | **314** | **0** |
-| Player win rate (ties count as wins) | 76.4% | 97.6% | 95.2% | 98.8% |
-| Average victory points (player / adversary) | 24.65 / 15.89 | 27.29 / 9.19 | 49.35 / 26.61 | 51.36 / 21.38 |
+| Stacking rate (multi-card plays) | 6.7% | 6.8% | 13.8% | 13.9% |
+| Mean / max player stack depth | 1.43 / 8 | 1.52 / 9 | 0.85 / 6 | 0.81 / 6 |
+| Contest stacks | 320 | 62 | 312 | 2 |
+| Deep-contest placements (trigger hits) | **317** | **0** | **312** | **0** |
+| Player win rate (ties count as wins) | 74.4% | 97.6% | 94.8% | 98.8% |
+| Average victory points (player / adversary) | 21.69 / 14.57 | 23.69 / 8.40 | 48.52 / 26.12 | 49.59 / 20.68 |
 
 The comparison is attributable to the trigger alone: the same seeds, the same
 strategic player and the same ruleset, with the trigger provably unable to fire
 in the disarmed column. The measured effect is material and **favours the
-adversary** — arming the trigger costs the player roughly 21.2
-(`progressiveFaceOff`) / 3.6 (`instantFaceOff`) win-rate points and 6.7 / 5.2
+adversary** — arming the trigger costs the player roughly 23.2
+(`progressiveFaceOff`) / 4.0 (`instantFaceOff`) win-rate points and 6.2 / 5.4
 adversary victory points. These figures were re-measured at the calibrated
 `hold: 0.25` reference-player weight (RISE-0MW3GUBZA009EKRE). Recording that
 effect is this baseline's job; whether the trigger keeps its shipped threshold
@@ -143,18 +146,20 @@ the 250-seed `progressiveFaceOff` batch records **0.552 win rate / spread 5.81**
 (player 12.88 / adversary 7.07); the `hold: 1` baseline recorded 0.564 / 6.66.
 
 **That 5.81 is not the shipped game.** On the **current feature-flag
-configuration** (all defaults on, including the immobility end from
-RISE-0MW7V58ZP0058NMI and the later ordering change) the committed 250-seed
+configuration** (all defaults on, including the immobility end and the
+whole-timeline wall end from RISE-0MW7V58ZP0058NMI — a completed wall now ends
+the match, Q2=A — plus the face-off loser attenuation from
+RISE-0MW7VGD1X0024R2X and the later ordering change) the committed 250-seed
 sweeps record:
 
 | Player | Win rate | Player / adversary VP | VP spread | Verdict vs current 1.9 ceiling |
 | --- | --- | --- | --- | --- |
-| strategic (calibrated, `hold: 0.25`) | **0.84** | **25.09 / 15.06** | **10.03** | **BREACH** |
+| strategic (calibrated, `hold: 0.25`) | **0.744** | **21.69 / 14.57** | **7.12** | **BREACH** |
 | legacy-single (non-stacking) | **0.472** | **15.73 / 16.57** | **0.84** | met |
 
-The immobility end raised the VP totals and let the strategic instrument run
-away (a double-digit spread), while the non-stacking player is inside the
-envelope. **The ceiling is scoped to the configuration it was measured on.** The
+The immobility end and the wall end raised the VP totals and let the strategic
+instrument run away (a multi-point spread), while the non-stacking player is
+inside the envelope. **The ceiling is scoped to the configuration it was measured on.** The
 **≤ 6.0** re-baselined ceiling is **retired as a shipped-game ceiling** (it is the
 non-shipped calibration ruleset's historical bar; the shipped config now exceeds
 even it). The **current accepted** ceiling is a win-rate floor **0.38** and a
@@ -175,8 +180,8 @@ Committed evidence:
   — calibrated sweep on the calibration ruleset (`hold: 0.25`): 55.2% win rate,
   spread 5.81.
 - [`rising-sweep-250-strategic-player/`](./rising-sweep-250-strategic-player/confirmed-clock-cadence.md)
-  — the **current-configuration** strategic sweep (base `4895c61`): 0.84 win
-  rate, VP 25.09 / 15.06, spread **10.03** (breach).
+  — the **current-configuration** strategic sweep (base `de13142`): 0.744 win
+  rate, VP 21.69 / 14.57, spread **7.12** (breach).
 - [`rising-sweep-250-legacy-single/`](./rising-sweep-250-legacy-single/confirmed-clock-cadence.md)
   — the **current-configuration** non-stacking sweep (base `6dc17bf`): 0.472 win
   rate, VP 15.73 / 16.57, spread **0.84** (met).
@@ -202,7 +207,7 @@ Reproduce the **current-configuration** sweeps (all default flags on — the gam
 that ships):
 
 ```bash
-# strategic — the shipped measuring instrument (payload base 4895c61)
+# strategic — the shipped measuring instrument (payload base de13142)
 VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff \
 VITE_RISING_FACE_OFF_ATTRITION=true VITE_RISING_FACE_OFF_LOSER_ATTENUATION=true \
 VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true \
@@ -263,9 +268,9 @@ property of the game's arithmetic or of one vector (RISE-0MW3N3N95008SJ0O AC4).
 cells per mechanic forms player stacks and produces deep-contest hits, so the
 stacking behaviour and the trigger's exposure are properties of the game's
 arithmetic rather than of the shipped vector. The *size* of that exposure does
-move with the weights: `progressiveFaceOff` spans a 3.5–6.9% stacking rate and
-282–359 deep-contest placements (default cell 6.4% / 347), and `instantFaceOff`
-spans 3.8–14.3% and 104–343 (default cell 13.6% / 314). Under `instantFaceOff`
+move with the weights: `progressiveFaceOff` spans a 3.7–7.1% stacking rate and
+259–326 deep-contest placements (default cell 6.7% / 317), and `instantFaceOff`
+spans 3.8–14.5% and 101–336 (default cell 13.8% / 312). Under `instantFaceOff`
 `tempox0.5` and `handScarcityx2` fall below the declared parity band (half the
 default cell's stacking rate and hits) — halving the per-extra-card reward and
 doubling the per-card cost suppress the same stacking trade-off from opposite

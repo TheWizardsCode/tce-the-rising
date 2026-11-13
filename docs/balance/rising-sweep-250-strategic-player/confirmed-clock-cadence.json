@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-12T18:17:41.521Z",
-  "baseCommit": "unknown",
+  "generatedAt": "2026-11-13T15:55:19.651Z",
+  "baseCommit": "de13142",
   "mechanic": "progressiveFaceOff",
   "mechanicSelection": {
     "source": "build-resolved",
@@ -57,50 +57,50 @@
     "shippedDeepStackThreshold": 2,
     "deepStackThresholdOverridden": false,
     "stacking": {
-      "playerPlays": 8040,
-      "multiCardPlays": 518,
-      "stackingRate": 0.0644,
-      "meanStackDepth": 1.4419,
+      "playerPlays": 7371,
+      "multiCardPlays": 494,
+      "stackingRate": 0.067,
+      "meanStackDepth": 1.4295,
       "maxStackDepth": 8,
-      "contestStacks": 350,
-      "deepContestPlacements": 347,
+      "contestStacks": 320,
+      "deepContestPlacements": 317,
       "deepStackThreshold": 2
     },
     "trigger": {
       "armed": {
         "deepStackThreshold": 2,
         "stacking": {
-          "playerPlays": 8040,
-          "multiCardPlays": 518,
-          "stackingRate": 0.0644,
-          "meanStackDepth": 1.4419,
+          "playerPlays": 7371,
+          "multiCardPlays": 494,
+          "stackingRate": 0.067,
+          "meanStackDepth": 1.4295,
           "maxStackDepth": 8,
-          "contestStacks": 350,
-          "deepContestPlacements": 347,
+          "contestStacks": 320,
+          "deepContestPlacements": 317,
           "deepStackThreshold": 2
         },
         "outcomes": {
-          "winRate": 0.764,
-          "averagePlayerVp": 24.65,
-          "averageAdversaryVp": 15.89
+          "winRate": 0.744,
+          "averagePlayerVp": 21.69,
+          "averageAdversaryVp": 14.57
         }
       },
       "disarmed": {
         "deepStackThreshold": 68,
         "stacking": {
-          "playerPlays": 7931,
-          "multiCardPlays": 518,
-          "stackingRate": 0.0653,
-          "meanStackDepth": 1.5373,
+          "playerPlays": 7190,
+          "multiCardPlays": 486,
+          "stackingRate": 0.0676,
+          "meanStackDepth": 1.5206,
           "maxStackDepth": 9,
-          "contestStacks": 66,
+          "contestStacks": 62,
           "deepContestPlacements": 0,
           "deepStackThreshold": 68
         },
         "outcomes": {
           "winRate": 0.976,
-          "averagePlayerVp": 27.29,
-          "averageAdversaryVp": 9.19
+          "averagePlayerVp": 23.69,
+          "averageAdversaryVp": 8.4
         }
       },
       "disarmedThresholdAboveArmedMaxStackDepth": true,
@@ -201,17 +201,18 @@
     "averageBoards": 0,
     "medianBoards": 0,
     "endReasons": {
-      "deck-exhausted": 250,
+      "deck-exhausted": 202,
+      "timeline-control": 48,
       "masked-stall": 0,
       "stuck": 0,
       "turn-cap": 0
     },
-    "deckExhaustedMatches": 250,
-    "averageImmediateFaceOffs": 35.176,
-    "averageTimelineShifts": 1.156,
-    "faceOffs": 8794,
-    "denialRungFires": 25,
-    "multiCardNonWinningContestAdmissions": 24
+    "deckExhaustedMatches": 202,
+    "averageImmediateFaceOffs": 31.648,
+    "averageTimelineShifts": 1.088,
+    "faceOffs": 7912,
+    "denialRungFires": 22,
+    "multiCardNonWinningContestAdmissions": 21
   },
   "boards": {
     "distribution": [
@@ -227,34 +228,34 @@
     "max": 0
   },
   "turns": {
-    "average": 217.99,
-    "p50": 218,
-    "p90": 227,
+    "average": 199.82,
+    "p50": 215,
+    "p90": 225,
     "max": 235
   },
   "outcomes": {
-    "playerWins": 191,
-    "ties": 10,
-    "winRate": 0.764,
-    "averagePlayerVp": 24.65,
-    "averageAdversaryVp": 15.89
+    "playerWins": 186,
+    "ties": 14,
+    "winRate": 0.744,
+    "averagePlayerVp": 21.69,
+    "averageAdversaryVp": 14.57
   },
   "slotZeroContestWeight": 3,
   "tieMetrics": {
-    "resolvedFaceOffs": 8794,
-    "faceOffTies": 2732,
-    "faceOffTieRate": 0.3107,
-    "slotZeroFaceOffs": 1414,
-    "slotZeroTies": 292,
-    "matchTies": 10
+    "resolvedFaceOffs": 7912,
+    "faceOffTies": 2466,
+    "faceOffTieRate": 0.3117,
+    "slotZeroFaceOffs": 1328,
+    "slotZeroTies": 275,
+    "matchTies": 14
   },
   "weightSweep": [],
-  "faceOffs": 8794,
+  "faceOffs": 7912,
   "denial": {
-    "rungFires": 25,
-    "rungFireSeeds": 23,
-    "multiCardNonWinningContestAdmissions": 24,
-    "multiCardNonWinningContestSeeds": 22
+    "rungFires": 22,
+    "rungFireSeeds": 20,
+    "multiCardNonWinningContestAdmissions": 21,
+    "multiCardNonWinningContestSeeds": 19
   },
   "disposal": {
     "replayedWinners": 0,
@@ -265,28 +266,28 @@
   "comparison": [
     {
       "mechanic": "progressiveFaceOff",
-      "averagePlayerTurns": 217.99,
-      "averageImmediateFaceOffs": 35.176,
-      "averageTimelineShifts": 1.156,
+      "averagePlayerTurns": 199.82,
+      "averageImmediateFaceOffs": 31.648,
+      "averageTimelineShifts": 1.088,
       "endSplit": {
         "lastSlot": 0,
-        "deckExhausted": 250
+        "deckExhausted": 202
       },
-      "winRate": 0.764,
-      "averagePlayerVp": 24.65,
-      "averageAdversaryVp": 15.89,
+      "winRate": 0.744,
+      "averagePlayerVp": 21.69,
+      "averageAdversaryVp": 14.57,
       "replayedWinners": 0,
       "sacrifices": 0,
-      "denialRungFires": 25,
-      "multiCardNonWinningContestAdmissions": 24,
+      "denialRungFires": 22,
+      "multiCardNonWinningContestAdmissions": 21,
       "stacking": {
-        "playerPlays": 8040,
-        "multiCardPlays": 518,
-        "stackingRate": 0.0644,
-        "meanStackDepth": 1.4419,
+        "playerPlays": 7371,
+        "multiCardPlays": 494,
+        "stackingRate": 0.067,
+        "meanStackDepth": 1.4295,
         "maxStackDepth": 8,
-        "contestStacks": 350,
-        "deepContestPlacements": 347,
+        "contestStacks": 320,
+        "deepContestPlacements": 317,
         "deepStackThreshold": 2
       }
     }
@@ -403,20 +404,20 @@
         },
         {
           "seed": "rising-sweep-2",
-          "turns": 225,
-          "endReason": "deck-exhausted",
+          "turns": 95,
+          "endReason": "timeline-control",
           "boardsResolved": 0,
-          "immediateFaceOffs": 37,
+          "immediateFaceOffs": 10,
           "timelineShifts": 1,
-          "faceOffs": 37,
-          "playerVp": 22,
-          "adversaryVp": 10,
+          "faceOffs": 10,
+          "playerVp": 3,
+          "adversaryVp": 2,
           "winner": "player",
           "tie": false,
-          "playerPlays": 39,
+          "playerPlays": 18,
           "multiCardPlays": 3,
           "maxStackDepth": 3,
-          "denialRungFires": 2,
+          "denialRungFires": 1,
           "maskedStalls": 0,
           "illegalTransitions": 0
         }
@@ -685,11 +686,12 @@
       "rising-sweep-249"
     ],
     "discards": {
-      "player": 7876,
-      "adversary": 8678
+      "player": 7254,
+      "adversary": 8111
     },
     "endReasons": {
-      "deck-exhausted": 250,
+      "deck-exhausted": 202,
+      "timeline-control": 48,
       "masked-stall": 0,
       "stuck": 0,
       "turn-cap": 0

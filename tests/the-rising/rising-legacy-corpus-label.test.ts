@@ -213,9 +213,9 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   'docs/balance/rising-sweep-250-progressiveFaceOff/confirmed-clock-cadence.json':
     '730c29ab42897d7e14f663ca001a877b14676a2884bc20481974210b58bd49a8',
   'docs/balance/rising-sweep-250-strategic-player-sensitivity/weight-sensitivity.json':
-    '4226891f3342af5908132572aacddbfb97a7ed9dd833322c05767345956d8a2e',
+    'c48937ce2da1d82ae53bdd29a9007271f3e6f74bb4954c4c3087b1d203fc4337',
   'docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.json':
-    'fe681a20323a8ddc98a52413e2cc1dfdc51249d0a92c35fc725fb8192d5c989e',
+    'd42299a76db34d9ce91f96d472d3fb58f13b36241f5d0d10331925f38aad673e',
   // RISE-0MW9NLYJV00113AC: the two strategic baselines were re-recorded at a
   // clean commit under the shipped default (loser attenuation on), growing the
   // structured `generation.ruleset` block with the flag they measured. The
@@ -227,9 +227,9 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // figures. All four strategic evidence payloads were re-recorded under the
   // new ruleset; these pins track that deliberate re-record.
   'docs/balance/rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.json':
-    'a9346975cffc3bc26873517ca3098623aa6740cd37c122a59366c554514a30e9',
+    'cd4b9c6d31994a730d5c6667f1abbb6a1c22480c8fd10c65d4f62d00283c5b5e',
   'docs/balance/rising-sweep-250-strategic-player/confirmed-clock-cadence.json':
-    '5a51455561a87ff6d2b187ec5873fe4cf72a41bf91df0aa9a53214afcc0bd180',
+    '22674ff6c3c876630bfde0783543bb30ea9d299a285a959b9b0ad5f020d7d26e',
   // RISE-0MWAVDPYP009O77V: the current-configuration non-stacking sweep, added
   // as deliberate corpus growth (a payload added is pinned here per the AC3
   // note above), not a rewrite of a historical figure.
