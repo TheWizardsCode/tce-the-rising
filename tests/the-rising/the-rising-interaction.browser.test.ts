@@ -3311,7 +3311,7 @@ describe('TheRisingScene progressive duel flow (RISE-0MWC4BGC8000KMCG)', () => {
     // contested slot, the defender is gone, the support stays put and only the
     // resolution's own VP landed.
     expect(topOfStack(scene.risingState.board, 2, 'player')?.spiritId).toBe('john-de-courcy');
-    expect(topOfStack(scene.risingState.board, 2, 'adversary')).toBeUndefined();
+    expect(topOfStack(scene.risingState.board, 2, 'adversary')).toBeNull();
     expect(topOfStack(scene.risingState.board, 3, 'player')?.spiritId).toBe('richard-de-clare-strongbow');
     expect(topOfStack(scene.risingState.board, 1, 'adversary')?.adversaryId).toBe('henry-ii');
     expect(scene.risingState.playerVp).toBe(step.playerVp);
