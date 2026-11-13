@@ -1206,6 +1206,197 @@ describe('progressive cascade duel sequencing (RISE-0MWC4C49S0019AZK)', () => {
   });
 });
 
+// ── Placement flight → duel integration (RISE-0MWC4XM3V00439UN) ──
+//
+// The contested placement's attacker flight and the cascade's duel are two
+// pieces this item proves still compose in the right order: the attacker flies
+// into the contested slot first (`placeOnBoard`'s adversary form, including the
+// turn-over-then-slide order of RISE-0MWBX68GF0066W77), the flight's **landing
+// hook** — never the flight's start — opens `RISING_CASCADE_HOLD`, the settled
+// repaint follows the hold, and only then do the support tucks
+// (`tuckHelpers`, RISE-0MVLHZW7B003XEHV / RISE-0MVPWP2LZ0094T7W) run and the
+// duel begin. This item consumes those pieces and introduces no production
+// code (its dependency edge on RISE-0MWBX68GF0066W77 is recorded): the
+// regression below asserts the order the duel must wait for — flight lands →
+// tuck → duel, never duel-before-flight and never tuck-after-duel.
+
+describe('placement flight → duel integration (RISE-0MWC4XM3V00439UN)', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  /**
+   * An adversary contested placement into a **non-slot-0** slot with support
+   * on both sides: the adversary holds slot 1, the player holds slots 2–3.
+   * King John (base 3, d. 1216) attacks aoife (base 1, d. 1188) at slot 2, with
+   * henry-ii (base 1) at slot 1 backing the adversary (+1) and
+   * richard-de-clare-strongbow (base 3) at slot 3 backing the player (+2), so
+   * the totals are 4:3 — a **winning** adversary play, which is the rung the
+   * policy takes first (a winning placement is made even while a draw is
+   * legal). A non-slot-0 step shifts nothing, so the winner keeps its slot and
+   * a live foe pair remains for the duel to stage (exactly like the
+   * player-side duel preset). The spare henry-ii (listed before the explicit
+   * hand, so it stays in the deck) keeps the adversary mobile after the play,
+   * so the round hands on rather than ending the match.
+   */
+  function adversaryDuelFlightState(): RisingState {
+    const base = createInitialState({
+      seed: 'adversary-duel-flight',
+      drawDeck: ['diarmait-mac-murchada'],
+      startingHand: [],
+      adversaryDeck: ['king-john', 'henry-ii'],
+      adversaryHand: ['king-john'],
+    });
+    const board: BoardSlot[] = base.board.map((_slot, index) => {
+      if (index === 1) {
+        return { player: [], adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }] };
+      }
+      if (index === 2) {
+        return {
+          player: [{ spiritId: 'aoife-mac-murrough', eraId: 'norman-lordship', year: 1145 }],
+          adversary: [],
+        };
+      }
+      if (index === 3) {
+        return {
+          player: [{ spiritId: 'richard-de-clare-strongbow', eraId: 'norman-lordship', year: 1150 }],
+          adversary: [],
+        };
+      }
+      return { player: [], adversary: [] };
+    });
+    return { ...base, board, playerVp: 0, adversaryVp: 0 };
+  }
+
+  it('starts the duel only after the placement flight lands, the hold beats and the tucks run (AC1/AC5)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const harness = makeProgressiveHarness(adversaryDuelFlightState());
+    // The hand position the player sees and the freshly painted contested-slot
+    // board card: the flight must start at the former and land on the latter.
+    harness.view.handSprite = { x: 512, y: 134 };
+    harness.view.boardSprite = { x: 200, y: 300 };
+    // The loser (aoife) left the board with the resolution, so its duel
+    // stand-in is a staged ghost at the position it fought on — the same
+    // override the player-side duel preset uses.
+    (harness.renderer as unknown as { createDisposalFlightGhost: ReturnType<typeof vi.fn> })
+      .createDisposalFlightGhost = vi.fn(
+      (_side: unknown, _cardId: unknown, source: { x: number; y: number }) => ({
+        x: source.x,
+        y: source.y,
+        alpha: 1,
+        scaleX: 1,
+        destroy: vi.fn(),
+      }),
+    );
+
+    // Trace the presentation's ordering: the flight's landing, the tucks and
+    // the duel each record when they run.
+    const order: string[] = [];
+    const tuck = harness.animator.tuckHelpers as unknown as ReturnType<typeof vi.fn>;
+    tuck.mockImplementation((options: {
+      deferReturn?: boolean;
+      onTucked?: () => void;
+      onComplete?: () => void;
+    }) => {
+      if (options.deferReturn) {
+        order.push('tuck');
+        options.onTucked?.();
+        return () => {
+          order.push('return');
+          options.onComplete?.();
+        };
+      }
+      options.onComplete?.();
+      return undefined;
+    });
+    let duelOptions: {
+      attacker?: { cardId?: string };
+      defender?: { cardId?: string };
+      attackerFinalStrength?: number;
+      defenderFinalStrength?: number;
+      onComplete?: () => void;
+    } | undefined;
+    const duel = harness.animator.duelExchange as unknown as ReturnType<typeof vi.fn>;
+    duel.mockImplementation((options: typeof duelOptions) => {
+      // The duel is async: completion only fires when the test drives it.
+      order.push('duel');
+      duelOptions = options;
+    });
+
+    const result = harness.controller.startAdversaryTurn();
+
+    // The policy sized the fixture: a decided adversary win at a non-slot-0
+    // slot, so the attacker stays on the board and the duel can stage.
+    expect(result.decision).toBe('place');
+    expect(result.play.adversaryId).toBe('king-john');
+    expect(result.play.slotIndex).toBe(2);
+    const step = harness.controller.lastImmediateResolution?.steps[0];
+    expect(step?.outcome).toBe('adversary');
+    expect(step?.shifted).toBe(false);
+
+    // AC1 — the card is **in flight**: the attacker was rewound to the
+    // captured hand position and flies to the contested slot. Nothing else has
+    // been scheduled, so the duel cannot be running — not even the hold.
+    expect(harness.animator.placeAdversaryOnBoard).toHaveBeenCalledTimes(1);
+    const flight = harness.animator.placeAdversaryOnBoard.mock.calls[0]![0];
+    expect({ x: flight.target.x, y: flight.target.y }).toEqual({ x: 512, y: 134 });
+    expect(flight.destination).toEqual({ x: 200, y: 300 });
+    expect(harness.beats).toHaveLength(0);
+    expect(order).toEqual([]);
+
+    // The duel waits for the flight's **landing hook** — the same
+    // `placeOnBoard` `onComplete` the pre-duel placement used, consumed
+    // unchanged (RISE-0MWBX68GF0066W77 AC4): the landing opens only the hold,
+    // never the cascade beats and never the duel.
+    flight.onComplete();
+    expect(harness.beats.map((beat) => beat.offset)).toEqual([RISING_CASCADE_HOLD]);
+    expect(order).toEqual([]);
+
+    // The hold beat settles the outcome (`placeOnBoard` → `RISING_CASCADE_HOLD`
+    // → settled repaint) and only then presents the cascade: the step beat is
+    // now scheduled but still not run.
+    harness.fireBeats();
+    expect(topOfStack(harness.current.board, 2, 'adversary')?.adversaryId).toBe('king-john');
+    expect(harness.current.board[2]!.player).toHaveLength(0);
+    expect(harness.beats.map((beat) => beat.offset)).toEqual([
+      0, // the step's duel beat
+      cascadeReleaseOffset(1), // the release: fixed by the unchanged cadence
+    ]);
+    expect(order).toEqual([]);
+
+    // The step beat: both sides' support tucks in first (deferred), and only
+    // once every side is tucked does the duel begin — never the legacy lunge
+    // beat, and never a duel before the flight or after the tuck (AC5).
+    const stepBeat = harness.beats.find((beat) => beat.offset === 0);
+    expect(stepBeat).toBeTruthy();
+    stepBeat!.fn();
+    expect(order).toEqual(['tuck', 'tuck', 'duel']);
+    expect(harness.animator.playCascadeStep).not.toHaveBeenCalled();
+    // AC1/AC3 — the duel's combatants are the step record's own winner/loser
+    // ids: the flown attacker and the loser it left on the board, and the
+    // truthful display strengths (legacy attrition off: the attacker pays
+    // nothing, the defender falls to zero and crumbles).
+    expect(duelOptions?.attacker?.cardId).toBe(step?.adversaryId);
+    expect(duelOptions?.defender?.cardId).toBe(step?.loserCardId);
+    expect(duelOptions?.attackerFinalStrength).toBe(3);
+    expect(duelOptions?.defenderFinalStrength).toBe(0);
+
+    // The duel resolves: the surviving supporters animate back — return only
+    // after the duel (AC2).
+    duelOptions?.onComplete?.();
+    expect(order).toEqual(['tuck', 'tuck', 'duel', 'return', 'return']);
+
+    // The gate release is the unchanged derived offset: the duel never blocks
+    // the resolution gate (cadence Q3: B), and the round hands on exactly once.
+    const release = harness.beats.find((beat) => beat.offset === cascadeReleaseOffset(1));
+    expect(release).toBeTruthy();
+    release!.fn();
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+    expect(harness.onResolutionSequenceReleased).toHaveBeenCalledTimes(1);
+    expect(harness.onRoundCompleted).toHaveBeenCalledTimes(1);
+  });
+});
+
 // ── Tied slot: no winner anywhere (RISE-0MVRMID1B0098HAY) ─────
 
 /**
