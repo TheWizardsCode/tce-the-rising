@@ -4583,6 +4583,64 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
     expectAtRest(raised, rest);
     expect(renderer.findBoardStack('player', 2)).toHaveLength(4);
   });
+
+  it('AC1/AC5 — a short drift INTO the raised dead band restores exactly (both sides, depths 2–5)', async () => {
+    // Producer repro (2026-11-13): '2 card stack, moused over left card, came
+    // to the front, moved mouse away, remained at front, drew a card, moved to
+    // back.' The raise steps the covered member along its fan axis (towards
+    // its uncovered side), so the lifted face extends past the RESTING face by
+    // the lift distance. A pointer that drifts a modest distance off the
+    // resting card — into the dead band between the resting face and the
+    // raised face — used to keep the raise alive until a board interaction
+    // repainted it. The restore must fire the moment the pointer leaves the
+    // resting fan transform (AC1), on both sides at every depth, for covered
+    // members left AND right of the fan centre.
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+
+    for (const depth of [2, 3, 4, 5]) {
+      for (const side of ['player', 'adversary'] as const) {
+        const slot = side === 'player' ? 2 : 3;
+        for (let index = 0; index < depth - 1; index += 1) {
+          setStack(scene, side, slot, depth);
+          await settlePointer();
+
+          const members = renderer.findBoardStack(side, slot);
+          const member = members[index]!;
+          const rest = restTransform(member);
+          const trigger = visibleSliverPoint(member);
+          await movePointerTo(scene, trigger.x, trigger.y);
+          expect(member.depth).toBe(RISING_CARD_RAISE_DEPTH);
+
+          // Drift straight along the fan axis past the member's resting edge —
+          // beyond the resting face but inside where the raised face extended:
+          // the exact dead-band the lifted face used to claim. Step in small
+          // increments so a real slow mouse drag is faithfully reproduced.
+          const spreads = stackFanSpreads(depth, { budget: fanBudget(scene) });
+          const raise = stackMemberRaise(spreads, index);
+          // In the centred fan every covered member's neighbour is painted to
+          // its right, so the raise steps LEFT and the dead band is on the
+          // trigger (left sliver) side of the resting face: from the resting
+          // left edge (sliver) to the raised left edge, the lift distance.
+          const direction = Math.sign(raise.raised.offset - raise.rest.offset) || -1;
+          // Walk from just inside the resting face to the MIDDLE of the dead
+          // band (half the lift past the resting sliver): the pointer ends
+          // outside the resting face but inside the raised face — the exact
+          // zone the lifted face used to claim on pre-fix code.
+          const edge = trigger.x + direction * 2;
+          const out = trigger.x + direction * (RISING_CARD_RAISE_LIFT_PX / 2);
+          const steps = 5;
+          for (let step = 1; step <= steps; step += 1) {
+            await movePointerTo(scene, edge + ((out - edge) * step) / steps, trigger.y);
+          }
+
+          // The fan must snap back exactly, with no interaction.
+          expectAtRest(member, rest);
+          expect(renderer.findBoardStack(side, slot)).toHaveLength(depth);
+        }
+      }
+    }
+  });
 });
 
 // ── Rising rejection reason toast (RISE-0MVPXGKNR001EN3Y, AC1–AC6) ──

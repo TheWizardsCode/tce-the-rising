@@ -416,9 +416,18 @@ depth fans one card either side of the centre. Every member is **tilted** in
   chevron and below the face-off panel and drag fan) are exported, documented
   constants, not literals in the renderer.
 - **The raise restores exactly and owns the hover.** Once raised, the card
-  **owns** the hover while the pointer stays inside its raised face, so raising
-  never re-targets to a neighbour or oscillates, and at most one card is raised
-  board-wide. The raised card is also the tooltip owner, so the tooltip always
+  **owns** the hover while the pointer stays inside its **resting** fan face —
+  the footprint the fan prescribes for its index, which is also where
+  `restoreRaisedCard` returns it — so raising never re-targets to a neighbour
+  or oscillates, and at most one card is raised board-wide. The ownership zone
+  is the resting face, not the lifted face: the raised step is a
+  presentation-only displacement to make the face readable, and it must never
+  extend the card's hover footprint into the space the resting card does not
+  occupy (RISE-0MW6M69LE004Z0QG). Otherwise a pointer that drifted a modest
+  distance off the resting stack — into the dead band between the resting and
+  the raised face — would keep the raise alive until a board interaction
+  repainted it. The raised card is also the tooltip owner, so the tooltip
+  always
   describes the card the player is looking at. **Leaving always restores**: on
   every dismissal path — moving to empty board, another slot, another stack,
   the hand row or a HUD point; leaving the canvas (`GAME_OUT`); moving onto a

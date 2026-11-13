@@ -1803,7 +1803,13 @@ export class TheRisingRenderer {
     }
 
     const owner = this.raisedCard;
-    if (owner && this.cardFaceContains(owner.entry.container, pointer.worldX, pointer.worldY)) {
+    // The raise is a presentation-only displacement of the face: the pointer is
+    // judged against the member's **resting** fan transform (the geometry it
+    // will return to), never the lifted face. Testing the raised face leaves a
+    // dead band between the resting face and the raised face — a pointer that
+    // has drifted off the resting card but is still inside the lifted face
+    // keeps the raise alive until a repaint (RISE-0MW6M69LE004Z0QG AC1).
+    if (owner && this.raisedCardRestingContains(pointer.worldX, pointer.worldY)) {
       return owner.entry;
     }
 
@@ -2021,11 +2027,59 @@ export class TheRisingRenderer {
     if (!pointer) return undefined;
     for (let index = this.cardTooltipCards.length - 1; index >= 0; index -= 1) {
       const entry = this.cardTooltipCards[index]!;
-      if (this.cardFaceContains(entry.container, pointer.worldX, pointer.worldY)) {
+      // A raised card answers the pointer only at its **resting** fan face: it
+      // is the card that will return there, and its lifted face is a
+      // presentation-only step that must not claim hover beyond the resting
+      // footprint (RISE-0MW6M69LE004Z0QG AC1).
+      const raised = this.raisedCard;
+      const contains =
+        raised && raised.entry === entry
+          ? this.raisedCardRestingContains(pointer.worldX, pointer.worldY)
+          : this.cardFaceContains(entry.container, pointer.worldX, pointer.worldY);
+      if (contains) {
         return entry;
       }
     }
     return undefined;
+  }
+
+  /**
+   * Whether a world point falls inside the **resting** fan face of the
+   * currently raised board member.
+   *
+   * The hover raise displaces the lifted card along its fan axis to make it
+   * readable (AC2), but that displacement must never extend the card's hover
+   * footprint: the pointer leaves the card when it leaves the resting fan
+   * transform {@link stackFanSpreads} prescribes for its index, and the raise
+   * restores the moment that happens (AC1). Testing the live (lifted)
+   * transform instead left a 26px dead band between the resting and raised
+   * faces where a pointer that had left the stack kept the raise until a
+   * repaint (RISE-0MW6M69LE004Z0QG).
+   */
+  private raisedCardRestingContains(worldX: number, worldY: number): boolean {
+    const raised = this.raisedCard;
+    if (!raised) return false;
+    const { container } = raised.entry;
+    if (!container.active || !container.visible) return false;
+    if (container.input && !container.input.enabled) return false;
+
+    // Exactly the geometry {@link restoreRaisedCard} returns the member to:
+    // the resting offset/rotation for its index at the current fan budget, at
+    // the slot centre on the card's side (identity parent, scale 1).
+    const spreads = stackFanSpreads(raised.depth, { budget: this.stackFanBudget() });
+    const rest = stackMemberRaise(spreads, raised.index).rest;
+    const centre = this.boardSlotPosition(raised.slot);
+    const y =
+      centre.y + (raised.side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET);
+    const scaleX = container.scaleX;
+    const scaleY = container.scaleY;
+    this.cardTooltipMatrix.applyITRS(centre.x + rest.offset, y, rest.angle, scaleX, scaleY);
+    this.cardTooltipMatrix.applyInverse(worldX, worldY, this.cardTooltipPoint);
+    return Phaser.Geom.Rectangle.Contains(
+      this.cardTooltipFaceRect,
+      this.cardTooltipPoint.x,
+      this.cardTooltipPoint.y,
+    );
   }
 
   /** Whether a world point falls inside a card container's whole face. */
