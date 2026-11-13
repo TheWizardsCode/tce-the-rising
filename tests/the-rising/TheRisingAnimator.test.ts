@@ -2278,6 +2278,152 @@ describe('helper tuck beat (parent AC6)', () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
+  // ── Deferred-return mode (RISE-0MWC4C49S0019AZK, parent AC7) ──
+  //
+  // When the duel interposes between tuck and return, the caller defers the
+  // return: the helpers slide in behind the champion and **stay**, `onTucked`
+  // reports their arrival, and the returned handle triggers their return.
+
+  it('defers the return: helpers tuck in, onTucked fires, and the handle returns them (parent AC7)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onTucked = vi.fn();
+    const onComplete = vi.fn();
+    const helper = makeHelperSprite(100, 400);
+    const move = {
+      cardId: 'john-de-courcy',
+      target: helper as never,
+      strength: 3,
+      from: { x: 100, y: 400 },
+      to: { x: 220, y: 330 },
+    };
+
+    const returnHelpers = animator.tuckHelpers({
+      slotIndex: 1,
+      moves: [move],
+      deferReturn: true,
+      onTucked,
+      onComplete,
+    });
+
+    // The tuck-in slide is scheduled; the helper is dropped behind the board
+    // cards exactly as the auto-return beat does.
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    const slide = scene.tweens.add.mock.calls[0][0] as Record<string, unknown> & {
+      onComplete?: () => void;
+    };
+    expect(slide).toMatchObject({ x: 220, y: 330, duration: RISING_HELPER_TUCK_SLIDE_DURATION });
+    expect(helper.setDepth).toHaveBeenCalledWith(RISING_HELPER_TUCK_DEPTH);
+    expect(onTucked).not.toHaveBeenCalled();
+
+    // Landing the slide paints the badge and fires onTucked — and **no return
+    // tween** is scheduled yet: the helper stays behind the champion while the
+    // duel interposes (parent AC7).
+    slide.onComplete?.();
+    expect(scene.add.text).toHaveBeenCalledTimes(1);
+    expect(onTucked).toHaveBeenCalledTimes(1);
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    expect(onComplete).not.toHaveBeenCalled();
+
+    // The duel has settled: the handle slides the helper home to its slot and
+    // depth, destroys the badge and completes the beat.
+    expect(returnHelpers).toBeTypeOf('function');
+    returnHelpers!();
+    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
+    const back = scene.tweens.add.mock.calls[1][0] as Record<string, unknown> & {
+      onComplete?: () => void;
+    };
+    expect(back).toMatchObject({
+      x: 100,
+      y: 400,
+      delay: RISING_HELPER_TUCK_HOLD_DURATION,
+      duration: RISING_HELPER_TUCK_RETURN_DURATION,
+    });
+    expect(onComplete).not.toHaveBeenCalled();
+    const badge = scene.add.text.mock.results[0].value as {
+      destroy: ReturnType<typeof vi.fn>;
+    };
+    back.onComplete?.();
+    expect(helper.setDepth).toHaveBeenLastCalledWith(0);
+    expect(badge.destroy).toHaveBeenCalledTimes(1);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for every helper of the call before firing onTucked, then returns them all together', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onTucked = vi.fn();
+    const onComplete = vi.fn();
+    const left = makeHelperSprite(0, 330);
+    const right = makeHelperSprite(200, 330);
+
+    const returnHelpers = animator.tuckHelpers({
+      slotIndex: 2,
+      moves: [
+        { cardId: 'ruaidri-ua-conchobair', target: left as never, strength: 3, from: { x: 0, y: 330 }, to: { x: 90, y: 330 } },
+        { cardId: 'cathal-crobhdearg', target: right as never, strength: 2, from: { x: 200, y: 330 }, to: { x: 230, y: 330 } },
+      ],
+      deferReturn: true,
+      onTucked,
+      onComplete,
+    });
+
+    const leftSlide = scene.tweens.add.mock.calls[0][0] as { onComplete?: () => void };
+    const rightSlide = scene.tweens.add.mock.calls[1][0] as { onComplete?: () => void };
+    // One helper has arrived but the other is still travelling: no signal yet.
+    leftSlide.onComplete?.();
+    expect(onTucked).not.toHaveBeenCalled();
+    rightSlide.onComplete?.();
+    expect(onTucked).toHaveBeenCalledTimes(1);
+    // Both badges painted, still no return tweens.
+    expect(scene.add.text).toHaveBeenCalledTimes(2);
+    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
+
+    // The handle returns both helpers and completes once the last lands.
+    returnHelpers!();
+    expect(scene.tweens.add).toHaveBeenCalledTimes(4);
+    const leftBack = scene.tweens.add.mock.calls[2][0] as { onComplete?: () => void };
+    const rightBack = scene.tweens.add.mock.calls[3][0] as { onComplete?: () => void };
+    leftBack.onComplete?.();
+    expect(onComplete).not.toHaveBeenCalled();
+    rightBack.onComplete?.();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('collapses deferred mode under reduced motion and for no helpers, with a no-op handle', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const onTucked = vi.fn();
+    const onComplete = vi.fn();
+    const helper = makeHelperSprite(100, 400);
+
+    const noOp = animator.tuckHelpers({
+      slotIndex: 1,
+      moves: [
+        { cardId: 'henry-ii', target: helper as never, strength: 3, from: { x: 100, y: 400 }, to: { x: 220, y: 330 } },
+      ],
+      deferReturn: true,
+      onTucked,
+      onComplete,
+    });
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(scene.add.text).not.toHaveBeenCalled();
+    expect(onTucked).toHaveBeenCalledTimes(1);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    // The no-op handle still completes the beat for a caller that fires it.
+    noOp?.();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+
+    onTucked.mockClear();
+    onComplete.mockClear();
+    animator.reducedMotion = false;
+    animator.tuckHelpers({ slotIndex: 3, moves: [], deferReturn: true, onTucked, onComplete });
+    expect(onTucked).toHaveBeenCalledTimes(1);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+  });
+
   it('keeps the composed tuck beat inside the attack beat, so the per-slot pair budget is untouched (AC9)', () => {
     // The tuck runs in parallel with the attack beat; its fixed total must
     // never stretch past the attack's window or the pair's presentation grows.
