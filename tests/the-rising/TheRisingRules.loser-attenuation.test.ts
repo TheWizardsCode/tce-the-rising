@@ -389,6 +389,150 @@ describe('resolveBoardFaceOffs — supporters are reduced, not swept (AC4)', () 
   });
 });
 
+// ── AC1/AC4: a wipe attenuates the losing side (does not destroy all) ──
+
+describe('resolveBoardFaceOffs — a wiped winner still attenuates the losing side (AC1/AC4)', () => {
+  /**
+   * A genuine wipe with a strength-retaining helper on the losing side: the
+   * player wins by support (base 2 + helper 3 → 4 total) against an adversary
+   * champion 2 + a strength-1 helper (+1) = 3. The winner's base (2) is not
+   * lower than the loser's base (2), so the winner pays 2 — its whole
+   * strength — and is wiped out.
+   *
+   * The losing (adversary) side therefore keeps its contributing supporter:
+   * the attenuation removes the contested champion (2 → 0) and leaves the
+   * strength-1 helper untouched instead of sweeping every participating card.
+   */
+  const WIPE_ADVERSARY_HELPER: readonly AttritionStack[] = [
+    {
+      side: 'player',
+      slotIndex: 2,
+      members: [{ cardId: 'player-champion', strength: 2, birthYear: 1400, deathYear: 1450 }],
+    },
+    {
+      side: 'player',
+      slotIndex: 1,
+      members: [{ cardId: 'player-helper', strength: 3, birthYear: 1400, deathYear: 1470 }],
+    },
+    {
+      side: 'adversary',
+      slotIndex: 2,
+      members: [{ cardId: 'adversary-champion', strength: 2, birthYear: 1420, deathYear: 1470 }],
+    },
+    {
+      side: 'adversary',
+      slotIndex: 3,
+      members: [{ cardId: 'adversary-helper', strength: 1, birthYear: 1420, deathYear: 1475 }],
+    },
+  ];
+
+  /** Resolve the wipe shape with the shipped attrition + attenuation flags. */
+  function resolveWipe() {
+    return resolveBoardFaceOffs(buildAttritionBoard(WIPE_ADVERSARY_HELPER), {
+      attrition: true,
+      loserAttenuation: true,
+    });
+  }
+
+  it('records the wipe and attenuates the losing side from the winner’s base strength', () => {
+    const resolution = resolveWipe();
+    const faceOff = resolution.faceOffs[0]!;
+
+    // The winner could not survive its own win: the slot is a wipe…
+    expect(faceOff.attrition).toMatchObject({ winner: 'player', wiped: true, damage: 2 });
+    expect(resolution.wipedSlots).toEqual([2]);
+    // …nobody scores and no winning death year is fed (the wipe is unchanged).
+    expect(faceOff.playerVp).toBe(0);
+    expect(faceOff.adversaryVp).toBe(0);
+    expect(resolution.winningDeathYears).toEqual([]);
+    // …and the losing side IS attenuated: the winner's base strength (2) is the
+    // reduction, applied to the adversary's contested champion first.
+    expect(faceOff.loserAttenuation).toBeDefined();
+    expect(faceOff.loserAttenuation!.loser).toBe('adversary');
+    expect(faceOff.loserAttenuation!.damage).toBe(2);
+  });
+
+  it('reduces the losing champion and supporter instead of destroying them', () => {
+    const resolution = resolveWipe();
+    const faceOff = resolution.faceOffs[0]!;
+
+    // The adversary champion (2) absorbs the whole reduction and leaves; the
+    // contributing supporter (1) is untouched — it must NOT be swept.
+    expect(faceOff.loserAttenuation!.absorbed).toEqual([
+      expect.objectContaining({
+        cardId: 'adversary-champion',
+        slotIndex: 2,
+        strengthBefore: 2,
+        strengthAfter: 0,
+        removed: true,
+      }),
+    ]);
+    expect(resolution.removedCardIds).not.toContain('adversary-helper');
+    expect(sweptStrength(resolution.swept, 'adversary', 'adversary-helper')).toBe(1);
+    // The player's own supporters were never touched either.
+    expect(sweptStrength(resolution.swept, 'player', 'player-helper')).toBe(3);
+  });
+
+  it('keeps a strength-retaining losing champion on the board when the reduction cannot take it', () => {
+    // The adversary champion (3) is reduced by the winner's base (2) to 1 and
+    // keeps its place; it is NOT destroyed. Player 2 + helper 3 (+2) = 4 beats
+    // adversary champion 3 = 3, and the winner pays 3 — at least its base 2 —
+    // so the winner is wiped.
+    const board = buildAttritionBoard([
+      {
+        side: 'player',
+        slotIndex: 2,
+        members: [{ cardId: 'player-champion', strength: 2, birthYear: 1400, deathYear: 1450 }],
+      },
+      {
+        side: 'player',
+        slotIndex: 1,
+        members: [{ cardId: 'player-helper', strength: 3, birthYear: 1400, deathYear: 1470 }],
+      },
+      {
+        side: 'adversary',
+        slotIndex: 2,
+        members: [{ cardId: 'adversary-champion', strength: 3, birthYear: 1420, deathYear: 1470 }],
+      },
+    ]);
+    const resolution = resolveBoardFaceOffs(board, { attrition: true, loserAttenuation: true });
+    const faceOff = resolution.faceOffs[0]!;
+
+    expect(faceOff.attrition).toMatchObject({ winner: 'player', wiped: true });
+    expect(faceOff.loserAttenuation!.absorbed).toEqual([
+      expect.objectContaining({
+        cardId: 'adversary-champion',
+        strengthBefore: 3,
+        strengthAfter: 1,
+        removed: false,
+      }),
+    ]);
+    expect(resolution.removedCardIds).not.toContain('adversary-champion');
+    expect(sweptStrength(resolution.swept, 'adversary', 'adversary-champion')).toBe(1);
+  });
+
+  it('keeps the shipped wipe (all participants destroyed) when the flag is off (AC5 pin)', () => {
+    const resolution = resolveBoardFaceOffs(buildAttritionBoard(WIPE_ADVERSARY_HELPER), {
+      attrition: true,
+      loserAttenuation: false,
+    });
+    const faceOff = resolution.faceOffs[0]!;
+
+    expect(faceOff.attrition).toMatchObject({ winner: 'player', wiped: true });
+    expect(faceOff.loserAttenuation).toBeUndefined();
+    // Legacy: the whole contested pair leaves and both sides' helpers are swept.
+    expect(resolution.removedCardIds).toEqual(
+      expect.arrayContaining([
+        'player-champion',
+        'adversary-champion',
+        'player-helper',
+        'adversary-helper',
+      ]),
+    );
+    expect(resolution.swept.cards).toEqual([]);
+  });
+});
+
 // ── AC5: the flag-off baseline (shipped removal + support sweep) ──
 
 describe('resolveBoardFaceOffs — flag off restores the shipped aftermath (AC5)', () => {

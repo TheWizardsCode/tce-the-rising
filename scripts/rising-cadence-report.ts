@@ -4,7 +4,7 @@
  *
  * Runs the seeded headless match harness over a deterministic batch of seeds
  * and reports the confirmed loop's **cadence**: boards to resolution, the
- * last-slot vs deck-exhaustion end split, the average per-match turn count,
+ * immobility vs completed-wall end split, the average per-match turn count,
  * the immediate face-off / timeline-shift cadence and the victory-point
  * outcomes. Nothing here changes a rule — it is measurement only, so a retune
  * decision can cite fresh data (AC3/AC4). The retired death-date clock's
@@ -22,9 +22,9 @@
  *
  * The report records the **balance metrics** the dead-end elimination slice
  * compares against its pre-change baseline (RISE-0MVLJDZ3H008G5VY AC4): win
- * rate (ties count as player wins), the end-reason split (last slot, deck
- * exhaustion, `stuck`, `turn-cap`), average victory points and average match
- * length (player turns).
+ * rate (ties count as player wins), the end-reason split (immobility
+ * `deck-exhausted`, the completed-wall `timeline-control` end, `stuck`,
+ * `turn-cap`), average victory points and average match length (player turns).
  *
  * Usage:
  *
@@ -1102,6 +1102,7 @@ export function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     `| Median boards resolved | ${cadence.medianBoards} |`,
     `| Single-board matches | ${report.boards.singleBoardMatches} (${pct(report.boards.singleBoardRate)}) |`,
     `| Ends by deck exhaustion | ${cadence.deckExhaustedMatches} (${pct(cadence.matches === 0 ? 0 : cadence.deckExhaustedMatches / cadence.matches)}) |`,
+    `| Ends by completed wall | ${cadence.endReasons['timeline-control']} (${pct(cadence.matches === 0 ? 0 : (cadence.endReasons['timeline-control'] ?? 0) / cadence.matches)}) |`,
     `| Average immediate face-offs per match | ${cadence.averageImmediateFaceOffs} |`,
     `| Average timeline shifts per match | ${cadence.averageTimelineShifts} |`,
     `| Resolved face-offs | ${report.faceOffs} |`,

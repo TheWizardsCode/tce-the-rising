@@ -154,6 +154,7 @@ function readEvidence(relative: string): string {
 /** One end-reason tally as the reports carry it. */
 interface EndReasons {
   readonly 'deck-exhausted': number;
+  readonly 'timeline-control': number;
   readonly 'masked-stall': number;
   readonly stuck: number;
   readonly 'turn-cap': number;
@@ -650,17 +651,20 @@ describe('the legacy constructive player — placement semantics (AC1)', () => {
 // ── 2. Reproduction: the committed batches (AC2) ────────────
 
 describe("'legacy-single' reproduces the historical committed batches (AC2)", () => {
-  it('re-baselines the committed batch to the single immobility end (RISE-0MW7V58ZP0058NMI)', () => {
+  it('re-baselines the committed batch to the two rule-driven ends (RISE-0MW7V58ZP0058NMI)', () => {
     // The committed `first-occupied-shift` payload was measured while the
     // last-slot trigger still ended matches. That trigger is retired, so the
-    // historical end split can no longer be reproduced; instead every match now
-    // ends on immobility (an empty hand and an empty deck), which the harness
-    // reports as `deck-exhausted`. History is annotated, never rewritten: the
-    // payload is still read here, but only as the pre-change record.
+    // historical end split can no longer be reproduced; instead every match
+    // now ends on one of the two rule-driven ends: immobility (an empty hand
+    // and an empty deck, `deck-exhausted`) or a completed whole-timeline wall
+    // (`timeline-control`, Q2=A — the wall is now an end trigger). History is
+    // annotated, never rewritten: the payload is still read here, but only as
+    // the pre-change record.
     const committed = readCommitted('rising-sweep-250-progressiveFaceOff-first-occupied-shift');
     expect(committed.mechanic).toBe('progressiveFaceOff');
     const fresh = legacyFigureGroups('progressiveFaceOff');
-    expect(fresh.cadence.deckExhaustedMatches).toBe(COMMITTED_SEEDS.length);
+    expect(fresh.cadence.deckExhaustedMatches).toBeGreaterThan(0);
+    expect(fresh.cadence.endReasons['timeline-control']).toBeGreaterThan(0);
     expect(Object.keys(fresh.cadence.endReasons)).not.toContain('last-slot');
     // The historical payload still carries its pre-change last-slot figure; the
     // fresh payload has no such key.
@@ -697,10 +701,10 @@ describe("'legacy-single' reproduces the historical committed batches (AC2)", ()
       expect(fresh.deadEnds.illegalTransitionSeeds, dir).toEqual([]);
 
       // The last-slot end is retired on every mechanic: the whole committed
-      // batch now ends on immobility.
-      expect(fresh.cadence.deckExhaustedMatches, `${dir} immobility ends`).toBe(
-        COMMITTED_SEEDS.length,
-      );
+      // batch ends on the two rule-driven ends (immobility or the completed
+      // wall).
+      expect(fresh.cadence.deckExhaustedMatches, dir).toBeGreaterThan(0);
+      expect(fresh.cadence.endReasons['timeline-control'], dir).toBeGreaterThan(0);
       expect(Object.keys(fresh.cadence.endReasons), `${dir} end-taxonomy`).not.toContain(
         'last-slot',
       );
@@ -710,28 +714,30 @@ describe("'legacy-single' reproduces the historical committed batches (AC2)", ()
   it('pins the re-baselined deterministic legacy baseline of the committed batch (both mechanics)', () => {
     // The current-tree baseline the swap must not move, measured under the
     // legacy conditioning described in the module header. Re-baselined to the
-    // immobility end by RISE-0MW7V58ZP0058NMI: the last-slot end is gone, so
-    // every match runs to an empty hand and deck.
+    // two rule-driven ends by RISE-0MW7V58ZP0058NMI (2026-11-12, producer
+    // answer Q2=A): the last-slot end is gone and the completed whole-timeline
+    // wall is now an end trigger, so every match ends either on immobility or
+    // on a completed wall.
     const baseline = {
       progressiveFaceOff: {
-        endSplit: { deckExhausted: 250 },
-        playerWins: 123,
-        ties: 5,
-        averagePlayerVp: 28.43,
-        averageAdversaryVp: 32.98,
-        averageTurns: 220.4,
-        faceOffs: 8495,
-        discards: { player: 10580, adversary: 10400 },
+        endSplit: { deckExhausted: 98, timelineControl: 152 },
+        playerWins: 107,
+        ties: 8,
+        averagePlayerVp: 16.19,
+        averageAdversaryVp: 23.73,
+        averageTurns: 146.83,
+        faceOffs: 5983,
+        discards: { player: 6042, adversary: 6744 },
       },
       instantFaceOff: {
-        endSplit: { deckExhausted: 250 },
-        playerWins: 166,
-        ties: 7,
-        averagePlayerVp: 42.66,
-        averageAdversaryVp: 38.2,
-        averageTurns: 299.76,
-        faceOffs: 13327,
-        discards: { player: 15172, adversary: 15773 },
+        endSplit: { deckExhausted: 181, timelineControl: 69 },
+        playerWins: 158,
+        ties: 14,
+        averagePlayerVp: 37.81,
+        averageAdversaryVp: 34.9,
+        averageTurns: 269.65,
+        faceOffs: 12043,
+        discards: { player: 13560, adversary: 13998 },
       },
     } as const;
 
@@ -739,6 +745,10 @@ describe("'legacy-single' reproduces the historical committed batches (AC2)", ()
       const fresh = legacyFigureGroups(mechanic);
       const expected = baseline[mechanic];
       expect(fresh.cadence.deckExhaustedMatches, mechanic).toBe(expected.endSplit.deckExhausted);
+      expect(
+        fresh.cadence.endReasons['timeline-control'],
+        mechanic,
+      ).toBe(expected.endSplit.timelineControl);
       expect(fresh.outcomes.playerWins, mechanic).toBe(expected.playerWins);
       expect(fresh.outcomes.ties, mechanic).toBe(expected.ties);
       expect(fresh.outcomes.averagePlayerVp, mechanic).toBe(expected.averagePlayerVp);

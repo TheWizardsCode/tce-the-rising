@@ -99,8 +99,9 @@
  * RISE-0MW2AYXJZ005NT97) documents the second win condition: the build-time
  * `VITE_RISING_TIMELINE_VICTORY` flag (on by default), a side holding at least
  * one of its **own** characters in every slot winning regardless of the
- * victory-point balance, and the interaction with the single immobility end
- * trigger — control never ends a match early. It names whether this build plays
+ * victory-point balance, and the interaction with the end triggers — the wall
+ * itself ends the match when a single side completes it (Q2=A), and control is
+ * still read at the immobility end. It names whether this build plays
  * the ruleset (`{{timelineVictory}}`, interpolated from
  * {@link getTimelineVictory}), states the both/neither fallback to the
  * canonical victory-point rule (a level standing is a player win, decision D2)

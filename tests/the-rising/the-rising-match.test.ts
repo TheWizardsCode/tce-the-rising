@@ -79,7 +79,7 @@ const SWEEP_OPTIONS = {
 const SWEEP_SEEDS = Array.from({ length: 250 }, (_, index) => `rising-sweep-${index}`);
 
 /** Every end reason a clean match may report. */
-const CLEAN_END_REASONS = ['deck-exhausted'] as const;
+const CLEAN_END_REASONS = ['deck-exhausted', 'timeline-control'] as const;
 
 /**
  * The **accepted** coexistence/discard cadence targets
@@ -89,40 +89,41 @@ const CLEAN_END_REASONS = ['deck-exhausted'] as const;
  * RISE-0MVWIE5FA000Q3VX).
  *
  * The end condition changed again with RISE-0MW7V58ZP0058NMI: the last-slot
- * trigger is retired, so the only way a match ends is **immobility** (a side
- * with an empty hand and an empty deck). Every match in the committed batch now
- * runs to deck exhaustion, which re-baselines the whole cadence:
+ * trigger is retired and, per the producer's 2026-11-12 answer (Q2=A), a
+ * completed whole-timeline wall is now an **end trigger** of its own (the wall
+ * no longer waits for deck exhaustion). Every match in the committed batch ends
+ * on one of the two rule-driven ends, which re-baselines the whole cadence:
  *
- * - at the immobility-end re-baseline (RISE-0MW7V58ZP0058NMI, 2026-11-09):
- *   **250/250** deck-exhausted ends, **41.8 / 41.6** discards per side per
- *   match, **220.29** average turns.
+ * - at the wall-end re-baseline (RISE-0MW7V58ZP0058NMI, 2026-11-12):
+ *   **100/250** deck-exhausted ends (40 %), **150/250** completed-wall ends,
+ *   **24.1 / 27.1** discards per side per match, **147.16** average turns.
  *
  * The movement is the end-condition coupling the policy's own docs warn about:
  * the assisted player discards a dead card rather than conceding a losing
- * face-off, and with the last-slot end gone the match continues until a hand
- * and deck are both empty. The producer accepted the longer match length with
- * decisions Q1=B / Q2=B; these bands pin the new distribution so an
- * order-of-magnitude regression still fails the suite.
+ * face-off, and with the last-slot end gone the match continues until a wall
+ * completes it or a hand and a deck are both empty. These bands pin the new
+ * distribution so an order-of-magnitude regression still fails the suite.
  */
 const ACCEPTED_CADENCE_TARGETS = {
   /**
-   * Share that must end by immobility — the only rule-driven end now, so the
-   * committed batch ends **250/250** this way (RISE-0MW7V58ZP0058NMI).
+   * Share that must end by immobility — one of the two rule-driven ends now, so
+   * the committed batch keeps a solid non-zero floor (100/250 = 0.4;
+   * RISE-0MW7V58ZP0058NMI). The other rule-driven end is the completed wall
+   * (`timeline-control`).
    */
-  minDeckExhaustedShare: 1,
+  minDeckExhaustedShare: 0.3,
   /**
-   * Disposal ceiling per side per match (re-measured 41.8 / 41.6 at the
-   * immobility-end re-baseline). Matches now run to an empty hand and deck, so
-   * the discard is a routine action rather than a rare escape; the ceiling is
-   * deliberately looser than the measurement so ordinary seed/content drift does
-   * not churn the suite.
+   * Disposal ceiling per side per match (re-measured 24.1 / 27.1 at the
+   * wall-end re-baseline; one seed reached 60). Matches now end earlier on a
+   * completed wall, so the discard is less routine than under the pure
+   * immobility end; the ceiling is deliberately looser than the measurement so
+   * ordinary seed/content drift does not churn the suite.
    */
-  maxDiscardsPerSidePerMatch: 55,
+  maxDiscardsPerSidePerMatch: 70,
   /**
-   * Pacing ceiling in average player turns per match (re-measured 220.29 at the
-   * immobility-end re-baseline). The producer accepted the longer match length
-   * (decision Q1=B); this bound still fails a return to the retired
-   * discard-through grind.
+   * Pacing ceiling in average player turns per match (re-measured 147.16 at the
+   * wall-end re-baseline; max 245). The wall ends matches sooner; this bound
+   * still fails a return to the retired discard-through grind.
    */
   maxAverageTurns: 260,
 } as const;
@@ -130,11 +131,11 @@ const ACCEPTED_CADENCE_TARGETS = {
 /**
  * The committed 250-seed batch, measured **once** per file.
  *
- * A match now runs to immobility (an empty hand and an empty deck), so the
- * batch is several times longer than it was under the retired last-slot end
- * (RISE-0MW7V58ZP0058NMI). Memoising it keeps the suite inside its gate budget
- * without weakening a single assertion: every spec reads the same deterministic
- * sweep.
+ * A match now ends on either rule-driven end — a completed whole-timeline wall
+ * (`timeline-control`) or immobility (an empty hand and an empty deck) — so the
+ * batch is shorter than it was under the pure immobility end (RISE-0MW7V58ZP0058NMI).
+ * Memoising it keeps the suite inside its gate budget without weakening a single
+ * assertion: every spec reads the same deterministic sweep.
  */
 let committedSweepCache: ReturnType<typeof runHeadlessSweep> | null = null;
 
@@ -216,8 +217,10 @@ describe('The Rising — dead-end elimination (RISE-0MVLJDZ3H008G5VY)', () => {
     expect(sweep.cadence.endReasons['masked-stall']).toBe(0);
     expect(sweep.cadence.endReasons.stuck).toBe(0);
     expect(sweep.cadence.endReasons['turn-cap']).toBe(0);
-    // Every match ends on the single rule-driven immobility end.
-    expect(sweep.cadence.deckExhaustedMatches).toBe(SWEEP_SEEDS.length);
+    // Every match ends on one of the two rule-driven ends (immobility or the
+    // completed-wall end); neither is a stall or a hard-fail.
+    expect(sweep.cadence.deckExhaustedMatches).toBeGreaterThan(0);
+    expect(sweep.cadence.endReasons['timeline-control']).toBeGreaterThan(0);
     // The escape was exercised on both sides: most seeds discard at least once.
     // The discard (not a pass) is what keeps the former dead-ends moving (AC1).
     // It is an *escape*, not a grind: how much of it the match needs is pinned
@@ -230,16 +233,20 @@ describe('The Rising — dead-end elimination (RISE-0MVLJDZ3H008G5VY)', () => {
   it('meets the re-baselined coexistence cadence targets (RISE-0MVMX5GFK000AFFQ)', () => {
     // The accepted cadence for the committed 250-seed batch is recorded in
     // `docs/balance/coexistence-discard-cadence-decision.md`: with the last-slot
-    // trigger retired (RISE-0MW7V58ZP0058NMI) every match ends on immobility,
-    // so the batch is 250/250 deck-exhausted and the discard is a routine
-    // action across a longer match.
+    // trigger retired and the wall now an end trigger (RISE-0MW7V58ZP0058NMI,
+    // Q2=A) the batch splits between immobility (`deck-exhausted`) and
+    // completed-wall (`timeline-control`) ends.
     const sweep = committedSweep();
     const matches = SWEEP_SEEDS.length;
 
-    // AC1 — the only accepted end is immobility, and every match reaches it.
+    // AC1 — every match reaches a rule-driven end; immobility keeps a solid
+    // floor and the completed wall accounts for the rest.
     expect(
-      sweep.cadence.deckExhaustedMatches,
-      `deck-exhaustion ends (${sweep.cadence.deckExhaustedMatches}/${matches})`,
+      sweep.cadence.deckExhaustedMatches +
+        (sweep.cadence.endReasons['timeline-control'] ?? 0),
+      `rule-driven ends (${sweep.cadence.deckExhaustedMatches}/${matches} immobility + ${
+        sweep.cadence.endReasons['timeline-control'] ?? 0
+      } wall)`,
     ).toBe(matches);
     expect(
       sweep.cadence.deckExhaustedMatches / matches,

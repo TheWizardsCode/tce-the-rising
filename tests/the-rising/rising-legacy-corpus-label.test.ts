@@ -213,17 +213,23 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   'docs/balance/rising-sweep-250-progressiveFaceOff/confirmed-clock-cadence.json':
     '730c29ab42897d7e14f663ca001a877b14676a2884bc20481974210b58bd49a8',
   'docs/balance/rising-sweep-250-strategic-player-sensitivity/weight-sensitivity.json':
-    '442f60742bb76c55a0c66ba839c252bec10d7f1b923801ae09ffeb4ca23fe6b5',
+    'c48937ce2da1d82ae53bdd29a9007271f3e6f74bb4954c4c3087b1d203fc4337',
   'docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.json':
-    'a295c43995cebf7e8afa1788fc8a8c741f906f90fcd81c935a705035bdd46b23',
+    'd42299a76db34d9ce91f96d472d3fb58f13b36241f5d0d10331925f38aad673e',
   // RISE-0MW9NLYJV00113AC: the two strategic baselines were re-recorded at a
   // clean commit under the shipped default (loser attenuation on), growing the
   // structured `generation.ruleset` block with the flag they measured. The
   // measured figures are unchanged; the pins track the deliberate re-record.
+  //
+  // RISE-0MW7VGD1X0024R2X: a wiped winner now applies loser attenuation to the
+  // losing side (instead of destroying every participating card), a genuine
+  // rules change that moves the strategic cadence and weight-sensitivity
+  // figures. All four strategic evidence payloads were re-recorded under the
+  // new ruleset; these pins track that deliberate re-record.
   'docs/balance/rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.json':
-    'bc346eb9cdb9081c4592e82b442b9094601ea13ce8d37a4e0b3296b06a9ec341',
+    'cd4b9c6d31994a730d5c6667f1abbb6a1c22480c8fd10c65d4f62d00283c5b5e',
   'docs/balance/rising-sweep-250-strategic-player/confirmed-clock-cadence.json':
-    '76f81cfd85546907f9aa4f6b96ee66324ff3dbfaafc9b36a27807e8f848d8cd7',
+    '22674ff6c3c876630bfde0783543bb30ea9d299a285a959b9b0ad5f020d7d26e',
   // RISE-0MWAVDPYP009O77V: the current-configuration non-stacking sweep, added
   // as deliberate corpus growth (a payload added is pinned here per the AC3
   // note above), not a rewrite of a historical figure.

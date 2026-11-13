@@ -70,5 +70,9 @@ side's summed base strength, and only cards taken to zero leave play. The
 support-sweep removal therefore applies only when loser attenuation is **off**
 (the legacy ruleset), and a supporting character is no longer unconditionally
 swept on a loss. An exact tie still removes both champions and both sides'
-contributing supporters. With both flags off, the original removal scope in
+contributing supporters. The same holds for an **attrition wipe** (the winning
+stack destroyed by the damage it paid): under loser attenuation the wiped
+winner's whole stack leaves and the losing side is reduced rather than swept, so
+a strength-retaining supporter survives; with the flag off the wipe is the
+legacy mutual destruction. With both flags off, the original removal scope in
 this document holds unchanged.

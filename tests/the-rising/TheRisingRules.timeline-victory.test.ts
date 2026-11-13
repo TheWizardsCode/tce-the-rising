@@ -13,10 +13,11 @@
  *   through the build-time flag and the unchanged victory-point rule
  *   ({@link evaluateConfirmedMatchOutcome}).
  *
- * The producer's three decisions are pinned here: **Q1=A** own occupancy (an
- * opposing character may share a slot), **Q2=B** no new end trigger (full
- * control never ends a match early) and **Q3=A** simultaneous control falls
- * back to the victory-point totals.
+ * The producer's decisions are pinned here: **Q1=A** own occupancy (an
+ * opposing character may share a slot), **Q2=A** (reversed on 2026-11-12 — the
+ * wall now ENDS the match when completed; the earlier Q2=B "never ends early"
+ * answer was superseded) and **Q3=A** simultaneous control falls back to the
+ * victory-point totals.
  *
  * @module tests/the-rising/TheRisingRules.timeline-victory.test
  */
@@ -343,9 +344,10 @@ describe('evaluateMatchOutcome', () => {
     }
   });
 
-  it('never ends the match early: full control alone is not an end trigger (Q2=B)', () => {
+  it('ends the match when a side completes the whole-timeline wall (Q2=A)', () => {
     const base = stateWith(playerOwns(ALL_SLOTS), { playerVp: 0, adversaryVp: 0 });
-    // Give both sides a card so neither is immobile: the match is live.
+    // Give both sides a card so neither is immobile: the wall, not immobility,
+    // is what ends the match (RISE-0MW7V58ZP0058NMI, producer answer 2026-11-12).
     const state: RisingState = {
       ...base,
       hand: ['player-card'],
@@ -356,10 +358,72 @@ describe('evaluateMatchOutcome', () => {
 
     const end = evaluateProgressiveEndCondition(state);
 
-    // The player controls every slot, but both sides can still act (draw, place
-    // or discard), so the match plays on, controlled or not. The wall is read
-    // only once the match has ended on immobility.
+    // The player has a character in every slot, so the wall is complete: the
+    // match is over even though both sides could still act.
     expect(end.immobileSides).toEqual([]);
+    expect(end.controllingSide).toBe('player');
+    expect(end.wallEnded).toBe(true);
+    expect(end.over).toBe(true);
+  });
+
+  it('ends the match when the adversary completes the wall, before immobility', () => {
+    const base = stateWith(adversaryOwns(ALL_SLOTS), { playerVp: 0, adversaryVp: 0 });
+    const state: RisingState = {
+      ...base,
+      hand: ['player-card'],
+      drawDeck: ['player-deck'],
+      adversaryHand: ['adversary-card'],
+      adversaryDeck: ['adversary-deck'],
+    };
+
+    const end = evaluateProgressiveEndCondition(state);
+
+    expect(end.immobileSides).toEqual([]);
+    expect(end.controllingSide).toBe('adversary');
+    expect(end.wallEnded).toBe(true);
+    expect(end.over).toBe(true);
+  });
+
+  it('does not end on the wall when both sides hold every slot (Q3=A VP fallback)', () => {
+    const base = stateWith(mergeFills(playerOwns(ALL_SLOTS), adversaryOwns(ALL_SLOTS)), {
+      playerVp: 0,
+      adversaryVp: 0,
+    });
+    const state: RisingState = {
+      ...base,
+      hand: ['player-card'],
+      drawDeck: ['player-deck'],
+      adversaryHand: ['adversary-card'],
+      adversaryDeck: ['adversary-deck'],
+    };
+
+    const end = evaluateProgressiveEndCondition(state);
+
+    // Simultaneous double control: no single side owns the timeline, so the
+    // wall does not end the match — the unchanged VP rule decides at the
+    // immobility trigger (AC4 / Q3=A).
+    expect(end.controllingSide).toBeNull();
+    expect(end.wallEnded).toBe(false);
+    expect(end.over).toBe(false);
+  });
+
+  it('never ends on the wall when the flag is off (Q3=A)', () => {
+    const base = stateWith(playerOwns(ALL_SLOTS), { playerVp: 0, adversaryVp: 0 });
+    const state: RisingState = {
+      ...base,
+      hand: ['player-card'],
+      drawDeck: ['player-deck'],
+      adversaryHand: ['adversary-card'],
+      adversaryDeck: ['adversary-deck'],
+    };
+
+    setTimelineVictoryOverride(false);
+    const end = evaluateProgressiveEndCondition(state);
+
+    // With the timeline-victory ruleset disabled only the immobility end
+    // applies; a completed wall is a board fact but never an end trigger.
+    expect(end.controllingSide).toBe('player');
+    expect(end.wallEnded).toBe(false);
     expect(end.over).toBe(false);
   });
 });

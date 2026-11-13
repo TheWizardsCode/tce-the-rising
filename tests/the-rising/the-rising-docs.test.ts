@@ -2025,8 +2025,15 @@ describe('attrition documentation (RISE-0MVXY8LN2001657F)', () => {
     expect(config).toMatch(/equal strengths are a seeded tie-break/);
     expect(config).toMatch(/same seeds\s+replay the same tie-break/);
     expect(config).toMatch(/nothing reads\s+math\.random/);
-    expect(config).toMatch(/a wiped winner is a mutual destruction/);
-    expect(config).toMatch(/both\s+stacks leave the board and neither\s+side scores/);
+    // A wipe's cost is composed with the loser ruleset (RISE-0MW7VGD1X0024R2X):
+    // under loser attenuation the losing side is reduced; only the legacy path
+    // is an unconditional mutual destruction.
+    expect(config).toMatch(/wiped winner/);
+    expect(config).toMatch(/losing side is attenuated/);
+    expect(config).toMatch(
+      /with loser attenuation off \(the legacy ruleset\) a wipe is a mutual destruction/i,
+    );
+    expect(config).toMatch(/both stacks leave the board and neither side scores/i);
     expect(config).toMatch(/wipedslots/);
   });
 
@@ -2231,14 +2238,15 @@ describe('timeline-victory documentation (RISE-0MW2AYXJZ005NT97)', () => {
     expect(config).not.toMatch(/settings toggle|toggle in settings/);
   });
 
-  it('describes the second win condition and that it never ends a match early', () => {
+  it('describes the second win condition and that the wall ends the match', () => {
     const config = buildConfig();
 
     expect(config).toMatch(/at least one of its own characters in every slot/);
     expect(config).toMatch(/regardless of the victory-point balance/);
-    // Control is decided once the match has ended on immobility, never early.
-    expect(config).toMatch(/never ends a match early/);
-    expect(config).toMatch(/single immobility end/);
+    // The wall is an end trigger (Q2=A): a single side completing it ends the
+    // match immediately; immobility is the other end.
+    expect(config).toMatch(/ends the match immediately/);
+    expect(config).toMatch(/immobility end/);
     // An opposing character in a slot does not break control.
     expect(config).toMatch(/opposing character in a slot does not break control/);
   });
@@ -2261,7 +2269,7 @@ describe('timeline-victory documentation (RISE-0MW2AYXJZ005NT97)', () => {
 
     expect(victory).toContain(TIMELINE_VICTORY_ENV_VAR.toLowerCase());
     expect(victory).toMatch(/at least one of its own characters in every slot/);
-    expect(victory).toMatch(/never ends a match early/);
+    expect(victory).toMatch(/ends the match/);
     expect(victory).toMatch(/level victory-point standing[^.]*player win/);
   });
 
@@ -2276,8 +2284,8 @@ describe('timeline-victory documentation (RISE-0MW2AYXJZ005NT97)', () => {
     expect(dialog).toMatch(/names the side holding every slot/);
     // The victory-point branch names the immobility end.
     expect(dialog).toMatch(/immobility/);
-    // The interaction is stated as a non-trigger, never a new end.
-    expect(dialog).toMatch(/never end\(s\)? (a )?match early|no new end trigger/);
+    // The wall is an end trigger, never a passive decider.
+    expect(dialog).toMatch(/end trigger|ends the match/);
     expect(dialog).toMatch(/risingendstatecopy/);
   });
 
@@ -2298,7 +2306,7 @@ describe('timeline-victory documentation (RISE-0MW2AYXJZ005NT97)', () => {
     expect(renderedHelpSection('Timeline Victory')).toContain('{{timelineVictory}}');
     expect(body).toContain(TIMELINE_VICTORY_ENV_VAR.toLowerCase());
     expect(body).toMatch(/at least one of its own characters in every slot/);
-    expect(body).toMatch(/never earlier/);
+    expect(body).toMatch(/wall ends the match/);
   });
 
   it('states the condition in the module docblocks it claims', () => {
@@ -2322,9 +2330,9 @@ describe('timeline-victory documentation (RISE-0MW2AYXJZ005NT97)', () => {
     );
 
     expect(timelineModule).toMatch(/at least one of its\s+own\s+characters in every slot/);
-    expect(timelineModule).toMatch(/never ends a match\s+early/);
+    expect(timelineModule).toMatch(/end[s]? the match|end trigger/);
     expect(rulesModule).toMatch(/at least one of its own\s+characters in every slot/);
-    expect(rulesModule).toMatch(/never ends a match early/);
+    expect(rulesModule).toMatch(/end trigger/);
     expect(adversaryModule).toMatch(/timeline-victory ruleset/);
     expect(adversaryModule).toContain('timeline_coverage_weight');
   });

@@ -446,8 +446,9 @@ How a match ends is the same under both shipped mechanics —
 `progressiveFaceOff` and `instantFaceOff` (see
 [Progression mechanics](#progression-mechanics)): a side can make **no legal
 action at all** — no card to place, draw or discard, so it has an empty hand
-and an empty deck (RISE-0MW7V58ZP0058NMI). The old last-slot trigger is gone;
-the wall across the timeline decides a finished match, it never ends one early.
+and an empty deck — or a single side completes the **whole-timeline wall** (a
+character in every slot; RISE-0MW7V58ZP0058NMI). The old last-slot trigger is
+gone; the wall both ends and decides the match.
 
 Victory points come from **won face-offs**: a won face-off scores the **losing
 stack's summed base strength** (each member 1–3 — the support bonus never scores
@@ -467,11 +468,10 @@ A build can also play the **timeline-victory** ruleset
 (`VITE_RISING_TIMELINE_VICTORY`, on by default — see
 [Build-time gameplay configuration](#build-time-gameplay-configuration)). A
 side that holds **at least one of its own characters in every slot** then wins
-the match **regardless of the victory-point balance**. It adds **no new end
-trigger**: the condition is read once the match has already ended on immobility
-(described above) and **never ends a match early**, so holding the whole
-timeline ("a wall across history") is a way to win the endgame, not a way to
-bypass it. When both sides control the timeline, or
+the match **regardless of the victory-point balance**. It **ends the match**: a
+wall completed by one side is an end trigger on its own (RISE-0MW7V58ZP0058NMI,
+Q2=A), so building the whole timeline (“a wall across history”) wins the Match
+immediately. When both sides control the timeline, or
 neither does, the victory-point rule above decides — including the level
 standing as a player win — while a timeline-control win is decisive even with
 level totals.
@@ -834,20 +834,20 @@ caller cannot drift:
    session seed: the stream is derived from `(seed, slot, step)`
    (`createAttritionRng`) and injected as `options.rng`, so the same seeds
    replay the same tie-break and nothing reads `Math.random()`.
-3. **A wiped winner is a mutual destruction.** When the damage is at least the
-   winning stack's whole strength, **both** stacks leave the board and **neither
-   side scores** — exactly like an exact-strength tie, including the slot-0
-   shift and the `instantFaceOff` disposal rule, but recorded as a wipe
-   (`wipedSlots`) so it is never mistaken for a level contest.
+3. **A wiped winner: mutual destruction, or a graduated defeat under loser attenuation.** When the damage is at least the winning stack's whole strength the winner cannot survive its own win, so it leaves play and **neither side scores** — recorded as a wipe (`wipedSlots`) so it is never mistaken for a level contest. What happens to the **losing** side depends on the loser-attenuation flag:
+   - With loser attenuation **on** (the default) the losing side is **attenuated**, exactly as on any other loss: its contested stack absorbs the winner's summed base strength (weakest first), then its contributing supporters in seeded-random order, and only cards taken to zero leave play. The losing side's supporters are **reduced, not swept**, and the winning side's own supporters stay. The wiped winner's whole stack still leaves, and the contest still scores nobody.
+   - With loser attenuation **off** (the legacy ruleset) a wipe is a **mutual destruction**: **both** stacks leave the board and **neither side scores** — exactly like an exact-strength tie, including the slot-0 shift and the `instantFaceOff` disposal rule.
 4. **A slot-0 winner that survives holds the slot.** At slot 0 the winner
    usually scores its own stack's summed base strength as well and both slot-0
    stacks leave as the timeline shifts. When attrition leaves the winner
    **alive** (damage below its whole strength), only the losing stack leaves:
    the winner holds slot 0 at its reduced strength, it does **not** take the
    both-card award, and the timeline does **not** shift (so the cascade stops
-   because slot 0 stays occupied). A slot-0 **wipe** and an exact **tie** are
-   still mutual destructions that both leave and shift, and under
-   `instantFaceOff` the winner is disposed of too, so the legacy
+   because slot 0 stays occupied). An exact **tie** is still a mutual
+   destruction that both leaves and shifts, and a slot-0 **wipe** shifts under
+   the legacy ruleset (both stacks leave); with loser attenuation on, the wiped
+   winner's stack leaves and the losing side is reduced rather than destroyed.
+   Under `instantFaceOff` the winner is disposed of too, so the legacy
    both-removed/shift/both-card-VP rule is unchanged there.
 
 Worked examples (the two the ruleset reproduces exactly):
@@ -876,7 +876,10 @@ the card tooltip showing `reduced from N`. Damage left once every participating
 card is exhausted is discarded and never spills to a non-contributing card. The
 winning side still pays attrition as usual, an **exact tie** still removes both
 stacks, and a surviving loser keeps its contested slot (at slot 0 the winner and
-loser both stay and the timeline does **not** shift).
+loser both stay and the timeline does **not** shift). A **wiped winner** (its
+whole stack paid the price) still scores nobody and is still recorded in
+`wipedSlots`; under this ruleset the losing side is attenuated rather than
+swept, so a strength-retaining supporter is no longer destroyed.
 
 With the flag on it **replaces the support-sweep removal** for the losing side:
 supporters are reduced, not swept. With it explicitly off, the whole shipped
@@ -897,10 +900,10 @@ side that holds **at least one of its own characters in every slot** of the
 timeline wins the match **regardless of the victory-point balance**. An opposing
 character in a slot does not break control; only the side's own coverage counts.
 
-It adds **no new end trigger**. The match ends only on the single immobility
-end (a side can make no legal action), and a side that controls the whole
-timeline never ends a match early — control is read once immobility has ended
-the match. When **both** sides
+It adds **one new end trigger**: the immobility end (a side can make no legal
+action) and — when a single side completes it — the whole-timeline **wall**
+(RISE-0MW7V58ZP0058NMI, Q2=A: a side that controls the whole timeline ends the
+match immediately). When **both** sides
 control the timeline, or **neither** does, the canonical victory-point rule
 decides (most VP wins; a level standing is a player win, decision D2), while a
 timeline-control win is reported as **decisive** even when the VP totals are
@@ -1249,6 +1252,31 @@ enough that each stage can be followed:
   shift and the `RISING_END_ROUND_REVEAL_HOLD` read hold (1,400 ms) —
   `cascadeReleaseOffset` is therefore ~11.2 s across a full five-slot cascade.
   The won VP pops settle on the same path.
+- **The duel** (RISE-0MWBX02H2005S77V) — a decided step whose winner keeps a
+  live board card and whose loser can be staged presents as a paced duel of
+  shrinking exchanges instead of a single lunge-and-slash: the winner lunges
+  and draws a slash across the loser, the loser counter-strikes, both cards'
+  strength badges repaint to their **truthful** reduced values, a readable
+  pause separates exchanges, and the exchange that takes a card to zero
+  **crumbles** it out (scales down and fades over `RISING_CRUMBLE_DURATION`,
+  500 ms) before the beat settles. The duel is **derived from the resolution
+  record** (`duelExchangePlan`): the loser falls one point per exchange to
+  zero, the winner falls only by the attrition it actually paid, and the
+  exchange count is the loser's point swing — so the animation can never
+  disagree with the rules. The cadence is a named, tested schedule, not
+  ad-hoc arithmetic: the first exchange is the longest (`RISING_EXCHANGE_DURATION_FIRST`,
+  600 ms), each later one is `× RISING_EXCHANGE_SHRINK_FACTOR` (0.7) shorter,
+  floored at `RISING_EXCHANGE_DURATION_MIN` (200 ms) so a long duel
+  accelerates without blurring, with `RISING_EXCHANGE_PAUSE` (150 ms) between
+  exchanges; the step's total is asserted against `RISING_FACEOFF_STEP_BUDGET`
+  (3,500 ms) via `duelStepFitsBudget` **before** any tween runs, so a future
+  re-tune fails loudly instead of silently lengthening the face-off. Both
+  sides' support helpers tuck in behind their champions for the duel's
+  duration (the deferred-return `tuckHelpers` mode) and animate back to their
+  own slots and depths once it settles. Presentation only: the settled board,
+  the VP award, the transcript and the end-condition evaluation are exactly
+  what the rules layer produced — the choreography never mutates them (the
+  state-parity contract the unit tests pin).
 
 With **reduced motion** enabled the resolution is instantaneous — no lunge and
 no slash stroke: the winner does not move, each loser disappears immediately

@@ -32,7 +32,9 @@ When the build plays the **timeline-victory** ruleset
 (`VITE_RISING_TIMELINE_VICTORY`, on by default — see
 [Build-time gameplay configuration](../README.md#build-time-gameplay-configuration)),
 the summary names the rule that settled the match. If a side holds **at least
-one of its own characters in every slot** when the match ends on immobility,
+one of its own characters in every slot** when the match ends — either the
+wall ended it (Q2=A: the match ends the moment a single side completes the
+wall) or immobility ended it while the wall stood —
 `risingEndStateCopy` names that side ("You hold every slot of the timeline —
 the match is yours." / "The adversary holds every slot of the timeline — the
 match is theirs."), and the title is a decisive **Victory** / **Defeat** even
@@ -41,14 +43,15 @@ not a VP tie. When neither side holds every slot, or both do, the established
 victory-point rule decides and the copy names the immobile side and the VP
 rule (decision Q1=B).
 
-The wall condition **adds no new end trigger and never ends a match early**:
-the dialog appears only when immobility ends the match, and a side that holds
-the whole timeline keeps playing until then (decision Q2=B). A build with the
-flag off keeps the victory-point-only copy, because with the ruleset off the
-composed outcome is always `victory-points`. Both the title and the summary
-read the one composed outcome (`evaluateMatchOutcome`), so the dialog can never
-disagree with the `game-end` event or the transcript, which carry the same
-`decidedBy` reason.
+The wall condition is itself an **end trigger** (decision Q2=A, reversed
+2026-11-12): a single side completing the whole-timeline wall ends the match
+immediately, before the other side acts again. It is no longer read only once
+immobility ends the match. A build with the flag off keeps the
+victory-point-only copy, because with the ruleset off the composed outcome is
+always `victory-points` and the wall is never an end trigger. Both the title
+and the summary read the one composed outcome (`evaluateMatchOutcome`), so the
+dialog can never disagree with the `game-end` event or the transcript, which
+carry the same `decidedBy` reason.
 
 ## Layout
 

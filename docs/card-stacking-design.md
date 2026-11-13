@@ -178,12 +178,23 @@ explicitly off the resolution record is unchanged.
   step** from `(seed, slotIndex, step)` — the turn controller and the headless
   harness pass `state.seed` — so each step of a slot-0 cascade has its own draw
   sequence and the same match seed replays the same cascade.
-- **A wiped winner is a mutual destruction.** When the damage is at least the
-  winning stack's whole strength, **both** stacks leave, **neither side scores**,
-  and the slot contributes no winning death year. The slot behaves exactly like
-  the shipped exact-strength tie (including the slot-0 shift and the
-  `instantFaceOff` disposal destinations) but is recorded under `wipedSlots`,
-  not `tiedSlots`, so a wipe is never mistaken for a level contest.
+- **A wiped winner leaves; whether the losing side is destroyed depends on the
+  loser ruleset.** When the damage is at least the winning stack's whole
+  strength the winner cannot survive its own win, so its whole stack leaves,
+  **neither side scores**, and the slot contributes no winning death year. The
+  slot is recorded under `wipedSlots`, not `tiedSlots`, so a wipe is never
+  mistaken for a level contest. What the wipe costs the **losing** side is the
+  loser-attenuation flag's decision:
+  - with loser attenuation **on** (the default) the losing side is attenuated
+    exactly as on any other loss — contested stack first (weakest member
+    first), then its contributing supporters in seeded-random order, removal
+    at zero only — so a strength-retaining supporter is **not** destroyed and
+    the losing side is **not** swept;
+  - with the flag **off** the wipe is a **mutual destruction**: **both** stacks
+    leave, exactly like the shipped exact-strength tie (including the slot-0
+    shift and the `instantFaceOff` disposal destinations).
+
+  Either way nobody scores and the slot is a wipe (`wipedSlots`).
 - **A slot-0 winner that survives holds the slot.** A slot-0 win normally also
   scores its own stack's summed base strength and clears **both** slot-0 stacks
   as the timeline shifts. When attrition leaves the winner **alive** (damage
@@ -555,7 +566,12 @@ left once every participating card is exhausted is discarded. With the flag on
 it **replaces the support-sweep removal** for the losing side (supporters are
 reduced, not swept); a surviving loser keeps its contested slot, so a slot-0
 loss leaves both the winner and the surviving loser in slot 0 and the timeline
-does **not** shift. An exact tie keeps today's mutual-destruction removal. With
-the flag **off**, the whole-stack sweep described above (and the support sweep)
-is unchanged. The rule is implemented once (`applyLoserAttenuation`) and shared
+does **not** shift. An exact tie keeps today's mutual-destruction removal. A
+**wiped winner** still scores nobody and is still recorded in `wipedSlots`; the
+wiped winner's whole stack leaves, and this ruleset attenuates the losing side
+instead of sweeping its supporters, so a strength-retaining supporter survives.
+With the flag **off**, the legacy behaviour is unchanged: an exact tie is a
+mutual destruction and so is an attrition wipe (both stacks leave, plus the
+whole-stack sweep described above, plus the support sweep). The rule is
+implemented once (`applyLoserAttenuation`) and shared
 by `resolveBoardFaceOffs` and the immediate path, so the two cannot drift.

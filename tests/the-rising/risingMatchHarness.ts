@@ -480,21 +480,23 @@ export function readTieSlotRecord(
 /**
  * Why a headless match stopped.
  *
- * The taxonomy distinguishes the **rule-driven end** (`deck-exhausted`, the
- * immobility end — a side can make no legal action) from the two
+ * The taxonomy distinguishes the two **rule-driven ends** from the two
  * **no-legal-end** reports (`masked-stall`, `turn-cap`) and from the internal
- * hard-fail (`stuck`). Only the rule-driven end is a legitimate way for a match
- * to stop.
+ * hard-fail (`stuck`). Only the rule-driven ends are legitimate ways for a
+ * match to stop.
  *
  * The `last-slot` reason is retired (RISE-0MW7V58ZP0058NMI): occupying the
- * rightmost slot no longer ends a match, so every rule-driven end is now
- * immobility, which the harness reports as `deck-exhausted` (an empty hand and
- * an empty deck).
+ * rightmost slot never ends a match. Every rule-driven end is now immobility
+ * (`deck-exhausted` — a side with an empty hand and an empty deck) or the
+ * completed whole-timeline wall (`timeline-control`, Q2=A — a single side
+ * holding at least one of its own characters in every slot ends the match
+ * immediately).
  */
 export type HeadlessEndReason =
   | 'deck-exhausted' /** A side can make no legal action at all — an empty hand
-                    and an empty deck (the immobility end,
-                    `evaluateProgressiveEndCondition`). */
+                    and an empty deck (the immobility end). */
+  | 'timeline-control' /** A single side completed the whole-timeline wall — at
+                       least one of its own characters in every slot (Q2=A). */
   | 'masked-stall'  /** The loop found a side with **no legal action at all** — no
                     legal placement, no legal draw and no legal discard. After
                     the discard replaced the pass (RISE-0MVLJDZ3H008G5VY AC1)
@@ -1784,19 +1786,28 @@ function settleProgressivePhase(
  *
  * The predicate is the production one ({@link evaluateProgressiveEndCondition}),
  * so the harness cannot disagree with the turn controller about when the
- * conveyor mechanic ends: a side can make no legal action at all — an empty
- * hand and an empty deck. The retired last-slot trigger is gone; the wall never
- * ends a match early.
+ * conveyor mechanic ends: either a side can make no legal action at all (empty
+ * hand and empty deck — the `deck-exhausted` end) or a single side has
+ * completed the whole-timeline wall (the `timeline-control` end, Q2=A,
+ * RISE-0MW7V58ZP0058NMI). The retired last-slot trigger is gone.
  */
 function checkProgressiveEnd(state: RisingState): {
   readonly state: RisingState;
   readonly over: boolean;
+  readonly endReason: HeadlessEndReason | null;
 } {
   const evaluation = evaluateProgressiveEndCondition(state);
   if (evaluation.over) {
-    return { state: { ...state, phase: 'game-over', gameOver: true }, over: true };
+    const endReason: HeadlessEndReason = evaluation.wallEnded
+      ? 'timeline-control'
+      : 'deck-exhausted';
+    return {
+      state: { ...state, phase: 'game-over', gameOver: true },
+      over: true,
+      endReason,
+    };
   }
-  return { state, over: false };
+  return { state, over: false, endReason: null };
 }
 
 /**
@@ -2036,7 +2047,7 @@ function runProgressiveMatch(
     const checked = checkProgressiveEnd(state);
     state = checked.state;
     if (checked.over) {
-      endReason = 'deck-exhausted';
+      endReason = checked.endReason ?? 'deck-exhausted';
       break;
     }
     const settledPlayer = settleProgressivePhase(state, illegalTransitions);
@@ -2081,7 +2092,7 @@ function runProgressiveMatch(
         const roundEnd = checkProgressiveEnd(state);
         state = roundEnd.state;
         if (roundEnd.over) {
-          endReason = 'deck-exhausted';
+          endReason = roundEnd.endReason ?? 'deck-exhausted';
           break;
         }
         const settledRound = settleProgressivePhase(state, illegalTransitions);
@@ -2174,7 +2185,7 @@ function runProgressiveMatch(
     const roundEnd = checkProgressiveEnd(state);
     state = roundEnd.state;
     if (roundEnd.over) {
-      endReason = 'deck-exhausted';
+      endReason = roundEnd.endReason ?? 'deck-exhausted';
       break;
     }
     const settled = settleProgressivePhase(state, illegalTransitions);
@@ -2317,6 +2328,7 @@ export function summariseCadence(
   const boards = summaries.map((summary) => summary.boardsResolved).sort((a, b) => a - b);
   const endReasons: Record<HeadlessEndReason, number> = {
     'deck-exhausted': 0,
+    'timeline-control': 0,
     'masked-stall': 0,
     stuck: 0,
     'turn-cap': 0,

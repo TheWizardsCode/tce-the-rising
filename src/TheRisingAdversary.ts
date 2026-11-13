@@ -583,8 +583,9 @@ export const INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT = 1;
  *
  * The timeline-victory ruleset wins a match for the side that holds at least
  * one of its own characters in **every** slot ({@link evaluateTimelineControl}),
- * so breadth of own coverage is progress towards a decisive win. The policy
- * therefore adds `TIMELINE_COVERAGE_WEIGHT × 1` for a play into a slot the
+ * so breadth of own coverage is progress towards a decisive win — and, since
+ * 2026-11-12 (Q2=A, RISE-0MW7V58ZP0058NMI), completing that coverage **ends**
+ * the match as well as deciding it. The policy therefore adds `TIMELINE_COVERAGE_WEIGHT × 1` for a play into a slot the
  * adversary does not yet cover, and a whole-timeline bonus of
  * `TIMELINE_COVERAGE_WEIGHT × BOARD_SLOT_COUNT` when the resulting board gives
  * the adversary full coverage. Stacking onto an own-occupied slot covers no new
@@ -1011,7 +1012,10 @@ export function scoreTimelinePlacement(
  * `TIMELINE_COVERAGE_WEIGHT × BOARD_SLOT_COUNT` — progress towards, and
  * completion of, the timeline-control win condition. Completion is decided by
  * the shared {@link evaluateTimelineControl} predicate on the prospective
- * board, so the policy cannot disagree with the rule that settles the match.
+ * board, so the policy cannot disagree with the rule that settles the match —
+ * and since 2026-11-12 (Q2=A, RISE-0MW7V58ZP0058NMI) a single side completing
+ * full coverage **ends the match immediately**, so the whole-timeline bonus is
+ * also a match-winning prize, not merely a decider at the immobility end.
  * Flag off: the term is exactly `0` and every score is byte-identical.
  *
  * Returns `null` for an illegal placement (unknown card, or a contested slot
