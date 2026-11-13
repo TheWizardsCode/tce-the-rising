@@ -1977,9 +1977,16 @@ export function resolveBoardFaceOffs(
       }
     }
 
-    // A wipe is a **mutual destruction**: it behaves exactly like an exact tie
-    // (both stacks leave, nobody scores, no winning death year) but is recorded
-    // separately in `wipedSlots`.
+    // A wipe is a **mutual destruction** only when the loser-attenuation
+    // ruleset is off (the legacy baseline pins it byte-identical). With the
+    // flag on (the shipped default) the wipe keeps its tie-shaped public
+    // record — nobody scores, no winning death year, `wipedSlots` recorded,
+    // the WIPED presentation intact — but the **losing** side is attenuated
+    // instead of being swept: its contested stack absorbs the winner's base
+    // strength (weakest-first) and then its contributing supporters in
+    // seeded-random order, removal at zero only. The winner still pays the
+    // full price: its whole stack leaves (it was wiped by the damage it
+    // absorbed, AC4 unchanged).
     const tieEquivalent = tie || wiped;
     const outcome: 'player' | 'adversary' | 'tie' = tieEquivalent ? 'tie' : successor!;
     const winner: BoardSide | null = tieEquivalent ? null : successor;
@@ -1988,12 +1995,16 @@ export function resolveBoardFaceOffs(
       : successor === 'player'
         ? 'adversary'
         : 'player';
-    // The slot's own removals, in member order. A **tie** or a **wipe** removes
-    // both stacks (a mutual destruction); a win removes the whole losing stack
-    // while the winner's stack stays (at its reduced strength under attrition).
+    // The slot's own removals, in member order. A **tie** removes both stacks
+    // (a mutual destruction) and a flag-off **wipe** does too; a win removes
+    // the whole losing stack while the winner's stack stays (at its reduced
+    // strength under attrition). An attenuated wipe removes the winner's whole
+    // stack (wiped by the price it paid) plus the loser's zero-reduced
+    // members.
     const slotRemovedCardIds: string[] = [];
-    // The loser-attenuation aftermath of a genuine loss (absent on a tie/wipe
-    // and with the flag off). Declared here so the sweep gate below reads it.
+    // The loser-attenuation aftermath of a genuine loss **or an attenuated
+    // wipe** (absent on an exact tie, a flag-off wipe and with the flag off).
+    // Declared here so the sweep gate below reads it.
     let loserAttenuation: SlotLoserAttenuation | undefined;
     if (tieEquivalent) {
       if (wiped) {
@@ -2001,15 +2012,80 @@ export function resolveBoardFaceOffs(
       } else {
         tiedSlots.push(slot);
       }
-      // Keyed by the member's **own** side and slot as well as id: a card id
-      // that names both a spirit and an adversary (a hand-built board) must
-      // never sweep the other side's copy elsewhere on the board.
-      for (const [side, members] of [
-        ['player', playerMembers],
-        ['adversary', adversaryMembers],
-      ] as const) {
-        for (const member of members) {
-          recordRemoval(side, slot, member.cardId, member.stackIndex, slotRemovedCardIds);
+      if (wiped && loserAttenuationEnabled) {
+        // Graduated wipe (parent AC1/AC4): the losing side (the lower-total
+        // side) absorbs the winner's base strength instead of leaving whole,
+        // contested stack first (weakest-first) then its contributing
+        // supporters in seeded-random order. Only zero-reduced members leave;
+        // the survivors keep their reduced strength. The winner's own stack
+        // leaves below via the attrition record (every member was wiped).
+        const losingSide: BoardSide = successor === 'player' ? 'adversary' : 'player';
+        const losingMembers = losingSide === 'player' ? playerMembers : adversaryMembers;
+        const winnerBaseStrength =
+          successor === 'player' ? playerBaseStrength : adversaryBaseStrength;
+        const losingSupport = losingSide === 'player' ? playerSupport : adversarySupport;
+        const supporterStacks = losingSupport.helpers.map((helper) => ({
+          side: losingSide,
+          slotIndex: helper.slotIndex,
+          members: faceOffStackMembers(board, losingSide, helper.slotIndex).map((member) => ({
+            ...member,
+            side: losingSide,
+          })),
+        }));
+        const attenuation = applyLoserAttenuation(
+          losingMembers.map((member) => ({ ...member, side: losingSide })),
+          slot,
+          supporterStacks,
+          winnerBaseStrength,
+          options.rng ?? createAttritionRng(0, slot),
+        );
+        for (const entry of attenuation.absorbed) {
+          if (entry.removed) {
+            recordRemoval(
+              entry.side,
+              entry.slotIndex,
+              entry.cardId,
+              entry.stackIndex,
+              slotRemovedCardIds,
+            );
+          } else {
+            damagedStrength.set(
+              `${entry.side}:${entry.slotIndex}:${entry.cardId}:${entry.stackIndex}`,
+              entry.strengthAfter,
+            );
+          }
+        }
+        loserAttenuation = {
+          damage: winnerBaseStrength,
+          loser: losingSide,
+          absorbed: attenuation.absorbed,
+          discarded: attenuation.discarded,
+        };
+        // Record the winner's whole stack: it was wiped by the damage it paid.
+        for (const entry of attrition?.absorbed ?? []) {
+          if (entry.removed) {
+            recordRemoval(
+              entry.side,
+              slot,
+              entry.cardId,
+              entry.stackIndex,
+              slotRemovedCardIds,
+            );
+          }
+        }
+      } else {
+        // Exact tie, and flag-off wipe: both stacks removed wholesale (the
+        // mutual destruction the sweep gate below widens to both sides).
+        // Keyed by the member's **own** side and slot as well as id: a card
+        // id that names both a spirit and an adversary (a hand-built board)
+        // must never sweep the other side's copy elsewhere on the board.
+        for (const [side, members] of [
+          ['player', playerMembers],
+          ['adversary', adversaryMembers],
+        ] as const) {
+          for (const member of members) {
+            recordRemoval(side, slot, member.cardId, member.stackIndex, slotRemovedCardIds);
+          }
         }
       }
     } else {
@@ -2639,10 +2715,15 @@ function resolveImmediateSlot(
   // Remove both stacks on a tie (mutual destruction), under the disposing
   // mechanic (the winner leaves too), and on a slot-0 resolution whose winner
   // does **not** survive attrition and whose losing stack the attenuation did
-  // not keep (the legacy both-card/shift rule). Otherwise only the cards the
-  // aftermatch actually removed leave.
+  // not keep (the legacy both-card/shift rule). A tie-shaped **attenuated
+  // wipe** is not a mutual destruction: the wiped winner's whole stack leaves
+  // (recorded via the shared attrition record below) while the losing side's
+  // survivors keep the contested slot, exactly like an attenuated loss
+  // (RISE-0MW7VGD1X0024R2X).
   const removeBoth =
-    isTie || disposeWinner || (shiftTimeline && !winnerSurvives && !loserSurvives);
+    (isTie && !attenuatedLoss)
+    || disposeWinner
+    || (shiftTimeline && !winnerSurvives && !loserSurvives);
   // The timeline shifts only when the slot-0 winner actually leaves play, so a
   // surviving winner (or a surviving attenuated loser) keeps slot 0 occupied and
   // the cascade terminates.

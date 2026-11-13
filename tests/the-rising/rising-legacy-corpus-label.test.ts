@@ -213,20 +213,23 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   'docs/balance/rising-sweep-250-progressiveFaceOff/confirmed-clock-cadence.json':
     '730c29ab42897d7e14f663ca001a877b14676a2884bc20481974210b58bd49a8',
   'docs/balance/rising-sweep-250-strategic-player-sensitivity/weight-sensitivity.json':
-    'd0c63bea0b11cae1effbe292b323a6ecccfc6b4312a7e714f6c4b33fdb8ed5df',
+    '4226891f3342af5908132572aacddbfb97a7ed9dd833322c05767345956d8a2e',
   'docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.json':
-    'afc2d6de897df4bada8b2d204141f8f89d6068e54e4c97ca6aef75401e0b7440',
+    'fe681a20323a8ddc98a52413e2cc1dfdc51249d0a92c35fc725fb8192d5c989e',
   // RISE-0MW9NLYJV00113AC: the two strategic baselines were re-recorded at a
   // clean commit under the shipped default (loser attenuation on), growing the
   // structured `generation.ruleset` block with the flag they measured. The
   // measured figures are unchanged; the pins track the deliberate re-record.
-  // RISE-0MW7V58ZP0058NMI (2026-11-12, Q2=A): the payloads were re-measured
-  // once more because the completed whole-timeline wall is now an end trigger,
-  // moving the end-reason split and the cadence figures.
+  //
+  // RISE-0MW7VGD1X0024R2X: a wiped winner now applies loser attenuation to the
+  // losing side (instead of destroying every participating card), a genuine
+  // rules change that moves the strategic cadence and weight-sensitivity
+  // figures. All four strategic evidence payloads were re-recorded under the
+  // new ruleset; these pins track that deliberate re-record.
   'docs/balance/rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.json':
-    'cf16d9208caa5c84a7c9d8b4b26253ed011adebde66eebe329ea0e91371e5149',
+    'a9346975cffc3bc26873517ca3098623aa6740cd37c122a59366c554514a30e9',
   'docs/balance/rising-sweep-250-strategic-player/confirmed-clock-cadence.json':
-    '62aeceeb0f2198b46ef400f6b810269a7f642346783731a783a6e4f121a216e1',
+    '5a51455561a87ff6d2b187ec5873fe4cf72a41bf91df0aa9a53214afcc0bd180',
   // RISE-0MWAVDPYP009O77V: the current-configuration non-stacking sweep, added
   // as deliberate corpus growth (a payload added is pinned here per the AC3
   // note above), not a rewrite of a historical figure.

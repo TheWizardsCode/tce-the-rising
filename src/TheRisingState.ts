@@ -2122,15 +2122,66 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
       const missingRemovals = (required: ReadonlySet<string>): readonly string[] =>
         [...required].filter((cardId) => !removed.has(cardId));
       if (isTie) {
-        const bothStacks = new Set<string>([...playerStackIds, ...adversaryStackIds]);
-        if (
-          missingRemovals(bothStacks).length > 0
-          || unaccountedRemovals(bothStacks).length > 0
-        ) {
-          return reject(
-            state,
-            `A tied face-off removes both cards in slot ${resolution.slotIndex} — every member of both stacks — plus the swept supporter stacks, and nothing else.`,
+        const attenuation = resolution.loserAttenuation;
+        if (attenuation !== undefined) {
+          // An **attenuated wipe**: the tie-shaped step keeps the wiped slot's
+          // no-winner / no-VP presentation (outcome 'tie', winner null) but the
+          // losing side was reduced rather than mutual-destroyed, so the
+          // expected removals are the winner's whole stack — every member the
+          // wipe absorbed, which the attrition record must name — plus the
+          // losing side's zero-reduced members, and nothing else. The losing
+          // side is the complement of the side the wipe absorbed.
+          const wipeWinner = resolution.attrition?.winner ?? null;
+          if (wipeWinner === null) {
+            return reject(
+              state,
+              'An attenuated wipe must name the side the winner absorbed in its attrition record.',
+            );
+          }
+          const attenuatedLoser = wipeWinner === 'player' ? 'adversary' as const : 'player' as const;
+          if (attenuation.loser !== attenuatedLoser) {
+            return reject(
+              state,
+              `An attenuated wipe's loser-attenuation record must name the side that lost to the wiped winner (“${attenuatedLoser}”).`,
+            );
+          }
+          const expected = new Set<string>();
+          for (const absorbed of resolution.attrition?.absorbed ?? []) {
+            if (absorbed.removed) {
+              expected.add(absorbed.cardId);
+            }
+          }
+          for (const entry of attenuation.absorbed) {
+            if (entry.removed) {
+              expected.add(entry.cardId);
+            }
+          }
+          for (const disposal of disposals) {
+            expected.add(disposal.cardId);
+          }
+          const attenuationMissing = [...expected].filter((id) => !removed.has(id));
+          const attenuationExtra = [...removed].filter(
+            (id) =>
+              !expected.has(id)
+              && !sweptSupporterCardIds.has(id),
           );
+          if (attenuationMissing.length > 0 || attenuationExtra.length > 0) {
+            return reject(
+              state,
+              `An attenuated wipe removes the wiped winner's whole stack plus the losing side's zero-reduced members, and nothing else.`,
+            );
+          }
+        } else {
+          const bothStacks = new Set<string>([...playerStackIds, ...adversaryStackIds]);
+          if (
+            missingRemovals(bothStacks).length > 0
+            || unaccountedRemovals(bothStacks).length > 0
+          ) {
+            return reject(
+              state,
+              `A tied face-off removes both cards in slot ${resolution.slotIndex} — every member of both stacks — plus the swept supporter stacks, and nothing else.`,
+            );
+          }
         }
       } else if (resolution.shifted) {
         const bothStacks = new Set<string>([...playerStackIds, ...adversaryStackIds]);
@@ -2317,14 +2368,23 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
         // winner-pays shape); a loser-attenuation survivor carries its own slot,
         // which may be an adjacent supporter slot.
         const reductionSlot = reduction.slotIndex ?? resolution.slotIndex;
+        // On a tie-shaped **attenuated wipe** the public winner field is null
+        // (the presentation stays tie-equivalent), so the losing side is read
+        // from the shared record instead of from the winner field.
+        const attenuatedWipeLoser = resolution.attrition?.wiped
+          ? (resolution.loserAttenuation?.loser ?? null)
+          : null;
+        const wipeLoserSide = isTie
+          ? attenuatedWipeLoser
+          : loserSide;
         const isWinnerReduction =
           resolution.winner !== null
           && reduction.side === resolution.winner
           && reductionSlot === resolution.slotIndex;
         const isLoserReduction =
           resolution.loserAttenuation !== undefined
-          && loserSide !== null
-          && reduction.side === loserSide
+          && wipeLoserSide !== null
+          && reduction.side === wipeLoserSide
           && Math.abs(reductionSlot - resolution.slotIndex) <= 1;
         if (!isWinnerReduction && !isLoserReduction) {
           return reject(

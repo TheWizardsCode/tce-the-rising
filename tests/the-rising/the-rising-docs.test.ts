@@ -2025,8 +2025,15 @@ describe('attrition documentation (RISE-0MVXY8LN2001657F)', () => {
     expect(config).toMatch(/equal strengths are a seeded tie-break/);
     expect(config).toMatch(/same seeds\s+replay the same tie-break/);
     expect(config).toMatch(/nothing reads\s+math\.random/);
-    expect(config).toMatch(/a wiped winner is a mutual destruction/);
-    expect(config).toMatch(/both\s+stacks leave the board and neither\s+side scores/);
+    // A wipe's cost is composed with the loser ruleset (RISE-0MW7VGD1X0024R2X):
+    // under loser attenuation the losing side is reduced; only the legacy path
+    // is an unconditional mutual destruction.
+    expect(config).toMatch(/wiped winner/);
+    expect(config).toMatch(/losing side is attenuated/);
+    expect(config).toMatch(
+      /with loser attenuation off \(the legacy ruleset\) a wipe is a mutual destruction/i,
+    );
+    expect(config).toMatch(/both stacks leave the board and neither side scores/i);
     expect(config).toMatch(/wipedslots/);
   });
 

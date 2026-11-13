@@ -435,11 +435,18 @@ describe('The Rising — attrition help copy (RISE-0MVXY8LN2001657F)', () => {
     expect(body).not.toMatch(/math\.random/i);
   });
 
-  it('states the mutual wipe and its tie-equivalent behaviour', () => {
+  it('states the wipe, the tie-equivalent legacy path and the loser composition', () => {
+    // `helpSectionBody` strips Markdown emphasis, so the copy is matched as
+    // plain prose (no `**` markers).
     const body = helpSectionBody('Face-off Attrition');
-    expect(body).toMatch(/wiped winner is a mutual destruction/);
-    expect(body).toMatch(/both stacks leave the board/);
+    // The wipe is described by what it costs each ruleset, not as an
+    // unconditional mutual destruction (RISE-0MW7VGD1X0024R2X).
+    expect(body).toMatch(/wiped winner leaves/);
     expect(body).toMatch(/neither side scores/);
+    expect(body).toMatch(/losing side is attenuated/);
+    // The legacy path (loser attenuation off) is still a mutual destruction.
+    expect(body).toMatch(/with loser attenuation off the wipe is a mutual destruction/i);
+    expect(body).toMatch(/both stacks leave the board/);
     expect(body).toMatch(/slot-0 shift/);
     expect(body).toMatch(/instantFaceOff/);
     expect(body).toMatch(/wipe rather than a tie/);

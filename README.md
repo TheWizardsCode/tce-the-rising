@@ -834,20 +834,20 @@ caller cannot drift:
    session seed: the stream is derived from `(seed, slot, step)`
    (`createAttritionRng`) and injected as `options.rng`, so the same seeds
    replay the same tie-break and nothing reads `Math.random()`.
-3. **A wiped winner is a mutual destruction.** When the damage is at least the
-   winning stack's whole strength, **both** stacks leave the board and **neither
-   side scores** — exactly like an exact-strength tie, including the slot-0
-   shift and the `instantFaceOff` disposal rule, but recorded as a wipe
-   (`wipedSlots`) so it is never mistaken for a level contest.
+3. **A wiped winner: mutual destruction, or a graduated defeat under loser attenuation.** When the damage is at least the winning stack's whole strength the winner cannot survive its own win, so it leaves play and **neither side scores** — recorded as a wipe (`wipedSlots`) so it is never mistaken for a level contest. What happens to the **losing** side depends on the loser-attenuation flag:
+   - With loser attenuation **on** (the default) the losing side is **attenuated**, exactly as on any other loss: its contested stack absorbs the winner's summed base strength (weakest first), then its contributing supporters in seeded-random order, and only cards taken to zero leave play. The losing side's supporters are **reduced, not swept**, and the winning side's own supporters stay. The wiped winner's whole stack still leaves, and the contest still scores nobody.
+   - With loser attenuation **off** (the legacy ruleset) a wipe is a **mutual destruction**: **both** stacks leave the board and **neither side scores** — exactly like an exact-strength tie, including the slot-0 shift and the `instantFaceOff` disposal rule.
 4. **A slot-0 winner that survives holds the slot.** At slot 0 the winner
    usually scores its own stack's summed base strength as well and both slot-0
    stacks leave as the timeline shifts. When attrition leaves the winner
    **alive** (damage below its whole strength), only the losing stack leaves:
    the winner holds slot 0 at its reduced strength, it does **not** take the
    both-card award, and the timeline does **not** shift (so the cascade stops
-   because slot 0 stays occupied). A slot-0 **wipe** and an exact **tie** are
-   still mutual destructions that both leave and shift, and under
-   `instantFaceOff` the winner is disposed of too, so the legacy
+   because slot 0 stays occupied). An exact **tie** is still a mutual
+   destruction that both leaves and shifts, and a slot-0 **wipe** shifts under
+   the legacy ruleset (both stacks leave); with loser attenuation on, the wiped
+   winner's stack leaves and the losing side is reduced rather than destroyed.
+   Under `instantFaceOff` the winner is disposed of too, so the legacy
    both-removed/shift/both-card-VP rule is unchanged there.
 
 Worked examples (the two the ruleset reproduces exactly):
@@ -876,7 +876,10 @@ the card tooltip showing `reduced from N`. Damage left once every participating
 card is exhausted is discarded and never spills to a non-contributing card. The
 winning side still pays attrition as usual, an **exact tie** still removes both
 stacks, and a surviving loser keeps its contested slot (at slot 0 the winner and
-loser both stay and the timeline does **not** shift).
+loser both stay and the timeline does **not** shift). A **wiped winner** (its
+whole stack paid the price) still scores nobody and is still recorded in
+`wipedSlots`; under this ruleset the losing side is attenuated rather than
+swept, so a strength-retaining supporter is no longer destroyed.
 
 With the flag on it **replaces the support-sweep removal** for the losing side:
 supporters are reduced, not swept. With it explicitly off, the whole shipped

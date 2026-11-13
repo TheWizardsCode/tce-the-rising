@@ -1,6 +1,6 @@
 # Strategic-player weight sensitivity sweep
 
-Generated 2026-11-12T20:45:28.028Z from base commit `2b3320c` by `scripts/rising-cadence-report.ts`.
+Generated 2026-11-12T22:21:51.836Z from base commit `unknown` by `scripts/rising-cadence-report.ts`.
 
 ## Sample
 
@@ -42,38 +42,38 @@ selected, ranked or preferred because it produces more trigger hits.
 
 | Cell | Changed weight | Factor | Value | Stacking rate | Mean stack depth | Max stack depth | Contest stacks | Deep-contest placements | Player win rate |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| default (**default**) | default vector | x1 | - | 8.2% | 1.44 | 7 | 287 | 286 | 81.2% |
-| vpSwingx0.5 | `vpSwing` | x0.5 | 0.5 | 8.2% | 1.43 | 7 | 287 | 286 | 80.4% |
-| vpSwingx2 | `vpSwing` | x2 | 2 | 8.2% | 1.44 | 7 | 287 | 286 | 81.2% |
-| denialx0.5 | `denial` | x0.5 | 0.25 | 8.0% | 1.49 | 7 | 298 | 296 | 82.4% |
-| denialx2 | `denial` | x2 | 1 | 8.2% | 1.30 | 7 | 289 | 288 | 76.4% |
-| ownLossx0.5 | `ownLoss` | x0.5 | 0.25 | 7.9% | 1.33 | 7 | 282 | 281 | 77.6% |
-| ownLossx2 | `ownLoss` | x2 | 1 | 8.0% | 1.49 | 7 | 296 | 294 | 82.0% |
-| claimx0.5 | `claim` | x0.5 | 0.5 | 8.3% | 1.44 | 7 | 292 | 291 | 80.4% |
-| claimx2 | `claim` | x2 | 2 | 8.1% | 1.44 | 7 | 284 | 283 | 81.2% |
-| holdx0.5 | `hold` | x0.5 | 0.125 | 8.2% | 1.44 | 7 | 287 | 286 | 81.2% |
-| holdx2 | `hold` | x2 | 0.5 | 8.1% | 1.51 | 9 | 296 | 295 | 82.8% |
-| supportDeltax0.5 | `supportDelta` | x0.5 | 0.25 | 8.0% | 1.47 | 7 | 289 | 288 | 80.8% |
-| supportDeltax2 | `supportDelta` | x2 | 1 | 8.3% | 1.45 | 7 | 292 | 291 | 80.0% |
-| tempox0.5 | `tempo` | x0.5 | 0.25 | 4.3% | 1.34 | 8 | 220 | 217 | 82.4% |
-| tempox2 | `tempo` | x2 | 1 | 8.2% | 1.44 | 7 | 289 | 288 | 80.4% |
-| handScarcityx0.5 | `handScarcity` | x0.5 | 0.125 | 8.2% | 1.44 | 7 | 292 | 291 | 80.8% |
-| handScarcityx2 | `handScarcity` | x2 | 0.5 | 4.3% | 1.34 | 8 | 220 | 217 | 82.4% |
+| default (**default**) | default vector | x1 | - | 6.4% | 1.44 | 8 | 350 | 347 | 76.4% |
+| vpSwingx0.5 | `vpSwing` | x0.5 | 0.5 | 6.4% | 1.44 | 8 | 349 | 345 | 76.4% |
+| vpSwingx2 | `vpSwing` | x2 | 2 | 6.4% | 1.44 | 8 | 350 | 347 | 76.4% |
+| denialx0.5 | `denial` | x0.5 | 0.25 | 6.5% | 1.54 | 9 | 355 | 351 | 80.0% |
+| denialx2 | `denial` | x2 | 1 | 6.9% | 1.31 | 7 | 360 | 359 | 76.8% |
+| ownLossx0.5 | `ownLoss` | x0.5 | 0.25 | 6.7% | 1.32 | 7 | 359 | 356 | 76.0% |
+| ownLossx2 | `ownLoss` | x2 | 1 | 6.6% | 1.53 | 9 | 344 | 340 | 79.2% |
+| claimx0.5 | `claim` | x0.5 | 0.5 | 6.5% | 1.44 | 8 | 348 | 345 | 76.4% |
+| claimx2 | `claim` | x2 | 2 | 6.4% | 1.44 | 8 | 350 | 347 | 75.6% |
+| holdx0.5 | `hold` | x0.5 | 0.125 | 6.4% | 1.44 | 8 | 350 | 347 | 76.4% |
+| holdx2 | `hold` | x2 | 0.5 | 6.5% | 1.54 | 9 | 330 | 328 | 81.2% |
+| supportDeltax0.5 | `supportDelta` | x0.5 | 0.25 | 6.4% | 1.49 | 8 | 333 | 331 | 80.4% |
+| supportDeltax2 | `supportDelta` | x2 | 1 | 6.3% | 1.44 | 8 | 346 | 342 | 78.0% |
+| tempox0.5 | `tempo` | x0.5 | 0.25 | 3.5% | 1.36 | 8 | 284 | 282 | 82.8% |
+| tempox2 | `tempo` | x2 | 1 | 6.5% | 1.44 | 8 | 354 | 351 | 76.0% |
+| handScarcityx0.5 | `handScarcity` | x0.5 | 0.125 | 6.5% | 1.44 | 8 | 352 | 349 | 76.0% |
+| handScarcityx2 | `handScarcity` | x2 | 0.5 | 3.5% | 1.36 | 8 | 284 | 282 | 82.8% |
 
 ## Weight robustness of the stacking/trigger finding
 
 - Verdict: **weight-robust**
-- Stacking rate across the grid: 4.3%–8.3% (declared default 8.2%)
-- Mean player stack depth across the grid: 1.30–1.51 (declared default 1.44)
-- Contest stacks across the grid: 220–298 (declared default 287)
-- Deep-contest placements across the grid: 217–296 (declared default 286)
+- Stacking rate across the grid: 3.5%–6.9% (declared default 6.4%)
+- Mean player stack depth across the grid: 1.31–1.54 (declared default 1.44)
+- Contest stacks across the grid: 284–360 (declared default 350)
+- Deep-contest placements across the grid: 282–359 (declared default 347)
 - Existence in every cell (every cell stacks and fires): yes
 - Declared parity band: a cell is at parity when its stacking rate and trigger-hit count are each at least 50.0% of the default cell's
 - Cells below the parity band: — (none)
 - Cells with no player stacking: — (none)
 - Cells with no deep-contest placement: — (none)
 
-The stacking/trigger finding is weight-robust under progressiveFaceOff: all 17 declared grid cells form player stacks (stacking rate 4.3%-8.3%, mean stack depth 1.30-1.51) and produce deep-contest hits (217-296), and every cell stays within the declared parity band of 50.0% of the default's figures. The declared default vector sits inside that range (stacking rate 8.2%, 286 deep-contest placements).
+The stacking/trigger finding is weight-robust under progressiveFaceOff: all 17 declared grid cells form player stacks (stacking rate 3.5%-6.9%, mean stack depth 1.31-1.54) and produce deep-contest hits (282-359), and every cell stays within the declared parity band of 50.0% of the default's figures. The declared default vector sits inside that range (stacking rate 6.4%, 347 deep-contest placements).
 
 > **No weight is selected from this table.** Each term is varied one at a time
 > around its declared default precisely so the finding can be attributed to the
