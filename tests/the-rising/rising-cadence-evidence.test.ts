@@ -333,6 +333,38 @@ function vpSpread(outcomes: CurrentConfigOutcomes): number {
   return Math.abs(outcomes.averagePlayerVp - outcomes.averageAdversaryVp);
 }
 
+/**
+ * The minimum an envelope assertion needs: the committed outcome block.
+ *
+ * Kept structural rather than tied to {@link CurrentConfigReport} so a fixture
+ * can be constructed in memory without fabricating a whole payload.
+ */
+interface EnvelopeReport {
+  readonly outcomes: CurrentConfigOutcomes;
+}
+
+/**
+ * Assert **both** dimensions of the accepted balance envelope on a committed
+ * payload: the win rate stays at or above the floor and the VP spread stays at
+ * or below the ceiling.
+ *
+ * One helper so a re-pointed payload (the retuned strategic sweep that
+ * `rising-sweep-250-strategic-player-retuned` will carry, RISE-0MWC9J1OD001CT26
+ * F8) swaps the evidence without rewriting the assertions, and so neither bound
+ * can be dropped by accident — the two negative fixtures below prove each one
+ * bites independently.
+ */
+function expectWithinEnvelope(report: EnvelopeReport): void {
+  expect(
+    report.outcomes.winRate,
+    'win rate must stay at or above the accepted envelope floor',
+  ).toBeGreaterThanOrEqual(CURRENT_WIN_FLOOR);
+  expect(
+    vpSpread(report.outcomes),
+    'VP spread must stay at or below the accepted envelope ceiling',
+  ).toBeLessThanOrEqual(CURRENT_VP_CEILING);
+}
+
 describe('current-configuration balance verdict (RISE-0MWAVDPYP009O77V)', () => {
   for (const { dir, policy } of CURRENT_CONFIG_EVIDENCE) {
     it(`${dir}: default flags, a clean base and the committed batch`, () => {
@@ -384,6 +416,30 @@ describe('current-configuration balance verdict (RISE-0MWAVDPYP009O77V)', () => 
     expect(vpSpread(report.outcomes)).toBeLessThanOrEqual(CURRENT_VP_CEILING);
     expect(vpSpread(report.outcomes)).toBeLessThanOrEqual(SUPERSEDED_VP_CEILING);
     expect(report.outcomes.winRate).toBeGreaterThanOrEqual(CURRENT_WIN_FLOOR);
+    // The shared both-bounds verdict helper is applied to a committed payload
+    // that is already inside the envelope, so the helper itself is proven to
+    // pass on real evidence rather than only on fixtures.
+    expectWithinEnvelope(report);
+  });
+
+  it('the envelope helper rejects a payload that breaches only the win-rate floor (AC3)', () => {
+    // Inside the spread ceiling (1.0 <= 1.9), below the 0.38 win-rate floor.
+    const floorBreach: EnvelopeReport = {
+      outcomes: { winRate: 0.3, averagePlayerVp: 20, averageAdversaryVp: 19 },
+    };
+    expect(vpSpread(floorBreach.outcomes)).toBeLessThanOrEqual(CURRENT_VP_CEILING);
+    expect(floorBreach.outcomes.winRate).toBeLessThan(CURRENT_WIN_FLOOR);
+    expect(() => expectWithinEnvelope(floorBreach)).toThrow(/win rate/i);
+  });
+
+  it('the envelope helper rejects a payload that breaches only the spread ceiling (AC4)', () => {
+    // Comfortably above the win-rate floor, but a 5.0 spread breaches 1.9.
+    const ceilingBreach: EnvelopeReport = {
+      outcomes: { winRate: 0.84, averagePlayerVp: 25, averageAdversaryVp: 20 },
+    };
+    expect(ceilingBreach.outcomes.winRate).toBeGreaterThanOrEqual(CURRENT_WIN_FLOOR);
+    expect(vpSpread(ceilingBreach.outcomes)).toBeGreaterThan(CURRENT_VP_CEILING);
+    expect(() => expectWithinEnvelope(ceilingBreach)).toThrow(/VP spread/i);
   });
 
   it('records the breach, the retired ≤6.0 ceiling and the new rebalance item', () => {
