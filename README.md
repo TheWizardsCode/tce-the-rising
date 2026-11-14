@@ -616,13 +616,14 @@ against a stale engine.
   the sync warns (`WARNING remote unreachable`) and keeps the current
   checkout, exiting 0, so the dev server starts against the engine you already
   have.
-- **The engine bump stays deliberate.** The sync never commits. An advanced
-  `./core` gitlink is left in your working tree (`git diff --submodule=log
-  core` reviews it) for you to commit as a deliberate engine bump; `git
-  checkout -- core` restores the previous engine meanwhile. This repository
-  carries no `configs/engine-pin.json`, so the sync leaves it unpinned and
-  moves only the gitlink — a repository that does carry a pin has the pin and
-  the gitlink rewritten and staged together.
+- **The engine bump stays deliberate.** In an unpinned repo (no
+  `configs/engine-pin.json`) the sync advances `./core` and **stages** the
+  new gitlink in the index — never invents a pin file, never commits. Review
+  the bump with `git diff --cached --submodule=log core` so it is one
+  ready-to-commit change. `git restore --staged core` unstages the bump while
+  keeping the advanced checkout; `git checkout -- core` restores the previous
+  engine. A repository that does carry a pin has the pin and the gitlink
+  rewritten and staged together.
 - **Opting out.** To start the dev server against exactly the checkout you
   have, bypass the sync: `npx vite --host`.
 
