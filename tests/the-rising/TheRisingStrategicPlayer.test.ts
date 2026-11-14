@@ -394,8 +394,18 @@ describe('the scorer (AC3)', () => {
       fileURLToPath(new URL('../../docs/card-stacking-design.md', import.meta.url)),
       'utf8',
     );
-    for (const term of Object.keys(DEFAULT_STRATEGIC_PLAYER_WEIGHTS)) {
+    for (const [term, weight] of Object.entries(DEFAULT_STRATEGIC_PLAYER_WEIGHTS)) {
       expect(doc, term).toContain(`\`${term}\``);
+      // The documented default must match the shipped constant: a doc-vs-code
+      // drift (e.g. the `hold` cell listing 1 while the constant ships 0.25)
+      // makes the record untrustworthy. Each row is `| \`<term>\` | … | \`<w>\` |`.
+      const rows = doc
+        .split('\n')
+        .filter((line) => line.startsWith(`| \`${term}\` |`));
+      expect(rows, `${term} weight row`).toHaveLength(1);
+      expect(rows[0], `${term} documented default weight`).toContain(
+        `| \`${weight}\` |`,
+      );
     }
     expect(doc).toMatch(/strategic/i);
     expect(doc).toMatch(/tie-break/i);

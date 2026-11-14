@@ -545,7 +545,7 @@ score = vpSwing + denial + claim + hold + supportDelta + tempo
 | `denial` | Enemy stack value removed: its summed base strength plus the support it no longer lends its neighbours | `0.5` |
 | `ownLoss` | Own cards disposed by a modelled losing/tie resolution, at VP-per-strength — conditional on that outcome, never a flat charge per card | `0.5` |
 | `claim` | The play leaves the slot player-held where the player held nothing **and** leaves the row playable for the rest of the hand — a claim that wedges the player at the hand cap is the end condition, not progress | `1` |
-| `hold` | Durability: the surviving stack's face-off total (base + support) beats the strongest single adversary champion plus the support cap; **`0` under `instantFaceOff`**, where a resolved contest disposes of both sides | `1` |
+| `hold` | Durability: the surviving stack's face-off total (base + support) beats the strongest single adversary champion plus the support cap; **`0` under `instantFaceOff`**, where a resolved contest disposes of both sides | `0.25` |
 | `supportDelta` | Change in the support the resulting stack lends its own neighbours (the rules' support rule, before → after) | `0.5` |
 | `tempo` | Cards placed per action: a play costs one action however many cards it lays, so each extra card is action-cheap | `0.5` |
 | `handScarcity` | Residual per-card cost: the hand refills only by spending an action to draw and the hand cap caps banked value | `0.25` |
