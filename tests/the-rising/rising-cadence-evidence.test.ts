@@ -297,6 +297,19 @@ interface CurrentConfigOutcomes {
   readonly averageAdversaryVp: number;
 }
 
+/**
+ * One overridable lever in a payload's candidate vector: the value the run used
+ * and the shipped value it overrides (RISE-0MWCQ6JZ60079KN7 AC5). Adversary
+ * appetite levers are named by `lever`, reference-player weights by `term`.
+ */
+interface CandidateLever {
+  readonly lever?: string;
+  readonly term?: string;
+  readonly value: number;
+  readonly shippedValue: number;
+  readonly overridden: boolean;
+}
+
 interface CurrentConfigReport {
   readonly baseCommit: string;
   readonly mechanic: ProgressionMechanic;
@@ -310,17 +323,42 @@ interface CurrentConfigReport {
       readonly attrition: boolean;
       readonly supportSweep: boolean;
       readonly timelineVictory: boolean;
-      // Optional: the legacy-single payload predates the field and names the
-      // flag in the command only (RISE-0MW9NLYJV00113AC).
+      // Optional: payloads recorded before RISE-0MW9NLYJV00113AC added the
+      // field carry the flag in the command only.
       readonly loserAttenuation?: boolean;
     };
+  };
+  /** The weight set the headline sweep ran with, recorded rather than implied. */
+  readonly weights: {
+    readonly player: Record<string, number>;
+    readonly adversary: Record<string, number>;
+  };
+  /**
+   * Optional: the payloads recorded before RISE-0MWCQ6JZ60079KN7 do not carry
+   * the candidate vector. Every payload generated after it does, so a
+   * candidate row can name the levers it moved.
+   */
+  readonly candidateVector?: {
+    readonly adversary: readonly CandidateLever[];
+    readonly player: readonly CandidateLever[];
   };
   readonly outcomes: CurrentConfigOutcomes;
 }
 
+/**
+ * The retune's own "before" reading (RISE-0MWCQ6KJ7006S5Y1): the shipped
+ * configuration re-measured on the retune's implementation base, so the retune
+ * is judged against a fresh clean same-base figure rather than a payload
+ * recorded on an earlier tree.
+ */
+const RETUNE_BEFORE_STRATEGIC = 'rising-sweep-250-retune-before';
+const RETUNE_BEFORE_LEGACY_SINGLE = 'rising-sweep-250-retune-before-legacy-single';
+
 const CURRENT_CONFIG_EVIDENCE: readonly { readonly dir: string; readonly policy: string }[] = [
   { dir: 'rising-sweep-250-strategic-player', policy: 'strategic' },
   { dir: 'rising-sweep-250-legacy-single', policy: 'legacy-single' },
+  { dir: RETUNE_BEFORE_STRATEGIC, policy: 'strategic' },
+  { dir: RETUNE_BEFORE_LEGACY_SINGLE, policy: 'legacy-single' },
 ];
 
 function readCurrentConfig(dir: string): CurrentConfigReport {
@@ -402,6 +440,66 @@ describe('current-configuration balance verdict (RISE-0MWAVDPYP009O77V)', () => 
       );
     });
   }
+
+  describe('the retune "before" reading on the implementation base (RISE-0MWCQ6KJ7006S5Y1)', () => {
+    it('commits both twins and cites the payload base commit in each', () => {
+      for (const dir of [RETUNE_BEFORE_STRATEGIC, RETUNE_BEFORE_LEGACY_SINGLE]) {
+        const report = readCurrentConfig(dir);
+        expect(readEvidence(`${dir}/confirmed-clock-cadence.json`).length).toBeGreaterThan(0);
+        // The rendered twin must not drift from the machine-readable payload.
+        expect(readEvidence(`${dir}/confirmed-clock-cadence.md`)).toContain(
+          `from base commit \`${report.baseCommit}\``,
+        );
+      }
+    });
+
+    it('measures the shipped configuration: no candidate lever is overridden', () => {
+      for (const dir of [RETUNE_BEFORE_STRATEGIC, RETUNE_BEFORE_LEGACY_SINGLE]) {
+        const report = readCurrentConfig(dir);
+        // Every default feature flag is ON and named in the structured block —
+        // including the face-off loser ruleset, which the legacy-single sweep
+        // now records too. This reading is the configuration the game ships.
+        expect(report.generation.ruleset.loserAttenuation).toBe(true);
+        // The candidate-vector block the candidate rows are compared against
+        // (the reason this child depends on RISE-0MWCQ6JZ60079KN7): present,
+        // and every lever at its shipped value because nothing was applied.
+        expect(report.candidateVector, `${dir} must record the candidate vector`).toBeDefined();
+        const levers = [
+          ...(report.candidateVector?.adversary ?? []),
+          ...(report.candidateVector?.player ?? []),
+        ];
+        expect(levers.length).toBeGreaterThan(0);
+        for (const lever of levers) {
+          const name = lever.lever ?? lever.term;
+          expect(lever.overridden, `${dir}: ${name} must not be overridden`).toBe(false);
+          expect(lever.value, `${dir}: ${name} must be the shipped value`).toBe(
+            lever.shippedValue,
+          );
+        }
+        // The declared weight set is recorded, not implied.
+        expect(Object.keys(report.weights.player).length).toBeGreaterThan(0);
+        expect(Object.keys(report.weights.adversary).length).toBeGreaterThan(0);
+      }
+    });
+
+    it('measures both policies on the same, clean implementation base', () => {
+      const strategic = readCurrentConfig(RETUNE_BEFORE_STRATEGIC);
+      const legacy = readCurrentConfig(RETUNE_BEFORE_LEGACY_SINGLE);
+      // A like-for-like reading: both payloads name the one base commit, and it
+      // is clean, so neither figure came from a worktree prototype.
+      expect(strategic.baseCommit).toBe(legacy.baseCommit);
+      expect(strategic.baseCommit).not.toMatch(/-dirty$/);
+      expect(legacy.baseCommit).not.toMatch(/-dirty$/);
+    });
+
+    it('reproduces the strategic breach and the non-stacking floor on that base', () => {
+      const strategic = readCurrentConfig(RETUNE_BEFORE_STRATEGIC);
+      expect(vpSpread(strategic.outcomes)).toBeGreaterThan(CURRENT_VP_CEILING);
+      const legacy = readCurrentConfig(RETUNE_BEFORE_LEGACY_SINGLE);
+      expect(legacy.outcomes.winRate).toBeGreaterThanOrEqual(CURRENT_WIN_FLOOR);
+      expectWithinEnvelope(legacy);
+    });
+  });
 
   it('the strategic current configuration breaches the 1.9 ceiling', () => {
     const report = readCurrentConfig('rising-sweep-250-strategic-player');

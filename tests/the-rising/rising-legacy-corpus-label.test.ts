@@ -235,6 +235,14 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // note above), not a rewrite of a historical figure.
   'docs/balance/rising-sweep-250-legacy-single/confirmed-clock-cadence.json':
     '38e9b2f6456b5f015714ba2c72844740985be9410b19c550fa1b922bfb3830e0',
+  // RISE-0MWCQ6KJ7006S5Y1: the retune's own "before" sweeps — the shipped
+  // configuration re-measured on the retune's implementation base for the
+  // strategic and the non-stacking player. Deliberate corpus growth (new
+  // payloads), not a rewrite of a historical figure.
+  'docs/balance/rising-sweep-250-retune-before/confirmed-clock-cadence.json':
+    '6b63e0ff5ccf19e84d27798f12bc6480a6d4fa5223518a51298fefd27fb21548',
+  'docs/balance/rising-sweep-250-retune-before-legacy-single/confirmed-clock-cadence.json':
+    '36fec7ba83dc6cf120a1f56a7e160f35764bc5c09f73891d2bb6b2dcf81e8671',
   'docs/balance/rising-sweep-250-strategic-player-calibrated/confirmed-clock-cadence.json':
     'c54b19df1e82c888f11fb0c870a27b49e50dc38a9fd81f257ec436b35e6cf059',
   'docs/balance/rising-sweep-250-strategic-baseline/confirmed-clock-cadence.json':
