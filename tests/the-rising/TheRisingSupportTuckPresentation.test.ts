@@ -251,6 +251,8 @@ function makeHarness(options: {
     clearBoardSlotHighlights: vi.fn(),
     setHandSelection: vi.fn(),
     clearHandSelection: vi.fn(),
+    setCompatibleHandHighlight: vi.fn(),
+    clearCompatibleHandHighlight: vi.fn(),
   };
   const animator = {
     reducedMotion,

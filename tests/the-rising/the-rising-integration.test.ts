@@ -261,6 +261,8 @@ describe('The Rising — scene-level gating (RISE-0MVCRIAP3004RQF8)', () => {
         clearBoardSlotHighlights: vi.fn(),
         setHandSelection: vi.fn(),
         clearHandSelection: vi.fn(),
+        setCompatibleHandHighlight: vi.fn(),
+        clearCompatibleHandHighlight: vi.fn(),
       } as never,
       animator: {
         reducedMotion: false,

@@ -197,6 +197,18 @@ export const RISING_HAND_SELECTION_COLOUR = 0xf5c542;
  */
 export const RISING_HAND_SELECTION_ALPHA = 0.35;
 
+/**
+ * Alpha of the soft wash painted behind a hand card that is **compatible**
+ * with the whole current selection (RISE-0MWBXAM3N004S0ZJ AC3).
+ *
+ * A deliberately fainter sibling of {@link RISING_HAND_SELECTION_ALPHA}: the
+ * same gold hue and stroke language, but a lower fill alpha (and a lighter
+ * stroke), so a compatible card reads as "can be placed with this selection"
+ * without ever being mistaken for selected. The compatibility highlight only
+ * ever sits behind **non-selected** cards.
+ */
+export const RISING_HAND_COMPATIBLE_ALPHA = 0.18;
+
 /** Vertical offset of a card from its board slot centre. */
 export const RISING_BOARD_CARD_OFFSET = RISING_CARD_H * CARD_BOARD_STACK_OFFSET_RATIO;
 
@@ -798,6 +810,17 @@ export class TheRisingRenderer {
    * hand row is repainted.
    */
   private handSelectionHighlights: Phaser.GameObjects.Rectangle[] = [];
+  /**
+   * Compatibility highlights, one per hand card compatible with the whole
+   * current selection (RISE-0MWBXAM3N004S0ZJ).
+   *
+   * A fainter, semi-transparent variant of the selection highlight, painted
+   * behind **non-selected** cards only; cleared and rebuilt with every
+   * selection change or hand repaint. Presentation only — placement legality
+   * is untouched.
+   */
+  private compatibleHandHighlights: Phaser.GameObjects.Rectangle[] = [];
+
   /**
    * The `N selected` read-out above the hand row, or `null` while fewer than
    * two cards are selected.
@@ -2836,6 +2859,67 @@ export class TheRisingRenderer {
   }
 
   /**
+   * Paint the compatibility highlight behind every hand card compatible with
+   * the whole current selection (RISE-0MWBXAM3N004S0ZJ AC1–AC4).
+   *
+   * A semi-transparent variant of the selection highlight — same gold hue and
+   * rounded outline, lower alpha (`RISING_HAND_COMPATIBLE_ALPHA`) and a
+   * lighter stroke — so a compatible card reads as placeable with the selection
+   * without being mistaken for another selected card (AC3). The set is decided
+   * by the controller from the coexistence rules' single overlap helper; this
+   * method only paints the indexes it is given and never overdraws a selected
+   * card. Passing an empty list clears every compatibility highlight.
+   *
+   * Presentation only: no placement legality, state or save data is touched
+   * (AC5).
+   *
+   * @param handIndexes The compatible hand positions, in hand order.
+   */
+  setCompatibleHandHighlight(handIndexes: readonly number[]): void {
+    this.clearCompatibleHandHighlight();
+    const sprites = this.handView.getSprites() as Array<
+      Phaser.GameObjects.GameObject &
+        Phaser.GameObjects.Components.Transform &
+        Phaser.GameObjects.Components.Depth
+    >;
+    for (const index of handIndexes) {
+      const sprite = sprites[index];
+      const base = this.handView.getBasePosition(index);
+      if (!sprite || !base) continue;
+
+      const highlight = this.scene.add.rectangle(
+        base.x,
+        base.y,
+        RISING_CARD_W + 8,
+        RISING_CARD_H + 8,
+        RISING_HAND_SELECTION_COLOUR,
+        RISING_HAND_COMPATIBLE_ALPHA,
+      );
+      highlight.setStrokeStyle(2, RISING_HAND_SELECTION_COLOUR, 0.7);
+      const rounded = highlight as unknown as { setRounded?: (radius: number) => void };
+      if (typeof rounded.setRounded === 'function') {
+        rounded.setRounded(10);
+      }
+      highlight.setName(`hand-compatible-highlight-${sprite.name}`);
+      highlight.setDepth(sprite.depth - 0.4);
+      this.compatibleHandHighlights.push(highlight);
+    }
+  }
+
+  /** Clear every painted compatibility highlight. */
+  clearCompatibleHandHighlight(): void {
+    for (const highlight of this.compatibleHandHighlights) {
+      highlight.destroy();
+    }
+    this.compatibleHandHighlights = [];
+  }
+
+  /** The current compatibility highlights, in hand order. */
+  getCompatibleHandHighlights(): readonly Phaser.GameObjects.Rectangle[] {
+    return [...this.compatibleHandHighlights];
+  }
+
+  /**
    * Paint the per-slot face-off marker on a surviving (winning) board card.
    *
    * Called after a face-off resolution repaints the board; the marker is
@@ -3549,6 +3633,7 @@ export class TheRisingRenderer {
     this.cardTooltipCards = [];
     this.clearFaceOffIndications();
     this.clearHandSelection();
+    this.clearCompatibleHandHighlight();
     this.clearBoard();
     this.drawDeckPile.destroy();
     this.adversaryDeckPile.destroy();

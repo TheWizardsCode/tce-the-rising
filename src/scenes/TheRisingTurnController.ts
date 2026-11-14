@@ -84,7 +84,15 @@ import {
   type SlotFaceOff,
   type SupportBonus,
 } from '../TheRisingRules';
-import { ROSTER, ADVERSARIES, type Spirit, type Adversary } from '../TheRisingContent';
+import {
+  ROSTER,
+  ADVERSARIES,
+  adultWindow,
+  adultWindowsOverlap,
+  type AdultWindow,
+  type Spirit,
+  type Adversary,
+} from '../TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
   reorderHand,
@@ -257,6 +265,56 @@ export interface RisingTurnControllerOptions {
   readonly gameEvents?: GameEventEmitter;
   /** Optional shared undo/redo manager (a fresh one is created by default). */
   readonly undoRedo?: UndoRedoManager;
+}
+
+/**
+ * The hand positions compatible with a selection — the pure decision behind
+ * the hand compatibility highlight (RISE-0MWBXAM3N004S0ZJ AC1/AC2).
+ *
+ * A hand card is compatible when its adult window overlaps **every** selected
+ * card's adult window, decided by the coexistence rule's single overlap
+ * definition ({@link adultWindow} / {@link adultWindowsOverlap} in
+ * `../TheRisingContent`). Selected cards are **never** reported — they carry
+ * their own grouped selection highlight — and a card whose window cannot be
+ * resolved (an unknown id) never matches, so the presentation can never
+ * advertise a card the rules could not co-place.
+ *
+ * Pure and renderer-free so the highlight can be unit-tested without a scene:
+ * nothing here reads Phaser state; the caller repaints from the result.
+ *
+ * @param hand            The player's hand (spirit/adversary ids, in hand order).
+ * @param selectedIndexes The currently selected hand positions.
+ * @returns The compatible, non-selected hand positions, in hand order.
+ */
+export function compatibleHandIndexes(
+  hand: readonly string[],
+  selectedIndexes: readonly number[],
+): number[] {
+  if (selectedIndexes.length === 0) {
+    return [];
+  }
+  const selected = new Set(selectedIndexes);
+  const selectedWindows: AdultWindow[] = [];
+  for (const index of selectedIndexes) {
+    const window = index >= 0 && index < hand.length ? adultWindow(hand[index]!) : null;
+    if (!window) {
+      // An unresolvable selection vintage never highlights — the player cannot
+      // be told a card "can be placed with" a card that has no window.
+      return [];
+    }
+    selectedWindows.push(window);
+  }
+  const compatible: number[] = [];
+  hand.forEach((spiritId, index) => {
+    if (selected.has(index)) {
+      return;
+    }
+    const window = adultWindow(spiritId);
+    if (window && selectedWindows.every((other) => adultWindowsOverlap(window, other))) {
+      compatible.push(index);
+    }
+  });
+  return compatible;
 }
 
 /**
@@ -3529,17 +3587,20 @@ export class TheRisingTurnController {
     // are re-applied from the same legality source rather than left stale or
     // cleared (RISE-0MVN2GP71001C6M5 AC2).
     this.highlightDropSlotsForSelection();
+    this.repaintCompatibleHandHighlight();
   }
 
   /**
-   * Replace the pending selection, repainting the grouped highlight and the
-   * legal-slot highlights from the one selection model (parent AC5).
+   * Replace the pending selection, repainting the grouped highlight, the
+   * compatible-hand highlight and the legal-slot highlights from the one
+   * selection model (parent AC5).
    */
   private setSelection(indexes: readonly number[]): void {
     this.selection = [...indexes];
     this.uiPhase = this.selection.length > 0 ? 'placing' : 'idle';
     this.renderer.setHandSelection(this.selection, HAND_SELECTION_LIFT);
     this.highlightDropSlotsForSelection();
+    this.repaintCompatibleHandHighlight();
   }
 
   /**
@@ -3550,7 +3611,22 @@ export class TheRisingTurnController {
     this.selection = [];
     this.uiPhase = 'idle';
     this.renderer.clearHandSelection();
+    this.renderer.clearCompatibleHandHighlight();
     this.renderer.clearBoardSlotHighlights();
+  }
+
+  /**
+   * Repaint the hand compatibility highlight from the current selection
+   * (RISE-0MWBXAM3N004S0ZJ AC1–AC4).
+   *
+   * The compatible set is computed from the one selection model by the pure
+   * {@link compatibleHandIndexes} rule and handed to the renderer, which owns
+   * the painting. Presentation only: placement legality is untouched.
+   */
+  private repaintCompatibleHandHighlight(): void {
+    this.renderer.setCompatibleHandHighlight(
+      compatibleHandIndexes(this.getState().hand, this.selection),
+    );
   }
 
   /**

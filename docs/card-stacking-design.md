@@ -383,6 +383,19 @@ carry it are part of the shipped look and are pinned by tests
   drafts of this item fanned and tilted the hand; the producer rejected that and
   the hand is deliberately straight.) The hand carries **no** count/strength
   read-out; the per-card badges are the strength surface.
+- **Compatible hand cards highlight on selection (RISE-0MWBXAM3N004S0ZJ).**
+  While the player's selection is non-empty, every **other** hand card whose
+  adult window overlaps **all** of the selected cards is softly highlighted:
+  the same gold hue and rounded outline as the selection mark, but a fainter
+  fill (`RISING_HAND_COMPATIBLE_ALPHA` < `RISING_HAND_SELECTION_ALPHA`) and a
+  lighter stroke, so a stacking partner reads at a glance without being
+  mistaken for another selection (AC3). The set is decided by the controller
+  from the coexistence rule's **single** overlap helper (`adultWindow` /
+  `adultWindowsOverlap`); the renderer only paints. The highlight appears the
+  moment a card is selected (AC1), follows the all-selected rule when the
+  selection grows (AC2), survives hand repaints while the selection is held
+  and clears with it (AC4), and is presentation only — placement legality and
+  the drop-slot highlights are untouched (AC5). Player hand only.
 - **The hand renders above the timeline (RISE-0MW7VDIAG0066NDK).** The hand
   band and the board band overlap at the bottom of the board, and a selected
   card lifts `HAND_SELECTION_LIFT` out of its row into that overlap while a

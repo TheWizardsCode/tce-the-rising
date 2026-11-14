@@ -109,6 +109,9 @@ import {
   RISING_BOARD_CARD_OFFSET,
   RISING_BOTH_CARD_VP_LABEL,
   RISING_FACE_OFF_DEPTH,
+  RISING_HAND_COMPATIBLE_ALPHA,
+  RISING_HAND_SELECTION_ALPHA,
+  RISING_HAND_SELECTION_COLOUR,
   RISING_TIMELINE_SHIFT_LABEL,
   RISING_WIPE_LABEL,
   risingEndStateCopy,
@@ -9406,5 +9409,215 @@ describe('TheRisingScene instantFaceOff disposal flights (parent AC7, slice RISE
     expect(renderer.adversaryDiscardPile.getCountText().text).toBe('1');
     expect(renderer.playerDiscardPile.getCountText().text).toBe('1');
     expect(await waitUntil(() => !scene.turnController.isResolutionSequencePlaying)).toBe(true);
+  });
+});
+
+describe('TheRisingScene — hand compatibility highlight (RISE-0MWBXAM3N004S0ZJ AC1–AC5)', () => {
+  /** richard-de-clare-strongbow 1130–1176 → adult [1150, 1176] (overlaps EARLIEST and MIDDLE). */
+  const COMPAT_STRONGBOW = 'richard-de-clare-strongbow';
+  /** edward-bruce 1280–1318 → adult [1300, 1318] (overlaps neither EARLIEST nor MIDDLE). */
+  const COMPAT_LATER = 'edward-bruce';
+
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    expect(scene).toBeTruthy();
+    return scene;
+  }
+
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  /** The compatible highlight names, e.g. `hand-compatible-highlight-hand-spirit-<id>`. */
+  function compatibleHighlightNames(scene: TheRisingScene): string[] {
+    return scene.boardRenderer
+      .getCompatibleHandHighlights()
+      .map((highlight) => highlight.name)
+      .filter((name): name is string => typeof name === 'string');
+  }
+
+  it('AC1 — selecting a hand card highlights every other overlapping hand card, painted on selection', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({ hand: [EARLIEST, MIDDLE, COMPAT_LATER] }));
+
+    expect(scene.boardRenderer.getCompatibleHandHighlights()).toHaveLength(0);
+
+    scene.turnController.handleHandCardClick(0);
+    // Selected immediately (no drag involved); the grouped selection highlight
+    // is up for the pressed card and the compatibility highlight for the
+    // overlapping partner.
+    expect(scene.boardRenderer.getHandSelectionHighlights()).toHaveLength(1);
+    expect(scene.boardRenderer.getCompatibleHandHighlights()).toHaveLength(1);
+    expect(compatibleHighlightNames(scene)[0]).toContain(`hand-spirit-${MIDDLE}`);
+
+    // The incompatible card is never highlighted.
+    expect(compatibleHighlightNames(scene).join(',')).not.toContain(`hand-spirit-${COMPAT_LATER}`);
+    // The selected card itself is not double-highlighted.
+    expect(compatibleHighlightNames(scene).join(',')).not.toContain(`hand-spirit-${EARLIEST}`);
+  });
+
+  it('AC3 — the compatibility highlight is a fainter variant of the selection gold, player hand only', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({ hand: [EARLIEST, MIDDLE, COMPAT_LATER] }));
+
+    scene.turnController.handleHandCardClick(0);
+    const [compatible] = scene.boardRenderer.getCompatibleHandHighlights();
+    const [selected] = scene.boardRenderer.getHandSelectionHighlights();
+    expect(compatible).toBeTruthy();
+    expect(selected).toBeTruthy();
+
+    // Same gold hue and a stroke, but a strictly lower fill alpha than the
+    // selection highlight — visually distinct, never mistaken for selected.
+    expect(compatible!.fillColor).toBe(RISING_HAND_SELECTION_COLOUR);
+    expect(compatible!.fillAlpha).toBe(RISING_HAND_COMPATIBLE_ALPHA);
+    expect(RISING_HAND_COMPATIBLE_ALPHA).toBeLessThan(RISING_HAND_SELECTION_ALPHA);
+    expect(compatible!.strokeColor).toBe(RISING_HAND_SELECTION_COLOUR);
+    expect(compatible!.lineWidth).toBeGreaterThan(0);
+    expect(selected!.fillAlpha).toBe(RISING_HAND_SELECTION_ALPHA);
+
+    // Player hand only: every painted highlight sits behind a player-hand card.
+    const handSpriteNames = scene.boardRenderer.handView
+      .getSprites()
+      .map((sprite) => sprite.name)
+      .filter((name): name is string => typeof name === 'string');
+    for (const name of compatibleHighlightNames(scene)) {
+      expect(handSpriteNames.some((spriteName) => name.endsWith(spriteName))).toBe(true);
+    }
+  });
+
+  it('AC2 — with multiple cards selected, a card is highlighted only when it overlaps every selected card', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({ hand: [EARLIEST, MIDDLE, COMPAT_STRONGBOW] }));
+
+    // EARLIEST + MIDDLE both selected: STRONGBOW overlaps both, so it alone is
+    // highlighted as the compatible partner.
+    scene.turnController.handleHandCardClick(0);
+    scene.turnController.handleHandCardClick(1);
+    expect(scene.turnController.selectedHandIndexes).toEqual([0, 1]);
+    const compatible = compatibleHighlightNames(scene);
+    expect(compatible).toHaveLength(1);
+    expect(compatible[0]).toContain(`hand-spirit-${COMPAT_STRONGBOW}`);
+
+    // Adding a card that overlaps neither selected card empties the set — the
+    // all-selected rule shrinks rather than degrading to "any".
+    scene.turnController.handleHandCardClick(1);
+    scene.turnController.handleHandCardClick(0);
+    setState(scene, sessionState({ hand: [EARLIEST, MIDDLE, COMPAT_LATER] }));
+    scene.turnController.handleHandCardClick(0);
+    scene.turnController.handleHandCardClick(1);
+    scene.turnController.handleHandCardClick(2);
+    expect(scene.turnController.selectedHandIndexes).toEqual([0, 1, 2]);
+    expect(compatibleHighlightNames(scene)).toEqual([]);
+  });
+
+  it('AC4 — the highlight clears with the selection: Escape, deselect to empty, and a successful play', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({ hand: [EARLIEST, MIDDLE, COMPAT_LATER] }));
+
+    // Escape cancels the pending play and withdraws the highlight.
+    scene.turnController.handleHandCardClick(0);
+    expect(compatibleHighlightNames(scene)).toHaveLength(1);
+    window.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(scene.turnController.selectedHandIndex).toBeNull();
+    expect(compatibleHighlightNames(scene)).toEqual([]);
+
+    // Deselecting down to an empty selection withdraws it too; every selection
+    // mutation re-syncs the compatible set (all-selected: COMPAT_LATER overlaps
+    // neither EARLIEST nor MIDDLE, so the two-card selection is empty again).
+    scene.turnController.handleHandCardClick(0);
+    expect(compatibleHighlightNames(scene)).toHaveLength(1);
+    scene.turnController.handleHandCardClick(1);
+    expect(scene.turnController.selectedHandIndexes).toEqual([0, 1]);
+    expect(compatibleHighlightNames(scene)).toEqual([]);
+    scene.turnController.handleHandCardClick(1);
+    expect(compatibleHighlightNames(scene)).toHaveLength(1);
+    scene.turnController.handleHandCardClick(0);
+    expect(scene.turnController.selectedHandIndex).toBeNull();
+    expect(compatibleHighlightNames(scene)).toEqual([]);
+
+    // A successful play clears the selection (and so the highlight).
+    setState(scene, sessionState({ hand: [EARLIEST, MIDDLE, COMPAT_LATER] }));
+    scene.turnController.handleHandCardClick(0);
+    expect(compatibleHighlightNames(scene)).toHaveLength(1);
+    const placed = scene.turnController.handleBoardSlotClick(3);
+    expect(placed.legal).toBe(true);
+    expect(scene.turnController.selectedHandIndex).toBeNull();
+    expect(compatibleHighlightNames(scene)).toEqual([]);
+  });
+
+  it('AC4 — the highlight survives a repaint while the selection is held (reapplySelection)', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({ hand: [EARLIEST, MIDDLE, COMPAT_LATER] }));
+
+    scene.turnController.handleHandCardClick(0);
+    expect(compatibleHighlightNames(scene)).toHaveLength(1);
+
+    // A repaint rebuilds the hand sprites; the selection — and its compatible
+    // highlight — are re-applied from the one selection model, never duplicated.
+    scene.turnController.refresh();
+    expect(scene.turnController.selectedHandIndexes).toEqual([0]);
+    expect(scene.boardRenderer.getHandSelectionHighlights()).toHaveLength(1);
+    expect(compatibleHighlightNames(scene)).toHaveLength(1);
+    expect(compatibleHighlightNames(scene)[0]).toContain(`hand-spirit-${MIDDLE}`);
+  });
+
+  it('AC5 — presentation only: select/deselect cycles mutate no rules state, and the drop-slot path is unchanged', async () => {
+    const scene = await bootScene();
+    const state = sessionState({ hand: [EARLIEST, MIDDLE, COMPAT_LATER] });
+    setState(scene, state);
+    const snapshot = {
+      hand: [...state.hand],
+      playerVp: state.playerVp,
+      adversaryVp: state.adversaryVp,
+      board: state.board,
+    };
+
+    scene.turnController.handleHandCardClick(0);
+    // The selection still lights the slots the rules accept, exactly as before
+    // (the drop highlight path is untouched by the compatibility highlight).
+    expect(highlightedSlots(scene).length).toBeGreaterThan(0);
+    scene.turnController.handleHandCardClick(0);
+
+    expect(scene.risingState.hand).toEqual(snapshot.hand);
+    expect(scene.risingState.playerVp).toBe(snapshot.playerVp);
+    expect(scene.risingState.adversaryVp).toBe(snapshot.adversaryVp);
+    expect(scene.risingState.board).toEqual(snapshot.board);
+    expect(scene.boardRenderer.getCompatibleHandHighlights()).toEqual([]);
   });
 });

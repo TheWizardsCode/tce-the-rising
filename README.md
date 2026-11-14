@@ -168,6 +168,15 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    control. Releasing a dragged card back over your hand cards cancels the move
    (the card returns, with no rejection feedback); releasing it anywhere else
    that is not a slot or the discard pile explains where a card can go.
+
+   **Compatible hand cards.** While one or more cards are selected, every
+   **other** card in your hand whose adult years overlap **all** of the
+   selected cards is softly highlighted — a fainter gold variant of the
+   selection mark, so a stacking partner reads at a glance without being
+   mistaken for another selection. The highlight appears the moment a card is
+   selected, survives repaints while the selection is held, and clears the
+   moment the selection does; it is presentation only and never changes where
+   a play is legal.
 3. **Discard** — select one or more hand cards and click your **discard pile**
    (beside your deck), or drag **any selected card** onto it: **selecting several
    cards and discarding discards them all as the turn's single action**, and the
