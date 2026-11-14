@@ -350,6 +350,32 @@ The arithmetic above is presentation-independent, but the **surfaces** that
 carry it are part of the shipped look and are pinned by tests
 (RISE-0MVSRUEZ0009O4QG, RISE-0MVTTFYF900241LO):
 
+- **The at-rest z-order contract (RISE-0MWBXMJXW0089NDF).** Overlapping
+  cards within a section must read in a predictable depth order — **left →
+  right = back → front**: in every at-rest section, a card to the right
+  renders **at or above** the card to its left, so the rightmost card is
+  always the one on top and nothing hides the card to its right. Section by
+  section: the **player hand row** and the **adversary hand row** step
+  `RISING_HAND_DEPTH + index × RISING_HAND_DEPTH_STEP` ascending with the
+  row index (RISE-0MW7VDIAG0066NDK); a **timeline slot's stack fan**'s
+  members ascend left → right by fan index, the top member (index
+  `depth − 1`, the rightmost) painted last (the renderer adds members by
+  index, see `stackFanSpreads`/`paintBoardStack`); and the **timeline slots
+  themselves paint left → right**, so a rightward slot's at-rest cards paint
+  after a leftward slot's. Every at-rest board card sits on the shared
+  Phaser default depth `0`, so the board's z-order **is** the display-list
+  (paint) order — the contract is pinned by unit and browser tests so a
+  repaint or layout tweak that re-adds sprites in a different order fails a
+  test instead of silently flipping which overlap wins. The **one exception**
+  is a card deliberately **popped forward for viewing** (the hover raise,
+  RISE-0MW11SN8O005WV49): a covered member is raised to the front under the
+  pointer and restored to its exact resting fan transform on leave, and the
+  raise never changes another section's at-rest order. Transient overlays
+  (the drag fan, discard flight, face-off panel, illegal-move toast,
+  game-over modal, hand turn-over) keep their deliberate z-overrides — the
+  contract governs at-rest rendering only. Presentation only: no rule, state
+  or save behaviour reads the z-order.
+
 - **The hand is a straight row.** Both hand rows are **straight, non-overlapping
   rows** of full card faces on the shared core `HandView` — the row steps by one
   card width plus the shipped gap, with no arc, no tilt and no overlap — so a

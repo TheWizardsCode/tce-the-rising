@@ -605,6 +605,17 @@ export function boardSlotFanSpreadLimit(
  * to the **left**, which keeps the stack's top card on the slot centre it landed
  * on and keeps the whole fan inside the slot cell.
  *
+ * **Paint-order contract (RISE-0MWBXMJXW0089NDF):** index ascending is the
+ * renderer's paint order, so a fan's at-rest z-order follows its geometry —
+ * left → right = back → front. The offsets ascend (non-strictly: a compressed
+ * deep stack repeats the outermost offset) exactly left → right, and the
+ * renderer adds the members by index at the shared depth `0`, so a card to the
+ * right is painted after — and therefore renders at or above — the card to its
+ * left, with the top member (index `depth - 1`, the rightmost) painted last.
+ * The one exception is the presentation-only hover raise
+ * ({@link stackMemberRaise}), which steps a covered member to the front while
+ * the pointer holds it and restores the exact resting fan transform on leave.
+ *
  * The step between adjacent members shrinks as the stack deepens (`maxSpread /
  * (depth - 1)`), never exceeding the preferred offset and never dropping below
  * the minimum offset. Once the fan is fully compressed the remaining members
@@ -888,6 +899,17 @@ export interface StackFanSpreadOptions {
  * **proportional to the member's offset from the row centre**, `0` at the
  * centre and the tilt cap at the outermost member, so the pairs either side of
  * the centre lean equal and opposite (RISE-0MW18QHGM008WCZG AC1–AC3).
+ *
+ * **Paint-order contract (RISE-0MWBXMJXW0089NDF):** the returned array is the
+ * renderer's paint order — index ascending = left → right = back → front. The
+ * offsets ascend exactly left → right (they are the centred row's positions,
+ * so a rightward member has a larger offset than its left neighbour), the
+ * renderer adds the members by index at the shared Phaser depth `0`, a card to
+ * the right therefore renders at or above the card to its left, and the top
+ * member (index `depth - 1`, the rightmost) is painted last. The one
+ * exception is the presentation-only hover raise
+ * ({@link stackMemberRaise}), which pops a covered member to the front while
+ * the pointer holds it and restores the exact resting fan transform on leave.
  *
  * Index `0` is the bottom-most member (left → right, ascending offset) and
  * index `depth - 1` the **top**, painted last so it covers the members below.

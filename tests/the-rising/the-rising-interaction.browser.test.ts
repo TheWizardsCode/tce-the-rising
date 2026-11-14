@@ -4008,6 +4008,204 @@ describe('TheRisingScene hand z-layer (RISE-0MW7VDIAG0066NDK)', () => {
   });
 });
 
+// ── At-rest z-order contract (RISE-0MWBXMJXW0089NDF) ─────────
+//
+// Every at-rest section obeys one contracting rule — **left → right =
+// back → front**: a card to the right renders at or above the card to its
+// left. The hand rows keep their per-index depth steps (pinned by the hand
+// z-layer suite above, RISE-0MW7VDIAG0066NDK) and the adversary hand shares
+// the same `applyHandDepths` band. These specs pin the **board** sections the
+// rule protects: every at-rest board card sits on the Phaser default depth
+// `0`, so a board section's z-order **is** its display-list (paint) order — a
+// repaint that re-adds sprites in a different order silently flips which
+// overlap wins, which is exactly the regression these pins turn into a
+// failing test. The one deliberate exception — a card popped forward for
+// viewing (the hover raise, RISE-0MW11SN8O005WV49) — is pinned by its own
+// suite and restores to the exact resting fan transform, so it never changes
+// another section's at-rest order (RISE-0MW6M69LE004Z0QG).
+
+describe('TheRisingScene at-rest z-order contract (RISE-0MWBXMJXW0089NDF)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    localStorage.removeItem('tce-show-tooltips');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-show-tooltips');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** An empty shared board with one slot record per slot. */
+  function emptyBoard(): BoardSlot[] {
+    return Array.from({ length: BOARD_SLOT_COUNT }, () => ({ player: [], adversary: [] }));
+  }
+
+  /**
+   * A board holding at-rest cards on adjacent slots, so both board sections'
+   * paint order can be pinned: a two-card player stack at slot 1, a two-card
+   * adversary stack at slot 2 and a five-card player stack at slot 3. The
+   * years are plausible era-canonical dates (presentation only at rest).
+   */
+  function zBoard(): BoardSlot[] {
+    const board = emptyBoard();
+    board[1] = {
+      player: [
+        { spiritId: 'diarmait-mac-murchada', eraId: 'norman-lordship', year: 1150 },
+        { spiritId: 'ruaidri-ua-conchobair', eraId: 'norman-lordship', year: 1153 },
+      ],
+      adversary: [],
+    };
+    board[2] = {
+      player: [],
+      adversary: [
+        { adversaryId: 'henry-ii', eraId: 'norman-lordship' },
+        { adversaryId: 'strongbow', eraId: 'norman-lordship' },
+      ],
+    };
+    board[3] = {
+      player: [
+        { spiritId: 'diarmait-mac-murchada', eraId: 'norman-lordship', year: 1150 },
+        { spiritId: 'ruaidri-ua-conchobair', eraId: 'norman-lordship', year: 1153 },
+        { spiritId: 'richard-de-clare-strongbow', eraId: 'norman-lordship', year: 1176 },
+        { spiritId: 'aoife-mac-murrough', eraId: 'norman-lordship', year: 1188 },
+        { spiritId: 'cathal-crobhdearg', eraId: 'norman-lordship', year: 1224 },
+      ],
+      adversary: [],
+    };
+    return board;
+  }
+
+  function setBoard(scene: TheRisingScene, board: BoardSlot[]): void {
+    scene.risingState = sessionState({ board });
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  /**
+   * Whether `card` renders **at or above** `other` — the exact at-rest
+   * contract. A strictly greater depth wins outright; at the shared depth
+   * (board cards all sit on the Phaser default `0`, so the display list is
+   * the paint order) the later-display-listed card wins.
+   */
+  function rendersAtOrAbove(
+    card: Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Depth,
+    other: Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Depth,
+    display: readonly unknown[],
+  ): boolean {
+    return (
+      card.depth > other.depth
+      || (card.depth === other.depth && display.indexOf(card) > display.indexOf(other))
+    );
+  }
+
+  it('AC2 — a stack fan\'s members paint bottom → top: a card to the right renders at or above the card to its left, top member painted last', async () => {
+    const scene = await bootScene();
+    setBoard(scene, zBoard());
+    await settlePointer();
+
+    const renderer = scene.boardRenderer;
+    const display = scene.children.list;
+
+    // The deep fan: index ascending = left → right = back → front. Each
+    // member is painted after (display-listed later than) the member to its
+    // left, so a later member covers the member's right edge and the top
+    // member (index `depth − 1`, the rightmost) is painted last.
+    const deep = renderer.findBoardStack('player', 3);
+    expect(deep.length).toBe(5);
+    for (let index = 1; index < deep.length; index += 1) {
+      expect(
+        rendersAtOrAbove(deep[index], deep[index - 1], display),
+        `fan member ${index} renders at-or-above member ${index - 1}`,
+      ).toBe(true);
+      expect(deep[index]!.x).toBeGreaterThan(deep[index - 1]!.x);
+    }
+    expect(display.indexOf(deep[deep.length - 1]!)).toBeGreaterThan(display.indexOf(deep[0]!));
+
+    // A shallow two-card player stack: one card either side of the centre,
+    // the right card rendered at-or-above the left.
+    const pair = renderer.findBoardStack('player', 1);
+    expect(pair.length).toBe(2);
+    expect(pair[0]!.x).toBeLessThan(pair[1]!.x);
+    expect(rendersAtOrAbove(pair[1], pair[0], display)).toBe(true);
+
+    // The adversary stack follows the same contract — the rule is side-agnostic.
+    const adversary = renderer.findBoardStack('adversary', 2);
+    expect(adversary.length).toBe(2);
+    expect(adversary[0]!.x).toBeLessThan(adversary[1]!.x);
+    expect(rendersAtOrAbove(adversary[1], adversary[0], display)).toBe(true);
+  });
+
+  it('AC2 — the timeline slots paint left → right: a rightward slot\'s at-rest cards render at or above a leftward slot\'s', async () => {
+    const scene = await bootScene();
+    setBoard(scene, zBoard());
+    await settlePointer();
+
+    const renderer = scene.boardRenderer;
+    const display = scene.children.list;
+    const slotCards = (
+      slot: number,
+    ): Array<Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Depth> => [
+      ...renderer.findBoardStack('player', slot),
+      ...renderer.findBoardStack('adversary', slot),
+    ];
+
+    // Every at-rest board card shares the Phaser default depth, so the
+    // display list is the z-order: the paint order **is** the contract, and
+    // a repaint that re-adds the same cards in a different order must flip
+    // the overlaps — a failing test, not a silent regression.
+    for (const card of [...slotCards(1), ...slotCards(2), ...slotCards(3)]) {
+      expect(card.depth).toBe(0);
+    }
+
+    // A rightward slot's cards paint after (at-or-above) a leftward slot's.
+    for (let slot = 1; slot < 3; slot += 1) {
+      for (const left of slotCards(slot)) {
+        for (const right of slotCards(slot + 1)) {
+          expect(
+            rendersAtOrAbove(right, left, display),
+            `slot ${slot + 1} card renders at-or-above slot ${slot} card`,
+          ).toBe(true);
+        }
+      }
+    }
+
+    // And the slots' cards are contiguous in paint order: everything of a
+    // leftward slot precedes everything of the slot to its right (no card of
+    // slot 2 paints between two cards of slot 1).
+    const lastOfSlot1 = Math.max(...slotCards(1).map((card) => display.indexOf(card)));
+    const firstOfSlot2 = Math.min(...slotCards(2).map((card) => display.indexOf(card)));
+    expect(lastOfSlot1).toBeLessThan(firstOfSlot2);
+    const lastOfSlot2 = Math.max(...slotCards(2).map((card) => display.indexOf(card)));
+    const firstOfSlot3 = Math.min(...slotCards(3).map((card) => display.indexOf(card)));
+    expect(lastOfSlot2).toBeLessThan(firstOfSlot3);
+  });
+});
+
 // ── Hover raise of a covered board card (RISE-0MW11SN8O005WV49, AC1–AC6) ──
 //
 // Hovering the **visible region** of a covered board-stack member brings it to

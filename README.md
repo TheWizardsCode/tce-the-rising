@@ -287,6 +287,12 @@ card reads as its own contributor instead of part of a summed blob. The stack's
 (hover any member: every member's strength, the total and the representative
 year) and in the **face-off panel**, which states each side's total and its
 `×N` member count — so dropping the face total loses no face-off information.
+At rest every overlapping grouping follows one pinned **z-order contract**:
+**left → right = back → front** — a hand row (either side) steps its depth by
+index, a stack fan's members ascend left → right with the top member painted
+last, and the timeline slots paint left → right — so the rightmost card is
+always the one on top and readable at a glance; the only exception is a card
+deliberately popped forward by hover to view it (RISE-0MWBXMJXW0089NDF).
 Presentation only: the straight hand and the fanned stack never change the
 rules, the hand cap, the deck column or the board.
 

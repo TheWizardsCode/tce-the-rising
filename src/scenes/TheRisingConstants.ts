@@ -289,6 +289,14 @@ export const RISING_CARD_RAISE_DEPTH = RISING_FACE_OFF_DEPTH - 0.5;
 // ({@link RISING_DISCARD_FLIGHT_DEPTH}), the multi-card drag fan
 // (`RISING_DRAG_FAN_DEPTH`), the illegal-move toast
 // (`ILLEGAL_MOVE_TOAST_DEPTH`) and the game-over modal).
+//
+// The band is also the hand rows' half of the **at-rest z-order contract
+// (RISE-0MWBXMJXW0089NDF)**: left → right = back → front. The per-index steps
+// below ascend with the row index, so at rest a card to the right renders
+// above the card to its left — the same rule the board's stack fans and slot
+// order obey (via their paint order, pinned by tests). The one exception is
+// the hover raise (RISE-0MW11SN8O005WV49), a deliberate pop-forward for
+// viewing.
 
 /**
  * Per-card step of the hand row's own z-order (RISE-0MW7VDIAG0066NDK).

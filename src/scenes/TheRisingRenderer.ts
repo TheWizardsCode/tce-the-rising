@@ -2202,7 +2202,10 @@ export class TheRisingRenderer {
    * `RISING_HAND_DEPTH + index × RISING_HAND_DEPTH_STEP` — restoring the whole
    * row above the timeline/board cards and their indicators while keeping the
    * row's own left-to-right order and staying under every transient overlay (see
-   * {@link RISING_HAND_DEPTH}). It must run after **every** `setCards` rebuild
+   * {@link RISING_HAND_DEPTH}). The ascending-with-index steps are the hand
+   * row's half of the at-rest z-order contract (RISE-0MWBXMJXW0089NDF):
+   * left → right = back → front, so a card to the right renders above its left
+   * neighbour at rest. It must run after **every** `setCards` rebuild
    * ({@link refreshAll} and {@link setAdversaryFacesHidden}); a new rebuild site
    * must call it too.
    *
@@ -2474,6 +2477,20 @@ export class TheRisingRenderer {
    * member, the top card included, badges its own strength; the stack's summed
    * total and depth read from the tooltip's stack summary and the face-off
    * panel (`RISE-0MW122SOF006HFB7`).
+   *
+   * **At-rest z-order contract (RISE-0MWBXMJXW0089NDF):** the board paints
+   * slots **left → right** and, inside each slot, a side's stack
+   * bottom → top (the fan's index order — see {@link stackFanSpreads}). No
+   * board card is given an explicit depth, so every at-rest board card sits on
+   * the shared Phaser default depth `0` and the **display-list (paint) order
+   * is the z-order**: a card to the right — within a fan or in a rightward
+   * slot — is painted later and renders at or above the card to its left. That
+   * is deliberate and pinned by tests; a repaint that re-adds sprites in a
+   * different order silently flips which overlap wins, which is exactly what
+   * the pins turn into a failing test. The one exception is the
+   * presentation-only hover raise ({@link raiseCard}), which pops a covered
+   * member to the front while the pointer holds it and restores its exact
+   * resting fan transform on leave.
    */
   private rebuildBoard(): void {
     this.clearBoard();
@@ -2491,6 +2508,13 @@ export class TheRisingRenderer {
 
   /**
    * Paint one side's stack at a slot as a fan of card faces.
+   *
+   * The members are added to the scene **by index — bottom → top** — with no
+   * explicit depth, so the fan's at-rest z-order is the display-list (paint)
+   * order: index ascending = left → right = back → front, the top member
+   * (index `depth − 1`, the rightmost) painted last (the at-rest z-order
+   * contract, RISE-0MWBXMJXW0089NDF; the hover raise is its one exception and
+   * is handled by {@link raiseCard}, not here).
    *
    * The stack's **tooltip summary** — the depth, the summed strength and the
    * representative year — is read through the state's stack accessors, so the
