@@ -848,9 +848,13 @@ export class TheRisingRenderer {
    * The covered board card currently raised by hover, or `undefined`.
    *
    * At most one card is raised board-wide: the card owns the hover (and the
-   * tooltip) while the pointer stays inside its raised face, and is restored
+   * tooltip) while the pointer stays inside its **resting** fan face, and is
+   * restored
    * to its resting fan transform before another is raised or on dismissal
-   * (RISE-0MW11SN8O005WV49 AC1–AC3).
+   * (RISE-0MW11SN8O005WV49 AC1–AC3). The raise is reconciled with the live
+   * pointer once per frame as well as on every pointer event, so it can never
+   * outlive the pointer leaving the face (`onCardTooltipTick`,
+   * RISE-0MW6M69LE004Z0QG).
    */
   private raisedCard?: {
     readonly entry: CardTooltipEntry;
@@ -869,6 +873,8 @@ export class TheRisingRenderer {
   private readonly cardTooltipParentMatrix =
     new Phaser.GameObjects.Components.TransformMatrix();
   private readonly cardTooltipPoint = new Phaser.Math.Vector2();
+  /** Scratch world point for the per-frame pointer reconciliation. */
+  private readonly cardHoverTickPoint = new Phaser.Math.Vector2();
   private state: RisingState;
 
   constructor(
@@ -1758,6 +1764,14 @@ export class TheRisingRenderer {
    * `HIDDEN` events drop it when the window loses focus or the tab is
    * backgrounded — no pointer path runs then, so without them a raised card
    * could survive the player looking away (AC3).
+   *
+   * The scene's per-frame `UPDATE` is wired too, to
+   * {@link onCardTooltipTick}: a raise must never depend on a pointer event
+   * being delivered. Phaser keeps tracking the pointer while the scene's input
+   * plugin is switched off (an overlay, a drag or a gated beat owns input), so
+   * a real mouse move can leave the card raised with no `POINTER_MOVE` for the
+   * router to act on — the raised card would then survive until a board
+   * interaction repainted it (RISE-0MW6M69LE004Z0QG AC1/AC3).
    */
   private wireCardTooltipPointer(): void {
     if (this.cardTooltipPointerWired) return;
@@ -1768,6 +1782,7 @@ export class TheRisingRenderer {
     input.on(Phaser.Input.Events.POINTER_DOWN, this.onCardTooltipPointerDown, this);
     input.on(Phaser.Input.Events.POINTER_UP, this.onCardTooltipPointerUp, this);
     input.on(Phaser.Input.Events.GAME_OUT, this.onCardTooltipPointerLeave, this);
+    this.scene.events.on(Phaser.Scenes.Events.UPDATE, this.onCardTooltipTick, this);
     const gameEvents = this.scene.game?.events;
     gameEvents?.on(Phaser.Core.Events.BLUR, this.onCardTooltipPointerLeave, this);
     gameEvents?.on(Phaser.Core.Events.HIDDEN, this.onCardTooltipPointerLeave, this);
@@ -1781,6 +1796,7 @@ export class TheRisingRenderer {
     const gameEvents = this.scene.game?.events;
     gameEvents?.off(Phaser.Core.Events.BLUR, this.onCardTooltipPointerLeave, this);
     gameEvents?.off(Phaser.Core.Events.HIDDEN, this.onCardTooltipPointerLeave, this);
+    this.scene.events.off(Phaser.Scenes.Events.UPDATE, this.onCardTooltipTick, this);
     if (!input) return;
     input.off(Phaser.Input.Events.POINTER_MOVE, this.onCardTooltipPointerMove, this);
     input.off(Phaser.Input.Events.POINTER_DOWN, this.onCardTooltipPointerDown, this);
@@ -1807,6 +1823,71 @@ export class TheRisingRenderer {
   }
 
   /**
+   * Reconcile the raise with the **live** pointer, once per frame.
+   *
+   * The raise is a momentary presentation of a covered member: while the
+   * pointer rests on the card it stays in front, and it is back at its exact
+   * resting fan transform the moment the pointer is somewhere else. Every
+   * pointer path drives that through the event router, but a path can move the
+   * pointer without the router hearing it — Phaser's input manager keeps
+   * tracking the mouse while the scene's input plugin is switched off (a
+   * pointer-owning overlay, a hand drag or a gated presentation beat owns
+   * input), and a `setInteractive` re-registration after a repaint can drop the
+   * first move. Relying on events alone therefore leaves a lifted card behind
+   * until the next board interaction repaints it, which is exactly the sticky
+   * raise the producer reported (RISE-0MW6M69LE004Z0QG AC1/AC3).
+   *
+   * The tick guards only the **raise** — the stateful thing — and is a no-op
+   * on every frame where nothing is raised, so the common pointer path costs
+   * nothing and a tooltip on an un-raised face (a hand card, a stack's top
+   * card) is never touched by a suppression flag that only owns the board
+   * during a drag or a gated beat. When a raise **is** live the tick re-uses
+   * the same resting-face rule, the same scratch matrix and the same dismissal
+   * ({@link hideCardTooltip}) as the event path, so it can never disagree with
+   * it.
+   */
+  private onCardTooltipTick(): void {
+    if (!this.raisedCard) return;
+    const pointer = this.scene.input?.activePointer;
+    if (!pointer) return;
+    // A lifted finger has no hover position: the touch paths dismiss
+    // explicitly (`POINTER_UP` / `GAME_OUT`), so the tick must not resurrect a
+    // raise for a pointer that is merely parked.
+    if (pointer.wasTouch && !pointer.isDown) return;
+
+    if (this.cardHoverBlocked() || this.cardRaiseSuppressed()) {
+      // The raised card is the tooltip owner, so restoring it hides the stale
+      // tooltip with it (the same pair the event path drops together).
+      this.hideCardTooltip();
+      return;
+    }
+
+    const world = this.livePointerWorld(pointer);
+    if (this.raisedCard && !this.raisedCardRestingContains(world.x, world.y)) {
+      this.hideCardTooltip();
+    }
+  }
+
+  /**
+   * The pointer's live position in **world** coordinates.
+   *
+   * `pointer.worldX`/`worldY` are refreshed by Phaser's hit test, which only
+   * runs while the scene's input plugin is dispatching, so they can lag the
+   * real pointer. Deriving the world point from the pointer's live screen
+   * position keeps {@link onCardTooltipTick} honest on exactly the paths where
+   * no event is dispatched (RISE-0MW6M69LE004Z0QG AC1).
+   */
+  private livePointerWorld(pointer: Phaser.Input.Pointer): Phaser.Math.Vector2 {
+    const camera = this.scene.cameras?.main;
+    if (!camera) {
+      this.cardHoverTickPoint.set(pointer.worldX, pointer.worldY);
+      return this.cardHoverTickPoint;
+    }
+    camera.getWorldPoint(pointer.x, pointer.y, this.cardHoverTickPoint);
+    return this.cardHoverTickPoint;
+  }
+
+  /**
    * The card face under the pointer, or `undefined`, while owning the raise.
    *
    * One router drives **both** the tooltip and the hover raise so they can
@@ -1818,8 +1899,11 @@ export class TheRisingRenderer {
    *    `cardTooltipEntryAt` cannot see the overlay, so without this a raised
    *    card would survive the player moving onto the panel (AC1/AC3).
    * 1. A **raised card owns the hover** while the pointer stays inside its
-   *    raised face. This stickiness is what stops raising a card from
-   *    re-targeting it to a neighbour or oscillating as the face moves.
+   *    **resting** fan face. This stickiness is what stops raising a card from
+   *    re-targeting it to a neighbour or oscillating as the face moves; the
+   *    lifted face is a presentation-only step and must never extend the
+   *    ownership zone ({@link raisedCardRestingContains}, evaluated per pointer
+   *    event and again once per frame by {@link onCardTooltipTick}).
    * 2. While the raise is **suppressed** (a hand drag owns depth, or a gated
    *    presentation beat owns the board) any raise is dropped and the ordinary
    *    front-most face rule answers, so a raised card can never hide the drag

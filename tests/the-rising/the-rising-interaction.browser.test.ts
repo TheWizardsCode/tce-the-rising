@@ -4533,6 +4533,22 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
     expect(card.rotation).toBeCloseTo(rest.rotation, 9);
   }
 
+  /**
+   * Let the scene run `frames` update ticks.
+   *
+   * The raise keeps itself reconciled with the live pointer on the scene's
+   * per-frame update, so a frame-driven wait — never a fixed wall-clock sleep —
+   * is the only deterministic way to observe it: on a starved host a sleep can
+   * expire before a single frame runs (RISE-0MW6M69LE004Z0QG AC5).
+   */
+  async function settleFrames(scene: TheRisingScene, frames = 3): Promise<void> {
+    for (let index = 0; index < frames; index += 1) {
+      await new Promise<void>((resolve) => {
+        scene.events.once(Phaser.Scenes.Events.UPDATE, () => resolve());
+      });
+    }
+  }
+
   /** Dispatch the canvas' `mouseout` — the real DOM event behind GAME_OUT. */
   function dispatchCanvasOut(): void {
     const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
@@ -4841,6 +4857,71 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
         }
       }
     }
+  });
+
+  it('AC1/AC3 — a pointer path the router never hears still restores the raise', async () => {
+    // The producer's 2026-11-15 rejection is reproduced as the class of bug it
+    // describes: the pointer ends up somewhere new but **no dismissal path
+    // reaches `restoreRaisedCard`**, so the covered member stays in front until
+    // a board interaction ('draw a card') repaints it. A pointer path can
+    // reach Phaser without reaching the router: `InputManager` keeps tracking
+    // the mouse while the scene's input plugin is switched off (a
+    // pointer-owning overlay, a drag or a gated beat has switched it off), so
+    // the position advances yet no `POINTER_MOVE` is dispatched. Nothing but a
+    // per-frame reconciliation can notice that the pointer left the card.
+    const scene = await bootScene();
+    setStack(scene, 'player', 2, 4);
+    await settlePointer();
+
+    const members = scene.boardRenderer.findBoardStack('player', 2);
+    const raised = members[2]!;
+    const rest = restTransform(raised);
+    const trigger = visibleSliverPoint(raised);
+    await movePointerTo(scene, trigger.x, trigger.y);
+    expect(raised.depth).toBe(RISING_CARD_RAISE_DEPTH);
+
+    // A real mouse move Phaser tracks but the scene's input plugin never
+    // dispatches: no pointer event, so no dismissal path runs.
+    scene.input.enabled = false;
+    await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
+    scene.input.enabled = true;
+    await settleFrames(scene);
+
+    // The raise must not outlive the pointer leaving the resting face, however
+    // the pointer got there.
+    expectAtRest(raised, rest);
+    expect(tooltipNode()!.style.display).toBe('none');
+    expect(scene.boardRenderer.findBoardStack('player', 2)).toHaveLength(4);
+  });
+
+  it('AC1/AC3 — an overlay that gains the pointer drops the raise without a pointer move', async () => {
+    // The settings panel owns the pointer the moment it opens: the board behind
+    // it is not hoverable and the raise must drop. Waiting for the player to
+    // move the mouse first leaves a card lifted behind the panel, and a player
+    // who opens it and looks back sees a stale raised card (AC3).
+    const scene = await bootScene();
+    setStack(scene, 'adversary', 3, 3);
+    await settlePointer();
+
+    const members = scene.boardRenderer.findBoardStack('adversary', 3);
+    const raised = members[0]!;
+    const rest = restTransform(raised);
+    const trigger = visibleSliverPoint(raised);
+    await movePointerTo(scene, trigger.x, trigger.y);
+    expect(raised.depth).toBe(RISING_CARD_RAISE_DEPTH);
+
+    // Open the overlay with the pointer still parked on the raised card: no
+    // pointer event follows, so only the frame tick can drop the raise.
+    scene.settingsPanel.open();
+    await settleFrames(scene);
+
+    expectAtRest(raised, rest);
+    expect(tooltipNode()!.style.display).toBe('none');
+
+    scene.settingsPanel.close();
+    await settleFrames(scene);
+    // Closing it does not resurrect the raise from the parked pointer either.
+    expectAtRest(raised, rest);
   });
 });
 

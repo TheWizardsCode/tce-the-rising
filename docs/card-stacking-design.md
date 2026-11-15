@@ -476,7 +476,14 @@ depth fans one card either side of the centre. Every member is **tilted** in
   a board repaint, turn resolution, undo or `destroy`; or a drag starting — the
   member returns to the **exact** resting fan transform, the offset, rotation
   and depth `stackFanSpreads` prescribes for its index, with no residual lift
-  and no change of stack order. The raise is suppressed while a hand drag is in
+  and no change of stack order. The reset does not depend on a pointer event
+  being delivered: the renderer also reconciles the raise with the live pointer
+  once per frame (`onCardTooltipTick`), dropping it whenever the pointer is off
+  the raised member's resting face or a pointer-owning overlay/drag/suppressed
+  beat owns the board. Phaser keeps tracking the mouse while the scene's input
+  plugin is switched off, so without that tick a move the router never hears
+  left the card raised until the next board interaction repainted it
+  (RISE-0MW6M69LE004Z0QG). The raise is suppressed while a hand drag is in
   flight (the drag fan owns depth and the legal-slot glow/chevron must stay
   visible) and while a gated presentation beat owns the board. The behaviour is
   presentation only: no rules, state, save-format or stack arithmetic changes.
