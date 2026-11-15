@@ -9026,8 +9026,31 @@ describe('TheRisingScene reduced-motion discard (parent AC5, slice RISE-0MW3MFGS
     await new Promise((resolve) => setTimeout(resolve, 30));
   }
 
-  function sleep(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
+  /**
+   * Click the discard zone until `predicate` holds, and report whether it did.
+   *
+   * Every repaint re-`setInteractive`s the discard zone, and Phaser only
+   * **queues** an interactive object: the first pointer event after the repaint
+   * can be dropped before the zone is hit-testable. A fixed `sleep` followed by
+   * one click therefore raced the frame loop — under host load the sleep could
+   * expire before a single frame ran and the click was lost, failing this spec
+   * for scheduling reasons rather than game behaviour
+   * (RISE-0MWG9WANR00297JS). The click is re-dispatched until the observable
+   * outcome appears and the shared ceiling bounds a genuinely broken game; a
+   * re-dispatch is harmless because a discard clears the hand selection, so a
+   * second click on the zone with nothing selected is a no-op.
+   */
+  async function clickDiscardUntil(
+    scene: TheRisingScene,
+    point: { x: number; y: number },
+    predicate: () => boolean,
+  ): Promise<boolean> {
+    const ceiling = Date.now() + SCENE_WAIT_WALL_LIMIT_MS;
+    while (Date.now() < ceiling) {
+      await dispatchClick(scene, point.x, point.y);
+      if (await waitForCondition(predicate, 1_000)) return true;
+    }
+    return predicate();
   }
 
   it('AC9 — with reduced motion the discard settles instantly but the discard SFX still plays', async () => {
@@ -9055,11 +9078,13 @@ describe('TheRisingScene reduced-motion discard (parent AC5, slice RISE-0MW3MFGS
     );
 
     expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
-    await sleep(120);
-    await dispatchClick(scene, layout.discard.center.x, layout.discard.center.y);
 
     // No flight: the pile settles the discarded card immediately, face-up.
-    expect(renderer.playerDiscardPile.getSprite().texture.key).toContain(EARLIEST);
+    expect(await clickDiscardUntil(
+      scene,
+      layout.discard.center,
+      () => renderer.playerDiscardPile.getSprite().texture.key.includes(EARLIEST),
+    )).toBe(true);
     expect(renderer.playerDiscardPile.getSprite().texture.key).not.toBe('rising-card-back-player');
     expect(scene.risingState.playerDiscard).toContain(EARLIEST);
 
@@ -9080,15 +9105,20 @@ describe('TheRisingScene reduced-motion discard (parent AC5, slice RISE-0MW3MFGS
 
     const turnBefore = scene.risingState.turn;
     expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
-    await sleep(120);
-    await dispatchClick(scene, layout.discard.center.x, layout.discard.center.y);
 
     // With reduced motion there is no flight to wait on: the adversary round
-    // is offered immediately. (Today it is offered immediately too — the two
-    // settlements coincide — so this spec is the reduced-motion counterpart of
-    // the AC7 gating spec: it fails to hit the expectation under an animated
-    // scheduler and stays green when the snap is honoured.)
-    expect(scene.risingState.turn).toBeGreaterThan(turnBefore);
+    // is offered without waiting on a flight. (Today it is offered immediately
+    // too — the two settlements coincide — so this spec is the reduced-motion
+    // counterpart of the AC7 gating spec: it fails to hit the expectation under
+    // an animated scheduler and stays green when the snap is honoured.) The
+    // wait polls for the turn advance instead of asserting on the click's
+    // return: the advance runs on a Phaser timer, which lags the wall clock on
+    // a starved host (RISE-0MWG9WANR00297JS).
+    expect(await clickDiscardUntil(
+      scene,
+      layout.discard.center,
+      () => scene.risingState.turn > turnBefore,
+    )).toBe(true);
   });
 });
 
