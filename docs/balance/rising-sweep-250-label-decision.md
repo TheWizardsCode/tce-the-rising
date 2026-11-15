@@ -167,3 +167,51 @@ guard pins each payload's hash.
   attenuation off (the ruleset the 6.66 premise was taken under) and the report
   command records both flags; the shipped-ruleset strategic baselines use the
   default ruleset.
+
+## Retune escalation and park decision (RISE-0MWC9J1OD001CT26)
+
+The retune item re-baselined the current-configuration reading on its
+implementation base commit (`2cc50c4`, clean): strategic **0.744 / 21.69 /
+14.57 → spread 7.12**; legacy-single **0.520 / 11.86 / 12.46 → spread 0.60**
+(`docs/balance/rising-sweep-250-retune-before/` and its `-legacy-single`
+twin).
+
+### The authorised-lever frontier (F4, RISE-0MWCQ6L5500931A6)
+
+The measurement-first search (producer Q1 = C: shipped adversary appetite first,
+then reference-player instrument weights, on the same 250 seeds and the same
+default ruleset) is committed under
+`docs/balance/rising-sweep-250-retune-candidates/`. **No candidate reaches
+spread ≤ 1.9 with both win rates ≥ 0.38.**
+
+| row | candidate vector | strategic win / spread | legacy win / spread | rejection |
+|---|---|---|---|---|
+| `dst1` | deepStackThreshold=1 | 0.608 / 3.87 | 0.092 / 10.80 | legacy collapses (the 0.092 precedent) |
+| `denEnemy3_pDenial1` | denial-enemy 3 + player denial=1 | 0.716 / 5.29 | 0.304 / 2.83 | legacy below 0.38 floor |
+| `pDenial1` | player denial=1 | 0.740 / 5.96 | 0.520 / 0.60 | best legacy-safe, 3.1× ceiling |
+
+The appetite demonstrably fires (deep-contest 317 → 461–871; denial-rung fires
+22 → 1314) but the strategic player converts the decisive face-offs (win rate
+0.71–0.79), so the appetite transfers only ~1.5–3.2 VP per match; the instrument
+family is weak and non-monotonic. The full archive (all rejected rows, the
+labelled screens and reproduce commands) is `candidates.md` in the frontier
+directory.
+
+### Decision — park the retune (producer answer C, 2026-11-14)
+
+The producer ruled **C: park the retune with the escalation evidence committed**.
+No lever is shipped: `src/TheRisingAdversary.ts` and
+`tests/the-rising/risingMatchHarness.ts` are unchanged by this item, and
+`src/data/spirit-strengths.json` / `src/data/adversaries.json` remain
+byte-identical (the per-epoch `|Δ| ≤ 1` parity guard stays green).
+
+### Residual gap
+
+The best recorded spreads are **5.29** (appetite + instrument combined,
+legacy-breaching) and **5.96** (instrument-only, legacy-safe) against the
+accepted **1.9** ceiling — a factor of **2.8–3.1**. The before reading (7.12)
+stands, so the strategic **breach verdict** above is unchanged. A future ceiling
+re-baseline, or an authorised-lever widening (e.g. a deck-neutral rules lever —
+not authorised under Q1 = C), remains available as a producer decision
+(precedent RISE-0MW3GUBZA009EKRE); this record documents the outcome without
+resolving it.
