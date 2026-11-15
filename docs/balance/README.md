@@ -171,6 +171,24 @@ a new rebalance item; no tuning lever ships in this record-correction slice). Th
 figures above track the committed payloads — those are authoritative if a later
 re-record moves them; the breach verdict is what this record corrects.
 
+### Retune attempt and park decision (RISE-0MWC9J1OD001CT26)
+
+The retune item re-baselined this reading on its own implementation base
+(`rising-sweep-250-retune-before/`, strategic 0.744 / 21.69 / 14.57 → spread
+**7.12**; `rising-sweep-250-retune-before-legacy-single/`, 0.520 / 11.86 /
+12.46 → spread **0.60**) and then searched the authorised deck-neutral levers —
+shipped adversary appetite first, then reference-player instrument weights —
+on the same 250 seeds and default ruleset. **No candidate reached spread ≤ 1.9
+with both win rates ≥ 0.38**: best legacy-safe spread **5.96**
+(`player-weight denial=1`), best combined **5.29** (`denial-enemy 3` +
+`denial=1`, legacy 0.304), and the strong-appetite `deepStackThreshold=1` row
+(3.87) collapses the non-stacking player to **0.092** — the exact `dst=1`
+precedent. The producer **parked the retune** (decision C, 2026-11-14): the
+frontier archive and the residual gap are recorded under
+[`rising-sweep-250-retune-candidates/`](./rising-sweep-250-retune-candidates/candidates.md)
+and in the decision record; **no lever ships**. The strategic **breach verdict
+stands** (7.12 vs the 1.9 ceiling).
+
 Committed evidence:
 
 - [`rising-sweep-250-strategic-baseline/`](./rising-sweep-250-strategic-baseline/confirmed-clock-cadence.md)
@@ -185,6 +203,16 @@ Committed evidence:
 - [`rising-sweep-250-legacy-single/`](./rising-sweep-250-legacy-single/confirmed-clock-cadence.md)
   — the **current-configuration** non-stacking sweep (base `6dc17bf`): 0.472 win
   rate, VP 15.73 / 16.57, spread **0.84** (met).
+- [`rising-sweep-250-retune-before/`](./rising-sweep-250-retune-before/confirmed-clock-cadence.md)
+  — the retune's fresh same-base strategic before-reading (base `2cc50c4`):
+  0.744 win rate, VP 21.69 / 14.57, spread **7.12** (breach reproduced).
+- [`rising-sweep-250-retune-before-legacy-single/`](./rising-sweep-250-retune-before-legacy-single/confirmed-clock-cadence.md)
+  — the retune's same-base non-stacking before-reading (base `2cc50c4`):
+  0.520 win rate, VP 11.86 / 12.46, spread **0.60** (met).
+- [`rising-sweep-250-retune-candidates/`](./rising-sweep-250-retune-candidates/candidates.md)
+  — the authorised-lever candidate frontier (appetite first, then instrument;
+  all rows on the same 250 seeds): no candidate reached spread ≤ 1.9 with both
+  win rates ≥ 0.38 — the retune was parked by producer decision C (2026-11-14).
 
 Reproduce the calibration-ruleset sweeps (attrition and loser attenuation off,
 so the 6.66 / 5.81 figures are reproducible):
