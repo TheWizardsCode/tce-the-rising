@@ -1049,6 +1049,23 @@ export class TheRisingRenderer {
   }
 
   /**
+   * The shared-board slot a rendered board card container currently occupies,
+   * or `undefined` when the container is not a live board card.
+   *
+   * Resolved from the live {@link boardSprites} model **at call time** — never
+   * captured at paint time — so an input handler wired once can never point at
+   * a slot a card has since left: a helper tuck or a cascade shift re-maps an
+   * entry without a repaint, and the entry is dropped together with the
+   * container's destruction (RISE-0MWBX8G3M004PTKD AC1). The turn controller
+   * uses it to make every occupying card's click resolve to the slot it
+   * actually stands in.
+   */
+  boardCardSlotIndex(container: Phaser.GameObjects.Container): number | undefined {
+    const entry = this.boardSprites.find((candidate) => candidate.sprite === container);
+    return entry?.slotIndex;
+  }
+
+  /**
    * Repaint one board card's strength badge to a reduced value **in place**
    * (RISE-0MWBX02H2005S77V, parent AC3/AC5).
    *

@@ -758,6 +758,7 @@ export class TheRisingTurnController {
     this.rebuildDrawZone();
     this.rebuildDiscardZone();
     this.rebuildBoardSlotZones();
+    this.wireBoardCardClicks();
     this.rebuildHandRowZone();
     this.wireCardInteractivity();
     this.reapplySelection();
@@ -2920,6 +2921,78 @@ export class TheRisingTurnController {
   }
 
   /**
+   * Wire every rendered board card (each stacked member and each adversary
+   * card at every occupied slot) with the slot-consistent click
+   * (RISE-0MWBX8G3M004PTKD AC1/AC3).
+   *
+   * A board slot's drop zone (`board-slot-<n>`) only tiles the **middle band**
+   * of the cell, but an occupying card's face reaches ~50 px beyond it (the
+   * player's card below the zone, the adversary's above), and with
+   * `InputPlugin.topOnly` (the default) a `pointerdown` on that bare-card band
+   * is consumed by the card and never reaches the zone underneath — a click on
+   * the card did nothing while the same click on the exposed slot committed.
+   * The card *is* the slot's face, so its click is routed through the same
+   * legality seam the tiled zone invokes: resolve the slot from the live board
+   * model and call {@link handleBoardSlotClick}, keeping acceptance, toasts and
+   * batch semantics identical (AC1) and surfacing the same no-selection
+   * feedback on a bare click (AC3).
+   *
+   * The wiring follows the `refresh()` repaint lifecycle like
+   * {@link wireCardInteractivity}: board containers are destroyed and rebuilt
+   * on every repaint, so the handlers die with their container and are
+   * re-installed here from the fresh renderer model — no stale handler and no
+   * captured slot can outlive a repaint. The slot is resolved **at event time**
+   * via {@link TheRisingRenderer.boardCardSlotIndex}, so a card that shifted
+   * without a repaint (a helper tuck, a cascade) still clicks its live slot;
+   * `boardSprites` is the one board model, never duplicated here.
+   */
+  private wireBoardCardClicks(): void {
+    const renderer = this.renderer;
+    // A lightweight renderer double (unit harness) provides `boardSlots()` but
+    // may omit the board-card model; the wiring simply stays inert there,
+    // exactly how `rebuildBoardSlotZones` tolerates a double without
+    // `boardRow()` — never a crash in the refresh lifecycle.
+    if (
+      typeof renderer.findBoardStack !== 'function'
+      || typeof renderer.boardCardSlotIndex !== 'function'
+    ) {
+      return;
+    }
+    const sides: readonly BoardSide[] = ['player', 'adversary'];
+    for (let slot = 0; slot < renderer.boardSlots().length; slot += 1) {
+      for (const side of sides) {
+        for (const card of renderer.findBoardStack(side, slot)) {
+          card.on('pointerdown', () => {
+            const live = renderer.boardCardSlotIndex(card);
+            if (live !== undefined) this.surfaceBoardSlotClick(live);
+          });
+        }
+      }
+    }
+  }
+
+  /**
+   * Click a board slot — through its tiled zone **or** an occupying card — and
+   * surface any rejection the click produced.
+   *
+   * The click's legality gate is the slot's `handleBoardSlotClick`/`applyPlay`
+   * seam, unchanged; this wrapper only makes a rejected click explain itself.
+   * A bare click (nothing selected) previously returned its "Select a card in
+   * hand before playing." rejection to a handler that ignored it, so the card
+   * swallowed the gesture silently while the exposed slot did too
+   * (RISE-0MWBX8G3M004PTKD AC3/Q2=A): both surfaces now speak with the same
+   * voice through the single rejection-feedback choke point. With a pending
+   * play the rules-level rejection already toasts through `rejectSpirit` inside
+   * `commitPlay`, so only the early-return rejections surface here.
+   */
+  private surfaceBoardSlotClick(slotIndex: number): void {
+    const result = this.handleBoardSlotClick(slotIndex);
+    if (!result.legal && this.selection.length === 0 && result.reason) {
+      this.animator.rejectPlacement(null, result.reason);
+    }
+  }
+
+  /**
    * The sprite's **current** hand index.
    *
    * Derived on demand instead of captured, so a reorder that re-lays the row
@@ -3290,7 +3363,7 @@ export class TheRisingTurnController {
       const zone = this.scene.add.zone(position.x, position.y, zoneWidth, zoneHeight);
       zone.setRectangleDropZone(zoneWidth, zoneHeight);
       zone.setName(`board-slot-${slot}`);
-      zone.on('pointerdown', () => this.handleBoardSlotClick(slot));
+      zone.on('pointerdown', () => this.surfaceBoardSlotClick(slot));
 
       this.dragManager?.registerDropZone({
         zone,

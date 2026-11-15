@@ -245,7 +245,9 @@ There is **no depth cap** — only the hand, the deck and the five-slot board
 limit a stack.
 
 **One action, one slot.** Select two or more hand cards and click the target
-slot, or drag any one of the selected cards onto it, to lay them **all at
+slot — the exposed cell **or** the card(s) already standing in it, which
+answer exactly like the slot they occupy (RISE-0MWBX8G3M004PTKD) — or drag any
+one of the selected cards onto it, to lay them **all at
 once** as the turn's **single action** — the extra cards are not free, and a
 play never spreads across slots (playing into two different slots stays one
 action per card). The play is **atomic**: if any card fails a gate, nothing is

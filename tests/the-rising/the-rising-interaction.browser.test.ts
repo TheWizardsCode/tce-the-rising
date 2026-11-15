@@ -6496,13 +6496,18 @@ describe('TheRisingScene multi-card selection and drag landing (RISE-0MVSRUFHX00
       .filter((slot) => slot >= 0);
     expect(highlighted).toEqual([CONTESTED_SLOT]);
 
-    // A click on the highlighted slot lands both cards as one stack. This is
-    // the controller's click path — the same handler the tiled slot zone
-    // invokes (the interactive card face owns the top hit test at the slot's
-    // centre, so the rest of this suite drives occupied-slot clicks through
-    // the handler as well).
-    const placed = scene.turnController.handleBoardSlotClick(CONTESTED_SLOT);
-    expect(placed.legal).toBe(true);
+    // A click aimed at the adversary card standing on the highlighted slot
+    // lands both cards as one stack: the occupying card's own `pointerdown`
+    // wiring resolves the slot and routes through the same
+    // `handleBoardSlotClick` seam the tiled zone invokes (RISE-0MWBX8G3M004PTKD
+    // AC1). The aim is the adversary card's **upper band** — the part of the
+    // face the tiled drop zone does not cover — so this click is provably the
+    // card's hit, not the zone's.
+    const adversaryCard = renderer.findBoardCard('adversary', CONTESTED_SLOT) as Phaser.GameObjects.Container;
+    expect(adversaryCard).toBeTruthy();
+    const aim = cardFacePoint(adversaryCard, { x: 0, y: -RISING_CARD_H * 0.35 });
+    await clickPointerAt(scene, aim.x, aim.y);
+    await waitMs(60);
 
     // Both cards landed as one stack in the deterministic play order, and the
     // immediate face-off resolved against the occupant as one action.
@@ -6641,6 +6646,391 @@ describe('TheRisingScene multi-card selection and drag landing (RISE-0MVSRUFHX00
     });
     expect(scene.risingState.hand).toEqual([MEAGHER, ANNA]);
     expect(scene.turnController.selectedHandIndexes).toEqual([0, 1]);
+  });
+});
+
+// ── Occupied-slot click and drop landing (RISE-0MWBX8G3M004PTKD) ──
+//
+// A board slot's tiled drop zone (`board-slot-<n>`) only covers the **middle
+// band** of the cell (`RISING_CARD_H + 2 × RISING_SLOT_DROP_PADDING` centred
+// on the slot), but an occupying card's face is offset `RISING_BOARD_CARD_OFFSET`
+// and reaches ~50 px beyond that band (a player's card below it, an
+// adversary's above it). With `InputPlugin.topOnly` (the shipped default) a
+// `pointerdown` on that bare-card band is consumed by the card and never
+// reaches the zone underneath, so clicking the card did nothing while the
+// exposed slot committed. The fix wires every board card's container with a
+// `pointerdown` that resolves the card's slot from the live board model and
+// routes through the same `handleBoardSlotClick` legality seam the tiled zone
+// invokes. These specs drive **real DOM pointer events** onto the card's band
+// (deliberately the part of the face no zone covers, so the click provably
+// belongs to the card, not the zone) and assert the landed board/hand/undo
+// outcome equals the slot-path `applyPlay` result; the drop specs pin that a
+// release over an occupying card face still finds the zone under it.
+describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004PTKD)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    localStorage.removeItem('tce-ui-reduced-motion');
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /**
+   * Replace the scene's state and repaint, leaving the adversary hand empty
+   * and its deck holding a single card, so the auto round that follows a play
+   * draws (it cannot place) and never contests the slot under test.
+   */
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  /** A valid player placement for a roster spirit (era and debut year). */
+  function placementOf(spiritId: string): { spiritId: string; eraId: string; year: number } {
+    const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+    if (!spirit) throw new Error(`roster is missing spirit ${spiritId}`);
+    return { spiritId, eraId: spirit.eraId, year: spirit.dateRange.from };
+  }
+
+  const OCCUPIED_SLOT = 0;
+  const DECK_ONLY = 'robert-fitzstephen';
+
+  /** The player's own card already standing on `slot`, with one card in hand. */
+  function ownOccupiedState(slot: number): RisingState {
+    const board: BoardSlot[] = Array.from(
+      { length: BOARD_SLOT_COUNT },
+      (): BoardSlot => ({ player: [], adversary: [] }),
+    );
+    board[slot] = { player: [placementOf(MIDDLE)], adversary: [] };
+    return sessionState({
+      board,
+      hand: [EARLIEST],
+      adversaryHand: [],
+      adversaryDeck: [DECK_ONLY],
+    });
+  }
+
+  /** An adversary card already standing on `slot`, with one card in hand. */
+  function contestedState(slot: number): RisingState {
+    const board: BoardSlot[] = Array.from(
+      { length: BOARD_SLOT_COUNT },
+      (): BoardSlot => ({ player: [], adversary: [] }),
+    );
+    board[slot] = {
+      player: [],
+      adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }],
+    };
+    return sessionState({
+      board,
+      hand: [EARLIEST],
+      adversaryHand: [],
+      adversaryDeck: [DECK_ONLY],
+    });
+  }
+
+  /**
+   * A scene point on the occupying card the tiled drop zone does **not** cover.
+   *
+   * A player's board card is offset below the slot centre and an adversary's
+   * above it, both by `RISING_BOARD_CARD_OFFSET`; the drop zone only extends
+   * `RISING_SLOT_DROP_PADDING` beyond half the card height in each direction,
+   * so `0.35 × card-height` from the card's own centre is outside the zone
+   * while unmistakably on the card face.
+   */
+  function cardEdgeAim(side: 'player' | 'adversary', card: Phaser.GameObjects.Container) {
+    const y = (side === 'player' ? 1 : -1) * RISING_CARD_H * 0.35;
+    return cardFacePoint(card, { x: 0, y });
+  }
+
+  function playerStack(scene: TheRisingScene, slot: number): readonly string[] {
+    return (scene.risingState.board[slot]?.player ?? []).map((member) => member.spiritId);
+  }
+
+  function toastTexts(scene: TheRisingScene): string[] {
+    return scene.children.list
+      .filter(
+        (child): child is Phaser.GameObjects.Text =>
+          child instanceof Phaser.GameObjects.Text
+          && child.depth === ILLEGAL_MOVE_TOAST_DEPTH,
+      )
+      .map((toast) => toast.text);
+  }
+
+  /** Wait until the gated face-off presentation releases player input. */
+  async function waitForResolutionRelease(scene: TheRisingScene): Promise<void> {
+    const deadline = Date.now() + 15_000;
+    while (Date.now() < deadline) {
+      if (!scene.turnController.isResolutionSequencePlaying) return;
+      await waitMs(25);
+    }
+    throw new Error('The face-off presentation never released the resolution gate.');
+  }
+
+  it('AC1 — clicking the player card standing on an own-occupied slot commits the identical play the slot commits', async () => {
+    const scene = await bootScene();
+    setState(scene, ownOccupiedState(OCCUPIED_SLOT));
+    const renderer = scene.boardRenderer;
+    const occupying = renderer.findBoardCard('player', OCCUPIED_SLOT) as Phaser.GameObjects.Container;
+    expect(occupying).toBeTruthy();
+
+    // The slot-path play this card click must be identical to (the one
+    // legality source: the rules, through the slot-zone handler).
+    const expected = applyPlay(scene.risingState, [EARLIEST], OCCUPIED_SLOT);
+    expect(expected.result.legal).toBe(true);
+
+    scene.turnController.handleHandCardClick(0);
+    expect(scene.turnController.selectedHandIndexes).toEqual([0]);
+
+    // The card's lower band: on the card face, outside every slot drop zone.
+    const aim = cardEdgeAim('player', occupying);
+    await clickPointerAt(scene, aim.x, aim.y);
+    await waitMs(60);
+
+    // The click resolved to the slot the card stands on and committed the
+    // identical play the zone commits: same landed stack, same hand, and the
+    // selection is cleared only on a successful play.
+    expect(playerStack(scene, OCCUPIED_SLOT)).toEqual(
+      (expected.state.board[OCCUPIED_SLOT]?.player ?? []).map((member) => member.spiritId),
+    );
+    expect(scene.risingState.hand).toEqual(expected.state.hand);
+    expect(scene.turnController.selectedHandIndex).toBeNull();
+
+    // Let the auto adversary turn (a draw only in this fixture) settle.
+    await waitMs(80);
+
+    // One undo restores the occupying card and the whole hand.
+    expect(scene.turnController.undo()).toBe(true);
+    expect(playerStack(scene, OCCUPIED_SLOT)).toEqual([MIDDLE]);
+    expect(scene.risingState.hand).toEqual([EARLIEST]);
+  });
+
+  it('AC1 — clicking the adversary card standing on a contested slot starts the face-off', async () => {
+    const scene = await bootScene();
+    const slot = 2;
+    setState(scene, contestedState(slot));
+    const renderer = scene.boardRenderer;
+    const before = structuredClone(scene.risingState.board[slot]);
+
+    const expected = applyPlay(scene.risingState, [EARLIEST], slot);
+    expect(expected.result.legal).toBe(true);
+
+    const adversary = renderer.findBoardCard('adversary', slot) as Phaser.GameObjects.Container;
+    expect(adversary).toBeTruthy();
+
+    scene.turnController.handleHandCardClick(0);
+
+    // The adversary card's upper band — the part of its face no zone covers.
+    const aim = cardEdgeAim('adversary', adversary);
+    await clickPointerAt(scene, aim.x, aim.y);
+    await waitMs(60);
+
+    // The face-off resolved as one action: the adversary is beaten off the
+    // slot and the player's card now stands there alone.
+    expect(playerStack(scene, slot)).toEqual([EARLIEST]);
+    expect(scene.risingState.board[slot].adversary).toEqual([]);
+    expect(scene.risingState.hand).toEqual([]);
+    expect(scene.turnController.selectedHandIndex).toBeNull();
+
+    await waitForResolutionRelease(scene);
+
+    // One undo restores the adversary occupant and the whole hand.
+    expect(scene.turnController.undo()).toBe(true);
+    expect(scene.risingState.board[slot]).toEqual(before);
+    expect(scene.risingState.hand).toEqual([EARLIEST]);
+  });
+
+  it('AC1 — a pending multi-card selection clicked onto an occupied card lands as one action with one undo step', async () => {
+    const scene = await bootScene();
+    setState(scene, ownOccupiedState(OCCUPIED_SLOT));
+    const renderer = scene.boardRenderer;
+    const board = scene.risingState.board;
+
+    // Hand EARLIEST + a second card (LATEST) join the selection as a batch.
+    scene.risingState = { ...scene.risingState, hand: [EARLIEST, LATEST] };
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+    const batchExpected = applyPlay(scene.risingState, [EARLIEST, LATEST], OCCUPIED_SLOT);
+    expect(batchExpected.result.legal).toBe(true);
+
+    scene.turnController.handleHandCardClick(0);
+    scene.turnController.handleHandCardClick(1);
+    expect(scene.turnController.selectedHandIndexes).toEqual([0, 1]);
+
+    const occupying = renderer.findBoardCard('player', OCCUPIED_SLOT) as Phaser.GameObjects.Container;
+    expect(occupying).toBeTruthy();
+    const aim = cardEdgeAim('player', occupying);
+    await clickPointerAt(scene, aim.x, aim.y);
+    await waitMs(60);
+
+    // The whole pending selection landed as one stack, in hand-order spirit
+    // order, exactly as the slot path would lay it.
+    expect(playerStack(scene, OCCUPIED_SLOT)).toEqual(
+      (batchExpected.state.board[OCCUPIED_SLOT]?.player ?? []).map((member) => member.spiritId),
+    );
+    expect(scene.risingState.hand).toEqual([]);
+    expect(scene.turnController.selectedHandIndex).toBeNull();
+
+    // Let the auto adversary turn (a draw only in this fixture) settle.
+    await waitMs(80);
+
+    // One undo restores the occupant and the whole hand (one action).
+    expect(scene.turnController.undo()).toBe(true);
+    expect(scene.risingState.board).toEqual(board);
+    expect(scene.risingState.hand).toEqual([EARLIEST, LATEST]);
+  });
+
+  it('AC2 — dragging a hand card and releasing it over the occupying card face lands the play on its slot', async () => {
+    const scene = await bootScene();
+    setState(scene, ownOccupiedState(OCCUPIED_SLOT));
+    const renderer = scene.boardRenderer;
+    const expected = applyPlay(scene.risingState, [EARLIEST], OCCUPIED_SLOT);
+    expect(expected.result.legal).toBe(true);
+
+    scene.turnController.handleHandCardClick(0);
+
+    // Release over the occupying card's own face (its centre is inside the
+    // drop zone). The drop path resolves every zone under the pointer, so the
+    // card rendering above the zone accepts the release.
+    const occupying = renderer.findBoardCard('player', OCCUPIED_SLOT) as Phaser.GameObjects.Container;
+    expect(occupying).toBeTruthy();
+    const aim = cardFacePoint(occupying, { x: 0, y: 0 });
+    const pressed = renderer.handView.getBasePosition(0)!;
+    await dragPointerBetween(scene, { x: pressed.x, y: pressed.y }, aim);
+
+    expect(playerStack(scene, OCCUPIED_SLOT)).toEqual(
+      (expected.state.board[OCCUPIED_SLOT]?.player ?? []).map((member) => member.spiritId),
+    );
+    expect(scene.risingState.hand).toEqual(expected.state.hand);
+    expect(scene.turnController.selectedHandIndex).toBeNull();
+  });
+
+  it('AC2 — a real-pointer drop released over the contested adversary card face lands the play', async () => {
+    const scene = await bootScene();
+    const slot = 1;
+    setState(scene, contestedState(slot));
+    const renderer = scene.boardRenderer;
+    const expected = applyPlay(scene.risingState, [EARLIEST], slot);
+    expect(expected.result.legal).toBe(true);
+
+    scene.turnController.handleHandCardClick(0);
+
+    const adversary = renderer.findBoardCard('adversary', slot) as Phaser.GameObjects.Container;
+    expect(adversary).toBeTruthy();
+    const aim = cardFacePoint(adversary, { x: 0, y: 0 });
+    const pressed = renderer.handView.getBasePosition(0)!;
+    await dragPointerBetween(scene, { x: pressed.x, y: pressed.y }, aim);
+
+    expect(playerStack(scene, slot)).toEqual([EARLIEST]);
+    expect(scene.risingState.board[slot].adversary).toEqual([]);
+    expect(scene.risingState.hand).toEqual([]);
+  });
+
+  it('AC3 — a bare click on the occupying card shows the same prompt as the exposed slot and changes nothing', async () => {
+    localStorage.removeItem('tce-show-tooltips');
+    const scene = await bootScene();
+    setState(scene, ownOccupiedState(OCCUPIED_SLOT));
+    const renderer = scene.boardRenderer;
+    const before = structuredClone(scene.risingState);
+
+    // The occupying card still answers its whole-face tooltip (AC4): the
+    // pointerdown wiring must not disturb the face affordances.
+    const occupying = renderer.findBoardCard('player', OCCUPIED_SLOT) as Phaser.GameObjects.Container;
+    expect(occupying).toBeTruthy();
+    const hoverPoint = cardFacePoint(occupying, { x: 0, y: RISING_CARD_H * 0.35 });
+    await movePointerTo(scene, hoverPoint.x, hoverPoint.y);
+    const node = tooltipNode();
+    expect(node).toBeTruthy();
+    expect(node!.style.display).toBe('block');
+    await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
+
+    // No hand card selected: a click on the occupying card must behave exactly
+    // like a click on the slot it occupies — same "select a card first" toast,
+    // never a silent no-op and never a move of its own.
+    await clickPointerAt(scene, hoverPoint.x, hoverPoint.y);
+    await waitMs(40);
+    const cardToast = toastTexts(scene).map(flatten);
+    expect(
+      cardToast.some((text) => flatten(text).includes('Select a card in hand before playing.')),
+    ).toBe(true);
+
+    // The exposed-slot click today shows the same prompt — the card now speaks
+    // with the slot's voice.
+    const zoneCentre = renderer.boardSlots()[OCCUPIED_SLOT];
+    await clickPointerAt(scene, zoneCentre.x, zoneCentre.y);
+    await waitMs(40);
+    const slotToast = toastTexts(scene).map(flatten);
+    expect(
+      slotToast.some((text) => flatten(text).includes('Select a card in hand before playing.')),
+    ).toBe(true);
+
+    // Nothing moved: board, hand and adversary state are untouched.
+    expect(scene.risingState.board).toEqual(before.board);
+    expect(scene.risingState.hand).toEqual(before.hand);
+    expect(scene.risingState.adversaryVp).toBe(before.adversaryVp);
+    expect(scene.turnController.selectedHandIndex).toBeNull();
+  });
+
+  it('AC5 — the card click wiring survives a repaint and keeps resolving the same slot', async () => {
+    const scene = await bootScene();
+    setState(scene, ownOccupiedState(OCCUPIED_SLOT));
+    const renderer = scene.boardRenderer;
+
+    // A repaint re-installs the wiring from the fresh renderer model.
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+
+    const commitFromCard = async (): Promise<void> => {
+      scene.turnController.handleHandCardClick(0);
+      const occupying = renderer.findBoardCard('player', OCCUPIED_SLOT) as Phaser.GameObjects.Container;
+      expect(occupying).toBeTruthy();
+      const aim = cardEdgeAim('player', occupying);
+      await clickPointerAt(scene, aim.x, aim.y);
+      await waitMs(60);
+      expect(playerStack(scene, OCCUPIED_SLOT)).toEqual([MIDDLE, EARLIEST]);
+      expect(scene.turnController.selectedHandIndex).toBeNull();
+    };
+
+    // First wiring: the click commits to the slot the card stands on.
+    await commitFromCard();
+
+    // Undo, repaint again, and the re-installed wiring commits to the same
+    // slot — no stale handler and no captured slot from before the repaint.
+    await waitMs(80);
+    expect(scene.turnController.undo()).toBe(true);
+    expect(playerStack(scene, OCCUPIED_SLOT)).toEqual([MIDDLE]);
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+    await commitFromCard();
   });
 });
 
