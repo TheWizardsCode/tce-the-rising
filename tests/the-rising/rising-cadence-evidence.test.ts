@@ -553,3 +553,71 @@ describe('current-configuration balance verdict (RISE-0MWAVDPYP009O77V)', () => 
     }
   });
 });
+
+describe('the decision record quotes the committed strategic payloads (RISE-0MW3N3NX4003B5TM)', () => {
+  /**
+   * The audit re-pointed the record's strategic-batch figures to the committed
+   * payloads (RISE-0MW3GUJUA000XKGB gap-closing): later re-recordings (loser
+   * attenuation, wall-end) had silently moved the payloads while the record
+   * kept quoting the superseded 124/139-hit, 0.556/0.808-win figures. This
+   * spec pins the record's armed/deep-contest figures and the armed-versus-
+   * disarmed win-rate effect to the committed JSON so a future regeneration
+   * that forgets the record fails here instead of drifting again.
+   */
+  const record = readEvidence('ai-contest-stacking-decision.md');
+  const pct = (rate: number) => `${(rate * 100).toFixed(1)}%`;
+
+  /** The armed/disarmed readings the record quotes. */
+  interface QuotedTriggerReadings {
+    readonly player: {
+      readonly trigger: {
+        readonly armed: {
+          readonly stacking: { readonly stackingRate: number; readonly meanStackDepth: number; readonly deepContestPlacements: number };
+          readonly outcomes: { readonly winRate: number; readonly averagePlayerVp: number; readonly averageAdversaryVp: number };
+        };
+        readonly disarmed: { readonly outcomes: { readonly winRate: number } };
+      };
+    };
+  }
+  const readings = (dir: string): QuotedTriggerReadings =>
+    JSON.parse(readEvidence(`${dir}/confirmed-clock-cadence.json`)) as QuotedTriggerReadings;
+
+  it.each(EVIDENCE)('states the armed stacking rate, hits and mean depth of $dir', ({ dir, mechanic }) => {
+    const r = readings(dir);
+    const armed = r.player.trigger.armed;
+    // The record's "stacking at X% … produces N deep contest placements" limit.
+    expect(record, `${mechanic} stacking rate`).toContain(pct(armed.stacking.stackingRate));
+    expect(record, `${mechanic} deep-contest placements`).toContain(
+      `**${armed.stacking.deepContestPlacements}**`,
+    );
+    // The armed hits and the stacking-rate table row.
+    expect(record, `${mechanic} mean stack depth`).toContain(
+      String(armed.stacking.meanStackDepth),
+    );
+  });
+
+  it('states the armed-versus-disarmed win-rate effect from the same payloads', () => {
+    for (const { dir, mechanic } of EVIDENCE) {
+      const r = readings(dir);
+      const { armed, disarmed } = r.player.trigger;
+      const penalty = disarmed.outcomes.winRate - armed.outcomes.winRate;
+      // The record writes the penalty as a signed rate delta of the armed → disarmed pair.
+      const signed = penalty >= 0 ? '−' : '+';
+      expect(record, mechanic).toContain(`**${signed}${Math.abs(penalty).toFixed(3)}**`);
+      expect(record, `${mechanic} armed win rate`).toContain(String(armed.outcomes.winRate));
+      expect(record, `${mechanic} disarmed win rate`).toContain(
+        String(disarmed.outcomes.winRate),
+      );
+    }
+  });
+
+  it('quotes the envelope-verdict win rates and spreads the payload records', () => {
+    for (const { dir, mechanic } of EVIDENCE) {
+      const r = readings(dir);
+      const { armed } = r.player.trigger;
+      const spread = vpSpread(armed.outcomes);
+      expect(record, `${mechanic} envelope win rate`).toContain(String(armed.outcomes.winRate));
+      expect(record, `${mechanic} envelope spread`).toContain(spread.toFixed(2));
+    }
+  });
+});

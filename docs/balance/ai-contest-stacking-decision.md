@@ -48,12 +48,12 @@ Delivered across the epic's slices, all in `src/TheRisingAdversary.ts`:
 **Two honest limits, recorded here and carried as linked work:**
 
 1. **The trigger is exercised on the strategic batch.** The strategic reference
-   opponent stacks at **18.51%** (`progressiveFaceOff`) and **29.05%**
-   (`instantFaceOff`), leaving stacks up to depth 7 / 4. This produces **124**
-   (`progressiveFaceOff`) and **139** (`instantFaceOff`) deep contest placements
+   opponent stacks at **6.7%** (`progressiveFaceOff`) and **13.8%**
+   (`instantFaceOff`), leaving stacks up to depth 8 / 6. This produces **317**
+   (`progressiveFaceOff`) and **312** (`instantFaceOff`) deep contest placements
    on the committed 250-seed batch — a measured, non-zero effect. The trigger
-   win-rate penalty is **−0.260** (0.556 armed vs 0.816 disarmed) for
-   `progressiveFaceOff` and **−0.120** (0.808 vs 0.928) for `instantFaceOff`.
+   win-rate penalty is **−0.232** (0.744 armed vs 0.976 disarmed) for
+   `progressiveFaceOff` and **−0.040** (0.948 vs 0.988) for `instantFaceOff`.
    (RISE-0MW3GUJUA000XKGB / RISE-0MW3N3N95008SJ0O.)
 2. **The denial branch is priced *and* admitted (RISE-0MW3GUQKX004W74K).**
    `scoreDenialAttack` / `hasFollowUpPlan` are now consumed: a **denial rung**
@@ -155,16 +155,16 @@ On the committed 250-seed strategic batch (`rising-sweep-250-strategic-player` a
 
 | Mechanic | Contest stacks | Deep placements | Stacking rate | Mean stack depth |
 | --- | --- | --- | --- | --- |
-| `progressiveFaceOff` | **124** | **124** | 0.1851 | 1.4745 |
-| `instantFaceOff` | **139** | **139** | 0.2905 | 0.9642 |
+| `progressiveFaceOff` | **320** | **317** | 0.067 | 1.4295 |
+| `instantFaceOff` | **312** | **312** | 0.1379 | 0.8501 |
 
 Both mechanics produce deep contest placements at the shipped
 `DEEP_STACK_THRESHOLD = 2`. The trigger fires in every case because every contest
 stack is, by construction, deep (the sweep's `contestStacks` equals
 `deepContestPlacements` per mechanic). The trigger's win-rate effect is measured
 as the difference between the armed (threshold=2) and disarmed (threshold=68)
-outcomes: **−0.260** for `progressiveFaceOff` (0.556 → 0.816) and
-**−0.120** for `instantFaceOff` (0.808 → 0.928).
+outcomes: **−0.232** for `progressiveFaceOff` (0.744 → 0.976) and
+**−0.040** for `instantFaceOff` (0.948 → 0.988).
 
 ## Verdict
 
@@ -206,40 +206,39 @@ outcomes: **−0.260** for `progressiveFaceOff` (0.556 → 0.816) and
 
   | Metric | Value |
   | --- | --- |
-  | Win rate (ties count as wins) | **0.556** (139 wins) |
-  | Average VP: player / adversary | 5.62 / 4.45 |
-  | VP spread \|player − adversary\| | **1.17** |
-  | Contest stacks (armed) | 124 |
-  | Deep contest placements (armed) | 124 |
-  | Stacking rate | 0.1851 |
+  | Win rate (ties count as wins) | **0.744** (186 wins) |
+  | Average VP: player / adversary | 21.69 / 14.57 |
+  | VP spread \|player − adversary\| | **7.12** |
+  | Contest stacks (armed) | 320 |
+  | Deep contest placements (armed) | 317 |
+  | Stacking rate | 0.067 |
 
   | Dimension | Envelope | Measured | Verdict |
   | --- | --- | --- | --- |
-  | Win rate | 0.40–0.60 | **0.556** | **met** |
-  | VP spread | ≤ 1 | **1.17** | **breached** |
+  | Win rate | 0.40–0.60 | **0.744** | **breached (ceiling)** |
+  | VP spread | ≤ 1 | **7.12** | **breached** |
 
-  The win rate is inside the envelope; the VP spread **breaches the ≤ 1 ceiling
-  by a factor of 1.17**. This is a different breach from the legacy batch's
-  win-rate floor issue — the strategic opponent wins by a wider margin. The
-  breach is attributed to the strategic opponent's stronger play, not to the
-  deep-stack trigger: arming the trigger *costs* the player 26 win-rate points
-  and 2.4 adversary victory points. Follow-up: **RISE-0MW3GUBZA009EKRE**.
+  The win rate **breaches the 0.40–0.60 ceiling** (the strategic opponent wins
+  too often) and the VP spread **breaches the ≤ 1 ceiling by a factor of 7.12**.
+  The breach is attributed to the strategic opponent's stronger play, not to the
+  deep-stack trigger: arming the trigger *costs* the player 23.2 win-rate points
+  and 6.2 adversary victory points. Follow-up: **RISE-0MW3GUBZA009EKRE**.
 
 - **Envelope verdict — instantFaceOff strategic opponent.**
 
   | Metric | Value |
   | --- | --- |
-  | Win rate (ties count as wins) | **0.808** (202 wins) |
-  | Average VP: player / adversary | 14.40 / 7.31 |
-  | VP spread \|player − adversary\| | **7.09** |
-  | Contest stacks (armed) | 139 |
-  | Deep contest placements (armed) | 139 |
-  | Stacking rate | 0.2905 |
+  | Win rate (ties count as wins) | **0.948** (237 wins) |
+  | Average VP: player / adversary | 48.52 / 26.12 |
+  | VP spread \|player − adversary\| | **22.40** |
+  | Contest stacks (armed) | 312 |
+  | Deep contest placements (armed) | 312 |
+  | Stacking rate | 0.1379 |
 
   | Dimension | Envelope | Measured | Verdict |
   | --- | --- | --- | --- |
-  | Win rate | 0.40–0.60 | **0.808** | **breached (ceiling)** |
-  | VP spread | ≤ 1 | **7.09** | **breached** |
+  | Win rate | 0.40–0.60 | **0.948** | **breached (ceiling)** |
+  | VP spread | ≤ 1 | **22.40** | **breached** |
 
   `instantFaceOff` with the strategic opponent breaches **both** dimensions.
   The high win rate reflects the disposal mechanic's advantage to the stronger
@@ -407,8 +406,8 @@ VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
 
 - **RISE-0MW3GUBZA009EKRE** — *Balance: close the progressiveFaceOff envelope
   via reference-player calibration and adversary appetite.* The strategic
-  opponent measures **0.556 win rate / 1.17 VP spread** (win rate met, spread
-  breached × 1.17) on `progressiveFaceOff` and **0.808 / 7.09** on
+  opponent measures **0.744 win rate / 7.12 VP spread** (win rate breached the
+  ceiling, spread breached × 7.12) on `progressiveFaceOff` and **0.948 / 22.40** on
   `instantFaceOff` (both breached). The 0.348 legacy figure was a
   legacy-opponent artefact; the strategic measurement is the current ruling.
   The opponent-change caveat is recorded on that item
@@ -440,12 +439,13 @@ default) on the same 250-seed batch, under both mechanics:
 is materially weight-dependent.** Every one of the 17 cells per mechanic forms
 player stacks and produces deep-contest hits, so the behaviour is a property of
 the game's arithmetic rather than of one vector. The size of the exposure is not:
-`progressiveFaceOff` spans a 7.7–18.8% stacking rate and 66–130 deep-contest
-placements (default cell: 18.5% / 124), and `instantFaceOff` spans 6.7–29.7% and
-4–142 (default cell: 29.0% / 139). Two cells in each table — `tempox0.5` and
-`handScarcityx2` — fall below the declared parity band (half the default cell's
-stacking rate and hits): they suppress stacking to 8.0% / 6.7% and the trigger to
-69 / 3 hits. That is the declared `tempo` versus `handScarcity` trade-off: a
+`progressiveFaceOff` spans a 3.7–7.1% stacking rate and 259–326 deep-contest
+placements (default cell: 6.7% / 317), and `instantFaceOff` spans 3.8–14.5% and
+101–336 (default cell: 13.8% / 312). Every `progressiveFaceOff` cell stays inside
+the declared parity band; in the `instantFaceOff` table two cells — `tempox0.5`
+and `handScarcityx2` — fall below it (half the default cell's stacking rate and
+hits): they suppress stacking to 3.8% and the trigger to 101 hits. That is the
+declared `tempo` versus `handScarcity` trade-off: a
 play's action-cheapness and its per-card cost are the same decision seen from two
 sides, so halving one is close to doubling the other. The remaining weights move
 the figures only slightly, and under `instantFaceOff` the two `hold` cells are
@@ -487,8 +487,8 @@ RISE-0MW3GUBZA009EKRE.
   0.40–0.60 win-rate / ≤ 1 VP-spread envelope once it fires — then the appetite
   is retuned through `deepStackThreshold` or the trigger is narrowed further,
   with a fresh record. The strategic sweep already measures the trigger outside
-  the VP-spread envelope (1.17 / 7.09) but the win rates are within (0.556) or
-  above (0.808) the band.
+  the VP-spread envelope (7.12 / 22.40) and the win rates are above the band
+  (0.744 / 0.948).
 - A producer re-baseline of the envelope (as ruling A did for the current game),
   which would change the verdict column above without changing a figure.
 - Wiring the denial branch (RISE-0MW3GUQKX004W74K): **done** — it added a new
