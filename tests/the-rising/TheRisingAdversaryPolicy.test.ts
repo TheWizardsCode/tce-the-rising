@@ -82,6 +82,7 @@ import { runHeadlessMatch } from './risingMatchHarness';
 import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
 import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
+import { pinLegacySlotZeroShift } from './slot0ShiftConditioning';
 import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
@@ -100,6 +101,11 @@ import {
 pinLegacySupportSweep();
 pinLegacyAttrition();
 pinLegacyLoserAttenuation();
+// The policy specs below pin the slot-0 contest weight and the rules
+// lookahead's shift-shaped outcomes, which only exist when the slot-0 shift
+// flag is on; the suite runs behind the flag override
+// (RISE-0MWJ8K6TZ006UY94 AC3).
+pinLegacySlotZeroShift();
 
 /**
  * Isolate the *pre-denial* policy surface for the legacy contest-stacking and

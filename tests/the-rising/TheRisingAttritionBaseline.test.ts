@@ -52,6 +52,7 @@ import {
 import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
 import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
+import { pinLegacySlotZeroShift } from './slot0ShiftConditioning';
 
 // The support-sweep flag is pinned **off** for the whole file: this suite is
 // the characterisation pin for the shipped arithmetic, whose support case
@@ -60,6 +61,7 @@ import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 pinLegacySupportSweep();
 pinLegacyAttrition();
 pinLegacyLoserAttenuation();
+pinLegacySlotZeroShift();
 
 // ── Fixture boards ──────────────────────────────────────────
 //

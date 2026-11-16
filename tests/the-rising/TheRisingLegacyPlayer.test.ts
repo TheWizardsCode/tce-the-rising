@@ -126,6 +126,7 @@ import {
 import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
 import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
+import { pinLegacySlotZeroShift } from './slot0ShiftConditioning';
 
 // The legacy face-off ruleset (see the module header) applies to every spec in
 // this file: the corpus being reproduced was measured before the support-sweep
@@ -133,6 +134,10 @@ import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 pinLegacySupportSweep();
 pinLegacyAttrition();
 pinLegacyLoserAttenuation();
+// The reproduced corpus predates the slot-0 shift flag and encodes the legacy
+// both-card/shift removal, so the suite runs behind the flag override
+// (RISE-0MWJ8K6TZ006UY94 AC3).
+pinLegacySlotZeroShift();
 
 /** The committed batch the sweeps replay (`rising-sweep-0` … `rising-sweep-249`). */
 const COMMITTED_SEEDS = sweepSeeds(250);

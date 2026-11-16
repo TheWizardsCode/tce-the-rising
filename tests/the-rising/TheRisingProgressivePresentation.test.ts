@@ -84,6 +84,10 @@ import {
 import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
 import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
+import {
+  setSlot0ShiftOverride,
+} from '../../src/TheRisingSlot0Shift';
+import { pinLegacySlotZeroShift } from './slot0ShiftConditioning';
 
 // The support-sweep ruleset (RISE-0MW0VQ6NL0017E5T) defaults **on**, but its
 // immediate-path fold lands in RISE-0MW3FPMTK004KAT5 (state layer), so this
@@ -121,6 +125,13 @@ function eventTypes(events: readonly TheRisingTranscriptEvent[]): string[] {
 // ── AC3: transcript vocabulary ─────────────────────────────
 
 describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
+  // The two legacy vocabulary pieces — the `both-card-vp` award and the
+  // `timeline-shift` event — only exist when the slot-0 shift flag is on, and
+  // the cascade tests below pin that shift behaviour, so the whole block runs
+  // behind the flag override (RISE-0MWJ8K6TZ006UY94 AC3); the flag-off shape
+  // is pinned right after this block.
+  pinLegacySlotZeroShift();
+
   it('records the slot-0 both-card resolution, its award and the timeline shift', () => {
     // The player's card (strength 3) contests an adversary (strength 1) in
     // slot 0: the winner scores both cards, both leave and the timeline
@@ -327,6 +338,48 @@ describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
     const events = recorder.getTranscript().events;
     expect(events[0]).toMatchObject({ type: 'vp-awarded', source: 'face-off' });
     expect(events[1]).toMatchObject({ type: 'vp-awarded', source: 'adversary-play' });
+  });
+
+  it('records a flag-off slot-0 resolution with no both-card award and no shift', () => {
+    // Slot-0 shift flag off (the shipped default, RISE-0MWJ8K6TZ006UY94 AC1):
+    // a slot-0 win emits only the battle and the single-source award — no
+    // `both-card-vp` event and no `timeline-shift` event.
+    setSlot0ShiftOverride(false);
+    const resolution = resolveImmediateFaceOffs(
+      board([card('p0', 'player', 0, 3, 1100), card('a0', 'adversary', 0, 1, 1200)]),
+      { side: 'player', slotIndex: 0 },
+    );
+    const state = createInitialState({ seed: 'progressive-transcript-flagoff' });
+    const recorder = new TheRisingTranscriptRecorder(state);
+
+    recorder.recordImmediateResolution(state.turn, resolution, {
+      direction: 'player-play',
+      startingPlayerVp: 0,
+      startingAdversaryVp: 0,
+    });
+
+    const [faceOff, award] = recorder.getTranscript().events as [
+      TheRisingTranscriptEvent & { [key: string]: unknown },
+      TheRisingTranscriptEvent & { [key: string]: unknown },
+    ];
+    expect(eventTypes(recorder.getTranscript().events)).toEqual([
+      'immediate-face-off',
+      'vp-awarded',
+    ]);
+    expect(faceOff).toMatchObject({
+      type: 'immediate-face-off',
+      slotIndex: 0,
+      bothCardVp: false,
+      shifted: false,
+    });
+    // The award is the ordinary immediate-face-off source now: loser strength
+    // only, no `slot-0-both-card` source.
+    expect(award).toMatchObject({
+      type: 'vp-awarded',
+      side: 'player',
+      amount: 1,
+      source: 'immediate-face-off',
+    });
   });
 });
 
@@ -740,6 +793,10 @@ function placeAtSlotZero(harness: ReturnType<typeof makeProgressiveHarness>): vo
 }
 
 describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
+  // These controller tests drive the slot-0 cascade end to end, so they pin
+  // the legacy shift behaviour behind the flag override
+  // (RISE-0MWJ8K6TZ006UY94 AC3).
+  pinLegacySlotZeroShift();
   afterEach(() => {
     resetProgressionMechanicOverride();
   });
@@ -1516,6 +1573,7 @@ function tiedContestState(slotIndex: number): RisingState {
 }
 
 describe('tied slot presentation (RISE-0MVRMID1B0098HAY)', () => {
+  pinLegacySlotZeroShift();
   afterEach(() => {
     resetProgressionMechanicOverride();
   });
@@ -1671,6 +1729,10 @@ describe('tied slot presentation (RISE-0MVRMID1B0098HAY)', () => {
 // completion changes.
 
 describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
+  // The won-attack expectations here assume the slot-0 winner leaves with the
+  // shift, so the block pins the legacy shift behaviour behind the flag
+  // override (RISE-0MWJ8K6TZ006UY94 AC3).
+  pinLegacySlotZeroShift();
   afterEach(() => {
     resetProgressionMechanicOverride();
   });
@@ -2248,6 +2310,9 @@ describe('adversary discard flight (RISE-0MW3MIO0F003BLPL)', () => {
 // and one `card-disposal` transcript event per disposed card.
 
 describe('instantFaceOff controller wiring (RISE-0MVPXOD4E009V20N)', () => {
+  // The slot-0 cascade spec in this block needs the slot-0 shift flag on
+  // (RISE-0MWJ8K6TZ006UY94 AC3).
+  pinLegacySlotZeroShift();
   afterEach(() => {
     resetProgressionMechanicOverride();
   });
@@ -2602,6 +2667,10 @@ describe('instantFaceOff controller wiring (RISE-0MVPXOD4E009V20N)', () => {
 // outright.
 
 describe('instantFaceOff cascade-disposal parity (RISE-0MWC4CAAE004KRTI)', () => {
+  // This suite drives a slot-0 **cascade** (which only the slot-0 shift flag
+  // produces), so the legacy shift behaviour is pinned behind the override
+  // (RISE-0MWJ8K6TZ006UY94 AC3).
+  pinLegacySlotZeroShift();
   afterEach(() => {
     resetProgressionMechanicOverride();
   });

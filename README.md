@@ -801,9 +801,12 @@ changing one requires a new build:
 | `VITE_RISING_FACE_OFF_SUPPORT_SWEEP` | `true`, `false` | `true` (on) |
 | `VITE_RISING_FACE_OFF_LOSER_ATTENUATION` | `true`, `false` | `true` (on) |
 | `VITE_RISING_TIMELINE_VICTORY` | `true`, `false` | `true` (on) |
+| `VITE_RISING_SLOT0_SHIFT` | `true`, `false` | `false` (off) |
 
-`progressiveFaceOff` (the default) resolves contested slots immediately and
-moves the timeline left (see
+`progressiveFaceOff` (the default) resolves contested slots immediately; slot 0
+plays as an ordinary slot unless the **slot-0 shift** flag
+(`VITE_RISING_SLOT0_SHIFT`, **off by default**) is on, which restores the
+established timeline shift (see
 `src/TheRisingProgression.ts` and the rules layer). `instantFaceOff` also
 resolves contested slots immediately, but every resolved card leaves the board:
 the loser goes to its owner's face-up discard pile and the winner to the bottom
@@ -814,7 +817,8 @@ of its owner's draw deck, so a winning card can be drawn and replayed later
 will knowingly give up a card when the enemy card it removes is worth more
 (the exported `SACRIFICE_*` weights in `src/TheRisingAdversary.ts`, overridable
 through `AdversaryTurnOptions`). Both mechanics' adversary win-first ladder
-also values a **slot-0** contest or claim (the shared
+also values a **slot-0** contest or claim while the slot-0 shift flag is on
+(the shared
 `SLOT_ZERO_CONTEST_WEIGHT` in `src/TheRisingAdversary.ts`) and, when the
 timeline-victory ruleset is on, whole-timeline coverage
 (`TIMELINE_COVERAGE_WEIGHT`) instead of the retired last-slot push. Any other
@@ -978,6 +982,38 @@ VITE_RISING_TIMELINE_VICTORY=false \
   VITE_RISING_FACE_OFF_ATTRITION=true npm run build
 ```
 
+**Slot-0 shift (`VITE_RISING_SLOT0_SHIFT`).** An independent boolean
+build-time flag — **off by default** — selects whether a resolved slot 0 plays
+the legacy "shift left" mechanic: with the flag **on**, a won slot-0 contest
+scores the winner **both** cards (its own stack's base strength in addition to
+the loser's), removes **both** slot-0 stacks, shifts the surviving timeline to
+the front (closing the whole leading gap, so slot 4 empties) and cascades any
+contest the shift re-forms at slot 0; a slot-0 tie still removes both stacks
+and shifts, awarding nobody. With the flag **off** (the shipped default) slot 0
+resolves exactly like any other slot: a win removes only the losing stack and
+the winner keeps slot 0, and a tie still removes both stacks (the shared tie
+rule) but nothing shifts and nothing cascades. The advisor's slot-0 contest
+weight (`SLOT_ZERO_CONTEST_WEIGHT`) is gated on the same flag, and its own
+lookahead evaluations flow through the rules layer, so it plays the flag
+automatically.
+
+The flag is **orthogonal** to every other `VITE_RISING_*` variable and composes
+with both progression mechanics and all other rulesets. Accepted values are
+`true` and `false` (trimmed, case-insensitive); unset, blank and anything else
+resolve to **off** with one diagnostic and never throw, so a build that says
+nothing plays slot 0 as an ordinary slot. There is no Settings Panel entry and
+no saved preference — changing it requires a new build. It is parsed by
+`src/TheRisingSlot0Shift.ts` only (`getSlot0Shift()` is the single read point,
+with `parseSlot0Shift` for the pure parse); setting it restores the legacy
+behaviour byte-for-byte (pinned by a regression suite behind the override).
+
+```bash
+VITE_RISING_SLOT0_SHIFT=true npm run build
+# it composes with either mechanic and with attrition, e.g.:
+VITE_RISING_SLOT0_SHIFT=true \
+  VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff npm run build
+```
+
 ## Project layout
 
 | Path | Purpose |
@@ -989,6 +1025,7 @@ VITE_RISING_TIMELINE_VICTORY=false \
 | `src/TheRisingProgression.ts` | The build-time progression-mechanic resolver: reads `VITE_RISING_PROGRESSION_MECHANIC` once and exposes `getProgressionMechanic()` as the single source of truth (see "Build-time gameplay configuration"). |
 | `src/TheRisingAttrition.ts` | The build-time face-off attrition resolver: reads `VITE_RISING_FACE_OFF_ATTRITION` once and exposes `getFaceOffAttrition()` as the single source of truth, plus the seeded `createAttritionRng` tie-break helper (see "Build-time gameplay configuration"). |
 | `src/TheRisingTimelineVictory.ts` | The build-time timeline-victory resolver: reads `VITE_RISING_TIMELINE_VICTORY` once and exposes `getTimelineVictory()` as the single source of truth for the second win condition (a completed whole-timeline wall ends the match in that side's victory; see "Build-time gameplay configuration"). |
+| `src/TheRisingSlot0Shift.ts` | The build-time slot-0 shift resolver: reads `VITE_RISING_SLOT0_SHIFT` once and exposes `getSlot0Shift()` as the single source of truth for the legacy slot-0 "shift left" mechanic (both-card removal/VP, the left shift and the cascade; off by default — see "Build-time gameplay configuration"). |
 | `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row spread across the board band with a reserved end margin at each side (so an end slot's fanned, tilted stack stays clear of the band edge), a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands and both VP totals. The board band is centred on the viewport (its `left`/`center`/`right` anchors are 0.1125/0.5/0.8875), so the timeline row's envelope midpoint sits at the viewport midpoint (RISE-0MW0UUYAT008JYDD). |
 | `src/data/sources.json` | Machine-readable historical source citations. |
 | `src/data/adversaries.json` | Machine-readable adversary deck (67 cards, 1:1 with the spirits). |

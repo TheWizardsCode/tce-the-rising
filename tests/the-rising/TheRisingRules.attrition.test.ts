@@ -39,6 +39,7 @@ import { buildAttritionBoard, type AttritionStack } from './attritionFixtures';
 import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
 import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
+import { pinLegacySlotZeroShift } from './slot0ShiftConditioning';
 
 // The support-sweep flag is pinned **off** for the whole file: these specs
 // pin the shipped attrition arithmetic, including the supported wipe whose
@@ -47,6 +48,7 @@ import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 pinLegacySupportSweep();
 pinLegacyAttrition();
 pinLegacyLoserAttenuation();
+pinLegacySlotZeroShift();
 
 afterEach(() => {
   resetFaceOffAttritionOverride();

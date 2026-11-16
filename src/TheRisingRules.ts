@@ -92,6 +92,7 @@ import {
 } from './TheRisingProgression';
 import { createAttritionRng, getFaceOffAttrition } from './TheRisingAttrition';
 import { getFaceOffLoserAttenuation } from './TheRisingLoserAttenuation';
+import { getSlot0Shift } from './TheRisingSlot0Shift';
 import { getFaceOffSupportSweep } from './TheRisingSupportSweep';
 import { getTimelineVictory } from './TheRisingTimelineVictory';
 
@@ -2552,12 +2553,17 @@ function isContestedSlot(board: LoopBoard, slotIndex: number): boolean {
  * totals, tie rule, winner, loser and losing-stack summed-base VP as the shared
  * board resolver — so the immediate path cannot drift from it. A losing
  * **stack** leaves whole (every member). A slot-0
- * resolution (`shiftTimeline`) normally adds the both-card own-strength VP,
+ * resolution (`shiftTimeline`, the build-time slot-0 shift flag
+ * {@link getSlot0Shift}, RISE-0MWJ8K6TZ006UY94) normally adds the both-card
+ * own-strength VP,
  * removes **both** slot-0 stacks and compacts the remaining timeline to the
  * front (the whole leading gap closes, not a fixed one slot). A slot-0 winner
  * that attrition leaves **alive** is exempt: only the losing stack leaves, the
  * winner holds slot 0 at its reduced strength and the timeline does not shift
- * (RISE-0MW6MIT3K006ODLN). Under
+ * (RISE-0MW6MIT3K006ODLN). With the flag **off** — the shipped default — slot 0
+ * resolves exactly like a non-zero slot: on a win only the losing stack leaves
+ * (the winner keeps slot 0), and a tie still removes **both** stacks (the
+ * shared tie rule) but nothing shifts. Under
  * a disposing mechanic (`disposeWinner`, `instantFaceOff`) both stacks also
  * leave a **non-slot-0** resolution, each member with a recorded destination:
  * the winning stack's members to the bottom of their owner's draw deck, the
@@ -2993,7 +2999,12 @@ export interface ResolveImmediateFaceOffsOptions extends ResolveBoardFaceOffsOpt
  *   `winner`/`loser` are `null`, `outcome` is `'tie'`, `shifted` and
  *   `bothCardVp` are `false`, and neither side scores
  *   (RISE-0MVRMI9F0007HXBW).
- * - A contested **slot 0** additionally scores the winner its own stack's
+ * - A contested **slot 0** plays as an ordinary slot unless the build-time
+ *   slot-0 shift flag ({@link getSlot0Shift}) is on. Flag **off** (the shipped
+ *   default): a slot-0 win scores only the losing stack's summed base strength
+ *   and leaves the winner holding slot 0, and a slot-0 tie still removes both
+ *   stacks but shifts nothing. Flag **on**: a slot-0 resolution additionally
+ *   scores the winner its own stack's
  *   summed base strength, removes **both** slot-0 stacks (every member) and
  *   compacts every remaining card to the front by the whole leading gap (the
  *   lowest occupied slot becomes slot 0, so slot 4 empties). A slot-0
@@ -3008,7 +3019,9 @@ export interface ResolveImmediateFaceOffsOptions extends ResolveBoardFaceOffsOpt
  *   mutual-destruction rule.
  * - The cascade is bounded by {@link BOARD_SLOT_COUNT}: every step strictly
  *   drains two cards from slot 0, so at most five steps can run on a ten-card
- *   board. `cascadeTerminated` reports whether slot 0 ended the call
+ *   board. It only exists when the slot-0 shift flag is on — a flag-off
+ *   step never shifts, so it can never re-contest slot 0. `cascadeTerminated`
+ *   reports whether slot 0 ended the call
  *   uncontested or empty within that bound (it always does for a well-formed
  *   board; the bound is the explicit termination guard).
  *
@@ -3104,13 +3117,19 @@ export function resolveImmediateFaceOffs(
     }
   }
 
-  // Slot 0 (formed by the placement or by a shift) resolves, shifts, and
-  // cascades until slot 0 is uncontested or empty. The bound is the explicit
-  // termination guard: each step removes two cards, so it can never be
-  // exceeded on a well-formed board.
+  // Slot 0 (formed by the placement or by a shift) resolves per the build-time
+  // slot-0 shift flag (RISE-0MWJ8K6TZ006UY94): with the flag **on** it keeps
+  // the legacy behaviour — both-card removal/VP, the left shift and the
+  // cascade until slot 0 is uncontested or empty. With the flag **off** (the
+  // shipped default) slot 0 resolves exactly like a non-zero slot: a win
+  // leaves only the losing stack and the winner keeps slot 0, and a tie still
+  // removes both stacks but nothing shifts, so no cascade can ever start. The
+  // bound is the explicit termination guard: each step removes two cards, so
+  // it can never be exceeded on a well-formed board.
+  const slot0Shift = getSlot0Shift();
   let cascadeSteps = 0;
   while (cascadeSteps < BOARD_SLOT_COUNT && isContestedSlot(current, 0)) {
-    const resolved = resolveImmediateSlot(current, 0, true, disposeWinner, stepOptions(0));
+    const resolved = resolveImmediateSlot(current, 0, slot0Shift, disposeWinner, stepOptions(0));
     if (!resolved) {
       break;
     }

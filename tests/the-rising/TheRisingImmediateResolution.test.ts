@@ -58,12 +58,17 @@ import { buildAttritionBoard } from './attritionFixtures';
 import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
 import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
+import { pinLegacySlotZeroShift } from './slot0ShiftConditioning';
 
 // The legacy (pre-attrition-default) ruleset is pinned per spec; each attrition
 // spec passes an explicit `attrition: true`, which wins over this default. See
 // `attritionConditioning`.
 pinLegacyAttrition();
 pinLegacyLoserAttenuation();
+// The whole file pins the slot-0 shift-left behaviour (both-card removal/VP,
+// the left shift and the cascade) behind the flag override — the suite
+// predates the slot-0 shift flag (RISE-0MWJ8K6TZ006UY94 AC3).
+pinLegacySlotZeroShift();
 
 // ── Fixtures ────────────────────────────────────────────────
 

@@ -58,9 +58,14 @@ import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
+import {
+  resetSlot0ShiftOverride,
+  setSlot0ShiftOverride,
+} from '../../src/TheRisingSlot0Shift';
 import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
 import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
+import { pinLegacySlotZeroShift } from './slot0ShiftConditioning';
 
 // Every spec in this file characterises the **shipped** ruleset, so the legacy
 // face-off removal applies throughout: a face-off removes only the contested
@@ -1525,29 +1530,39 @@ function bonuslessBoardFillers(side: BoardSide, fromSlot: number): BoardCard[] {
   return cards;
 }
 
-// ── Immediate face-off + slot-0 both-card VP (progressiveFaceOff, AC2/AC3) ──
+// ── Immediate face-off + slot-0 resolution (progressiveFaceOff, AC2/AC3) ──
 //
 // Parent RISE-0MVLFZZDM006YXPI AC2/AC3 (this item RISE-0MVM8COXM005KSX4): under
 // the `progressiveFaceOff` progression mechanic a contested slot resolves the
 // **moment** both sides occupy it. `resolveImmediateFaceOffs` takes a board
-// plus a just-completed placement, resolves the contest the placement formed,
-// scores slot 0 with the both-card rule (winner additionally scores its own
-// strength, both slot-0 cards leave, the timeline shifts n -> n-1 and slot 4
-// empties) and cascades until slot 0 is uncontested or empty. The shared
-// board-face-off arithmetic below is the only resolution path left; the
+// plus a just-completed placement and resolves the contest the placement
+// formed. Slot 0 behaves per the build-time slot-0 shift flag
+// (`getSlot0Shift`, RISE-0MWJ8K6TZ006UY94): **off** (the shipped default) it
+// resolves exactly like a non-zero slot — a win leaves only the losing stack
+// (the winner keeps slot 0), a tie still removes both stacks but shifts
+// nothing, and no cascade can start; **on** it scores the both-card rule
+// (the winner additionally scores its own strength, both slot-0 cards leave,
+// the timeline shifts n -> n-1 and slot 4 empties) and cascades until slot 0
+// is uncontested or empty. This block characterises the **flag-off** default;
+// the flag-on legacy behaviour is pinned behind the override in the
+// "slot-0 both-card VP and shift" and "slot-0 cascade" blocks below. The
+// shared board-face-off arithmetic below is the only resolution path left; the
 // retired clock mechanic's own helpers are gone (RISE-0MVPY83CA00335W3).
 
 describe('TheRisingRules — immediate contested placement (AC2)', () => {
   it('resolves a contested slot the moment both sides occupy it', () => {
-    // Player places at slot 0 onto an adversary card: the winner clears the
-    // slot, scoring the loser strength (and its own at slot 0).
+    // Player places at slot 0 onto an adversary card. With the slot-0 shift
+    // flag **off** (the shipped default, RISE-0MWJ8K6TZ006UY94 AC1) slot 0
+    // resolves exactly like a non-zero slot: the winner scores the loser's
+    // strength only, the losing stack leaves and the winner keeps slot 0 —
+    // no both-card VP and no shift.
     const fixture = board([
       boardCard('p0', 'player', 0, 3, 1100),
       boardCard('a0', 'adversary', 0, 1, 1200),
     ]);
     const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
 
-    expect(resolution.playerVpGained).toBe((1 + 3) * FACE_OFF_VP_PER_STRENGTH);
+    expect(resolution.playerVpGained).toBe(1 * FACE_OFF_VP_PER_STRENGTH);
     expect(resolution.adversaryVpGained).toBe(0);
     expect(resolution.steps).toHaveLength(1);
     const step = resolution.steps[0]!;
@@ -1555,8 +1570,10 @@ describe('TheRisingRules — immediate contested placement (AC2)', () => {
     expect(step.winner).toBe('player');
     expect(step.loser).toBe('adversary');
     expect(step.loserCardId).toBe('a0');
-    expect(step.bothCardVp).toBe(true);
-    expect(resolution.board.cards.map((card) => card.cardId)).toEqual([]);
+    expect(step.bothCardVp).toBe(false);
+    expect(step.ownStrengthVp).toBe(0);
+    expect(step.shifted).toBe(false);
+    expect(resolution.board.cards.map((card) => card.cardId)).toEqual(['p0']);
   });
 
   it('applies the support bonus to the slot totals', () => {
@@ -1580,8 +1597,9 @@ describe('TheRisingRules — immediate contested placement (AC2)', () => {
 
   it('a slot-0 tie removes both slot-0 cards and awards neither side anything', () => {
     // RISE-0MVRMI9F0007HXBW AC2: a slot-0 tie is a mutual destruction — both
-    // slot-0 stacks leave, the timeline still shifts, but the both-card award
-    // is not paid to anyone.
+    // slot-0 stacks leave. With the slot-0 shift flag **off** (the shipped
+    // default) nothing shifts: the shared tie rule removes both stacks but the
+    // timeline stays put and the both-card award is not paid to anyone.
     const fixture = board([
       boardCard('p0', 'player', 0, 2, 1100),
       boardCard('a0', 'adversary', 0, 2, 1300),
@@ -1593,7 +1611,7 @@ describe('TheRisingRules — immediate contested placement (AC2)', () => {
     expect(step.winner).toBeNull();
     expect(step.loser).toBeNull();
     expect(step.loserCardId).toBeNull();
-    expect(step.shifted).toBe(true);
+    expect(step.shifted).toBe(false);
     expect(step.bothCardVp).toBe(false);
     expect(step.ownStrengthVp).toBe(0);
     expect(step.playerVp).toBe(0);
@@ -1692,6 +1710,12 @@ describe('TheRisingRules — immediate contested placement (AC2)', () => {
 });
 
 describe('TheRisingRules — slot-0 both-card VP and shift (AC3)', () => {
+  // Legacy shift-left behaviour, pinned behind the flag override: this block
+  // characterises the both-card removal/VP, the left shift and the cascade
+  // exactly as they played before the slot-0 shift flag existed
+  // (RISE-0MWJ8K6TZ006UY94 AC3) — the flag-on build is byte-for-byte.
+  pinLegacySlotZeroShift();
+
   it('scores the winner its own strength as well, and both slot-0 cards leave', () => {
     const fixture = board([
       boardCard('p0', 'player', 0, 3, 1100),
@@ -1759,7 +1783,80 @@ describe('TheRisingRules — slot-0 both-card VP and shift (AC3)', () => {
   });
 });
 
+describe('TheRisingRules — slot 0 with the shift flag off (AC1)', () => {
+  afterEach(() => {
+    resetSlot0ShiftOverride();
+  });
+
+  it('a slot-0 win leaves only the losing stack: no both-card VP, no shift, no cascade', () => {
+    // Flag off (the shipped default): slot 0 resolves exactly like a non-zero
+    // slot. The winner scores the loser's strength only and keeps slot 0; the
+    // rest of the row never compacts left and no cascade can start.
+    const fixture = board([
+      boardCard('p0', 'player', 0, 3, 1100),
+      boardCard('a0', 'adversary', 0, 1, 1200),
+      boardCard('p1', 'player', 1, 2, 1000),
+      boardCard('a2', 'adversary', 2, 2, 1400),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+
+    expect(resolution.steps).toHaveLength(1);
+    const step = resolution.steps[0]!;
+    expect(step.slotIndex).toBe(0);
+    expect(step.winner).toBe('player');
+    expect(step.loser).toBe('adversary');
+    expect(step.bothCardVp).toBe(false);
+    expect(step.ownStrengthVp).toBe(0);
+    expect(step.shifted).toBe(false);
+    expect(step.playerVp).toBe(1 * FACE_OFF_VP_PER_STRENGTH); // loser strength only
+    expect([...step.removedCardIds].sort()).toEqual(['a0']);
+    expect(resolution.playerVpGained).toBe(1 * FACE_OFF_VP_PER_STRENGTH);
+    // One slot-0 resolution step runs (itself); the step never shifts, so no
+    // cascade can follow.
+    expect(resolution.cascadeSteps).toBe(1);
+    // The winner keeps slot 0 and nothing else moves.
+    const byCardId = new Map(resolution.board.cards.map((card) => [card.cardId, card]));
+    expect(byCardId.get('p0')?.slotIndex).toBe(0);
+    expect(byCardId.get('p1')?.slotIndex).toBe(1);
+    expect(byCardId.get('a2')?.slotIndex).toBe(2);
+  });
+
+  it('a slot-0 tie still removes both stacks but nothing shifts', () => {
+    // The shared tie rule is flag-independent (both stacks leave, nobody
+    // scores); only the shift that used to accompany a slot-0 tie is gated off.
+    // A survivor at slot 2 (not adjacent to slot 0) keeps its slot and lends
+    // no support, so the slot-0 totals stay level.
+    const fixture = board([
+      boardCard('p0', 'player', 0, 2, 1100),
+      boardCard('a0', 'adversary', 0, 2, 1300),
+      boardCard('p1', 'player', 2, 2, 1000),
+    ]);
+    const resolution = resolveImmediateFaceOffs(fixture, { side: 'player', slotIndex: 0 });
+
+    const step = resolution.steps[0]!;
+    expect(step.tie).toBe(true);
+    expect(step.outcome).toBe('tie');
+    expect(step.winner).toBeNull();
+    expect(step.bothCardVp).toBe(false);
+    expect(step.ownStrengthVp).toBe(0);
+    expect(step.playerVp).toBe(0);
+    expect(step.adversaryVp).toBe(0);
+    expect(step.shifted).toBe(false);
+    expect([...step.removedCardIds].sort()).toEqual(['a0', 'p0']);
+    // One slot-0 resolution step runs; the step never shifts, so no cascade.
+    expect(resolution.cascadeSteps).toBe(1);
+    // The rest of the row keeps its slots — nothing compacts to the front.
+    expect(resolution.board.cards.map((card) => card.cardId)).toEqual(['p1']);
+    expect(resolution.board.cards[0]?.slotIndex).toBe(2);
+  });
+});
+
 describe('TheRisingRules — slot-0 cascade (AC4)', () => {
+  // The cascade only exists when the slot-0 shift flag is on, so the whole
+  // block pins the legacy shift behaviour behind the override
+  // (RISE-0MWJ8K6TZ006UY94 AC3).
+  pinLegacySlotZeroShift();
+
   it('resolves a newly contested slot 0 formed by the shift within the same call', () => {
     // Slot 0 resolves (player wins 3 v 1, both leave); the shift brings the
     // slot-1 pair onto slot 0, which is contested again and resolves in the
@@ -2634,6 +2731,11 @@ describe('TheRisingRules — legacy checkpoint with a non-coexisting pair (AC5)'
 // before and after the disposal lands: they are the "cannot drift" gate.
 
 describe('TheRisingRules — instantFaceOff reuses the immediate rules (AC2/AC6)', () => {
+  // The slot-0 parity test below resolves a contested slot 0 with the legacy
+  // both-card/shift/cascade arithmetic, so it pins the slot-0 shift flag on
+  // (the flag-off shape — no shift, no cascade — is asserted in the AC1 block
+  // above).
+  pinLegacySlotZeroShift();
   afterEach(() => {
     resetProgressionMechanicOverride();
   });
@@ -3220,6 +3322,12 @@ describe('TheRisingRules — summed stack resolution (RISE-0MVSRUDWZ001OST1)', (
 describe('TheRisingRules — immediate resolution of stacked slots (RISE-0MVSRUDWZ001OST1)', () => {
   afterEach(() => {
     resetProgressionMechanicOverride();
+    resetSlot0ShiftOverride();
+  });
+  beforeEach(() => {
+    // The slot-0 stacked resolution below pins the legacy both-card/shift
+    // behaviour; the flag-off shape is asserted in the AC1 block above.
+    setSlot0ShiftOverride(true);
   });
 
   /** A slot-2 contest the player wins 5 vs 3, with no neighbours (no bonus or support). */
@@ -3796,6 +3904,9 @@ describe('TheRisingRules — contested-slot stacking (RISE-0MVXY2465002GQP8)', (
 // (`progressiveFaceOff`) path, the persisted record and the reducer have their
 // own slices; `tiedProgressiveBoard()` is ready for them.
 describe('TheRisingRules — tie fixtures and red tie matrix (RISE-0MVRMI5XD002EDKX)', () => {
+  // The cascade pin in this block needs the slot-0 shift flag on (the tie
+  // cascades because the shift re-contests slot 0; RISE-0MWJ8K6TZ006UY94 AC3).
+  pinLegacySlotZeroShift();
   const tieDirections: readonly TieDirection[] = ['stronger-adversary', 'stronger-player'];
 
   it('builds both tie directions from shipped cards without voiding a slot', () => {

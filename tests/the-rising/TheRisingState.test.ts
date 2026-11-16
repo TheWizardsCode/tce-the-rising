@@ -55,6 +55,7 @@ import { getFaceOffSupportSweep } from '../../src/TheRisingSupportSweep';
 import { buildAttritionState } from './attritionFixtures';
 import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
+import { pinLegacySlotZeroShift } from './slot0ShiftConditioning';
 import {
   BATCH_DISCARD_SELECTION,
   BATCH_DRAW_DECK,
@@ -2212,6 +2213,10 @@ describe('TheRisingState — coexistence reads each figure own dates', () => {
 const DECK_FILLER_ID = 'aoife-mac-murrough';
 
 describe('TheRisingState — instantFaceOff zone bookkeeping (AC3/AC4)', () => {
+  // The slot-0 fold specs here pin the shift-shaped compaction (the winner
+  // leaves with the shift), so the block runs behind the slot-0 shift flag
+  // override (RISE-0MWJ8K6TZ006UY94 AC3).
+  pinLegacySlotZeroShift();
   beforeEach(() => {
     setProgressionMechanicOverride('instantFaceOff');
   });

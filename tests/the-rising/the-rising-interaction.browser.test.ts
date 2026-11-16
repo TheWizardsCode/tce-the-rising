@@ -145,6 +145,7 @@ import {
 import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
 import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
+import { pinLegacySlotZeroShift } from './slot0ShiftConditioning';
 
 // The support-sweep ruleset (RISE-0MW0VQ6NL0017E5T) defaults **on**, but its
 // immediate-path fold lands in RISE-0MW3FPMTK004KAT5 (state layer), so this
@@ -155,6 +156,10 @@ import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 pinLegacySupportSweep();
 pinLegacyAttrition();
 pinLegacyLoserAttenuation();
+// The slot-0 shift/cascade/both-card blocks in this file pin the legacy shift
+// behaviour, so the whole suite runs behind the slot-0 shift flag override
+// (RISE-0MWJ8K6TZ006UY94 AC3).
+pinLegacySlotZeroShift();
 
 // The scene/controller tests in this file run the shipped default mechanic
 // (`progressiveFaceOff`, RISE-0MVM8CS9S004ADDS); the specs that need the other

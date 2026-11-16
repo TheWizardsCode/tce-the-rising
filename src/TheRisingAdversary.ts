@@ -170,7 +170,9 @@
  * both **immediate** mechanics ({@link isImmediateFaceOffMechanic}) share the
  * **slot-0 contention** objective ({@link SLOT_ZERO_CONTEST_WEIGHT} — winning or
  * claiming the front earns it, losing the front that hands the player the
- * both-card bonus costs it). The retired push for the rightmost slot is gone
+ * both-card bonus costs it) **only while the build-time slot-0 shift flag is
+ * on** ({@link getSlot0Shift}, RISE-0MWJ8K6TZ006UY94): with the flag off, slot 0
+ * plays as an ordinary slot and earns no special contention value. The retired push for the rightmost slot is gone
  * (RISE-0MW7V58ZP0058NMI): occupying the rightmost slot no longer ends a match,
  * so the policy pursues whole-timeline coverage instead
  * ({@link TIMELINE_COVERAGE_WEIGHT}). Both weights are exported, documented and
@@ -310,6 +312,7 @@ import {
 } from './TheRisingRules';
 import { enumerateHandPlays } from './TheRisingPlays';
 import { getTimelineVictory } from './TheRisingTimelineVictory';
+import { getSlot0Shift } from './TheRisingSlot0Shift';
 import {
   getProgressionMechanic,
   isImmediateFaceOffMechanic,
@@ -435,9 +438,17 @@ export const DATE_FIT_WEIGHT = 1;
 export const ORDER_VIOLATION_PENALTY = 2;
 
 /**
+ * Build-time slot-0 shift gate (RISE-0MWJ8K6TZ006UY94). The slot-0
+ * contention weight below is applied **only when the slot-0 shift flag is
+ * on** (`getSlot0Shift`): with the flag **off** — the shipped default — slot 0
+ * plays as an ordinary slot, so slot-0 placements are scored exactly like any
+ * other slot (the per-slot face-off denial still applies) and this
+ * `SLOT_ZERO_CONTEST_WEIGHT` term is skipped entirely. With the flag **on**
+ * the legacy pricing applies byte-for-byte.
+ *
  * Default value of contesting or claiming **slot 0** under both immediate
  * mechanics (`progressiveFaceOff` and `instantFaceOff`, RISE-0MVM8CT8O005U24O,
- * RISE-0MVYA85LY0090EBA).
+ * RISE-0MVYA85LY0090EBA) — the slot-0 shift flag is on.
  *
  * Slot 0 is the front of the conveyor: a won contest there scores the winner
  * **both** cards (the both-card rule both immediate mechanics share), clears
@@ -1071,14 +1082,19 @@ export function scoreTimelinePlay(
     : 0;
 
   // Slot-0 contention (both immediate mechanics: `progressiveFaceOff` and
-  // `instantFaceOff`). A slot-0 placement wins the front (both-card bonus +
+  // `instantFaceOff`). The whole block is gated on the build-time slot-0 shift
+  // flag (`getSlot0Shift`, RISE-0MWJ8K6TZ006UY94): with the flag **off** (the
+  // shipped default) slot 0 plays as an ordinary slot, so `slotZeroValue` stays
+  // `0` and the placement is scored exactly like any other slot (the per-slot
+  // face-off denial above still applies). With the flag **on** the legacy
+  // pricing applies: a slot-0 placement wins the front (both-card bonus +
   // cascade), loses it (the player takes the both-card bonus), **ties** it
   // (both cards trade and nobody scores — neutral, decision D4) or claims it
   // uncontested. The retired push for the rightmost slot is gone
   // (RISE-0MW7V58ZP0058NMI):
   // the rightmost slot no longer ends a match, so it carries no special value.
   let slotZeroValue = 0;
-  if (immediate) {
+  if (immediate && getSlot0Shift()) {
     if (slotIndex === 0) {
       const slotZeroWeight = weightOption(
         options.slotZeroContestWeight,

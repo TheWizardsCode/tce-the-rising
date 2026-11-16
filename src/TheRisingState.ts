@@ -31,8 +31,10 @@
  *   `resolve-slot` cadence below (higher summed base strength + support wins,
  *   the loser leaves, the winner scores the loser's strength; an exact-strength
  *   **tie** removes both stacks and scores nothing);
- *   a resolved slot 0 also scores its winner's own strength and shifts the
- *   timeline towards the present, compacting the surviving row to slot 0. The
+ *   when the build-time slot-0 shift flag (`getSlot0Shift`, off by default) is
+ *   **on**, a resolved slot 0 also scores its winner's own strength and shifts
+ *   the timeline towards the present, compacting the surviving row to slot 0; with
+ *   the flag off slot 0 resolves like any other slot. The
  *   match ends when a side can make no legal action at all — an empty hand
  *   and an empty deck — or, under the timeline-victory ruleset, the moment a
  *   single side completes the whole-timeline wall; most VP wins (or the wall
@@ -411,7 +413,8 @@ export interface FaceOffRecord {
  * the contested slot or a swept supporter stack the record's support read-out
  * names, the loser must be the losing side's card, a **tied** step removes every
  * member of both stacks and scores nothing, a shift is only ever a slot-0
- * both-card resolution **or a slot-0 tie**) and `shift-timeline`
+ * both-card resolution **or a slot-0 tie** — both of which only the build-time
+ * slot-0 shift flag (`getSlot0Shift`, off by default) produces) and `shift-timeline`
  * performs the left shift the record calls for. The per-side support read-out
  * (parent AC5) rides along on the record and is accepted unchanged.
  */
@@ -472,11 +475,11 @@ export interface SlotResolution {
   readonly winner: BoardSide | null;
   /** The losing **stack**'s representative member id, or `null` on a tie. */
   readonly loserCardId: string | null;
-  /** Victory points the player gains this step (includes both-card VP at slot 0; `0` on a tie). */
+  /** Victory points the player gains this step (includes the slot-0 both-card VP when the slot-0 shift flag is on; `0` on a tie). */
   readonly playerVp: number;
-  /** Victory points the adversary gains this step (includes both-card VP at slot 0; `0` on a tie). */
+  /** Victory points the adversary gains this step (includes the slot-0 both-card VP when the slot-0 shift flag is on; `0` on a tie). */
   readonly adversaryVp: number;
-  /** Whether the slot-0 both-card scoring rule applied (the winner scored its own stack too; `false` on a tie). */
+  /** Whether the slot-0 both-card scoring rule applied (the winner scored its own stack too; `false` on a tie — and always `false` when the slot-0 shift flag is off, since slot 0 then resolves like any other slot). */
   readonly bothCardVp: boolean;
   /** Every card id this step removes from the board (every member of both
    * slot-0 stacks on a shift, **both** stacks on a tie, every member of the
@@ -488,7 +491,8 @@ export interface SlotResolution {
    * not the resolving one. */
   readonly removedCardIds: readonly string[];
   /** Whether the timeline shifts towards the present after this step (only a
-   * slot-0 resolution). The shift closes the whole leading gap, so the
+   * slot-0 resolution, and only when the build-time slot-0 shift flag is on —
+   * with the flag off no step ever shifts). The shift closes the whole leading gap, so the
    * surviving row always re-opens at slot 0 (RISE-0MW0VSK2Z0082YMF). */
   readonly shifted: boolean;
   /**

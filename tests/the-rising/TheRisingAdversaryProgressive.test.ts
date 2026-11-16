@@ -40,9 +40,14 @@ import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
+import {
+  resetSlot0ShiftOverride,
+  setSlot0ShiftOverride,
+} from '../../src/TheRisingSlot0Shift';
 import { runHeadlessMatch } from './risingMatchHarness';
 import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
+import { pinLegacySlotZeroShift } from './slot0ShiftConditioning';
 
 // This suite characterises the adversary policy under a known ruleset; the
 // legacy (attrition-off) pricing is pinned explicitly so the default flip does
@@ -117,6 +122,11 @@ const zeroWeights = {
 // ── Mechanic selection ──────────────────────────────────────
 
 describe('The Rising — the adversary policy selects its objective set by mechanic (RISE-0MVM8CT8O005U24O)', () => {
+  // The exported-constants spec below pins `SLOT_ZERO_CONTEST_WEIGHT` on a
+  // slot-0 claim, so this block runs behind the slot-0 shift flag override
+  // (RISE-0MWJ8K6TZ006UY94 AC3); the flag-off shape is pinned in the
+  // "gated on the slot-0 shift flag" block below.
+  pinLegacySlotZeroShift();
   beforeEach(() => {
     setProgressionMechanicOverride('progressiveFaceOff');
   });
@@ -167,6 +177,10 @@ describe('The Rising — the adversary policy selects its objective set by mecha
 // ── Slot-0 contention ───────────────────────────────────────
 
 describe('The Rising — slot-0 contention is scored three ways under progressiveFaceOff', () => {
+  // The slot-0 contest weight only exists when the slot-0 shift flag is on,
+  // so this block pins the legacy pricing behind the override
+  // (RISE-0MWJ8K6TZ006UY94 AC3).
+  pinLegacySlotZeroShift();
   beforeEach(() => {
     setProgressionMechanicOverride('progressiveFaceOff');
   });
@@ -267,6 +281,61 @@ describe('The Rising — slot-0 contention is scored three ways under progressiv
   });
 });
 
+// ── Slot-0 contention gated on the slot-0 shift flag ──────────
+// (RISE-0MWJ8K6TZ006UY94 AC2). The `SLOT_ZERO_CONTEST_WEIGHT` block in
+// `TheRisingAdversary.ts` is skipped entirely when the flag is off, so slot 0
+// is scored exactly like any other slot.
+
+describe('The Rising — slot-0 contention is gated on the slot-0 shift flag (RISE-0MWJ8K6TZ006UY94)', () => {
+  beforeEach(() => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    setSlot0ShiftOverride(false);
+  });
+
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+    resetSlot0ShiftOverride();
+  });
+
+  it('scores slot 0 like any other slot when the flag is off (slotZeroValue stays 0)', () => {
+    // A winning slot-0 contest that used to earn +SLOT_ZERO_CONTEST_WEIGHT: with
+    // the flag off the whole block is skipped, so the term stays 0 even when
+    // the weight is passed in.
+    const won = policyState({
+      board: boardWith([[0, { player: 'aoife-mac-murrough' }]]),
+      hand: ['king-john'],
+    });
+    const winningScore = scoreTimelinePlacement(won, 0, 'king-john', {
+      ...zeroWeights,
+      slotZeroContestWeight: SLOT_ZERO_CONTEST_WEIGHT,
+    });
+    expect(winningScore?.slotZeroValue).toBe(0);
+    expect(winningScore?.score).toBe(0);
+
+    // An uncontested slot-0 claim likewise earns nothing special.
+    const claim = policyState({ board: [], hand: ['gerard-lake'] });
+    const claimScore = scoreTimelinePlacement(claim, 0, 'gerard-lake', {
+      ...zeroWeights,
+      slotZeroContestWeight: SLOT_ZERO_CONTEST_WEIGHT,
+    });
+    expect(claimScore?.slotZeroValue).toBe(0);
+    expect(claimScore?.score).toBe(0);
+
+    // A losing slot-0 contest that used to cost −SLOT_ZERO_CONTEST_WEIGHT costs
+    // nothing now.
+    const lost = policyState({
+      board: boardWith([[0, { player: 'hugh-oneill' }]]),
+      hand: ['james-ussher'],
+    });
+    const losingScore = scoreTimelinePlacement(lost, 0, 'james-ussher', {
+      ...zeroWeights,
+      slotZeroContestWeight: SLOT_ZERO_CONTEST_WEIGHT,
+    });
+    expect(losingScore?.slotZeroValue).toBe(0);
+    expect(losingScore?.score).toBe(0);
+  });
+});
+
 // ── Retired last-slot push (RISE-0MW7V58ZP0058NMI AC6) ─────
 
 describe('The Rising — the rightmost slot carries no special value', () => {
@@ -317,6 +386,9 @@ describe('The Rising — the rightmost slot carries no special value', () => {
 // the rightmost slot now earns no special value on either mechanic.)
 
 describe('The Rising — slot-0 scoring is identical under both immediate mechanics (RISE-0MVYA85LY0090EBA)', () => {
+  // These parity specs pin the shared slot-0 contest weight, which only
+  // exists when the slot-0 shift flag is on (RISE-0MWJ8K6TZ006UY94 AC3).
+  pinLegacySlotZeroShift();
   afterEach(() => {
     resetProgressionMechanicOverride();
   });
@@ -406,6 +478,9 @@ describe('The Rising — slot-0 scoring is identical under both immediate mechan
 // another's arithmetic.
 
 describe('The Rising — the win-first slot-0 term and the sacrifice lane never double-count (AC4)', () => {
+  // The win-first specs below pin `slotZeroValue` at slot 0, so this block
+  // runs behind the slot-0 shift flag override (RISE-0MWJ8K6TZ006UY94 AC3).
+  pinLegacySlotZeroShift();
   afterEach(() => {
     resetProgressionMechanicOverride();
   });

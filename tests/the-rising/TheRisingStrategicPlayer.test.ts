@@ -65,6 +65,7 @@ import {
 } from './risingMatchHarness';
 import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
+import { pinLegacySlotZeroShift } from './slot0ShiftConditioning';
 
 // The strategic-player parity expectations were authored against the legacy
 // (attrition-off) ruleset, whose adversary pricing the committed seed traces
@@ -72,6 +73,10 @@ import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 // pins; the flag-off ruleset is pinned explicitly (RISE-0MW6MIT3K006ODLN).
 pinLegacyAttrition();
 pinLegacyLoserAttenuation();
+// The committed traces also encode the slot-0 both-card/shift removal the
+// suite pins, so the line runs behind the slot-0 shift flag override
+// (RISE-0MWJ8K6TZ006UY94 AC3).
+pinLegacySlotZeroShift();
 
 // ── helpers ─────────────────────────────────────────────────
 

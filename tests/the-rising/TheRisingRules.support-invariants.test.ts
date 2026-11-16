@@ -55,12 +55,17 @@ import { TWO_CARD_STACK } from './stackFixtures';
 import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
 import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
+import { pinLegacySlotZeroShift } from './slot0ShiftConditioning';
 
 // The legacy ruleset is installed explicitly rather than assumed: see the
 // module doc-block above and `pinLegacySupportSweep`.
 pinLegacySupportSweep();
 pinLegacyAttrition();
 pinLegacyLoserAttenuation();
+// The suite predates the slot-0 shift flag and pins the legacy shift-left
+// removal/compaction, so it runs behind the flag override
+// (RISE-0MWJ8K6TZ006UY94 AC3).
+pinLegacySlotZeroShift();
 
 // ── Fixtures ────────────────────────────────────────────────
 

@@ -56,6 +56,12 @@ import {
   runHeadlessMatch,
   type StrategicPlayerWeights,
 } from './risingMatchHarness';
+import { pinLegacySlotZeroShift } from './slot0ShiftConditioning';
+
+// The committed payloads were measured under the legacy slot-0 shift (the flag
+// did not exist when they were regenerated), so the in-process reproductions
+// run behind the flag override (RISE-0MWJ8K6TZ006UY94 AC3).
+pinLegacySlotZeroShift();
 
 interface EvidenceCase {
   readonly mechanic: ProgressionMechanic;

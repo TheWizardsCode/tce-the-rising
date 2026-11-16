@@ -40,6 +40,7 @@ import {
   sweepSeeds,
   type HeadlessSweepSummary,
 } from './risingMatchHarness';
+import { pinLegacySlotZeroShift } from './slot0ShiftConditioning';
 
 // This suite measures the **shipped** ruleset: support-sweep, attrition,
 // timeline-victory and loser attenuation all default on. The strategic-opponent
@@ -48,7 +49,11 @@ import {
 // (RISE-0MW7V58ZP0058NMI), and re-recorded once more when the loser-attenuation
 // ruleset became the shipped default (RISE-0MW9NLYJV00113AC); the legacy-ruleset
 // pin is gone, so the sweep below and the committed payload describe the same
-// game.
+// game. The committed payloads predate the slot-0 shift flag and encode the
+// legacy both-card/shift removal, so the slot-0 shift flag is pinned **on**
+// here (RISE-0MWJ8K6TZ006UY94 AC3): the flag-off default is covered by the
+// rules-layer AC1 specs and a future re-baselined regeneration.
+pinLegacySlotZeroShift();
 
 
 /** The committed 250-seed batch — the same batch the legacy sweep tests use. */
