@@ -45,7 +45,9 @@ import {
   stateBoardToLoopBoard,
 } from '../../src/TheRisingRules';
 import { runHeadlessMatch } from './risingMatchHarness';
+import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
+import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
@@ -58,6 +60,8 @@ import {
 // and the cascade is lost, which rewrites the cadence/behaviour this suite
 // encodes. Remove the pin once the fold carries swept supporters.
 pinLegacySupportSweep();
+pinLegacyAttrition();
+pinLegacyLoserAttenuation();
 
 
 /**
@@ -551,8 +555,8 @@ describe('The Rising — a play has a deterministic stack shape (parent AC4)', (
 describe('The Rising — a seeded match with the timeline policy stays reproducible (AC7)', () => {
   it('reaches a terminal game-over without deadlock and reproduces for a given seed', () => {
     const seed = 'timeline-policy-match';
-    const first = runHeadlessMatch(seed);
-    const second = runHeadlessMatch(seed);
+    const first = runHeadlessMatch(seed, { playerPolicy: 'legacy-single' });
+    const second = runHeadlessMatch(seed, { playerPolicy: 'legacy-single' });
 
     expect(first.illegalTransitions).toEqual([]);
     expect(first.endReason).not.toBe('stuck');

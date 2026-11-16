@@ -139,7 +139,7 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
     expect(allHelpText()).toContain('This build plays progressiveFaceOff.');
   });
 
-  it('documents the progressiveFaceOff rules it claims: immediate face-off, both-card slot-0 VP, shift and cascade, last-slot end', () => {
+  it('documents the progressiveFaceOff rules it claims: immediate face-off, both-card slot-0 VP, shift and cascade, immobility end', () => {
     const text = allHelpText();
     // Immediate per-slot resolution with no grace turn or end-of-board beat.
     expect(text).toMatch(/resolves the moment it is formed/);
@@ -152,9 +152,10 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
     expect(text).toMatch(/slot 0 resolves, the winner additionally scores\s+its own card's strength/);
     expect(text).toMatch(/shifts to the first occupied slot/);
     expect(text).toMatch(/cascading until\s+slot 0 is uncontested or empty/);
-    // The new end condition, including "the deck need not be empty".
-    expect(text).toMatch(/occupies the\s+last \(rightmost\) slot/);
-    expect(text).toMatch(/deck need not be empty/);
+    // The single immobility end: no legal action, an empty hand and an empty
+    // deck (RISE-0MW7V58ZP0058NMI retired the last-slot trigger).
+    expect(text).toMatch(/make no legal action at all/);
+    expect(text).toMatch(/empty hand and an empty deck/);
   });
 
   it('quotes the live rules constants rather than hard-coded figures', () => {
@@ -389,11 +390,15 @@ describe('The Rising — attrition help copy (RISE-0MVXY8LN2001657F)', () => {
     resetFaceOffAttritionOverride();
   });
 
-  it('places a Face-off Attrition section between Progression Mechanics and Saving', () => {
+  it('places a Face-off Attrition section between Progression Mechanics and the loser-attenuation section', () => {
     expect(THERISING_HELP_HEADINGS).toContain('Face-off Attrition');
     const index = THERISING_HELP_HEADINGS.indexOf('Face-off Attrition');
     expect(THERISING_HELP_HEADINGS[index - 1]).toBe('Progression Mechanics');
-    expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Saving and Resuming');
+    // The loser-attenuation ruleset (RISE-0MW7VGD1X0024R2X) follows the
+    // attrition section and precedes the remaining sections.
+    expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Face-off Loser Attenuation');
+    const loser = THERISING_HELP_HEADINGS.indexOf('Face-off Loser Attenuation');
+    expect(THERISING_HELP_HEADINGS[loser + 1]).toBe('Saving and Resuming');
   });
 
   it('states the build-time flag and that there is no in-game switch', () => {
@@ -430,11 +435,18 @@ describe('The Rising — attrition help copy (RISE-0MVXY8LN2001657F)', () => {
     expect(body).not.toMatch(/math\.random/i);
   });
 
-  it('states the mutual wipe and its tie-equivalent behaviour', () => {
+  it('states the wipe, the tie-equivalent legacy path and the loser composition', () => {
+    // `helpSectionBody` strips Markdown emphasis, so the copy is matched as
+    // plain prose (no `**` markers).
     const body = helpSectionBody('Face-off Attrition');
-    expect(body).toMatch(/wiped winner is a mutual destruction/);
-    expect(body).toMatch(/both stacks leave the board/);
+    // The wipe is described by what it costs each ruleset, not as an
+    // unconditional mutual destruction (RISE-0MW7VGD1X0024R2X).
+    expect(body).toMatch(/wiped winner leaves/);
     expect(body).toMatch(/neither side scores/);
+    expect(body).toMatch(/losing side is attenuated/);
+    // The legacy path (loser attenuation off) is still a mutual destruction.
+    expect(body).toMatch(/with loser attenuation off the wipe is a mutual destruction/i);
+    expect(body).toMatch(/both stacks leave the board/);
     expect(body).toMatch(/slot-0 shift/);
     expect(body).toMatch(/instantFaceOff/);
     expect(body).toMatch(/wipe rather than a tie/);
@@ -450,10 +462,10 @@ describe('The Rising — attrition help copy (RISE-0MVXY8LN2001657F)', () => {
   });
 
   it('names the ruleset this build plays, and follows the flag', () => {
-    // The shipped default is off, so the copy names the disabled ruleset.
-    expect(defaultRisingHelpValues().faceOffAttrition).toBe('disabled');
+    // The shipped default is on, so the copy names the enabled ruleset.
+    expect(defaultRisingHelpValues().faceOffAttrition).toBe('enabled');
     expect(allHelpText()).toContain(
-      'For this build the attrition ruleset is disabled.',
+      'For this build the attrition ruleset is enabled.',
     );
 
     setFaceOffAttritionOverride(true);
@@ -548,16 +560,42 @@ describe('The Rising — legal-target guidance help copy (RISE-0MVTPB2XZ0081Y0Q)
 });
 
 /**
+ * The inside-hand reorder help copy (RISE-0MWCQA5VB003H029 AC6).
+ *
+ * Drag-to-reorder is a new hand gesture that sits beside drag-to-play and the
+ * drag-back-to-hand cancel, so the Controls copy must name the gesture, the
+ * no-op own-slot release and its relationship to the two drag behaviours
+ * players already know.
+ */
+describe('The Rising — hand reorder help copy (RISE-0MWCQA5VB003H029)', () => {
+  it('documents drag-to-reorder and its relationship to play and cancel', () => {
+    const controls = helpSectionBody('Controls');
+    // The gesture and the direction it works in.
+    expect(controls).toMatch(/left or right inside the hand row/);
+    expect(controls).toMatch(/reorder your hand/);
+    // The move persists and an own-slot release is a no-op.
+    expect(controls).toMatch(/order is kept for the rest of the session/);
+    expect(controls).toMatch(/own slot changes nothing/);
+    // It is distinct from the existing drag behaviours.
+    expect(controls).toMatch(/drag-to-play/);
+    expect(controls).toMatch(/drag back to your hand/);
+    // And it is free, undoable and never a turn action.
+    expect(controls).toMatch(/never spends your turn/);
+    expect(controls).toMatch(/one undo restores the previous order/);
+  });
+});
+
+/**
  * The timeline-victory help copy (parent RISE-0MW12YSRB007979Y, docs slice
  * RISE-0MW2AYXJZ005NT97 — AC1).
  *
  * The second win condition ships **on** by default behind a build-time flag, so
  * the in-game help must describe it: the condition (a side holds at least one of
- * its own characters in every slot), the interaction with the established
- * last-slot end trigger (control never ends a match early), the both/neither
- * fallback to the victory-point rule, and the rule that decided the match. The
- * copy names the ruleset this build plays through `{{timelineVictory}}`, so the
- * help never claims a ruleset the build does not play and never invents a
+ * its own characters in every slot), the interaction with the end triggers (the
+ * wall itself ends the match — Q2=A; immobility remains the other end), the
+ * both/neither fallback to the victory-point rule, and the rule that decided the
+ * match. The copy names the ruleset this build plays through `{{timelineVictory}}`,
+ * so the help never claims a ruleset the build does not play and never invents a
  * Settings toggle.
  */
 describe('The Rising — timeline-victory help copy (RISE-0MW2AYXJZ005NT97)', () => {
@@ -594,12 +632,11 @@ describe('The Rising — timeline-victory help copy (RISE-0MW2AYXJZ005NT97)', ()
     expect(allHelpText()).toContain(`${BOARD_SLOT_COUNT}-slot timeline`);
   });
 
-  it('states that control never ends a match early and the last-slot trigger still decides', () => {
+  it('states that completing the wall ends the match and immobility is the other end', () => {
     const body = helpSectionBody('Timeline Victory');
-    expect(body).toMatch(/never earlier/);
-    expect(body).toMatch(/does not end the match by doing so/);
-    expect(body).toMatch(/last \(rightmost\) slot/);
-    expect(body).toMatch(/can neither draw nor play/i);
+    expect(body).toMatch(/wall ends the match/);
+    expect(body).toMatch(/ends the match in that side's victory/);
+    expect(body).toMatch(/immobility end \(a side with no legal action\) remains the other end trigger/);
   });
 
   it('states the both/neither fallback and the decisive timeline-control win', () => {
@@ -674,9 +711,12 @@ describe('The Rising — support-sweep help copy (RISE-0MW3FPNK60006WMY)', () =>
     expect(body).toContain('VITE_RISING_FACE_OFF_SUPPORT_SWEEP');
     expect(body).toMatch(/no in-game switch/);
     expect(body).toMatch(/no saved preference/);
-    // The default is on: the copy never words the flag as opt-in and never
-    // invents a Settings toggle.
-    expect(body).toMatch(/with it on \(the default\)/i);
+    // The default is on, but loser attenuation now defaults on too and takes
+    // precedence for a lost face-off, so the copy states the sweep applies only
+    // when that ruleset is off rather than calling the sweep the unconditional
+    // default. It never invents a Settings toggle.
+    expect(body).toMatch(/with the sweep on/i);
+    expect(body).toMatch(/loser-attenuation/i);
     expect(body).not.toMatch(/settings/i);
   });
 

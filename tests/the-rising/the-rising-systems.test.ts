@@ -17,6 +17,7 @@ import type { TranscriptStore } from '@core-engine/transcript';
 import {
   createInitialState,
   isRisingState,
+  reorderHand,
   stackDepth,
   stackMembers,
   stackStrength,
@@ -48,7 +49,7 @@ import {
   saveTurnCheckpoint,
   serializeRisingStateVersioned,
 } from '../../src/TheRisingSaveLoad';
-import { DiscardSpiritCommand, PlaceSpiritCommand } from '../../src/scenes/TheRisingCommands';
+import { DiscardSpiritCommand, PlaceSpiritCommand, ReorderHandCommand } from '../../src/scenes/TheRisingCommands';
 import {
   BATCH_DISCARD_SELECTION,
   BATCH_HAND,
@@ -477,6 +478,7 @@ describe('The Rising — help content (AC6)', () => {
       'Stacking',
       'Progression Mechanics',
       'Face-off Attrition',
+      'Face-off Loser Attenuation',
       'Saving and Resuming',
       'Features',
       'Controls',
@@ -498,14 +500,15 @@ describe('The Rising — help content (AC6)', () => {
     expect(values.faceOffVpPerStrength).toBe(FACE_OFF_VP_PER_STRENGTH);
   });
 
-  it('documents the immediate face-off resolution and the last-slot end condition', () => {
+  it('documents the immediate face-off resolution and the immobility end condition', () => {
     const text = buildRisingHelpSections()
       .map((section) => section.body ?? '')
       .join('\n')
       .toLowerCase();
     // Immediate resolution: the contest resolves the moment it is formed.
     expect(text).toMatch(/resolves the moment it is formed/);
-    expect(text).toMatch(/last slot/);
+    // The single immobility end (RISE-0MW7V58ZP0058NMI).
+    expect(text).toMatch(/make no legal action/);
   });
 
   it('documents the +1 chronological bonus and the match outcome', () => {
@@ -1159,6 +1162,90 @@ describe('The Rising — PlaceSpiritCommand multi-card undo/redo (AC4)', () => {
       EARLIEST,
       MIDDLE,
     ]);
+  });
+});
+
+// ── AC2: one undo step for an inside-hand reorder (RISE-0MWCQ9MFQ00532WH) ──
+//
+// A reorder is its own `UndoRedoManager` command: one undo restores the
+// previous order and one redo reapplies it, with every other field of the state
+// untouched. Hand order is not in the transcript/event-log vocabulary, so the
+// command emits no transcript event; the order it writes is the model's
+// `hand`, which is what the save layer persists.
+
+describe('The Rising — ReorderHandCommand undo/redo (RISE-0MWCQ9MFQ00532WH AC2)', () => {
+  function reorderFarmer(from: number, to: number) {
+    const before = sessionState({ hand: [EARLIEST, MIDDLE, LATEST] });
+    const result = reorderHand(before.hand, from, to);
+    const after: RisingState = { ...before, hand: result.hand };
+    return { before, after, result };
+  }
+
+  function appliedHost() {
+    const applied: RisingState[] = [];
+    const host = {
+      applyState: (state: RisingState) => applied.push(state),
+      animatePlacement: vi.fn(),
+    } as unknown as ConstructorParameters<typeof ReorderHandCommand>[0];
+    return { host, applied };
+  }
+
+  it('names the moved card in its description', () => {
+    const { before, after, result } = reorderFarmer(0, 2);
+    const { host } = appliedHost();
+    const command = new ReorderHandCommand(host, before, after, result.movedCardId!);
+    expect(command.description).toBe(`Move ${EARLIEST} within hand`);
+  });
+
+  it('restores the previous order on undo and reapplies it on redo', () => {
+    const { before, after } = reorderFarmer(0, 2);
+    expect(after.hand).toEqual([MIDDLE, LATEST, EARLIEST]);
+
+    const { host, applied } = appliedHost();
+    const manager = new UndoRedoManager();
+    manager.execute(new ReorderHandCommand(host, before, after, EARLIEST));
+    expect(applied[applied.length - 1]).toEqual(after);
+    expect(applied[applied.length - 1].hand).toEqual([MIDDLE, LATEST, EARLIEST]);
+
+    manager.undo();
+    const undone = applied[applied.length - 1];
+    expect(undone).toEqual(before);
+    expect(undone.hand).toEqual([EARLIEST, MIDDLE, LATEST]);
+
+    manager.redo();
+    const redone = applied[applied.length - 1];
+    expect(redone).toEqual(after);
+    expect(redone.hand).toEqual([MIDDLE, LATEST, EARLIEST]);
+  });
+
+  it('pushes exactly one command onto the undo stack', () => {
+    const { before, after } = reorderFarmer(1, 0);
+    const { host } = appliedHost();
+
+    const manager = new UndoRedoManager();
+    manager.execute(new ReorderHandCommand(host, before, after, MIDDLE));
+    expect(manager.undoSize).toBe(1);
+
+    manager.undo();
+    expect(manager.canUndo()).toBe(false);
+  });
+
+  it('leaves every other state field untouched', () => {
+    const { before, after } = reorderFarmer(2, 0);
+    expect(after).toEqual({ ...before, hand: [LATEST, EARLIEST, MIDDLE] });
+  });
+
+  it('records the order through the state the save layer persists', () => {
+    const { after } = reorderFarmer(0, 1);
+    const roundTripped = deserializeRisingStateVersioned(serializeRisingStateVersioned(after));
+    expect(roundTripped.hand).toEqual([MIDDLE, EARLIEST, LATEST]);
+  });
+
+  it('reports moved: false for an own-slot release so the caller records no command', () => {
+    const before = sessionState({ hand: [EARLIEST, MIDDLE, LATEST] });
+    const result = reorderHand(before.hand, 1, 1);
+    expect(result.moved).toBe(false);
+    expect(result.hand).toEqual(before.hand);
   });
 });
 

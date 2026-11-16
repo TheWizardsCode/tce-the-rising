@@ -21,6 +21,7 @@ import {
   isSlotFree,
   isValidSlotIndex,
   playerAtSlot,
+  reorderHand,
   serializeRisingState,
   stackDepth,
   stackMembers,
@@ -52,6 +53,8 @@ import {
 } from '../../src/TheRisingProgression';
 import { getFaceOffSupportSweep } from '../../src/TheRisingSupportSweep';
 import { buildAttritionState } from './attritionFixtures';
+import { pinLegacyAttrition } from './attritionConditioning';
+import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 import {
   BATCH_DISCARD_SELECTION,
   BATCH_DRAW_DECK,
@@ -67,6 +70,11 @@ import {
   risingStateSerializer,
   serializeRisingStateVersioned,
 } from '../../src/TheRisingSaveLoad';
+
+// The legacy (pre-attrition-default) ruleset is pinned per spec; the explicit
+// attrition specs pass `attrition: true`, which wins over this default.
+pinLegacyAttrition();
+pinLegacyLoserAttenuation();
 
 /** An empty per-side support read-out (no eligible helpers). */
 const EMPTY_SUPPORT: PerSideSupport = {
@@ -3298,6 +3306,7 @@ describe('TheRisingState — the adversary shares the player’s placement gate 
           slotIndex: 2,
           candidate: spiritFigure('asenath-nicholson'),
           contested: true,
+          ownOccupied: false,
           opposing: adversaryFigure('george-wyndham'),
         }),
       ),
@@ -3309,6 +3318,7 @@ describe('TheRisingState — the adversary shares the player’s placement gate 
           slotIndex: 2,
           candidate: adversaryFigure('george-wyndham'),
           contested: true,
+          ownOccupied: false,
           opposing: spiritFigure('asenath-nicholson'),
         }),
       ),
@@ -3358,6 +3368,7 @@ describe('TheRisingState — the adversary shares the player’s placement gate 
           slotIndex: 1,
           candidate: spiritFigure('john-de-courcy'),
           contested: false,
+          ownOccupied: false,
           opposing: null,
         }),
       ),
@@ -3369,6 +3380,7 @@ describe('TheRisingState — the adversary shares the player’s placement gate 
           slotIndex: 1,
           candidate: adversaryFigure('william-marshal'),
           contested: false,
+          ownOccupied: false,
           opposing: null,
         }),
       ),
@@ -3561,25 +3573,40 @@ describe('TheRisingState — persisted attrition reductions (RISE-0MVXY8I670004V
     expect(folded.state.board[2]!.player).toEqual([placement(WINNING_PLAYER_CARD, 1110)]);
   });
 
-  it('reports no reductions when the resolution removes the winning stack (a slot-0 shift)', () => {
+  it('keeps a slot-0 survivor at reduced strength and reports its reduction (no shift)', () => {
     const state = withCards(emptyBoardState({ phase: 'place' }), [
       ['player', 0, WINNING_PLAYER_CARD],
       ['adversary', 0, ADVERSARY_CARD],
     ]);
     const board = stateBoardToLoopBoard(state);
-    // The damage was computed (the shared record reports the aftermath)…
+    // The damage was computed by the shared resolver (the record reports the
+    // aftermath)…
     expect(resolveBoardFaceOffs(board, { attrition: true }).faceOffs[0]?.attrition?.wiped).toBe(
       false,
     );
     const resolution = resolveImmediateFaceOffs(board, { side: 'adversary', slotIndex: 0 }, {
       attrition: true,
     });
-    // …but both slot-0 stacks leave on the shift, so there is nothing to keep.
-    expect(resolution.steps[0]).not.toHaveProperty('strengthReductions');
-    expect(resolution.steps[0]?.removedCardIds).toEqual([
-      WINNING_PLAYER_CARD,
-      ADVERSARY_CARD,
+    const step = resolution.steps[0]!;
+    // …and because the winner **survives**, only the losing stack leaves: the
+    // player's champion holds slot 0 at its reduced strength with no shift
+    // (RISE-0MW6MIT3K006ODLN).
+    expect(step.removedCardIds).toEqual([ADVERSARY_CARD]);
+    expect(step.shifted).toBe(false);
+    expect(step.strengthReductions).toEqual([
+      {
+        cardId: WINNING_PLAYER_CARD,
+        side: 'player',
+        stackIndex: 0,
+        strengthBefore: 3,
+        strengthAfter: 1,
+      },
     ]);
+
+    const folded = foldImmediateResolution(state, resolution, 'adversary-play');
+    expect(folded.rejected).toBeNull();
+    expect(stackMembers(folded.state.board, 0, 'adversary')).toEqual([]);
+    expect(stackStrength(folded.state.board, 0, 'player')).toBe(1);
   });
 
   it('reports no reductions when instantFaceOff disposes of the winning stack', () => {
@@ -4500,5 +4527,116 @@ describe('TheRisingState — resolve-slot folds the support sweep (RISE-0MW3FPMT
       stackMembers(folded.state.board, 1, 'player').map((entry) => entry.spiritId),
     ).toEqual([LOSING_HELPER]);
     expect(stackMembers(folded.state.board, 2, 'player')).toEqual([]);
+  });
+});
+
+// ── AC1: the inside-hand reorder transition (RISE-0MWCQ9MFQ00532WH) ──
+//
+// Hand order is presentation only — legality never comes from a card's
+// position — but the order the player arranges must be the order the model
+// holds, so the move is a pure hand-array transition here and an undoable
+// command in `src/scenes/TheRisingCommands`. The transition returns a fresh
+// array (the input is never mutated), clamps out-of-range indices, is a no-op
+// for `from === to`, and reports the moved card id.
+
+describe('TheRisingState — inside-hand reorder (RISE-0MWCQ9MFQ00532WH AC1)', () => {
+  const HAND = ['front', 'middle', 'last'];
+
+  it('moves the front card to the middle and to the end', () => {
+    const toMiddle = reorderHand(HAND, 0, 1);
+    expect(toMiddle.hand).toEqual(['middle', 'front', 'last']);
+    expect(toMiddle.moved).toBe(true);
+    expect(toMiddle.movedCardId).toBe('front');
+
+    const toEnd = reorderHand(HAND, 0, 2);
+    expect(toEnd.hand).toEqual(['middle', 'last', 'front']);
+    expect(toEnd.moved).toBe(true);
+    expect(toEnd.movedCardId).toBe('front');
+  });
+
+  it('moves a card between positions in either direction', () => {
+    expect(reorderHand(HAND, 1, 0).hand).toEqual(['middle', 'front', 'last']);
+    expect(reorderHand(HAND, 1, 2).hand).toEqual(['front', 'last', 'middle']);
+    expect(reorderHand(HAND, 2, 0).hand).toEqual(['last', 'front', 'middle']);
+  });
+
+  it('appends a card to the end and moves a card to the front', () => {
+    const appended = reorderHand(HAND, 1, HAND.length - 1);
+    expect(appended.hand).toEqual(['front', 'last', 'middle']);
+    expect(appended.movedCardId).toBe('middle');
+
+    const fronted = reorderHand(HAND, HAND.length - 1, 0);
+    expect(fronted.hand).toEqual(['last', 'front', 'middle']);
+    expect(fronted.movedCardId).toBe('last');
+  });
+
+  it('is a no-op when from === to, reporting no moved card', () => {
+    const result = reorderHand(HAND, 1, 1);
+    expect(result.hand).toEqual(HAND);
+    expect(result.moved).toBe(false);
+    expect(result.movedCardId).toBeNull();
+  });
+
+  it('clamps out-of-range indices onto the hand bounds', () => {
+    // `from` past the end clamps to the last card; `to` before the start
+    // clamps to the front.
+    const highFrom = reorderHand(HAND, 99, -5);
+    expect(highFrom.hand).toEqual(['last', 'front', 'middle']);
+    expect(highFrom.moved).toBe(true);
+    expect(highFrom.movedCardId).toBe('last');
+
+    const highTo = reorderHand(HAND, -1, 99);
+    expect(highTo.hand).toEqual(['middle', 'last', 'front']);
+    expect(highTo.movedCardId).toBe('front');
+
+    // Non-finite indices clamp to the corresponding bound, never escape it.
+    expect(reorderHand(HAND, Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY).hand).toEqual([
+      'middle',
+      'last',
+      'front',
+    ]);
+    expect(reorderHand(HAND, Number.NaN, 2).hand).toEqual(['middle', 'last', 'front']);
+  });
+
+  it('is a no-op when out-of-range indices clamp to the same position', () => {
+    const result = reorderHand(HAND, 99, 99);
+    expect(result.hand).toEqual(HAND);
+    expect(result.moved).toBe(false);
+    expect(result.movedCardId).toBeNull();
+  });
+
+  it('is a no-op for an empty hand', () => {
+    const result = reorderHand([], 0, 1);
+    expect(result.hand).toEqual([]);
+    expect(result.moved).toBe(false);
+    expect(result.movedCardId).toBeNull();
+  });
+
+  it('never mutates the input array and returns a fresh array', () => {
+    const input = [...HAND];
+    const snapshot = JSON.stringify(input);
+    const result = reorderHand(input, 0, 2);
+
+    expect(JSON.stringify(input)).toBe(snapshot);
+    expect(result.hand).not.toBe(input);
+
+    // A no-op still returns a hand array the caller can hand to the model
+    // without sharing the caller's array.
+    const noop = reorderHand(input, 1, 1);
+    expect(noop.hand).not.toBe(input);
+  });
+
+  it('produces the hand array the model reads, so the order survives a save/load', () => {
+    const state = handState(HAND);
+    const result = reorderHand(state.hand, 0, 2);
+    expect(result.moved).toBe(true);
+
+    // The reorder is applied by replacing `RisingState.hand` — the array the
+    // renderer's `resolveSpirits` and the save layer both read.
+    const reordered: RisingState = { ...state, hand: result.hand };
+    expect(reordered.hand).toEqual(['middle', 'last', 'front']);
+
+    const reloaded = deserializeRisingState(serializeRisingState(reordered));
+    expect(reloaded.hand).toEqual(['middle', 'last', 'front']);
   });
 });

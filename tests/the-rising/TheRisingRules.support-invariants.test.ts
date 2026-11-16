@@ -52,11 +52,15 @@ import {
 import { buildAttritionState } from './attritionFixtures';
 import { buildStackedBoard } from './risingMatchHarness';
 import { TWO_CARD_STACK } from './stackFixtures';
+import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
+import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 
 // The legacy ruleset is installed explicitly rather than assumed: see the
 // module doc-block above and `pinLegacySupportSweep`.
 pinLegacySupportSweep();
+pinLegacyAttrition();
+pinLegacyLoserAttenuation();
 
 // ── Fixtures ────────────────────────────────────────────────
 

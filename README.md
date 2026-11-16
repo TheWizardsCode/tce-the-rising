@@ -30,10 +30,11 @@ winner scores both cards, both leave the board and the surviving row compacts
 to the front — every remaining card shifts to the first occupied slot, closing
 the whole leading gap — cascading until slot 0 is uncontested or empty;
 a **tie at slot 0** clears both cards with **no victory points** to either side
-and the shift still happens. The side with the most **victory points** wins when
-one side **occupies the last slot** while the opponent is at its hand cap with
-no legal placement — and a level victory-point standing at that point is a
-**player win** (the separate match-level rule, see
+and the shift still happens. The match ends only when a side can make **no
+legal action at all** — no card to place, draw or discard, so its hand and deck
+are both empty — and the side with the most **victory points** wins; a level
+victory-point standing at that point is a **player win** (the separate
+match-level rule, see
 [Victory and defeat](#victory-and-defeat)).
 
 ## The game
@@ -139,8 +140,10 @@ Each turn is a single decision — **draw**, **play** or **discard**:
      you: you may lay one card onto your own stack, or lay **several hand cards
      together** into the same slot as the turn's **single action**, whenever
      every card joining the stack overlaps every member already there — and, in
-     an uncontested slot, every other card in the play — and the resulting stack
-     keeps the shared timeline in order (see
+     an uncontested slot, every other card in the play. A slot you already hold
+     is a **stack target** gated by that adult-lifetime overlap alone, so the
+     death years of cards in other slots never veto the addition — a legal one
+     may leave the row out of date order, exactly as a legal contest may (see
      [Stacking and combined plays](#stacking-and-combined-plays)). A **contested**
      slot relaxes only that play-internal pair: each card must still overlap the
      opposing figure and your own stack there, but the cards of the play need
@@ -165,6 +168,15 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    control. Releasing a dragged card back over your hand cards cancels the move
    (the card returns, with no rejection feedback); releasing it anywhere else
    that is not a slot or the discard pile explains where a card can go.
+
+   **Compatible hand cards.** While one or more cards are selected, every
+   **other** card in your hand whose adult years overlap **all** of the
+   selected cards is softly highlighted — a fainter gold variant of the
+   selection mark, so a stacking partner reads at a glance without being
+   mistaken for another selection. The highlight appears the moment a card is
+   selected, survives repaints while the selection is held, and clears the
+   moment the selection does; it is presentation only and never changes where
+   a play is legal.
 3. **Discard** — select one or more hand cards and click your **discard pile**
    (beside your deck), or drag **any selected card** onto it: **selecting several
    cards and discarding discards them all as the turn's single action**, and the
@@ -190,10 +202,14 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    [Stacking and combined plays](#stacking-and-combined-plays)) — the higher
    total wins, the winner's side **scores the losing stack's summed base
    strength** in victory points (the support bonus never scores VP), and the
-   **whole losing stack** leaves the board. Under the support-sweep ruleset
-   (the build default) the losing side's contributing adjacent-slot supporters
-   leave with it; the legacy ruleset keeps them (see
-   [Supporting actors](#supporting-actors)). An **exact tie** is a **mutual
+   **whole losing stack** leaves the board — the **legacy** aftermath, played
+   when loser attenuation is off. With **loser attenuation on (the default)**
+   the losing side's participating cards are **reduced** instead and only cards
+   taken to zero leave (see
+   [Face-off loser attenuation](#face-off-loser-attenuation)); when attenuation
+   is off, under the support-sweep ruleset the losing side's contributing
+   adjacent-slot supporters leave with it, and the legacy sweep-off ruleset
+   keeps them (see [Supporting actors](#supporting-actors)). An **exact tie** is a **mutual
    destruction**: **both stacks leave the board** and **neither side scores**.
    When **slot 0**
    resolves the winner additionally scores **its own stack's summed base
@@ -205,6 +221,10 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    empty. A **tie at slot 0** removes both stacks with **no victory points** to
    either side and still shifts. A stack that sits alone in a slot scores
    nothing on its own: points come only from won face-offs.
+
+### Reordering your hand
+
+Drag a single hand card **left or right inside the hand row** — keeping the pointer on the row, not over a timeline slot or the discard pile — and release it over a different slot to reorder your hand. The row previews where the card will land, the cards slide into their new places on release, the order is kept for the rest of the session (and in the save), and releasing on the card's own slot changes nothing. Reordering is **purely presentational**: it never spends your turn, never plays or discards a card, and is distinct from drag-to-play (release on a highlighted slot) and the drag-back-to-hand cancel (release with no target). One undo restores the previous order.
 
 ### Stacking and combined plays
 
@@ -225,7 +245,9 @@ There is **no depth cap** — only the hand, the deck and the five-slot board
 limit a stack.
 
 **One action, one slot.** Select two or more hand cards and click the target
-slot, or drag any one of the selected cards onto it, to lay them **all at
+slot — the exposed cell **or** the card(s) already standing in it, which
+answer exactly like the slot they occupy (RISE-0MWBX8G3M004PTKD) — or drag any
+one of the selected cards onto it, to lay them **all at
 once** as the turn's **single action** — the extra cards are not free, and a
 play never spreads across slots (playing into two different slots stays one
 action per card). The play is **atomic**: if any card fails a gate, nothing is
@@ -240,8 +262,11 @@ sum of its members' strengths**, and a neighbouring stack lends
 +1 chronological bonus is gone, RISE-0MVTU0HG7002DZWM). The winner's
 side scores the **losing stack's summed base strength** in victory points.
 
-**Whole-stack sweep.** The **entire losing stack leaves the board** — never
-half of it — while the winning stack stays in play, and a stack counts as **one
+**Whole-stack sweep (legacy aftermath).** With loser attenuation off, the
+**entire losing stack leaves the board** — never half of it — while the winning
+stack stays in play; with loser attenuation on (the default) the stack is
+reduced and only members taken to zero leave (see
+[Face-off loser attenuation](#face-off-loser-attenuation)). A stack counts as **one
 occupant** of its slot for the end condition. Its timeline year is its **latest
 member death year** (`max` over the members), so an early-dying card riding a
 later-dying stack-mate stays in play past its own death year; a stack is never
@@ -273,6 +298,12 @@ card reads as its own contributor instead of part of a summed blob. The stack's
 (hover any member: every member's strength, the total and the representative
 year) and in the **face-off panel**, which states each side's total and its
 `×N` member count — so dropping the face total loses no face-off information.
+At rest every overlapping grouping follows one pinned **z-order contract**:
+**left → right = back → front** — a hand row (either side) steps its depth by
+index, a stack fan's members ascend left → right with the top member painted
+last, and the timeline slots paint left → right — so the rightmost card is
+always the one on top and readable at a glance; the only exception is a card
+deliberately popped forward by hover to view it (RISE-0MWBXMJXW0089NDF).
 Presentation only: the straight hand and the fanned stack never change the
 rules, the hand cap, the deck column or the board.
 
@@ -306,11 +337,11 @@ and a winner can be drawn and replayed later. Under `instantFaceOff` the
 adversary may also deliberately lose a face-off when removing your card is worth
 more than the card it gives up (its strategic-sacrifice objective).
 
-Both mechanics can also play the optional **attrition aftermath**: an independent
-build-time flag under which a **won** face-off damages the winning stack instead
-of leaving it at full strength (see
+Both mechanics can also play the **attrition aftermath** (on by default): an
+independent build-time flag under which a **won** face-off damages the winning
+stack instead of leaving it at full strength (see
 [Build-time gameplay configuration](#build-time-gameplay-configuration)). With
-the flag off — the default — the descriptions above are the whole rule.
+the flag explicitly off, the descriptions above are the whole rule.
 
 The in-game **Help → Progression Mechanics** page states the same rules with the
 live constants of the build, and **Help → Face-off Attrition** describes the
@@ -391,10 +422,13 @@ AI's winning and losing judgements never disagree with the resolver.
 
 Support changes how a face-off **totals**, never what it **scores**: the
 winner's side scores the loser's **base** strength in victory points (support
-never scores VP). Whether a defeat also **removes** the supporters is the
+never scores VP). Whether a defeat also **removes** the supporters is a build-time decision. With
+loser attenuation on (the default) a lost face-off **reduces** the losing
+side's participating cards instead of sweeping them, so the support sweep
+applies only when loser attenuation is off. With loser attenuation off, the
 build-time **support sweep** ruleset (`VITE_RISING_FACE_OFF_SUPPORT_SWEEP`, on
-by default — no in-game switch, no saved preference): with it on (the default)
-a losing or tieing side's contributing adjacent-slot supporters are swept with
+by default — no in-game switch, no saved preference) decides: with it on a
+losing or tieing side's contributing adjacent-slot supporters are swept with
 the champion, while with it off the legacy ruleset keeps them (helpers are
 **never removed**) so win or lose only the losing champion leaves the board.
 Either way the **winning** side's
@@ -427,10 +461,11 @@ for the final-tree evidence, the attribution and the retune extension path.
 
 How a match ends is the same under both shipped mechanics —
 `progressiveFaceOff` and `instantFaceOff` (see
-[Progression mechanics](#progression-mechanics)): one side **occupies the last
-(rightmost) slot** while the opposing side's hand is at its **cap of five with
-no legal placement**. The deck need not be empty — that distinction is what
-makes the condition playable.
+[Progression mechanics](#progression-mechanics)): a side can make **no legal
+action at all** — no card to place, draw or discard, so it has an empty hand
+and an empty deck — or a single side completes the **whole-timeline wall** (a
+character in every slot; RISE-0MW7V58ZP0058NMI). The old last-slot trigger is
+gone; the wall both ends and decides the match.
 
 Victory points come from **won face-offs**: a won face-off scores the **losing
 stack's summed base strength** (each member 1–3 — the support bonus never scores
@@ -450,10 +485,10 @@ A build can also play the **timeline-victory** ruleset
 (`VITE_RISING_TIMELINE_VICTORY`, on by default — see
 [Build-time gameplay configuration](#build-time-gameplay-configuration)). A
 side that holds **at least one of its own characters in every slot** then wins
-the match **regardless of the victory-point balance**. It adds **no new end
-trigger**: the condition is read at the same last-slot end described above and
-**never ends a match early**, so holding the whole timeline is a way to win the
-endgame, not a way to bypass it. When both sides control the timeline, or
+the match **regardless of the victory-point balance**. It **ends the match**: a
+wall completed by one side is an end trigger on its own (RISE-0MW7V58ZP0058NMI,
+Q2=A), so building the whole timeline (“a wall across history”) wins the Match
+immediately. When both sides control the timeline, or
 neither does, the victory-point rule above decides — including the level
 standing as a player win — while a timeline-control win is decisive even with
 level totals.
@@ -473,10 +508,8 @@ Gaelic, Old English and Anglo-Irish figures across communities.
 
 ### End-of-match dialog
 
-When the match ends — one side holding the last slot while the opponent is
-capped with no legal placement, or either draw deck running out (including the
-"the adversary could neither draw nor play" dead end) — the result is presented
-in a **dialog centred on the game
+When the match ends — a side can make no legal action at all (an empty hand
+and an empty deck) — the result is presented in a **dialog centred on the game
 viewport**. The dialog appears only after the deciding face-off beats finish, so
 the face-offs stay readable first (see
 [Face-off resolution feedback](#face-off-resolution-feedback)).
@@ -502,9 +535,9 @@ The dialog is **presentation-only**: the outcome is already decided by
 `evaluateConfirmedMatchOutcome`, and its copy and totals are read from the
 settled state, so no rules or scoring run twice. When the composed outcome
 reports that the **timeline-control** rule decided the match, the copy names the
-side holding every slot of the timeline instead of the last-slot wording (see
-[Victory and defeat](#victory-and-defeat)); a timeline-control win is a decisive
-win, so the dialog never words it as a VP tie. It is mounted under the HUD's
+side holding every slot of the timeline instead of the victory-point wording
+(see [Victory and defeat](#victory-and-defeat)); a timeline-control win is a
+decisive win, so the dialog never words it as a VP tie. It is mounted under the HUD's
 container, so it renders above the board and the HUD controls, and it adds no
 animation variants of its own — the shared overlay is static, so reduced-motion
 play is unaffected.
@@ -600,13 +633,14 @@ against a stale engine.
   the sync warns (`WARNING remote unreachable`) and keeps the current
   checkout, exiting 0, so the dev server starts against the engine you already
   have.
-- **The engine bump stays deliberate.** The sync never commits. An advanced
-  `./core` gitlink is left in your working tree (`git diff --submodule=log
-  core` reviews it) for you to commit as a deliberate engine bump; `git
-  checkout -- core` restores the previous engine meanwhile. This repository
-  carries no `configs/engine-pin.json`, so the sync leaves it unpinned and
-  moves only the gitlink — a repository that does carry a pin has the pin and
-  the gitlink rewritten and staged together.
+- **The engine bump stays deliberate.** In an unpinned repo (no
+  `configs/engine-pin.json`) the sync advances `./core` and **stages** the
+  new gitlink in the index — never invents a pin file, never commits. Review
+  the bump with `git diff --cached --submodule=log core` so it is one
+  ready-to-commit change. `git restore --staged core` unstages the bump while
+  keeping the advanced checkout; `git checkout -- core` restores the previous
+  engine. A repository that does carry a pin has the pin and the gitlink
+  rewritten and staged together.
 - **Opting out.** To start the dev server against exactly the checkout you
   have, bypass the sync: `npx vite --host`.
 
@@ -646,7 +680,8 @@ audit.
 
 The 67-spirit roster and 67-adversary deck must stay balanced: equal strength
 points per deck (138 each), a bell-shaped 1/2/3 distribution in every era
-chapter on both sides, and a women's mean strength slightly above the men's
+chapter on both sides, a per-era Spirit-vs-Adversary point difference of at
+most 1, and a women's mean strength slightly above the men's
 (`0 < difference <= 0.5`). The solver and its invariants live in
 `src/TheRisingBalance.ts`; `npm run balance:strength` is the designer-facing
 command that reports what is out of balance and what the fix would be.
@@ -658,9 +693,10 @@ npm run balance:strength -- --json        # machine-readable report
 ```
 
 The report shows the ranked invariants on the current data (deck totals, per-era
-bell curve, gender tilt, change direction and minimal change), the per-card
-before/after diff, the per-era summary (1/2/3 counts, points, delta and
-bell-curve pass/fail per side), the deck totals and the women's/men's means.
+bell curve, gender tilt, per-era Spirit-vs-Adversary parity, change direction
+and minimal change), the per-card before/after diff, the per-era summary
+(1/2/3 counts, points, delta, bell-curve pass/fail per side and each era's
+Spirit-vs-Adversary delta), the deck totals and the women's/men's means.
 
 On already-balanced data the command prints "No changes needed", writes
 nothing and exits `0`, so it is safe to run repeatedly.
@@ -733,7 +769,9 @@ changing one requires a new build:
 | Variable | Values | Default |
 |----------|--------|---------|
 | `VITE_RISING_PROGRESSION_MECHANIC` | `progressiveFaceOff`, `instantFaceOff` | `progressiveFaceOff` |
-| `VITE_RISING_FACE_OFF_ATTRITION` | `true`, `false` | `false` (off) |
+| `VITE_RISING_FACE_OFF_ATTRITION` | `true`, `false` | `true` (on) |
+| `VITE_RISING_FACE_OFF_SUPPORT_SWEEP` | `true`, `false` | `true` (on) |
+| `VITE_RISING_FACE_OFF_LOSER_ATTENUATION` | `true`, `false` | `true` (on) |
 | `VITE_RISING_TIMELINE_VICTORY` | `true`, `false` | `true` (on) |
 
 `progressiveFaceOff` (the default) resolves contested slots immediately and
@@ -743,18 +781,18 @@ resolves contested slots immediately, but every resolved card leaves the board:
 the loser goes to its owner's face-up discard pile and the winner to the bottom
 of its owner's draw deck, so a winning card can be drawn and replayed later
 (RISE-0MVN2V6YO002AHL4). It reuses the `progressiveFaceOff` end condition
-(one side holds the last slot while the opponent's hand is at the cap with no
-legal placement) and adds a **strategic-sacrifice** objective: the adversary
+(the single immobility end — a side with no legal action) and adds a
+**strategic-sacrifice** objective: the adversary
 will knowingly give up a card when the enemy card it removes is worth more
 (the exported `SACRIFICE_*` weights in `src/TheRisingAdversary.ts`, overridable
 through `AdversaryTurnOptions`). Both mechanics' adversary win-first ladder
-also values a **slot-0** contest or claim and a placement into the **last**
-slot (the shared `SLOT_ZERO_CONTEST_WEIGHT` / `LAST_SLOT_PUSH_WEIGHT` in
-`src/TheRisingAdversary.ts`), because the slot-0 own-strength award and the
-shared end condition are mechanic-independent (RISE-0MVYA85LY0090EBA). Any
-other value — including one an old build script still passes — is not a
-selectable mechanic: the resolver falls back to the default and reports one
-diagnostic (see below).
+also values a **slot-0** contest or claim (the shared
+`SLOT_ZERO_CONTEST_WEIGHT` in `src/TheRisingAdversary.ts`) and, when the
+timeline-victory ruleset is on, whole-timeline coverage
+(`TIMELINE_COVERAGE_WEIGHT`) instead of the retired last-slot push. Any other
+value — including one an old build script still passes — is not a selectable
+mechanic: the resolver falls back to the default and reports one diagnostic
+(see below).
 
 Set the variable in the environment or in a `.env`/`.env.local` file before
 building or serving:
@@ -769,22 +807,23 @@ or unrecognised value falls back to `progressiveFaceOff` and reports one
 diagnostic; parsing never throws, so a mis-typed build still runs the default
 mechanic.
 
-**Face-off attrition (`VITE_RISING_FACE_OFF_ATTRITION`).** A second, independent
+**Face-off attrition (`VITE_RISING_FACE_OFF_ATTRITION`).** An independent
 boolean flag selects an alternative **aftermath** for a *won* face-off: the
 winning stack absorbs damage equal to the **losing stack's summed base
 strength** — the same quantity the victory-point award uses, so the support
 bonus never adds to the damage. It is a standalone build-time flag, orthogonal
 to `VITE_RISING_PROGRESSION_MECHANIC`, so attrition composes with **both**
 `progressiveFaceOff` and `instantFaceOff`: comparison, the support bonus, the
-victory-point award, the whole-losing-stack sweep, the slot-0 both-card/shift
-rule and the `instantFaceOff` disposal rule are all unchanged, and only the
-winner's aftermath differs. With it off — the default — every face-off
-resolution, VP award and board state is exactly the shipped game (pinned by a
-regression suite).
+victory-point award, the whole-losing-stack sweep, the `instantFaceOff`
+disposal rule and a slot-0 **wipe** or exact **tie** are all unchanged, and only
+the winner's aftermath and the slot-0 surviving-winner rule differ. It is **on
+by default**: a build that sets nothing plays attrition, and only an explicit
+`VITE_RISING_FACE_OFF_ATTRITION=false` restores the legacy aftermath (pinned by
+a regression suite).
 
 Accepted values are `true` and `false` (trimmed, case-insensitive); unset, blank
-and anything else resolve to **off** with one diagnostic and never throw, so a
-mis-typed build still plays the established ruleset. There is no Settings Panel
+and anything else resolve to **on** with one diagnostic and never throw, so a
+mis-typed build plays the attrition ruleset. There is no Settings Panel
 entry and no saved preference — changing it requires a new build. It is parsed
 by `src/TheRisingAttrition.ts` only (`getFaceOffAttrition()` is the single read
 point, with `parseFaceOffAttrition` for the pure parse).
@@ -813,11 +852,21 @@ caller cannot drift:
    session seed: the stream is derived from `(seed, slot, step)`
    (`createAttritionRng`) and injected as `options.rng`, so the same seeds
    replay the same tie-break and nothing reads `Math.random()`.
-3. **A wiped winner is a mutual destruction.** When the damage is at least the
-   winning stack's whole strength, **both** stacks leave the board and **neither
-   side scores** — exactly like an exact-strength tie, including the slot-0
-   shift and the `instantFaceOff` disposal rule, but recorded as a wipe
-   (`wipedSlots`) so it is never mistaken for a level contest.
+3. **A wiped winner: mutual destruction, or a graduated defeat under loser attenuation.** When the damage is at least the winning stack's whole strength the winner cannot survive its own win, so it leaves play and **neither side scores** — recorded as a wipe (`wipedSlots`) so it is never mistaken for a level contest. What happens to the **losing** side depends on the loser-attenuation flag:
+   - With loser attenuation **on** (the default) the losing side is **attenuated**, exactly as on any other loss: its contested stack absorbs the winner's summed base strength (weakest first), then its contributing supporters in seeded-random order, and only cards taken to zero leave play. The losing side's supporters are **reduced, not swept**, and the winning side's own supporters stay. The wiped winner's whole stack still leaves, and the contest still scores nobody.
+   - With loser attenuation **off** (the legacy ruleset) a wipe is a **mutual destruction**: **both** stacks leave the board and **neither side scores** — exactly like an exact-strength tie, including the slot-0 shift and the `instantFaceOff` disposal rule.
+4. **A slot-0 winner that survives holds the slot.** At slot 0 the winner
+   usually scores its own stack's summed base strength as well and both slot-0
+   stacks leave as the timeline shifts. When attrition leaves the winner
+   **alive** (damage below its whole strength), only the losing stack leaves:
+   the winner holds slot 0 at its reduced strength, it does **not** take the
+   both-card award, and the timeline does **not** shift (so the cascade stops
+   because slot 0 stays occupied). An exact **tie** is still a mutual
+   destruction that both leaves and shifts, and a slot-0 **wipe** shifts under
+   the legacy ruleset (both stacks leave); with loser attenuation on, the wiped
+   winner's stack leaves and the losing side is reduced rather than destroyed.
+   Under `instantFaceOff` the winner is disposed of too, so the legacy
+   both-removed/shift/both-card-VP rule is unchanged there.
 
 Worked examples (the two the ruleset reproduces exactly):
 
@@ -832,16 +881,47 @@ owner's draw deck at the end of the resolution, so the reduction is not carried
 into a replay — it is a board fact, not a roster fact, and a redrawn card
 returns at its authored strength.
 
+**Face-off loser attenuation (`VITE_RISING_FACE_OFF_LOSER_ATTENUATION`).** An
+independent boolean build-time flag — **on by default** — changes a **lost**
+face-off from "every participating card leaves" to a graduated aftermath: the
+losing side absorbs a **strength reduction equal to the winning side's summed
+base strength** (the mirror of the attrition rule; support bonuses never add to
+it), applied to its contested-slot stack first (weakest member first) and then
+to its contributing adjacent-slot supporters in a seeded-random order. A card
+reduced to zero leaves play; every other participating card **stays on the
+board at its reduced strength** and fights later face-offs at that value, with
+the card tooltip showing `reduced from N`. Damage left once every participating
+card is exhausted is discarded and never spills to a non-contributing card. The
+winning side still pays attrition as usual, an **exact tie** still removes both
+stacks, and a surviving loser keeps its contested slot (at slot 0 the winner and
+loser both stay and the timeline does **not** shift). A **wiped winner** (its
+whole stack paid the price) still scores nobody and is still recorded in
+`wipedSlots`; under this ruleset the losing side is attenuated rather than
+swept, so a strength-retaining supporter is no longer destroyed.
+
+With the flag on it **replaces the support-sweep removal** for the losing side:
+supporters are reduced, not swept. With it explicitly off, the whole shipped
+aftermath (the entire losing stack removed, plus the support sweep when that
+flag is on) is unchanged and pinned by a regression suite. The rule applies
+identically through `resolveBoardFaceOffs` and the immediate path
+(`resolveImmediateFaceOffs`/`resolveImmediateSlot`), sharing one absorption
+implementation (`applyLoserAttenuation`), and the supporter order comes from the
+seeded RNG so the same match seed replays the same aftermath. It is parsed by
+`src/TheRisingLoserAttenuation.ts` only (`getFaceOffLoserAttenuation()` is the
+single read point, with `parseFaceOffLoserAttenuation` for the pure parse), and
+it is orthogonal to the progression, attrition, timeline-victory and support-sweep
+flags.
+
 **Timeline victory (`VITE_RISING_TIMELINE_VICTORY`).** A third, independent
 boolean build-time flag — **on by default** — adds a **second win condition**: a
 side that holds **at least one of its own characters in every slot** of the
 timeline wins the match **regardless of the victory-point balance**. An opposing
 character in a slot does not break control; only the side's own coverage counts.
 
-It adds **no new end trigger**. The match still ends only on the established
-last-slot end trigger (one side holds the last slot while the opponent is at its
-hand cap with no legal placement), and a side that controls the whole timeline
-never ends a match early — control is read at that moment. When **both** sides
+It adds **one new end trigger**: the immobility end (a side can make no legal
+action) and — when a single side completes it — the whole-timeline **wall**
+(RISE-0MW7V58ZP0058NMI, Q2=A: a side that controls the whole timeline ends the
+match immediately). When **both** sides
 control the timeline, or **neither** does, the canonical victory-point rule
 decides (most VP wins; a level standing is a player win, decision D2), while a
 timeline-control win is reported as **decisive** even when the VP totals are
@@ -880,7 +960,7 @@ VITE_RISING_TIMELINE_VICTORY=false \
 | `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (hand, free draw, contested-vs-empty placement gate and unplayable-first discard). |
 | `src/TheRisingProgression.ts` | The build-time progression-mechanic resolver: reads `VITE_RISING_PROGRESSION_MECHANIC` once and exposes `getProgressionMechanic()` as the single source of truth (see "Build-time gameplay configuration"). |
 | `src/TheRisingAttrition.ts` | The build-time face-off attrition resolver: reads `VITE_RISING_FACE_OFF_ATTRITION` once and exposes `getFaceOffAttrition()` as the single source of truth, plus the seeded `createAttritionRng` tie-break helper (see "Build-time gameplay configuration"). |
-| `src/TheRisingTimelineVictory.ts` | The build-time timeline-victory resolver: reads `VITE_RISING_TIMELINE_VICTORY` once and exposes `getTimelineVictory()` as the single source of truth for the second win condition (decided at the established last-slot end trigger; see "Build-time gameplay configuration"). |
+| `src/TheRisingTimelineVictory.ts` | The build-time timeline-victory resolver: reads `VITE_RISING_TIMELINE_VICTORY` once and exposes `getTimelineVictory()` as the single source of truth for the second win condition (decided once the match has ended on immobility; see "Build-time gameplay configuration"). |
 | `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row spread across the board band with a reserved end margin at each side (so an end slot's fanned, tilted stack stays clear of the band edge), a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands and both VP totals. The board band is centred on the viewport (its `left`/`center`/`right` anchors are 0.1125/0.5/0.8875), so the timeline row's envelope midpoint sits at the viewport midpoint (RISE-0MW0UUYAT008JYDD). |
 | `src/data/sources.json` | Machine-readable historical source citations. |
 | `src/data/adversaries.json` | Machine-readable adversary deck (67 cards, 1:1 with the spirits). |
@@ -906,18 +986,20 @@ game-specific notes:
   shared `flipCard` helper cannot be used); its midpoint callback swaps the
   visible face. Durations are exported as `RISING_FLIP_DURATION` and the
   derived `RISING_DEAL_FLIP_MS`.
-- **Animated placement** — a played card flies from the hand to the slot it
+- **Animated placement** — a played card moves from the hand to the slot it
   was played into, for **both** sides: the player's card from the selected hand
   card, and the adversary's from its position in the adversary hand row to the
-  slot its round decision chose. Both flights go through the one animator entry
+  slot its round decision chose. The slide goes through the one animator entry
   point (`placeOnBoard`, over the shared `placeCard` tween at
   `RISING_ANIM_DURATION` with `sfx-card-swap`), so their pace and audio cannot
-  diverge. An adversary card played out of a **face-down** hand shows the
-  adversary's card back in flight and reveals its face on landing (the same
-  `flipCard` reveal, awaited in tests as `RISING_PLACE_REVEAL_MS`); with the
-  dev-only *Reveal AI Cards* toggle on, the flight stays face-up and adds no
-  flip — a revealed hand is never forced back to a card back
-  (RISE-0MVN2IDVL002NA9C).
+  diverge. An adversary card played out of a **face-down** hand is turned over
+  **in the hand first** — the same container-safe `flipCard` reveal, raised to
+  `RISING_HAND_TURN_DEPTH` so a neighbouring hand card cannot hide it — and
+  then slides **face-up** onto the slot; the full beat is
+  `RISING_PLACE_REVEAL_MS` (`RISING_FLIP_DURATION` + `RISING_ANIM_DURATION`),
+  with no landing flip. With the dev-only *Reveal AI Cards* toggle on, the
+  flight stays face-up and adds no flip — a revealed hand is never forced back
+  to a card back (RISE-0MVN2IDVL002NA9C, re-ordered by RISE-0MWBX68GF0066W77).
 - **Presentation only, never a gate** — the rules state settles first; every
   flight is safety-net fire-and-forget with a **contested** exception: an
   adversary placement that resolves a cascade is **flown** from the hand to
@@ -936,6 +1018,12 @@ game-specific notes:
   delay) while the deal/reveal/place/discard SFX still play in order; the
   animator
   plays them itself because the core helper's reduced-motion branch is silent.
+  A contested **face-off resolves on one tick too** (RISE-0MWC4CA23006YAD7):
+  no flights, no slash strokes, no crumble and no helper tucks — the face-off
+  indication panel lands instantly carrying every strength value and outcome
+  (each side's base strength, support bonus and total, plus the result), the
+  decided combats still play their slash and VP-pop audio beats, and the
+  settled repaint paints the removals, so nothing is lost.
 - **Discard flights** — a discard is **seen and heard**: the discarded card
   flies from where the player saw it — its hand position is captured **before**
   the repaint destroys the sprite — to its owner's discard pile centre, and the
@@ -1182,6 +1270,31 @@ enough that each stage can be followed:
   shift and the `RISING_END_ROUND_REVEAL_HOLD` read hold (1,400 ms) —
   `cascadeReleaseOffset` is therefore ~11.2 s across a full five-slot cascade.
   The won VP pops settle on the same path.
+- **The duel** (RISE-0MWBX02H2005S77V) — a decided step whose winner keeps a
+  live board card and whose loser can be staged presents as a paced duel of
+  shrinking exchanges instead of a single lunge-and-slash: the winner lunges
+  and draws a slash across the loser, the loser counter-strikes, both cards'
+  strength badges repaint to their **truthful** reduced values, a readable
+  pause separates exchanges, and the exchange that takes a card to zero
+  **crumbles** it out (scales down and fades over `RISING_CRUMBLE_DURATION`,
+  500 ms) before the beat settles. The duel is **derived from the resolution
+  record** (`duelExchangePlan`): the loser falls one point per exchange to
+  zero, the winner falls only by the attrition it actually paid, and the
+  exchange count is the loser's point swing — so the animation can never
+  disagree with the rules. The cadence is a named, tested schedule, not
+  ad-hoc arithmetic: the first exchange is the longest (`RISING_EXCHANGE_DURATION_FIRST`,
+  600 ms), each later one is `× RISING_EXCHANGE_SHRINK_FACTOR` (0.7) shorter,
+  floored at `RISING_EXCHANGE_DURATION_MIN` (200 ms) so a long duel
+  accelerates without blurring, with `RISING_EXCHANGE_PAUSE` (150 ms) between
+  exchanges; the step's total is asserted against `RISING_FACEOFF_STEP_BUDGET`
+  (3,500 ms) via `duelStepFitsBudget` **before** any tween runs, so a future
+  re-tune fails loudly instead of silently lengthening the face-off. Both
+  sides' support helpers tuck in behind their champions for the duel's
+  duration (the deferred-return `tuckHelpers` mode) and animate back to their
+  own slots and depths once it settles. Presentation only: the settled board,
+  the VP award, the transcript and the end-condition evaluation are exactly
+  what the rules layer produced — the choreography never mutates them (the
+  state-parity contract the unit tests pin).
 
 With **reduced motion** enabled the resolution is instantaneous — no lunge and
 no slash stroke: the winner does not move, each loser disappears immediately

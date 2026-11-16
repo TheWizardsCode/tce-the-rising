@@ -152,9 +152,11 @@ describe('rising-strength-balance CLI — dry run', () => {
     expect(run.status).toBe(BALANCE_EXIT_CODES.outOfBalance);
     expect(run.stdout).toContain('Per-card diff');
     expect(run.stdout).toContain('Per-era summary');
+    expect(run.stdout).toContain('Per-era Spirit-vs-Adversary parity');
     expect(run.stdout).toContain('Deck totals');
     expect(run.stdout).toContain('Gender tilt');
     expect(run.stdout).toContain('[FAIL] 1 deck-totals');
+    expect(run.stdout).toContain('[PASS] 4 era-parity');
     expect(run.stdout).toContain('dry run, nothing written');
 
     expect(readFileSync(fixture.spiritPath, 'utf8')).toBe(fixture.spiritText);
@@ -180,6 +182,7 @@ describe('rising-strength-balance CLI — dry run', () => {
     expect(payload.diffs.length).toBeGreaterThan(0);
     expect(payload.diffs.every((diff) => diff.delta === diff.after - diff.before)).toBe(true);
     expect(payload.checks.some((check) => !check.passed)).toBe(true);
+    expect(payload.checks.map((check) => check.id)).toContain('era-parity');
     expect(payload.written).toEqual([]);
   });
 });

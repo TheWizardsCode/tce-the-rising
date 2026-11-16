@@ -79,7 +79,9 @@ import {
   setTimelineVictoryOverride,
 } from '../../src/TheRisingTimelineVictory';
 import { runHeadlessMatch } from './risingMatchHarness';
+import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
+import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
@@ -96,6 +98,8 @@ import {
 // and the cascade is lost, which rewrites the cadence/behaviour this suite
 // encodes. Remove the pin once the fold carries swept supporters.
 pinLegacySupportSweep();
+pinLegacyAttrition();
+pinLegacyLoserAttenuation();
 
 /**
  * Isolate the *pre-denial* policy surface for the legacy contest-stacking and
@@ -1477,7 +1481,7 @@ describe('The Rising — every chosen placement is accepted across 250 seeds (AC
     );
     let placements = 0;
     for (const seed of seeds) {
-      const match = runHeadlessMatch(seed, { mechanic: 'progressiveFaceOff' });
+      const match = runHeadlessMatch(seed, { mechanic: 'progressiveFaceOff', playerPolicy: 'legacy-single' });
       // A rejected `adversary-play` would have ended the match `stuck` with a
       // recorded illegal transition — never the case: every placement the
       // policy chose was accepted by the transition.
@@ -1780,9 +1784,9 @@ describe('The Rising — no adversary contests an impossible face-off across a w
       'coexistence-match-b',
       'coexistence-match-c',
     ]) {
-      const match = runHeadlessMatch(seed);
+      const match = runHeadlessMatch(seed, { playerPolicy: 'legacy-single' });
       // Determinism is unchanged: the same seed yields the same match.
-      expect(match).toEqual(runHeadlessMatch(seed));
+      expect(match).toEqual(runHeadlessMatch(seed, { playerPolicy: 'legacy-single' }));
       expect(match.illegalTransitions).toEqual([]);
 
       for (const placement of match.adversaryPlacements) {
@@ -2324,6 +2328,7 @@ describe('The Rising — the measured contest-stacking restraint (RISE-0MVUWCAMF
     for (const seed of seeds) {
       const match = runHeadlessMatch(seed, {
         mechanic: 'progressiveFaceOff',
+        playerPolicy: 'legacy-single',
         adversaryOptions: NO_DENIAL_RUNG,
       });
       expect(match.illegalTransitions, `seed ${seed}`).toEqual([]);
@@ -2348,7 +2353,7 @@ describe('The Rising — the measured contest-stacking restraint (RISE-0MVUWCAMF
     expect(oneCardContests).toBeGreaterThan(0);
     // A full-seed sweep under a contended host can exceed the vitest default
     // 180 s timeout; match the cadence suites' explicit sweep timeout.
-  }, 300_000);
+  }, 900_000);
 });
 
 // ── Deep-stack contest trigger (RISE-0MW18TL9N000NHS2, RISE-0MW2ROAGW008F37L) ──
@@ -2497,9 +2502,12 @@ describe('The Rising — the deep-stack contest trigger (RISE-0MW18TL9N000NHS2)'
     // measured refusal byte for byte — no silent widening of AI appetite.
     const oneCard = oneCardContestFixture();
     expect(adversaryDecision(oneCard)).toBe('place');
+    // With the last-slot push retired (RISE-0MW7V58ZP0058NMI) the rightmost
+    // slot no longer wins the choice, so the one-card refusal settles into the
+    // next best legal slot instead.
     expect(adversaryChoosePlacement(oneCard, NO_DENIAL_RUNG)).toEqual({
       adversaryId: 'strongbow',
-      slotIndex: 4,
+      slotIndex: 2,
     });
 
     // The forfeited win is real: each single card only ties the occupant…
@@ -2876,6 +2884,30 @@ describe('The Rising — denial pricing and the follow-up gate (RISE-0MW18TL9N00
     });
     expect(noSupportValue?.supportLent).toBe(2);
     expect(noSupportValue?.denialValue).toBe(4);
+  });
+
+  it('pins the follow-up held-card certainty to the shipped constant unless overridden (RISE-0MWCQ6JZ60079KN7 AC4)', () => {
+    const held = denialTargetFixture({ hand: [...ATTACK, HELD_FOLLOW_UP] });
+
+    // Unset, the option defaults to the shipped constant: the held-card plan is
+    // priced at FOLLOW_UP_HELD_CERTAINTY exactly as before this child.
+    expect(evaluateFollowUpPlan(held, 3, {}, ATTACK)?.value).toBe(FOLLOW_UP_HELD_CERTAINTY);
+    expect(scoreDenialAttack(held, 3, ATTACK, DENIAL_GATE_BOUNDARY)?.followUp?.value).toBe(
+      FOLLOW_UP_HELD_CERTAINTY,
+    );
+
+    // Overriding the option re-prices the same plan without touching the
+    // constant — a sweep can measure a candidate certainty end-to-end.
+    expect(evaluateFollowUpPlan(held, 3, { followUpHeldCertainty: 2 }, ATTACK)?.value).toBe(2);
+    const overridden = scoreDenialAttack(held, 3, ATTACK, {
+      ...DENIAL_GATE_BOUNDARY,
+      followUpHeldCertainty: 2,
+    });
+    expect(overridden?.followUp?.value).toBe(2);
+    // The value is a price, not a gate boolean: the plan stays a plan and the
+    // gate stays admissible under the override.
+    expect(overridden?.admissible).toBe(true);
+    expect(FOLLOW_UP_HELD_CERTAINTY).toBe(1);
   });
 
   it('is deterministic and leaves the state untouched (AC1)', () => {
@@ -3304,14 +3336,14 @@ describe('The Rising — the instantFaceOff mechanic split (RISE-0MW2RRIWN003F4C
    *   the whole 4-strength play leaves.
    * - **Slot 4 — the last-slot contest.** Geoffrey Keating (strength 1, adult
    *   `[1589, 1644]`) is answered by Murrough O’Brien (2, adult `[1634, 1674]`):
-   *   a win, the last-slot push (+3), a block (1644 < 1674, +2), one band of
-   *   date misfit (1674 is band 3, slot 4 is band 4, −1) and the coverage step
-   *   (+1). **Score 5 under `progressiveFaceOff`** — the play is a single card,
-   *   so only its own 2 strength leaves under `instantFaceOff` (5 → 3).
+   *   a win, a block (1644 < 1674, +2), one band of date misfit (1674 is band
+   *   3, slot 4 is band 4, −1) and the coverage step (+1). **Score 2 under
+   *   `progressiveFaceOff`** — the play is a single card, so only its own 2
+   *   strength leaves under `instantFaceOff` (2 → 0). The last-slot push is
+   *   retired (RISE-0MW7V58ZP0058NMI), so the rightmost slot earns no bonus.
    *
-   * Progressive therefore ranks the front pair (6 > 5) and `instantFaceOff`
-   * ranks the last-slot single (3 > 2): the same board, the mechanic-appropriate
-   * decision.
+   * Both mechanics now rank the front pair (progressive 6 > 2, `instantFaceOff`
+   * 2 > 0); the mechanic term changes the **prices**, not the choice.
    */
   function mechanicSplitFixture(): RisingState {
     return policyState({
@@ -3341,8 +3373,9 @@ describe('The Rising — the instantFaceOff mechanic split (RISE-0MW2RRIWN003F4C
     // front (+3) + block (+2) − date fit (0) + coverage (+1)
     expect(progressiveFront?.score).toBe(6);
     expect(progressiveLast?.contestLoss).toBe(0);
-    // last slot (+3) + block (+2) − one band of date misfit (1) + coverage (+1)
-    expect(progressiveLast?.score).toBe(5);
+    // block (+2) − one band of date misfit (1) + coverage (+1); the retired
+    // last-slot push adds nothing (RISE-0MW7V58ZP0058NMI).
+    expect(progressiveLast?.score).toBe(2);
 
     const progressiveChoice = adversaryChoosePlacement(state);
     expect(progressiveChoice?.slotIndex).toBe(0);
@@ -3352,7 +3385,7 @@ describe('The Rising — the instantFaceOff mechanic split (RISE-0MW2RRIWN003F4C
     expect(adversaryDecision(state)).toBe('place');
 
     // ── instantFaceOff: both stacks leave a resolved contest, so the front
-    // pair spends its whole 4 strength and drops below the last-slot single.
+    // pair spends its whole 4 strength, while the last-slot single spends 2.
     setProgressionMechanicOverride('instantFaceOff');
     const instantFront = scoreTimelinePlay(state, 0, FRONT_PAIR);
     const instantLast = scoreTimelinePlay(state, 4, ['murrough-obrien-inchiquin']);
@@ -3364,14 +3397,15 @@ describe('The Rising — the instantFaceOff mechanic split (RISE-0MW2RRIWN003F4C
     expect(instantLast?.contestLoss).toBe(2);
     expect(instantLast?.score).toBe(progressiveLast!.score - 2);
 
-    // The ranking flips exactly where the mechanic-specific cost term does.
-    expect(instantFront!.score).toBeLessThan(instantLast!.score);
+    // Both mechanics rank the front pair above the rightmost single now that
+    // the last-slot push is retired (RISE-0MW7V58ZP0058NMI); the mechanic term
+    // changes the prices, not the choice.
+    expect(instantFront!.score).toBeGreaterThan(instantLast!.score);
     expect(progressiveFront!.score).toBeGreaterThan(progressiveLast!.score);
 
     const instantChoice = adversaryChoosePlacement(state);
-    expect(instantChoice?.slotIndex).toBe(4);
-    expect(instantChoice?.adversaryIds).toBeUndefined();
-    expect(instantChoice?.adversaryId).toBe('murrough-obrien-inchiquin');
+    expect(instantChoice?.slotIndex).toBe(0);
+    expect(instantChoice?.adversaryIds).toEqual(orderAdversaryPlay(FRONT_PAIR));
     expect(adversaryDecision(state)).toBe('place');
   });
 
@@ -4047,7 +4081,6 @@ describe('The Rising — the adversary values timeline coverage (RISE-0MW2AYWRP0
     orderViolationPenalty: 0,
     blockFaceoffWeight: 0,
     slotZeroContestWeight: 0,
-    lastSlotPushWeight: 0,
     attritionLossWeight: 0,
   } as const;
 
@@ -4299,8 +4332,8 @@ describe('The Rising — the adversary values timeline coverage (RISE-0MW2AYWRP0
       scoreTimelinePlacement(state, 4, 'king-john'),
     );
     // ...and a full seeded match under the flag reproduces exactly.
-    expect(runHeadlessMatch('timeline-coverage-determinism')).toEqual(
-      runHeadlessMatch('timeline-coverage-determinism'),
+    expect(runHeadlessMatch('timeline-coverage-determinism', { playerPolicy: 'legacy-single' })).toEqual(
+      runHeadlessMatch('timeline-coverage-determinism', { playerPolicy: 'legacy-single' }),
     );
   });
 });

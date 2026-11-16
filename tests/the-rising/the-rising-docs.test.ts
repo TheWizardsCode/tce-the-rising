@@ -60,7 +60,14 @@ import {
   type LoopBoard,
 } from '../../src/TheRisingRules';
 import { buildStackedBoard } from './risingMatchHarness';
+import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
+import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
+
+// The legacy (pre-attrition-default) ruleset is pinned per spec; the attrition
+// docs spec passes an explicit `attrition: true`, which wins over this default.
+pinLegacyAttrition();
+pinLegacyLoserAttenuation();
 import { buildAttritionBoard, type AttritionStack } from './attritionFixtures';
 import { TWO_CARD_STACK } from './stackFixtures';
 
@@ -607,7 +614,7 @@ describe('in-game help support copy (RISE-0MVPWP3VZ008FZ2E)', () => {
     // timeline-victory name their rulesets (RISE-0MW0VQ6NL0017E5T).
     expect(sectionBody).toMatch(/support sweep/);
     expect(sectionBody).toMatch(/vite_rising_face_off_support_sweep/);
-    expect(sectionBody).toMatch(/this build sweeps supporters|swept with the champion/);
+    expect(sectionBody).toMatch(/with the sweep on, a defeat sweeps supporters|swept with the champion/i);
     expect(sectionBody).toMatch(/never removed/);
     expect(sectionBody).toMatch(/only the losing champion leaves the board/);
     // The value is interpolated from the live flag, never hard-coded.
@@ -1063,14 +1070,10 @@ describe('README progression-mechanic copy (RISE-0MVLFZZDM006YXPI)', () => {
     for (const mechanic of PROGRESSION_MECHANICS) {
       expect(victory).toContain(mechanic.toLowerCase());
     }
-    // The immediate mechanics end on the last slot while the opponent is
-    // capped and has no legal placement.
-    expect(victory).toMatch(/last \(rightmost\) slot|last slot/);
-    expect(victory).toMatch(/cap/);
-    expect(victory).toMatch(/no legal placement/);
-    // The deck need not be empty: that distinction is what makes the condition
-    // playable, so the copy has to state it.
-    expect(victory).toMatch(/deck need not be empty/);
+    // The immediate mechanics end on the single immobility condition: a side
+    // can make no legal action (an empty hand and an empty deck).
+    expect(victory).toMatch(/make no legal action|no legal action/);
+    expect(victory).toMatch(/empty hand and an empty deck/);
     // The match-level outcome rule still holds on every path, and it is stated
     // as the distinct D2 rule (RISE-0MVRMIGXS0073HDX): a level victory-point
     // standing is a player win, which is not the drawn-duel rule.
@@ -1091,10 +1094,12 @@ describe('README progression-mechanic copy (RISE-0MVLFZZDM006YXPI)', () => {
       expect(helpWinning).toContain(mechanic.toLowerCase());
       expect(victory).toContain(mechanic.toLowerCase());
     }
-    // One end condition, one wording: both surfaces describe the occupying
-    // side holding the last slot against a capped opponent with no legal play.
-    expect(helpWinning).toMatch(/occupies the last/);
-    expect(victory).toMatch(/occupies the last/);
+    // One end condition, one wording: both surfaces describe the single
+    // immobility end (RISE-0MW7V58ZP0058NMI retired the last-slot trigger).
+    expect(helpWinning).toMatch(/make no legal action/);
+    // The README emphasises the phrase in bold; strip the markdown markers
+    // before comparing the two surfaces.
+    expect(victory.replace(/[*`]/g, '')).toMatch(/make no legal action/);
   });
 });
 
@@ -1901,13 +1906,14 @@ describe('the face-off tie rule is documented consistently (RISE-0MVRMIGXS0073HD
  * The attrition documentation pass (parent RISE-0MVWWBT8Y009FMZ6, docs slice
  * RISE-0MVXY8LN2001657F — parent AC9).
  *
- * The attrition ruleset ships **off**, so the docs must split the flag-off
- * aftermath (the shipped game: the whole losing stack leaves and the winner is
- * untouched) from the flag-on one (the winner absorbs the loser's summed base
- * strength, weakest first) and must never state the unconditional claim that
- * the victor is always untouched. The copy is the deliverable, so these
- * assertions read the committed documents by section and pin the figures to the
- * delivered resolver rather than to an invented example.
+ * The attrition ruleset ships **on** by default, so the docs must split the
+ * flag-off aftermath (the legacy game: the whole losing stack leaves and the
+ * winner is untouched) from the flag-on one (the default: the winner absorbs
+ * the loser's summed base strength, weakest first, and a slot-0 winner that
+ * survives holds the slot at its reduced strength) and must never state the
+ * unconditional claim that the victor is always untouched. The copy is the
+ * deliverable, so these assertions read the committed documents by section and
+ * pin the figures to the delivered resolver rather than to an invented example.
  */
 describe('attrition documentation (RISE-0MVXY8LN2001657F)', () => {
   /**
@@ -1980,15 +1986,15 @@ describe('attrition documentation (RISE-0MVXY8LN2001657F)', () => {
     const config = buildConfig();
 
     expect(config).toContain(FACE_OFF_ATTRITION_ENV_VAR.toLowerCase());
-    // The resolver's default is off, and the copy must not claim otherwise.
-    expect(DEFAULT_FACE_OFF_ATTRITION).toBe(false);
-    expect(config).toMatch(/off.{0,40}the default|default\).{0,20}every face-off/);
+    // The resolver's default is on, and the copy must state it.
+    expect(DEFAULT_FACE_OFF_ATTRITION).toBe(true);
+    expect(config).toMatch(/on\s+by default/);
     // Accepted values and the fallback diagnostic, exactly as the parser
-    // behaves (trimmed, case-insensitive; anything else is off with one
+    // behaves (trimmed, case-insensitive; anything else is on with one
     // diagnostic and never throws).
     expect(config).toMatch(/accepted values are true and false/);
     expect(config).toMatch(/trimmed, case-insensitive/);
-    expect(config).toMatch(/unset, blank\s+and anything else resolve to off/);
+    expect(config).toMatch(/unset, blank\s+and anything else resolve to on/);
     expect(config).toMatch(/one diagnostic/);
     expect(config).toMatch(/never throw/);
     expect(config).toContain('src/therisingattrition.ts');
@@ -2005,7 +2011,7 @@ describe('attrition documentation (RISE-0MVXY8LN2001657F)', () => {
     }
     // The unchanged parts are named, so the copy scopes the flag to the
     // aftermath rather than implying a different comparison or scoring rule.
-    expect(config).toMatch(/only the\s+winner's aftermath differs/);
+    expect(config).toMatch(/only\s+the winner's aftermath and the slot-0\s+surviving-winner rule differ/);
     // A Settings/UI toggle is out of scope for the ruleset; the copy says so.
     expect(config).toMatch(/no settings panel\s+entry/);
     expect(config).not.toMatch(/settings toggle|toggle in settings/);
@@ -2019,8 +2025,15 @@ describe('attrition documentation (RISE-0MVXY8LN2001657F)', () => {
     expect(config).toMatch(/equal strengths are a seeded tie-break/);
     expect(config).toMatch(/same seeds\s+replay the same tie-break/);
     expect(config).toMatch(/nothing reads\s+math\.random/);
-    expect(config).toMatch(/a wiped winner is a mutual destruction/);
-    expect(config).toMatch(/both\s+stacks leave the board and neither\s+side scores/);
+    // A wipe's cost is composed with the loser ruleset (RISE-0MW7VGD1X0024R2X):
+    // under loser attenuation the losing side is reduced; only the legacy path
+    // is an unconditional mutual destruction.
+    expect(config).toMatch(/wiped winner/);
+    expect(config).toMatch(/losing side is attenuated/);
+    expect(config).toMatch(
+      /with loser attenuation off \(the legacy ruleset\) a wipe is a mutual destruction/i,
+    );
+    expect(config).toMatch(/both stacks leave the board and neither side scores/i);
     expect(config).toMatch(/wipedslots/);
   });
 
@@ -2056,9 +2069,9 @@ describe('attrition documentation (RISE-0MVXY8LN2001657F)', () => {
     const doc = stackingDoc();
 
     expect(doc).toMatch(/attrition aftermath \(build-time flag\)/);
-    expect(doc).toMatch(/flag off \(the shipped default\)/);
+    expect(doc).toMatch(/flag off \(vite_rising_face_off_attrition=false\)/);
     expect(doc).toMatch(/winning stack stays in play at full strength/);
-    expect(doc).toMatch(/flag on/);
+    expect(doc).toMatch(/flag on \(the shipped default\)/);
     expect(doc).toMatch(/absorbs damage equal to the losing stack's summed base strength/);
     // The unchanged comparison and sweep rules survive the flag-on sentence.
     expect(doc).toMatch(/whole losing stack leaves the board/);
@@ -2066,6 +2079,28 @@ describe('attrition documentation (RISE-0MVXY8LN2001657F)', () => {
     // The doc's own worked examples match the resolver's absorption order.
     expect(doc).toMatch(/the spirit wins and is reduced from 3 to 1/);
     expect(doc).toMatch(/the strength-2 member is removed and the strength-3 member becomes 2/);
+  });
+
+  it('states the surviving-winner slot-0 rule in the help text and both docs', () => {
+    // RISE-0MW6MIT3K006ODLN: a slot-0 winner that survives attrition keeps
+    // slot 0 at its reduced strength; only the losing stack leaves and the
+    // timeline does not shift.
+    const helpAttrition = collapse(
+      (THERISING_HELP_SECTIONS.find((section) => section.heading === 'Face-off Attrition')?.body ?? '')
+        .replace(/[*`]/g, ''),
+    ).toLowerCase();
+    expect(helpAttrition).toMatch(/slot-0 winner that survives holds the slot/);
+    expect(helpAttrition).toMatch(/only the losing stack leaves/);
+    expect(helpAttrition).toMatch(/does not shift/);
+
+    const config = buildConfig();
+    expect(config).toMatch(/slot-0 winner that survives holds the slot/);
+    expect(config).toMatch(/only the losing stack leaves/);
+    expect(config).toMatch(/does not\s+shift/);
+
+    const doc = stackingDoc();
+    expect(doc).toMatch(/slot-0 winner that attrition leaves alive/);
+    expect(doc).toMatch(/only the losing stack leaves/);
   });
 
   it('no longer claims the victor is always untouched', () => {
@@ -2203,14 +2238,15 @@ describe('timeline-victory documentation (RISE-0MW2AYXJZ005NT97)', () => {
     expect(config).not.toMatch(/settings toggle|toggle in settings/);
   });
 
-  it('describes the second win condition and that it never ends a match early', () => {
+  it('describes the second win condition and that the wall ends the match', () => {
     const config = buildConfig();
 
     expect(config).toMatch(/at least one of its own characters in every slot/);
     expect(config).toMatch(/regardless of the victory-point balance/);
-    // Control is decided at the established last-slot trigger, never early.
-    expect(config).toMatch(/never ends a match early/);
-    expect(config).toMatch(/last-slot end trigger/);
+    // The wall is an end trigger (Q2=A): a single side completing it ends the
+    // match immediately; immobility is the other end.
+    expect(config).toMatch(/ends the match immediately/);
+    expect(config).toMatch(/immobility end/);
     // An opposing character in a slot does not break control.
     expect(config).toMatch(/opposing character in a slot does not break control/);
   });
@@ -2233,7 +2269,7 @@ describe('timeline-victory documentation (RISE-0MW2AYXJZ005NT97)', () => {
 
     expect(victory).toContain(TIMELINE_VICTORY_ENV_VAR.toLowerCase());
     expect(victory).toMatch(/at least one of its own characters in every slot/);
-    expect(victory).toMatch(/never ends a match early/);
+    expect(victory).toMatch(/ends the match/);
     expect(victory).toMatch(/level victory-point standing[^.]*player win/);
   });
 
@@ -2246,10 +2282,10 @@ describe('timeline-victory documentation (RISE-0MW2AYXJZ005NT97)', () => {
     expect(readmeDialog).toMatch(/names the side holding every slot/);
     expect(dialog).toContain('timeline-control');
     expect(dialog).toMatch(/names the side holding every slot/);
-    // The last-slot wording survives for a victory-point decision.
-    expect(dialog).toMatch(/last-slot/);
-    // The interaction is stated as the last-slot trigger, never a new one.
-    expect(dialog).toMatch(/never end\(s\)? (a )?match early|no new end trigger/);
+    // The victory-point branch names the immobility end.
+    expect(dialog).toMatch(/immobility/);
+    // The wall is an end trigger, never a passive decider.
+    expect(dialog).toMatch(/end trigger|ends the match/);
     expect(dialog).toMatch(/risingendstatecopy/);
   });
 
@@ -2270,7 +2306,7 @@ describe('timeline-victory documentation (RISE-0MW2AYXJZ005NT97)', () => {
     expect(renderedHelpSection('Timeline Victory')).toContain('{{timelineVictory}}');
     expect(body).toContain(TIMELINE_VICTORY_ENV_VAR.toLowerCase());
     expect(body).toMatch(/at least one of its own characters in every slot/);
-    expect(body).toMatch(/never earlier/);
+    expect(body).toMatch(/wall ends the match/);
   });
 
   it('states the condition in the module docblocks it claims', () => {
@@ -2294,9 +2330,9 @@ describe('timeline-victory documentation (RISE-0MW2AYXJZ005NT97)', () => {
     );
 
     expect(timelineModule).toMatch(/at least one of its\s+own\s+characters in every slot/);
-    expect(timelineModule).toMatch(/never ends a match\s+early/);
+    expect(timelineModule).toMatch(/end[s]? the match|end trigger/);
     expect(rulesModule).toMatch(/at least one of its own\s+characters in every slot/);
-    expect(rulesModule).toMatch(/never ends a match early/);
+    expect(rulesModule).toMatch(/end trigger/);
     expect(adversaryModule).toMatch(/timeline-victory ruleset/);
     expect(adversaryModule).toContain('timeline_coverage_weight');
   });
@@ -2413,4 +2449,99 @@ describe('spirit-strength design tables match the live roster (RISE-0MW0V8SD1003
         `(${ADVERSARIES.length} cards)`,
     );
   });
+});
+
+/**
+ * The strategic-opponent baseline is indexed and quoted from its committed JSON
+ * (RISE-0MW3N3LMI0081XZ7 AC4/AC6).
+ *
+ * The re-measured baseline replaces the constructive-opponent figures as the
+ * source the prose quotes. Each figure this block checks is read from the
+ * committed payload and then expected in the balance README, so a regeneration
+ * that forgets the prose fails here while a hand-typed number that the evidence
+ * does not contain cannot pass. The historical `*-final-tree` figures stay
+ * quoted as history; they are not re-derived here.
+ */
+describe('the strategic-opponent baseline is indexed and quoted (RISE-0MW3N3LMI0081XZ7)', () => {
+  const BASELINES = [
+    { dir: 'rising-sweep-250-strategic-player', mechanic: 'progressiveFaceOff' },
+    { dir: 'rising-sweep-250-strategic-player-instantFaceOff', mechanic: 'instantFaceOff' },
+  ] as const;
+
+  interface CommittedStrategicBaseline {
+    readonly mechanic: string;
+    readonly player: {
+      readonly trigger: Record<
+        'armed' | 'disarmed',
+        {
+          readonly deepStackThreshold: number;
+          readonly stacking: {
+            readonly stackingRate: number;
+            readonly meanStackDepth: number;
+            readonly maxStackDepth: number;
+            readonly deepContestPlacements: number;
+          };
+          readonly outcomes: {
+            readonly winRate: number;
+            readonly averagePlayerVp: number;
+            readonly averageAdversaryVp: number;
+          };
+        }
+      >;
+    };
+  }
+
+  function readBaseline(dir: string): CommittedStrategicBaseline {
+    return JSON.parse(
+      readFileSync(
+        fileURLToPath(
+          new URL(`../../docs/balance/${dir}/confirmed-clock-cadence.json`, import.meta.url),
+        ),
+        'utf8',
+      ),
+    ) as CommittedStrategicBaseline;
+  }
+
+  it('links both baselines, the armed/disarmed comparison and the reproduce commands', () => {
+    for (const { dir } of BASELINES) {
+      expect(BALANCE_README).toContain(dir);
+    }
+    expect(BALANCE_README).toMatch(/--player-policy strategic/);
+    expect(BALANCE_README).toMatch(/--trigger-companion/);
+    expect(BALANCE_README).toMatch(/RISE-0MW3N3LMI0081XZ7/);
+    // The disarm threshold must be explained, not just quoted.
+    expect(BALANCE_README).toMatch(/reachable player stack/);
+  });
+
+  it.each(BASELINES)(
+    'quotes only figures the $dir payload contains',
+    ({ dir, mechanic }) => {
+      const report = readBaseline(dir);
+      expect(report.mechanic).toBe(mechanic);
+      const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
+
+      for (const side of ['armed', 'disarmed'] as const) {
+        const reading = report.player.trigger[side];
+        // Stacking rate and the mean/max stack depth the prose quotes.
+        expect(BALANCE_README, `${side} stacking rate`).toContain(
+          pct(reading.stacking.stackingRate),
+        );
+        expect(BALANCE_README, `${side} mean/max depth`).toContain(
+          `${reading.stacking.meanStackDepth.toFixed(2)} / ${reading.stacking.maxStackDepth}`,
+        );
+        // The trigger's hit count and the outcome figures.
+        expect(BALANCE_README, `${side} deep-contest placements`).toContain(
+          `**${reading.stacking.deepContestPlacements}**`,
+        );
+        expect(BALANCE_README, `${side} win rate`).toContain(pct(reading.outcomes.winRate));
+        expect(BALANCE_README, `${side} victory points`).toContain(
+          `${reading.outcomes.averagePlayerVp.toFixed(2)} / ${reading.outcomes.averageAdversaryVp.toFixed(2)}`,
+        );
+        // Both thresholds are named beside the readings.
+        expect(BALANCE_README, `${side} threshold`).toContain(
+          String(reading.deepStackThreshold),
+        );
+      }
+    },
+  );
 });

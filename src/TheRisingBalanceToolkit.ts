@@ -12,7 +12,8 @@
  *   list (era membership, both decks' strengths and the gender table).
  * - {@link buildBalanceView} runs the solver and reshapes its result into the
  *   report the CLI renders: the per-card before/after diff, the per-era
- *   summary, deck totals and the gender tilt, before and after.
+ *   summary (including each era's Spirit-vs-Adversary point delta), deck
+ *   totals and the gender tilt, before and after.
  * - {@link renderBalanceReport} renders that view as the human-readable report.
  * - {@link rewriteSpiritStrengths} and {@link rewriteAdversaryStrengths}
  *   rewrite the authored data files **in place**: only the strength numbers
@@ -48,6 +49,7 @@
 
 import {
   DEFAULT_TARGET_TOTAL,
+  ERA_PARITY_THRESHOLD,
   checkBalance,
   isBellCurve,
   solveBalance,
@@ -132,6 +134,29 @@ export interface BalanceEraSummary {
   readonly after: BalanceEraAfter | null;
 }
 
+/**
+ * One era chapter's Spirit-vs-Adversary point parity, authored and (when
+ * feasible) solved. `delta` is `spiritPoints - adversaryPoints`; the checker's
+ * `era-parity` invariant keeps it within {@link ERA_PARITY_THRESHOLD}.
+ */
+export interface BalanceEraParity {
+  readonly eraId: string;
+  readonly eraTitle: string;
+  readonly spiritPointsBefore: number;
+  readonly adversaryPointsBefore: number;
+  /** `spiritPointsBefore - adversaryPointsBefore` (signed). */
+  readonly deltaBefore: number;
+  /** Whether the authored `|deltaBefore|` is within the parity threshold. */
+  readonly okBefore: boolean;
+  /** `null` when the solver reported infeasibility (there is no solved state). */
+  readonly spiritPointsAfter: number | null;
+  readonly adversaryPointsAfter: number | null;
+  /** `spiritPointsAfter - adversaryPointsAfter` (signed), or `null`. */
+  readonly deltaAfter: number | null;
+  /** Whether `|deltaAfter|` is within the threshold, or `null`. */
+  readonly okAfter: boolean | null;
+}
+
 /** Women's mean, men's mean and their difference for one assignment. */
 export interface BalanceTiltSummary {
   readonly femaleMean: number;
@@ -156,6 +181,8 @@ export interface BalanceView {
   readonly diffs: readonly BalanceCardDiff[];
   /** Every era chapter on both sides, authored and solved. */
   readonly eras: readonly BalanceEraSummary[];
+  /** Each era chapter's Spirit-vs-Adversary point parity, authored and solved. */
+  readonly eraParity: readonly BalanceEraParity[];
   readonly totalsBefore: Readonly<Record<BalanceSide, number>>;
   readonly totalsAfter: Readonly<Record<BalanceSide, number>> | null;
   readonly tiltBefore: BalanceTiltSummary;
@@ -316,6 +343,7 @@ export function buildBalanceView(
       checks: before.checks,
       diffs: [],
       eras: beforeSummaries.map((summary) => ({ ...summary, after: null })),
+      eraParity: eraParityOf(beforeSummaries, null),
       totalsBefore: before.totals,
       totalsAfter: null,
       tiltBefore: tiltOf(before.checks),
@@ -358,6 +386,7 @@ export function buildBalanceView(
       ...summary,
       after: afterSummaries[index]!.after,
     })),
+    eraParity: eraParityOf(beforeSummaries, afterSummaries),
     totalsBefore: before.totals,
     totalsAfter: solved.report.totals,
     tiltBefore: tiltOf(before.checks),
@@ -370,8 +399,9 @@ export function buildBalanceView(
 /**
  * Render the human-readable balance report.
  *
- * The report always names the ranked invariants, the per-era state, the deck
- * totals and the gender tilt. It renders the per-card diff when a change is
+ * The report always names the ranked invariants, the per-era state (including
+ * each era's Spirit-vs-Adversary point delta), the deck totals and the gender
+ * tilt. It renders the per-card diff when a change is
  * needed, the infeasible block (with the first unsatisfiable rank) when the
  * target cannot be met, and a footer that says either "no changes needed" or
  * what a `--write` run persisted.
@@ -429,11 +459,21 @@ export function renderBalanceReport(
     }
   }
 
+  const parityByEra = new Map(view.eraParity.map((entry) => [entry.eraId, entry]));
   lines.push(
     '',
     'Per-era summary (points per side; delta = after - before)',
     ...renderTable(
-      ['era', 'side', '1/2/3 before', '1/2/3 after', 'points', 'delta', 'bell'],
+      [
+        'era',
+        'side',
+        '1/2/3 before',
+        '1/2/3 after',
+        'points',
+        'delta',
+        'bell',
+        'spirit-adversary',
+      ],
       view.eras.map((era) => [
         era.eraTitle,
         era.side,
@@ -446,6 +486,22 @@ export function renderBalanceReport(
         era.after === null
           ? `${era.bellBefore ? 'pass' : 'fail'} -> —`
           : `${era.bellBefore ? 'pass' : 'fail'} -> ${era.after.bell ? 'pass' : 'fail'}`,
+        formatEraParity(parityByEra.get(era.eraId)),
+      ]),
+    ),
+    '',
+    `Per-era Spirit-vs-Adversary parity (|spirit - adversary| <= ${ERA_PARITY_THRESHOLD})`,
+    ...renderTable(
+      ['era', 'spirit', 'adversary', 'delta', 'after', 'status'],
+      view.eraParity.map((parity) => [
+        parity.eraTitle,
+        String(parity.spiritPointsBefore),
+        String(parity.adversaryPointsBefore),
+        formatSigned(parity.deltaBefore),
+        parity.deltaAfter === null ? '—' : formatSigned(parity.deltaAfter),
+        parity.okAfter === null
+          ? `${parity.okBefore ? 'pass' : 'fail'} -> —`
+          : `${parity.okBefore ? 'pass' : 'fail'} -> ${parity.okAfter ? 'pass' : 'fail'}`,
       ]),
     ),
     '',
@@ -661,6 +717,72 @@ function summariseEras(
   });
 }
 
+/** One era chapter's point totals, folded from its per-side summaries. */
+interface EraPoints {
+  readonly eraId: string;
+  readonly eraTitle: string;
+  readonly spirit: number;
+  readonly adversary: number;
+}
+
+/** Fold per-side era summaries into one point pair per era, in first-seen order. */
+function eraPointsByEra(summaries: readonly BalanceEraSummary[]): EraPoints[] {
+  const order: string[] = [];
+  const accumulators = new Map<string, { eraTitle: string; spirit: number; adversary: number }>();
+
+  for (const summary of summaries) {
+    let accumulator = accumulators.get(summary.eraId);
+    if (accumulator === undefined) {
+      accumulator = { eraTitle: summary.eraTitle, spirit: 0, adversary: 0 };
+      accumulators.set(summary.eraId, accumulator);
+      order.push(summary.eraId);
+    }
+    // Each summary carries the state it was built for in `after.points`:
+    // `summariseEras` folds the selector's strengths there, so the same helper
+    // serves both the authored and the solved summary sets.
+    accumulator[summary.side] = summary.after?.points ?? summary.pointsBefore;
+  }
+
+  return order.map((eraId) => {
+    const accumulator = accumulators.get(eraId)!;
+    return {
+      eraId,
+      eraTitle: accumulator.eraTitle,
+      spirit: accumulator.spirit,
+      adversary: accumulator.adversary,
+    };
+  });
+}
+
+/** Build the per-era Spirit-vs-Adversary parity rows (after is `null` when infeasible). */
+function eraParityOf(
+  before: readonly BalanceEraSummary[],
+  after: readonly BalanceEraSummary[] | null,
+): BalanceEraParity[] {
+  const afterByEra =
+    after === null
+      ? null
+      : new Map(eraPointsByEra(after).map((entry) => [entry.eraId, entry]));
+
+  return eraPointsByEra(before).map((era) => {
+    const solved = afterByEra?.get(era.eraId) ?? null;
+    const deltaBefore = era.spirit - era.adversary;
+    const deltaAfter = solved === null ? null : solved.spirit - solved.adversary;
+    return {
+      eraId: era.eraId,
+      eraTitle: era.eraTitle,
+      spiritPointsBefore: era.spirit,
+      adversaryPointsBefore: era.adversary,
+      deltaBefore,
+      okBefore: Math.abs(deltaBefore) <= ERA_PARITY_THRESHOLD,
+      spiritPointsAfter: solved === null ? null : solved.spirit,
+      adversaryPointsAfter: solved === null ? null : solved.adversary,
+      deltaAfter,
+      okAfter: deltaAfter === null ? null : Math.abs(deltaAfter) <= ERA_PARITY_THRESHOLD,
+    };
+  });
+}
+
 /** Extract the gender-tilt figures from a report's checks. */
 function tiltOf(checks: readonly BalanceInvariantResult[]): BalanceTiltSummary {
   const check = checks.find((entry) => entry.id === 'gender-tilt');
@@ -680,6 +802,15 @@ function formatCounts(counts: StrengthCounts): string {
 /** Format a signed integer with an explicit `+` for increases. */
 function formatSigned(value: number): string {
   return value > 0 ? `+${value}` : String(value);
+}
+
+/** Format one era's Spirit-vs-Adversary delta before (and after, when solved). */
+function formatEraParity(parity: BalanceEraParity | undefined): string {
+  if (parity === undefined) {
+    return '—';
+  }
+  const before = formatSigned(parity.deltaBefore);
+  return parity.deltaAfter === null ? before : `${before} -> ${formatSigned(parity.deltaAfter)}`;
 }
 
 /** Format a tilt summary with three decimal places. */

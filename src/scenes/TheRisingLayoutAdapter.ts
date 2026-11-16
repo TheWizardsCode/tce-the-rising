@@ -605,6 +605,17 @@ export function boardSlotFanSpreadLimit(
  * to the **left**, which keeps the stack's top card on the slot centre it landed
  * on and keeps the whole fan inside the slot cell.
  *
+ * **Paint-order contract (RISE-0MWBXMJXW0089NDF):** index ascending is the
+ * renderer's paint order, so a fan's at-rest z-order follows its geometry —
+ * left → right = back → front. The offsets ascend (non-strictly: a compressed
+ * deep stack repeats the outermost offset) exactly left → right, and the
+ * renderer adds the members by index at the shared depth `0`, so a card to the
+ * right is painted after — and therefore renders at or above — the card to its
+ * left, with the top member (index `depth - 1`, the rightmost) painted last.
+ * The one exception is the presentation-only hover raise
+ * ({@link stackMemberRaise}), which steps a covered member to the front while
+ * the pointer holds it and restores the exact resting fan transform on leave.
+ *
  * The step between adjacent members shrinks as the stack deepens (`maxSpread /
  * (depth - 1)`), never exceeding the preferred offset and never dropping below
  * the minimum offset. Once the fan is fully compressed the remaining members
@@ -823,11 +834,14 @@ export function boardSlotFanBudget(
  * Distance a raised board card steps along its own fan axis, in logical pixels.
  *
  * Hovering the visible (uncovered) region of a covered stack member brings it
- * to the front and steps it **away from the pile** — further along the axis its
- * own fan offset already points — so its whole face reads clear of its
- * stack-mates (RISE-0MW11SN8O005WV49 AC1). The direction is derived from the
- * member's signed fan offset, never hard-coded to "left", so symmetrising the
- * fan (RISE-0MW18QHGM008WCZG) needs no rework here.
+ * to the front and steps it **out of the pile** — off the side its stack-mate
+ * paints clear of — so its whole face reads clear of its stack-mates
+ * (RISE-0MW11SN8O005WV49 AC1). The direction is the member's **uncovered**
+ * side (see {@link stackMemberRaise}), never derived from the sign of its own
+ * offset: after the fan was centred (RISE-0MW18QHGM008WCZG) the members right
+ * of the centre are covered on their **right** and exposed on their **left**,
+ * so a `sign(offset)` step pushed the face out from under the pointer and the
+ * next move re-targeted it to a stack-mate.
  *
  * The value is tuned by eye at the shipped 1280×720 geometry and is deliberately
  * a **tunable constant**: no acceptance criterion pins the pixel value, and a
@@ -885,6 +899,17 @@ export interface StackFanSpreadOptions {
  * **proportional to the member's offset from the row centre**, `0` at the
  * centre and the tilt cap at the outermost member, so the pairs either side of
  * the centre lean equal and opposite (RISE-0MW18QHGM008WCZG AC1–AC3).
+ *
+ * **Paint-order contract (RISE-0MWBXMJXW0089NDF):** the returned array is the
+ * renderer's paint order — index ascending = left → right = back → front. The
+ * offsets ascend exactly left → right (they are the centred row's positions,
+ * so a rightward member has a larger offset than its left neighbour), the
+ * renderer adds the members by index at the shared Phaser depth `0`, a card to
+ * the right therefore renders at or above the card to its left, and the top
+ * member (index `depth - 1`, the rightmost) is painted last. The one
+ * exception is the presentation-only hover raise
+ * ({@link stackMemberRaise}), which pops a covered member to the front while
+ * the pointer holds it and restores the exact resting fan transform on leave.
  *
  * Index `0` is the bottom-most member (left → right, ascending offset) and
  * index `depth - 1` the **top**, painted last so it covers the members below.
@@ -954,10 +979,10 @@ export interface StackMemberRaise {
   /** The member's resting fan transform (the value {@link stackFanSpreads} prescribes). */
   readonly rest: StackFanSpread;
   /**
-   * The member's raised fan transform: {@link rest} displaced along its own
-   * fan axis, away from the pile, by the lift distance. Equals {@link rest} for
-   * a member that is not covered or sits on the fan centre (no axis to step
-   * along).
+   * The member's raised fan transform: {@link rest} displaced towards its
+   * **uncovered** side (the side the stack-mate painted above it leaves
+   * exposed) by the lift distance, keeping its tilt. Equals {@link rest} for a
+   * member that is not covered or sits on the fan centre (no lift).
    */
   readonly raised: StackFanSpread;
   /** Whether a member painted after this one can cover it (the top is never covered). */
@@ -970,12 +995,24 @@ export interface StackMemberRaise {
  * Index `0` is the bottom-most member and `depth - 1` the **top**, which is
  * painted last and therefore never covered — hovering it is a z-order no-op, so
  * its raised transform equals its rest transform. Every lower member is at
- * least partly covered by the members painted after it and steps out along the
- * axis its own fan offset points, **away from the pile**, keeping its tilt.
+ * least partly covered by the members painted after it and steps towards its
+ * **uncovered** side — the side its covering stack-mate leaves exposed —
+ * keeping its tilt.
+ *
+ * The direction is read from the stack-mate painted directly above the member
+ * (`spreads[index + 1]`), so it follows the fan's paint order rather than
+ * assuming a shape: when the neighbour sits to the member's right, the member
+ * is exposed on its left and steps left, and vice versa. This is what keeps the
+ * raised face **under the pointer**: the trigger is in the exposed sliver, and
+ * stepping towards that sliver can never move the face out from under it (AC2).
+ * The shipped centred fan paints left → right, so every covered member's
+ * neighbour is to its right and every step is leftwards — including the
+ * members right of the fan centre.
  *
  * A member sitting exactly on the fan centre (an odd fan's middle member) has
- * no fan axis to step along; it still returns `covered: true` (the renderer may
- * bring it forward in z-order) but its raised transform equals its rest.
+ * its whole face exposed by the forward z-order raise alone; stepping it would
+ * only collide with a stack-mate, so it keeps its offset (it still returns
+ * `covered: true` so the renderer brings it forward).
  *
  * Pure and renderer-free (consumed by the renderer and unit-tested directly).
  *
@@ -991,7 +1028,20 @@ export function stackMemberRaise(
 ): StackMemberRaise {
   const rest = spreads[index] ?? { offset: 0, angle: 0 };
   const covered = index >= 0 && index < spreads.length - 1;
-  const direction = Math.sign(rest.offset);
+
+  // The neighbour painted directly above is what covers this member, so the
+  // exposed sliver is on the opposite side of it. Reading the direction from
+  // the pair keeps the helper fan-shape-agnostic; a coincident neighbour (a
+  // fully compressed fan) is invisible, so fall back to the member's own axis.
+  const above = spreads[index + 1];
+  const uncoveredDirection =
+    above && above.offset !== rest.offset
+      ? Math.sign(rest.offset - above.offset)
+      : Math.sign(rest.offset);
+
+  // A member on the fan centre is exposed by the z-order raise alone and has no
+  // sliver to step away from; stepping it would only collide with a stack-mate.
+  const direction = rest.offset === 0 ? 0 : uncoveredDirection;
   const step = direction === 0 ? 0 : Math.max(0, lift);
   const raised = covered && step !== 0
     ? { offset: rest.offset + direction * step, angle: rest.angle }

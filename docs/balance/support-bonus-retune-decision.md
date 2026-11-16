@@ -68,7 +68,9 @@ bonus = Math.min(SUPPORT_BONUS_PER_SLOT_CAP, Math.ceil(totalStrength / 2));
   this page.
 - Sample: the **same committed 250-seed batch** (`rising-sweep-0` … `rising-sweep-249`), 66-spirit
   roster (`src/data/adversaries.json`), mechanic `progressiveFaceOff` (the build-resolved default).
-  No re-seeding, no hand-tuned figures.
+  No re-seeding, no hand-tuned figures.  All pre-change sweep figures were measured with the
+  **`legacy-single`** reference player — the constructive pre-seam opponent that never stacked
+  contest cards (RISE-0MW3N3KUR003RUD6).
 - Reproduce the committed twin exactly:
 
   ```bash

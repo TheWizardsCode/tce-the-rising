@@ -14,8 +14,9 @@
  *   npm run balance:strength -- --data-dir DIR     # read/write another data dir
  *
  * The report always carries the per-card before/after diff, the per-era
- * summary (both sides: 1/2/3 counts, points, delta and bell-curve pass/fail),
- * the deck totals and the gender tilt. `--write` rewrites only the strength
+ * summary (both sides: 1/2/3 counts, points, delta, bell-curve pass/fail and
+ * each era's Spirit-vs-Adversary point delta), the deck totals and the gender
+ * tilt. `--write` rewrites only the strength
  * numbers via `src/TheRisingBalanceToolkit.ts`, so key order, formatting and
  * every other field are preserved (a minimal textual diff). On data that is
  * already balanced the command prints "No changes needed" and writes nothing,

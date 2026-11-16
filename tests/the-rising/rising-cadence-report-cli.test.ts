@@ -11,14 +11,41 @@
  * The argument parser and the report builder are exercised in-process — a real
  * sweep of a handful of seeds is the same code path the CLI runs — so the
  * assertions cover behaviour, not source text.
+ *
+ * The reference-opponent contract (RISE-0MW3N3K65002K7EB) is pinned here too:
+ * `--player-policy` defaults to the harness's `'strategic'` opponent and
+ * `--deep-stack-threshold` to the shipped `DEEP_STACK_THRESHOLD`, both are
+ * validated and echoed in the metadata and markdown, and the stacking metrics
+ * are the harness's own aggregate over per-match records — pinned against a
+ * hand-built stacked fixture match so a report can never re-derive them.
  */
 import { describe, expect, it } from 'vitest';
 
-import { buildReport, parseArgs } from '../../scripts/rising-cadence-report';
 import {
+  buildReport,
+  matchDigest,
+  MAX_REACHABLE_PLAYER_STACK_DEPTH,
+  parseArgs,
+  renderMarkdown,
+  REPRODUCTION_SUB_BATCH,
+  STRATEGIC_WEIGHT_NAMES,
+} from '../../scripts/rising-cadence-report';
+import {
+  DEEP_STACK_THRESHOLD,
+  DENIAL_COMMIT_COST_WEIGHT,
+  DENIAL_ENEMY_STACK_WEIGHT,
+  DENIAL_NET_THRESHOLD,
+  DENIAL_SUPPORT_WEIGHT,
+  FOLLOW_UP_HELD_CERTAINTY,
   SLOT_ZERO_CONTEST_WEIGHT,
 } from '../../src/TheRisingAdversary';
-import { runHeadlessSweep, sweepSeeds } from './risingMatchHarness';
+import {
+  DEFAULT_STRATEGIC_PLAYER_WEIGHTS,
+  runHeadlessMatch,
+  runHeadlessSweep,
+  summariseStacking,
+  sweepSeeds,
+} from './risingMatchHarness';
 
 describe('rising-cadence-report CLI contract (RISE-0MVRZKK34008WTXJ)', () => {
   it('rejects the removed --mechanic flag and names the build variable that replaces it', () => {
@@ -52,6 +79,16 @@ describe('rising-cadence-report CLI contract (RISE-0MVRZKK34008WTXJ)', () => {
       compare: true,
       slotZeroWeight: SLOT_ZERO_CONTEST_WEIGHT,
       slotZeroWeightCandidates: [],
+      playerPolicy: 'strategic',
+      deepStackThreshold: DEEP_STACK_THRESHOLD,
+      triggerCompanion: false,
+      weightSensitivity: false,
+      denialThreshold: DENIAL_NET_THRESHOLD,
+      denialEnemyStackWeight: DENIAL_ENEMY_STACK_WEIGHT,
+      denialSupportWeight: DENIAL_SUPPORT_WEIGHT,
+      denialCommitCostWeight: DENIAL_COMMIT_COST_WEIGHT,
+      followUpCertainty: FOLLOW_UP_HELD_CERTAINTY,
+      playerWeightOverrides: {},
     });
     expect('mechanic' in options).toBe(false);
   });
@@ -131,6 +168,142 @@ describe('rising-cadence-report CLI contract (RISE-0MVRZKK34008WTXJ)', () => {
     );
   });
 
+  it('defaults to the strategic player and the shipped deep-stack threshold', () => {
+    const options = parseArgs([]);
+    expect(options.playerPolicy).toBe('strategic');
+    expect(options.deepStackThreshold).toBe(DEEP_STACK_THRESHOLD);
+  });
+
+  it('parses every declared player policy and a positive integer threshold', () => {
+    for (const policy of ['strategic', 'legacy-single', 'stack-max'] as const) {
+      expect(parseArgs(['--player-policy', policy]).playerPolicy, policy).toBe(policy);
+    }
+    expect(parseArgs(['--deep-stack-threshold', '3']).deepStackThreshold).toBe(3);
+    // A one-seed forward run keeps the whole sweep cheap in this contract test.
+    const forwarded = parseArgs([
+      '--seeds',
+      '1',
+      '--player-policy',
+      'legacy-single',
+      '--deep-stack-threshold',
+      '5',
+    ]);
+    const sweep = runHeadlessSweep(sweepSeeds(forwarded.seeds, forwarded.seedPrefix), {
+      playerPolicy: forwarded.playerPolicy,
+      adversaryOptions: { deepStackThreshold: forwarded.deepStackThreshold },
+    });
+    const report = buildReport(sweep, forwarded, []);
+
+    // Both values are echoed in the metadata next to the measured mechanic.
+    expect(report.mechanic).toBe(sweep.cadence.mechanic);
+    expect(report.player).toEqual({
+      policy: 'legacy-single',
+      deepStackThreshold: 5,
+      shippedDeepStackThreshold: DEEP_STACK_THRESHOLD,
+      deepStackThresholdOverridden: true,
+      stacking: sweep.stacking,
+      // No `--trigger-companion` was asked for, so the armed/disarmed block is
+      // absent rather than fabricated.
+      trigger: null,
+    });
+    // The per-mechanic comparison rows carry the harness's own aggregate too.
+    expect(report.comparison[0]?.stacking).toEqual(sweep.stacking);
+
+    const markdown = renderMarkdown(report);
+    expect(markdown).toContain('Player policy: **legacy-single**');
+    expect(markdown).toContain('Deep-stack threshold: **5**');
+    expect(markdown).toContain('`--deep-stack-threshold`');
+    expect(markdown).toContain('Stacking rate (multi-card plays)');
+    expect(markdown).toContain('Mean player stack depth left behind');
+    expect(markdown).toContain('contest stacks');
+    expect(markdown).toContain('deep-contest placements');
+  });
+
+  it('rejects an unknown player policy instead of silently measuring another opponent', () => {
+    expect(() => parseArgs(['--player-policy', 'aggressive'])).toThrow(
+      /--player-policy expects one of "strategic", "legacy-single" or "stack-max"/,
+    );
+    expect(() => parseArgs(['--player-policy'])).toThrow(/--player-policy expects/);
+  });
+
+  it('rejects a non-positive or non-integer deep-stack threshold', () => {
+    for (const raw of ['0', '-1', '1.5', 'nope', '']) {
+      expect(() => parseArgs(['--deep-stack-threshold', raw]), raw).toThrow(
+        /--deep-stack-threshold expects a positive integer/,
+      );
+    }
+    expect(() => parseArgs(['--deep-stack-threshold'])).toThrow(
+      /--deep-stack-threshold expects a positive integer/,
+    );
+  });
+
+  it('pins the stacking metrics against a hand-built stacked fixture match (AC4/AC6)', () => {
+    // The hand the strategic-player spec already proves holds a multi-card legal
+    // play; the empty decks keep the match deterministic and short.
+    const FIXTURE_HAND = [
+      'richard-de-burgh',
+      'rory-odonnell',
+      'charles-stewart-parnell',
+      'anna-parnell',
+      'thomas-davis',
+    ] as const;
+    const summary = runHeadlessMatch('stack-fixture', {
+      playerPolicy: 'stack-max',
+      startingHand: FIXTURE_HAND,
+      drawDeck: [],
+      adversaryHand: [],
+      adversaryDeck: [],
+    });
+
+    expect(summary.playerPlacements).toHaveLength(1);
+    const placement = summary.playerPlacements[0]!;
+    expect(placement.cardIds.length).toBeGreaterThan(1);
+    // No adversary in the slot: the play's own cards are the stack left behind.
+    expect(placement.stackDepth).toBe(placement.cardIds.length);
+
+    const stacking = summariseStacking([summary]);
+    expect(stacking).toEqual({
+      playerPlays: 1,
+      multiCardPlays: 1,
+      stackingRate: 1,
+      meanStackDepth: placement.stackDepth,
+      maxStackDepth: placement.stackDepth,
+      contestStacks: 0,
+      deepContestPlacements: 0,
+      deepStackThreshold: DEEP_STACK_THRESHOLD,
+    });
+  });
+
+  it('counts the trigger hits from the recorded adversary placements at the configured threshold', () => {
+    const summary = runHeadlessMatch('rising-sweep-0', { mechanic: 'progressiveFaceOff' });
+    // The independent count over the harness records the report aggregates.
+    const naive = (threshold: number) => {
+      let contestStacks = 0;
+      let deepContestPlacements = 0;
+      for (const placement of summary.adversaryPlacements) {
+        if (placement.adversaryIds.length > 1 && placement.contested) {
+          contestStacks += 1;
+          if (placement.playerStackDepth >= threshold) {
+            deepContestPlacements += 1;
+          }
+        }
+      }
+      return { contestStacks, deepContestPlacements };
+    };
+
+    const { contestStacks } = naive(2);
+    for (const threshold of [1, 2, DEEP_STACK_THRESHOLD, 99]) {
+      const stacking = summariseStacking([summary], threshold);
+      expect(stacking.deepStackThreshold, String(threshold)).toBe(threshold);
+      expect(stacking.contestStacks, String(threshold)).toBe(contestStacks);
+      expect(stacking.deepContestPlacements, String(threshold)).toBe(
+        naive(threshold).deepContestPlacements,
+      );
+    }
+    // The threshold is live: a threshold no reachable stack meets disarms the count.
+    expect(summariseStacking([summary], 99).deepContestPlacements).toBe(0);
+  });
+
   it('names the measured mechanic and how it was selected in the report metadata', () => {
     const options = parseArgs(['--seeds', '1']);
     const sweep = runHeadlessSweep(sweepSeeds(options.seeds, options.seedPrefix));
@@ -143,5 +316,286 @@ describe('rising-cadence-report CLI contract (RISE-0MVRZKK34008WTXJ)', () => {
       source: 'build-resolved',
       variable: 'VITE_RISING_PROGRESSION_MECHANIC',
     });
+  });
+
+  it('parses --trigger-companion and keeps it off by default', () => {
+    expect(parseArgs([]).triggerCompanion).toBe(false);
+    expect(parseArgs(['--trigger-companion']).triggerCompanion).toBe(true);
+  });
+
+  it('parses --weight-sensitivity and keeps it off by default', () => {
+    // The sensitivity mode is its own report mode (RISE-0MW3N3N95008SJ0O): a
+    // plain cadence run must never switch into it implicitly.
+    expect(parseArgs([]).weightSensitivity).toBe(false);
+    expect(parseArgs(['--weight-sensitivity']).weightSensitivity).toBe(true);
+    expect(
+      parseArgs(['--weight-sensitivity', '--seeds', '250']).weightSensitivity,
+    ).toBe(true);
+  });
+
+  it('records the armed and disarmed trigger, the weight set, the reproduce command and the reproduction sub-batch in one payload (AC2/AC3/AC5)', () => {
+    const options = parseArgs([
+      '--seeds',
+      '3',
+      '--player-policy',
+      'strategic',
+      '--trigger-companion',
+    ]);
+    const seeds = sweepSeeds(options.seeds, options.seedPrefix);
+    const sweep = runHeadlessSweep(seeds, { playerPolicy: options.playerPolicy });
+    const disarmed = runHeadlessSweep(seeds, {
+      playerPolicy: options.playerPolicy,
+      adversaryOptions: { deepStackThreshold: MAX_REACHABLE_PLAYER_STACK_DEPTH + 1 },
+    });
+    const report = buildReport(sweep, options, [], [], disarmed);
+
+    // AC2 — both thresholds, on the identical batch, in one payload.
+    const trigger = report.player.trigger;
+    expect(trigger).not.toBeNull();
+    expect(trigger?.armed.deepStackThreshold).toBe(DEEP_STACK_THRESHOLD);
+    expect(trigger?.disarmed.deepStackThreshold).toBe(
+      MAX_REACHABLE_PLAYER_STACK_DEPTH + 1,
+    );
+    expect(trigger?.disarmedThresholdAboveArmedMaxStackDepth).toBe(true);
+    expect(trigger?.sameSeedBatch).toBe(true);
+    expect(trigger?.armed.stacking).toEqual(sweep.stacking);
+    // A threshold above every reachable stack cannot fire the trigger.
+    expect(trigger?.disarmed.stacking.deepContestPlacements).toBe(0);
+
+    // AC3 — player policy, both thresholds, the weight set and the command.
+    expect(report.generation.command).toContain(
+      'VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff',
+    );
+    expect(report.generation.command).toContain('--player-policy strategic');
+    expect(report.generation.command).toContain('--trigger-companion');
+    expect(report.weights.player).toEqual(DEFAULT_STRATEGIC_PLAYER_WEIGHTS);
+    expect(report.weights.adversary.slotZeroContestWeight).toBe(SLOT_ZERO_CONTEST_WEIGHT);
+    expect(report.weights.adversary.deepStackThreshold).toBe(DEEP_STACK_THRESHOLD);
+
+    // AC5 — the named sub-batch carries the harness's own per-match figures.
+    expect(report.reproduction.seeds).toEqual(seeds.slice(0, REPRODUCTION_SUB_BATCH));
+    expect(report.reproduction.armed.matches).toEqual(
+      sweep.summaries.slice(0, REPRODUCTION_SUB_BATCH).map(matchDigest),
+    );
+    expect(report.reproduction.disarmed?.matches).toEqual(
+      disarmed.summaries.slice(0, REPRODUCTION_SUB_BATCH).map(matchDigest),
+    );
+
+    const markdown = renderMarkdown(report);
+    expect(markdown).toContain('Armed vs disarmed deep-stack trigger');
+    expect(markdown).toContain('- Reproduce: `');
+    expect(markdown).toContain('Reproduction sub-batch');
+  });
+
+  it('refuses a companion whose threshold is not above the armed batch’s deepest stack', () => {
+    const options = parseArgs(['--seeds', '3', '--trigger-companion']);
+    const seeds = sweepSeeds(options.seeds, options.seedPrefix);
+    const sweep = runHeadlessSweep(seeds, {});
+    // A stack deeper than the candidate threshold is what a disarm must clear.
+    expect(sweep.stacking.maxStackDepth).toBeGreaterThan(0);
+    // A companion measured below the observed depth measured a still-armed trigger.
+    const stillArmed = runHeadlessSweep(seeds, {
+      adversaryOptions: { deepStackThreshold: 1 },
+    });
+    expect(() => buildReport(sweep, options, [], [], stillArmed)).toThrow(/does not exceed/);
+  });
+
+  // ── RISE-0MWCQ6JZ60079KN7 — candidate overrides (denial/follow-up appetite and player weights) ──
+
+  it('parses the denial/follow-up appetite overrides and repeatable --player-weight terms (AC1/AC2)', () => {
+    const options = parseArgs([
+      '--seeds',
+      '3',
+      '--denial-threshold',
+      '6',
+      '--denial-enemy-stack-weight',
+      '2',
+      '--denial-support-weight',
+      '1.5',
+      '--denial-commit-cost-weight',
+      '0.5',
+      '--follow-up-certainty',
+      '2',
+      '--player-weight',
+      'denial=0.8',
+      '--player-weight',
+      'tempo=0.25',
+    ]);
+    expect(options.denialThreshold).toBe(6);
+    expect(options.denialEnemyStackWeight).toBe(2);
+    expect(options.denialSupportWeight).toBe(1.5);
+    expect(options.denialCommitCostWeight).toBe(0.5);
+    expect(options.followUpCertainty).toBe(2);
+    expect(options.playerWeightOverrides).toEqual({ denial: 0.8, tempo: 0.25 });
+
+    // Every declared term of the shipped strategic player weights is accepted
+    // (AC2), and repeated flags merge into one override vector.
+    for (const term of STRATEGIC_WEIGHT_NAMES) {
+      expect(parseArgs(['--player-weight', `${term}=1`]).playerWeightOverrides, term).toEqual({
+        [term]: 1,
+      });
+    }
+
+    // A plain run keeps every shipped default and carries no override.
+    const plain = parseArgs([]);
+    expect(plain.denialThreshold).toBe(DENIAL_NET_THRESHOLD);
+    expect(plain.denialEnemyStackWeight).toBe(DENIAL_ENEMY_STACK_WEIGHT);
+    expect(plain.denialSupportWeight).toBe(DENIAL_SUPPORT_WEIGHT);
+    expect(plain.denialCommitCostWeight).toBe(DENIAL_COMMIT_COST_WEIGHT);
+    expect(plain.followUpCertainty).toBe(FOLLOW_UP_HELD_CERTAINTY);
+    expect(plain.playerWeightOverrides).toEqual({});
+  });
+
+  it('rejects a non-numeric override and an unknown player weight term, naming the offending input (AC1/AC2)', () => {
+    for (const [flag, raw] of [
+      ['--denial-threshold', 'nope'],
+      ['--denial-enemy-stack-weight', 'x'],
+      ['--denial-support-weight', '-1'],
+      ['--denial-commit-cost-weight', '0.5x'],
+      ['--follow-up-certainty', 'nope'],
+    ] as const) {
+      expect(() => parseArgs([flag, raw]), flag).toThrow(/expects a non-negative number/);
+      expect(() => parseArgs([flag, raw]), flag).toThrow(raw);
+    }
+    // An unknown term names itself; a non-numeric value names flag, term and value.
+    expect(() => parseArgs(['--player-weight', 'unknown=1'])).toThrow(
+      /--player-weight: unknown player weight term "unknown"/,
+    );
+    expect(() => parseArgs(['--player-weight', 'denial=abc'])).toThrow(
+      /--player-weight expects a non-negative number for "denial", got "abc"/,
+    );
+    // A flag without its `term=value` shape fails loudly too.
+    expect(() => parseArgs(['--player-weight', 'denial'])).toThrow(
+      /--player-weight expects <term>=<value>/,
+    );
+  });
+
+  it('forwards the overrides into the harness sweep and records the candidate vector alongside the weights block (AC3/AC5)', () => {
+    const options = parseArgs([
+      '--seeds',
+      '2',
+      '--denial-threshold',
+      '6',
+      '--denial-enemy-stack-weight',
+      '2',
+      '--denial-support-weight',
+      '1.5',
+      '--denial-commit-cost-weight',
+      '0.5',
+      '--follow-up-certainty',
+      '2',
+      '--player-weight',
+      'denial=0.8',
+    ]);
+    // Exactly the object main() hands every adversary-policy call, and the
+    // player override vector it hands the harness: measured end-to-end on the
+    // same committed batch a plain run uses, without touching a shipped constant.
+    const seeds = sweepSeeds(options.seeds, options.seedPrefix);
+    const sweep = runHeadlessSweep(seeds, {
+      playerPolicy: options.playerPolicy,
+      playerWeights: options.playerWeightOverrides,
+      adversaryOptions: {
+        slotZeroContestWeight: options.slotZeroWeight,
+        deepStackThreshold: options.deepStackThreshold,
+        denialThreshold: options.denialThreshold,
+        denialEnemyStackWeight: options.denialEnemyStackWeight,
+        denialSupportWeight: options.denialSupportWeight,
+        denialCommitCostWeight: options.denialCommitCostWeight,
+        followUpHeldCertainty: options.followUpCertainty,
+      },
+    });
+    const report = buildReport(sweep, options, []);
+
+    // The weights block records the appetite the run actually used...
+    expect(report.weights.adversary).toMatchObject({
+      denialNetThreshold: 6,
+      denialEnemyStackWeight: 2,
+      denialSupportWeight: 1.5,
+      denialCommitCostWeight: 0.5,
+      followUpHeldCertainty: 2,
+    });
+    // ...and the candidate vector names every overridable lever with the value
+    // the run used, the shipped value it overrides and the override mark
+    // (mirroring `deepStackThresholdOverridden`).
+    expect(report.candidateVector.adversary).toEqual([
+      { lever: 'denialThreshold', value: 6, shippedValue: DENIAL_NET_THRESHOLD, overridden: true },
+      { lever: 'denialEnemyStackWeight', value: 2, shippedValue: DENIAL_ENEMY_STACK_WEIGHT, overridden: true },
+      { lever: 'denialSupportWeight', value: 1.5, shippedValue: DENIAL_SUPPORT_WEIGHT, overridden: true },
+      { lever: 'denialCommitCostWeight', value: 0.5, shippedValue: DENIAL_COMMIT_COST_WEIGHT, overridden: true },
+      { lever: 'followUpHeldCertainty', value: 2, shippedValue: FOLLOW_UP_HELD_CERTAINTY, overridden: true },
+    ]);
+    expect(report.candidateVector.player).toEqual([
+      { term: 'vpSwing', value: 1, shippedValue: 1, overridden: false },
+      { term: 'denial', value: 0.8, shippedValue: 0.5, overridden: true },
+      { term: 'ownLoss', value: 0.5, shippedValue: 0.5, overridden: false },
+      { term: 'claim', value: 1, shippedValue: 1, overridden: false },
+      { term: 'hold', value: 0.25, shippedValue: 0.25, overridden: false },
+      { term: 'supportDelta', value: 0.5, shippedValue: 0.5, overridden: false },
+      { term: 'tempo', value: 0.5, shippedValue: 0.5, overridden: false },
+      { term: 'handScarcity', value: 0.25, shippedValue: 0.25, overridden: false },
+    ]);
+  });
+
+  it('records every override in use in the reproduce command and the markdown header (AC6)', () => {
+    const options = parseArgs([
+      '--seeds',
+      '2',
+      '--denial-threshold',
+      '6',
+      '--player-weight',
+      'denial=0.8',
+      '--player-weight',
+      'tempo=0.25',
+    ]);
+    const sweep = runHeadlessSweep(sweepSeeds(options.seeds, options.seedPrefix), {
+      playerWeights: options.playerWeightOverrides,
+      adversaryOptions: { denialThreshold: options.denialThreshold },
+    });
+    const report = buildReport(sweep, options, []);
+
+    // The payload command and the markdown reproduce line carry every flag a
+    // committed candidate row needs to regenerate identically.
+    expect(report.generation.command).toContain('--denial-threshold 6');
+    expect(report.generation.command).toContain('--player-weight denial=0.8');
+    expect(report.generation.command).toContain('--player-weight tempo=0.25');
+    const markdown = renderMarkdown(report);
+    expect(markdown).toContain('--denial-threshold 6');
+    expect(markdown).toContain('--player-weight denial=0.8');
+    expect(markdown).toContain('--player-weight tempo=0.25');
+
+    // A plain run's command and markdown mention none of the new flags, so the
+    // pre-existing committed rows stay byte-identical (AC7).
+    const plain = parseArgs(['--seeds', '2']);
+    const plainReport = buildReport(
+      runHeadlessSweep(sweepSeeds(plain.seeds, plain.seedPrefix)),
+      plain,
+      [],
+    );
+    expect(plainReport.generation.command).not.toContain('--denial-threshold');
+    expect(plainReport.generation.command).not.toContain('--follow-up-certainty');
+    expect(plainReport.generation.command).not.toContain('--player-weight');
+    expect(renderMarkdown(plainReport)).not.toContain('--player-weight');
+  });
+
+  it('leaves an unflagged run’s pre-existing payload fields at their shipped values (AC7)', () => {
+    const options = parseArgs(['--seeds', '2']);
+    const report = buildReport(
+      runHeadlessSweep(sweepSeeds(options.seeds, options.seedPrefix)),
+      options,
+      [],
+    );
+    // The new levers are recorded at their shipped constants, marked un-overridden...
+    expect(report.weights.adversary.denialEnemyStackWeight).toBe(DENIAL_ENEMY_STACK_WEIGHT);
+    expect(report.weights.adversary.denialNetThreshold).toBe(DENIAL_NET_THRESHOLD);
+    expect(report.candidateVector.adversary.every((entry) => !entry.overridden)).toBe(true);
+    expect(report.candidateVector.player.every((entry) => !entry.overridden)).toBe(true);
+    // ...and every block that predates this child keeps its exact figures.
+    expect(report.weights.player).toEqual(DEFAULT_STRATEGIC_PLAYER_WEIGHTS);
+    expect(report.slotZeroContest).toEqual({
+      weight: SLOT_ZERO_CONTEST_WEIGHT,
+      shippedConstant: SLOT_ZERO_CONTEST_WEIGHT,
+      overridden: false,
+    });
+    expect(report.player.deepStackThresholdOverridden).toBe(false);
   });
 });

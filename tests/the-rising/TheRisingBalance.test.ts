@@ -33,6 +33,7 @@ import {
 import { GENDERS } from '../../src/TheRisingGenders';
 import {
   DEFAULT_TARGET_TOTAL,
+  ERA_PARITY_THRESHOLD,
   checkBalance,
   isBellCurve,
   solveBalance,
@@ -343,12 +344,13 @@ describe('TheRisingBalance — (a) deck totals', () => {
     expect(explicit.passed).toBe(true);
   });
 
-  it('reports the five ranked invariants in priority order', () => {
+  it('reports the six ranked invariants in priority order', () => {
     expect(DEFAULT_TARGET_TOTAL).toBe(136);
     expect(checkBalance(balancedNine()).checks.map((entry) => entry.id)).toEqual([
       'deck-totals',
       'bell-curve',
       'gender-tilt',
+      'era-parity',
       'change-direction',
       'minimal-change',
     ]);
@@ -432,7 +434,53 @@ describe('TheRisingBalance — (c) gender tilt', () => {
   });
 });
 
-describe('TheRisingBalance — (d) change direction', () => {
+describe('TheRisingBalance — (d) per-era Spirit-vs-Adversary parity', () => {
+  it('passes when every era keeps the two sides within one point', () => {
+    // One bell-shaped era: spirits 6 points ([0, 3, 0]) against adversaries 5
+    // ([1, 2, 0]), a delta of exactly the inclusive +1 bound.
+    const input = buildInput([{ id: 'par', spirits: [0, 3, 0], adversaries: [1, 2, 0] }]);
+    const check = findCheck(checkBalance(input), 'era-parity');
+    expect(check.passed, check.reason).toBe(true);
+    expect(check.detail.threshold).toBe(ERA_PARITY_THRESHOLD);
+    expect(check.detail.deltas).toBe('par:1');
+    expect(check.detail.eras).toBe('');
+    expect(check.detail.maxAbsDelta).toBe(1);
+  });
+
+  it('fails when one era reaches a delta of 2, naming the era and the delta', () => {
+    // Spirits 6 points against adversaries 4: a Spirit lead of 2 breaks the
+    // hard parity band even though both eras are bell-shaped.
+    const input = buildInput([{ id: 'par', spirits: [0, 3, 0], adversaries: [0, 2, 0] }]);
+    const report = checkBalance(input);
+    const check = findCheck(report, 'era-parity');
+    expect(check.passed).toBe(false);
+    expect(check.detail.eras).toBe('par:2');
+    expect(check.detail.maxAbsDelta).toBe(2);
+    expect(check.reason).toContain('par:2');
+    expect(report.ok).toBe(false);
+  });
+
+  it('checks every era independently, so a balanced era cannot mask a tilted one', () => {
+    const input = buildInput([
+      { id: 'ok-era', spirits: [0, 3, 0], adversaries: [0, 3, 0] },
+      { id: 'bad-era', spirits: [0, 3, 0], adversaries: [0, 2, 0] },
+    ]);
+    const check = findCheck(checkBalance(input), 'era-parity');
+    expect(check.passed).toBe(false);
+    expect(check.detail.deltas).toBe('ok-era:0,bad-era:2');
+    expect(check.detail.eras).toBe('bad-era:2');
+  });
+
+  it('uses the absolute difference, so an Adversary-heavy era fails too', () => {
+    const input = buildInput([{ id: 'par', spirits: [0, 2, 0], adversaries: [0, 3, 0] }]);
+    const check = findCheck(checkBalance(input), 'era-parity');
+    expect(check.passed).toBe(false);
+    expect(check.detail.eras).toBe('par:-2');
+    expect(check.detail.maxAbsDelta).toBe(2);
+  });
+});
+
+describe('TheRisingBalance — (e) change direction', () => {
   it('passes when increases land on female cards and decreases on male cards', () => {
     const balanced = balancedNine();
     // A female 2 -> 3 (increase) and a male 3 -> 2 (decrease).
@@ -466,7 +514,7 @@ describe('TheRisingBalance — (d) change direction', () => {
   });
 });
 
-describe('TheRisingBalance — (e) minimal change', () => {
+describe('TheRisingBalance — (f) minimal change', () => {
   it('reports zero changes for an already-balanced assignment', () => {
     const report = checkBalance(balancedNine());
     expect(report.changes.changedCards).toBe(0);

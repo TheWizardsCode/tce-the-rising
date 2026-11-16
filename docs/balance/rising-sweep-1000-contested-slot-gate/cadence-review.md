@@ -19,6 +19,8 @@ The reports in this directory and in
 post-split tree by `scripts/rising-cadence-report.ts`; each states the commit it
 measured.
 
+> This sweep was measured with the **legacy-single** reference player — the constructive pre-seam opponent that never stacked contest cards. Reproduce: `npx vite-node --script scripts/rising-cadence-report.ts --player-policy legacy-single --seeds <count> --write docs/balance/<directory>`.
+
 ## `latestDeath`, 1,000 seeds
 
 | Metric | Baseline (`rising-sweep-1000`) | After the split | Drift |

@@ -46,6 +46,7 @@ import {
   artFitScale,
   cardBadgeLabel,
   cardBadgeStrength,
+  strengthBadgeRepaint,
   preservesPortraitAspect,
   regionCentre,
   regionWithinCard,
@@ -586,5 +587,66 @@ describe('Card-face badge — damaged strength (RISE-0MVXY8JUX004RBAK)', () => {
         : slot,
     );
     expect(stackStrength(undamaged, 0, 'player')).toBe(5);
+  });
+});
+
+// ── Mid-animation badge repaint (RISE-0MWBX02H2005S77V, parent AC3/AC4) ───
+//
+// A face-off duel exchange reduces a card's displayed strength mid-animation.
+// `strengthBadgeRepaint` derives the truthful value the badge should paint: the
+// authored strength through the shared `cardBadgeStrength` helper, with the
+// implied reduction floored at zero. Only reductions the rules really produced
+// are shown — the truthful-display constraint.
+
+describe('strengthBadgeRepaint (RISE-0MWBX02H2005S77V AC3/AC4)', () => {
+  it('paints the requested reduced value truthfully', () => {
+    const repaint = strengthBadgeRepaint(3, 1);
+    expect(repaint.displayed).toBe(1);
+    expect(repaint.strengthReduction).toBe(2);
+    expect(repaint.damaged).toBe(true);
+  });
+
+  it('derives the displayed value through cardBadgeStrength (no invented chip)', () => {
+    for (const authored of [1, 2, 3] as const) {
+      for (let requested = 0; requested <= authored; requested += 1) {
+        const repaint = strengthBadgeRepaint(authored, requested);
+        // The displayed value is exactly what the shared helper paints for the
+        // same reduction — the duel can never disagree with the face.
+        expect(repaint.displayed).toBe(
+          cardBadgeStrength(authored, repaint.strengthReduction),
+        );
+        expect(repaint.displayed).toBe(requested);
+      }
+    }
+  });
+
+  it('marks a real reduction as damaged so the badge gains its stroke', () => {
+    expect(strengthBadgeRepaint(3, 3).damaged).toBe(false);
+    expect(strengthBadgeRepaint(3, 2).damaged).toBe(true);
+    expect(strengthBadgeRepaint(2, 0).damaged).toBe(true);
+  });
+
+  it('never advertises more than the authored strength (clamps upward requests)', () => {
+    // A request above the authored value is not a real reduction; the badge
+    // keeps the authored strength rather than inventing a bigger one.
+    const repaint = strengthBadgeRepaint(2, 5);
+    expect(repaint.strengthReduction).toBe(0);
+    expect(repaint.displayed).toBe(2);
+    expect(repaint.damaged).toBe(false);
+  });
+
+  it('floors the reduction at zero and paints a well-formed zero at strength 0', () => {
+    const repaint = strengthBadgeRepaint(1, 0);
+    expect(repaint.displayed).toBe(0);
+    expect(formatStrengthLabel(repaint.displayed)).toBe('0');
+  });
+
+  it('an unchanged request is a no-op repaint (displayed equals authored)', () => {
+    for (const authored of [1, 2, 3] as const) {
+      const repaint = strengthBadgeRepaint(authored, authored);
+      expect(repaint.displayed).toBe(authored);
+      expect(repaint.strengthReduction).toBe(0);
+      expect(repaint.damaged).toBe(false);
+    }
   });
 });
