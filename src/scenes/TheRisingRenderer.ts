@@ -848,8 +848,8 @@ export class TheRisingRenderer {
    * The covered board card currently raised by hover, or `undefined`.
    *
    * At most one card is raised board-wide: the card owns the hover (and the
-   * tooltip) while the pointer stays inside its **resting** fan face, and is
-   * restored
+   * tooltip) while the pointer stays inside the overlap of its **resting** and
+   * **raised** fan faces (`raisedCardOwnsPoint`), and is restored
    * to its resting fan transform before another is raised or on dismissal
    * (RISE-0MW11SN8O005WV49 AC1–AC3). The raise is reconciled with the live
    * pointer once per frame as well as on every pointer event, so it can never
@@ -870,6 +870,9 @@ export class TheRisingRenderer {
   private readonly cardTooltipFaceRect = risingCardFaceRect();
   /** Reusable transform scratches for the whole-face pointer test. */
   private readonly cardTooltipMatrix = new Phaser.GameObjects.Components.TransformMatrix();
+  /** Second face frame for the raised-card ownership test (rest + raised). */
+  private readonly cardTooltipRaiseMatrix =
+    new Phaser.GameObjects.Components.TransformMatrix();
   private readonly cardTooltipParentMatrix =
     new Phaser.GameObjects.Components.TransformMatrix();
   private readonly cardTooltipPoint = new Phaser.Math.Vector2();
@@ -1842,7 +1845,8 @@ export class TheRisingRenderer {
    * nothing and a tooltip on an un-raised face (a hand card, a stack's top
    * card) is never touched by a suppression flag that only owns the board
    * during a drag or a gated beat. When a raise **is** live the tick re-uses
-   * the same resting-face rule, the same scratch matrix and the same dismissal
+   * the same both-face ownership rule, the same scratch matrices and the same
+   * dismissal
    * ({@link hideCardTooltip}) as the event path, so it can never disagree with
    * it.
    */
@@ -1863,7 +1867,7 @@ export class TheRisingRenderer {
     }
 
     const world = this.livePointerWorld(pointer);
-    if (this.raisedCard && !this.raisedCardRestingContains(world.x, world.y)) {
+    if (this.raisedCard && !this.raisedCardOwnsPoint(world.x, world.y)) {
       this.hideCardTooltip();
     }
   }
@@ -1898,11 +1902,12 @@ export class TheRisingRenderer {
    *    raise is dropped and no face answers. The geometric
    *    `cardTooltipEntryAt` cannot see the overlay, so without this a raised
    *    card would survive the player moving onto the panel (AC1/AC3).
-   * 1. A **raised card owns the hover** while the pointer stays inside its
-   *    **resting** fan face. This stickiness is what stops raising a card from
+   * 1. A **raised card owns the hover** while the pointer stays inside the
+   *    overlap of its **resting** and **raised** fan faces. This stickiness
+   *    is what stops raising a card from
    *    re-targeting it to a neighbour or oscillating as the face moves; the
    *    lifted face is a presentation-only step and must never extend the
-   *    ownership zone ({@link raisedCardRestingContains}, evaluated per pointer
+   *    ownership zone ({@link raisedCardOwnsPoint}, evaluated per pointer
    *    event and again once per frame by {@link onCardTooltipTick}).
    * 2. While the raise is **suppressed** (a hand drag owns depth, or a gated
    *    presentation beat owns the board) any raise is dropped and the ordinary
@@ -1928,12 +1933,17 @@ export class TheRisingRenderer {
 
     const owner = this.raisedCard;
     // The raise is a presentation-only displacement of the face: the pointer is
-    // judged against the member's **resting** fan transform (the geometry it
-    // will return to), never the lifted face. Testing the raised face leaves a
-    // dead band between the resting face and the raised face — a pointer that
-    // has drifted off the resting card but is still inside the lifted face
-    // keeps the raise alive until a repaint (RISE-0MW6M69LE004Z0QG AC1).
-    if (owner && this.raisedCardRestingContains(pointer.worldX, pointer.worldY)) {
+    // judged against the overlap of the member's **resting** fan transform (the
+    // geometry it will return to) and its **raised** (visible) transform — the
+    // card owns the pointer only while it is on both the card as painted and
+    // the card as it rests ({@link raisedCardOwnsPoint}). Judging either face
+    // alone leaves a dead band on one side: the lifted face extends past the
+    // resting footprint (a pointer beside the resting card keeps the raise
+    // alive until a repaint), while the resting footprint overhangs the lifted
+    // face onto the covering member's visible territory (a pointer that has
+    // moved past the visible card stays "inside" the resting card).
+    // RISE-0MW6M69LE004Z0QG AC1/AC2.
+    if (owner && this.raisedCardOwnsPoint(pointer.worldX, pointer.worldY)) {
       return owner.entry;
     }
 
@@ -2151,14 +2161,15 @@ export class TheRisingRenderer {
     if (!pointer) return undefined;
     for (let index = this.cardTooltipCards.length - 1; index >= 0; index -= 1) {
       const entry = this.cardTooltipCards[index]!;
-      // A raised card answers the pointer only at its **resting** fan face: it
-      // is the card that will return there, and its lifted face is a
-      // presentation-only step that must not claim hover beyond the resting
-      // footprint (RISE-0MW6M69LE004Z0QG AC1).
+      // A raised card answers the pointer only at the overlap of its **resting**
+      // and **raised** fan faces ({@link raisedCardOwnsPoint}): it is the card
+      // that will return there, and neither the lifted step nor the resting
+      // overhang may claim hover the player cannot see (RISE-0MW6M69LE004Z0QG
+      // AC1).
       const raised = this.raisedCard;
       const contains =
         raised && raised.entry === entry
-          ? this.raisedCardRestingContains(pointer.worldX, pointer.worldY)
+          ? this.raisedCardOwnsPoint(pointer.worldX, pointer.worldY)
           : this.cardFaceContains(entry.container, pointer.worldX, pointer.worldY);
       if (contains) {
         return entry;
@@ -2168,37 +2179,77 @@ export class TheRisingRenderer {
   }
 
   /**
-   * Whether a world point falls inside the **resting** fan face of the
-   * currently raised board member.
+   * Whether a world point still belongs to the currently raised board member.
    *
-   * The hover raise displaces the lifted card along its fan axis to make it
-   * readable (AC2), but that displacement must never extend the card's hover
-   * footprint: the pointer leaves the card when it leaves the resting fan
-   * transform {@link stackFanSpreads} prescribes for its index, and the raise
-   * restores the moment that happens (AC1). Testing the live (lifted)
-   * transform instead left a 26px dead band between the resting and raised
-   * faces where a pointer that had left the stack kept the raise until a
-   * repaint (RISE-0MW6M69LE004Z0QG).
+   * The hover raise pops a covered member to the front and steps it along its
+   * fan axis to make it readable (AC2); the moment the pointer is not on the
+   * card the raise must restore it (AC1). The ownership zone is the
+   * **overlap** of the two congruent faces — the card as it rests and the
+   * same card as it is painted while raised. Both have the same tilt and sit
+   * at the same slot offset on the card's side; the raised face is the resting
+   * face displaced by the lift towards the member's uncovered side:
+   *
+   * - Judging the **resting** face alone (the RISE-0MW6M69LE004Z0QG 11-13
+   *   fix) fixed the dead band on the step side but let the raise survive a
+   *   pointer on the covering member's own visible face: the resting face
+   *   overhangs the raised face on the covering side, so a pointer that moved
+   *   past the visible card yet stayed inside the resting footprint kept the
+   *   raised member in front while the mouse sat on the next card.
+   * - Judging the **raised** (live) face alone is the pre-11-13 rule: the
+   *   lifted face extends `RISING_CARD_RAISE_LIFT_PX` past the resting
+   *   footprint, so a pointer that had drifted off the resting card but was
+   *   still inside the lifted face kept the raise alive until a repaint.
+   *
+   * Requiring **both** faces gives the raise exactly its momentary footprint:
+   * the pointer is on the card the player sees in front (the raised face) and
+   * on the card's own resting footprint (the honest ownership zone). Leaving
+   * that overlap in any direction — onto the covering stack-mate, into the
+   * step-side dead band, or off the stack — restores immediately, on the
+   * event path and on the per-frame tick alike.
    */
-  private raisedCardRestingContains(worldX: number, worldY: number): boolean {
+  private raisedCardOwnsPoint(worldX: number, worldY: number): boolean {
     const raised = this.raisedCard;
     if (!raised) return false;
     const { container } = raised.entry;
     if (!container.active || !container.visible) return false;
     if (container.input && !container.input.enabled) return false;
 
-    // Exactly the geometry {@link restoreRaisedCard} returns the member to:
-    // the resting offset/rotation for its index at the current fan budget, at
-    // the slot centre on the card's side (identity parent, scale 1).
+    // Exactly the geometry {@link raiseCard}/{@link restoreRaisedCard} apply:
+    // the resting offset/rotation for its index at the current fan budget, and
+    // the same face stepped by the lift, at the slot centre on the card's side
+    // (identity parent, scale 1).
     const spreads = stackFanSpreads(raised.depth, { budget: this.stackFanBudget() });
-    const rest = stackMemberRaise(spreads, raised.index).rest;
+    const raise = stackMemberRaise(spreads, raised.index);
     const centre = this.boardSlotPosition(raised.slot);
     const y =
       centre.y + (raised.side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET);
     const scaleX = container.scaleX;
     const scaleY = container.scaleY;
-    this.cardTooltipMatrix.applyITRS(centre.x + rest.offset, y, rest.angle, scaleX, scaleY);
+    this.cardTooltipMatrix.applyITRS(
+      centre.x + raise.rest.offset,
+      y,
+      raise.rest.angle,
+      scaleX,
+      scaleY,
+    );
     this.cardTooltipMatrix.applyInverse(worldX, worldY, this.cardTooltipPoint);
+    if (
+      !Phaser.Geom.Rectangle.Contains(
+        this.cardTooltipFaceRect,
+        this.cardTooltipPoint.x,
+        this.cardTooltipPoint.y,
+      )
+    ) {
+      return false;
+    }
+    this.cardTooltipRaiseMatrix.applyITRS(
+      centre.x + raise.raised.offset,
+      y,
+      raise.raised.angle,
+      scaleX,
+      scaleY,
+    );
+    this.cardTooltipRaiseMatrix.applyInverse(worldX, worldY, this.cardTooltipPoint);
     return Phaser.Geom.Rectangle.Contains(
       this.cardTooltipFaceRect,
       this.cardTooltipPoint.x,

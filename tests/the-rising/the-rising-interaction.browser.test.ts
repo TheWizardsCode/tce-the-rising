@@ -4859,6 +4859,55 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
     }
   });
 
+  it('AC1 — the raised member yields to the covering member past its raised face (left-most card, both sides, depths 2–5)', async () => {
+    // Producer repro (2026-11-15): 'Two or more cards on a timeline slot.
+    // Hover over the left card. It comes to the front to view. Move the mouse
+    // away. The card does not go back to the back.' The raise steps the left
+    // card left by the lift, so its VISIBLE (raised) face ends `lift` short of
+    // its resting face's right edge: a pointer that moves right of the raised
+    // face — onto the covering member's own visible face — is still inside the
+    // resting face, and the resting-face ownership kept the raise alive there.
+    // The card must yield the moment the pointer passes its raised face, on
+    // both sides at every depth, for the left-most covered member.
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+
+    for (const depth of [2, 3, 4, 5]) {
+      for (const side of ['player', 'adversary'] as const) {
+        const slot = side === 'player' ? 2 : 3;
+        setStack(scene, side, slot, depth);
+        await settlePointer();
+
+        const members = renderer.findBoardStack(side, slot);
+        const member = members[0]!; // the left-most covered member
+        const rest = restTransform(member);
+        const trigger = visibleSliverPoint(member);
+        await movePointerTo(scene, trigger.x, trigger.y);
+        expect(member.depth).toBe(RISING_CARD_RAISE_DEPTH);
+
+        // The slot centre the fan is painted about (captured at rest, before
+        // the raise displaced the member), and a point halfway between the
+        // raised face's right edge and the resting face's right edge: past
+        // the visible card, still inside the resting footprint, on the
+        // covering member's own visible face.
+        const spreads = stackFanSpreads(depth, { budget: fanBudget(scene) });
+        const raise = stackMemberRaise(spreads, 0);
+        const baseX = rest.x - raise.rest.offset;
+        const raisedRight = baseX + raise.raised.offset + RISING_CARD_W / 2;
+        const restingRight = baseX + raise.rest.offset + RISING_CARD_W / 2;
+        await movePointerTo(scene, (raisedRight + restingRight) / 2, trigger.y);
+
+        // The left-most member yields the moment the pointer passes its raised
+        // face: its exact resting fan transform, order unchanged. The hover
+        // passes to whichever member's face now owns the point (a covered
+        // neighbour may raise in its place — the AC is that THIS member is
+        // back at rest).
+        expectAtRest(member, rest);
+        expect(renderer.findBoardStack(side, slot)).toHaveLength(depth);
+      }
+    }
+  });
+
   it('AC1/AC3 — a pointer path the router never hears still restores the raise', async () => {
     // The producer's 2026-11-15 rejection is reproduced as the class of bug it
     // describes: the pointer ends up somewhere new but **no dismissal path

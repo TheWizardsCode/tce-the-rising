@@ -455,18 +455,22 @@ depth fans one card either side of the centre. Every member is **tilted** in
   chevron and below the face-off panel and drag fan) are exported, documented
   constants, not literals in the renderer.
 - **The raise restores exactly and owns the hover.** Once raised, the card
-  **owns** the hover while the pointer stays inside its **resting** fan face —
-  the footprint the fan prescribes for its index, which is also where
-  `restoreRaisedCard` returns it — so raising never re-targets to a neighbour
-  or oscillates, and at most one card is raised board-wide. The ownership zone
-  is the resting face, not the lifted face: the raised step is a
-  presentation-only displacement to make the face readable, and it must never
-  extend the card's hover footprint into the space the resting card does not
-  occupy (RISE-0MW6M69LE004Z0QG). Otherwise a pointer that drifted a modest
+  **owns** the hover while the pointer stays inside the **overlap of the
+  resting and the raised face** — the footprint the fan prescribes for its
+  index (where `restoreRaisedCard` returns it) and the same face as the raise
+  paints it, which is the resting face stepped by the lift — so raising never
+  re-targets to a neighbour or oscillates, and at most one card is raised
+  board-wide. Requiring **both** faces keeps the raise momentary on both
+  sides: the raised step is a presentation-only displacement to make the face
+  readable, and it must never extend the card's hover footprint into the
+  space the resting card does not occupy (else a pointer that drifted a modest
   distance off the resting stack — into the dead band between the resting and
   the raised face — would keep the raise alive until a board interaction
-  repainted it. The raised card is also the tooltip owner, so the tooltip
-  always
+  repainted it), nor may the resting footprint hold the raise where the
+  visible card no longer is (else a pointer that moved past the raised face
+  onto the covering member's own face would keep the raised member in front
+  while the mouse sat on the next card). The raised card is also the tooltip
+  owner, so the tooltip always
   describes the card the player is looking at. **Leaving always restores**: on
   every dismissal path — moving to empty board, another slot, another stack,
   the hand row or a HUD point; leaving the canvas (`GAME_OUT`); moving onto a
@@ -479,7 +483,7 @@ depth fans one card either side of the centre. Every member is **tilted** in
   and no change of stack order. The reset does not depend on a pointer event
   being delivered: the renderer also reconciles the raise with the live pointer
   once per frame (`onCardTooltipTick`), dropping it whenever the pointer is off
-  the raised member's resting face or a pointer-owning overlay/drag/suppressed
+  the raised member's ownership zone or a pointer-owning overlay/drag/suppressed
   beat owns the board. Phaser keeps tracking the mouse while the scene's input
   plugin is switched off, so without that tick a move the router never hears
   left the card raised until the next board interaction repainted it
