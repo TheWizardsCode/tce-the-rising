@@ -49,9 +49,10 @@
  *    mutual destruction, RISE-0MVPAGZP0003EKZU D2). Under the build-time
  *    timeline-victory flag a side that holds **at least one of its own
  *    characters in every slot** wins regardless of the VP balance
- *    ({@link evaluateMatchOutcome}, RISE-0MW2AYVZJ0065D2U); the condition is
- *    graded only once the immobility end trigger has fired — full timeline
- *    control never ends a match early (RISE-0MW7V58ZP0058NMI).
+ *    ({@link evaluateMatchOutcome}, RISE-0MW2AYVZJ0065D2U); that wall is
+ *    itself an end trigger — a single side completing it ends the match
+ *    there and then (Q2=A, RISE-0MW7V58ZP0058NMI, superseding the earlier
+ *    Q2=B "never ends a match early").
  *
  * Every function is deterministic: the same state and the same placement
  * always produce the same result and the same score change.

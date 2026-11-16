@@ -1033,9 +1033,9 @@ export class TheRisingTurnController {
     this.drawPresentationActive = true;
     this.animateDeal(drawn.spirit.id, source, () => {
       this.drawPresentationActive = false;
-      // A draw can push the drawing side's hand to the cap while the opponent
-      // holds the last slot, so the end condition is re-evaluated after the
-      // draw settles.
+      // A draw can push the drawing side's hand to the cap while the
+      // opponent holds the wall, so the end condition (immobility or a
+      // completed wall) is re-evaluated after the draw settles.
       const checked = this.applyProgressiveEndCheck(drawn.state);
       this.applyState(checked.state);
       if (checked.over) {

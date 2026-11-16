@@ -1075,8 +1075,9 @@ describe('README progression-mechanic copy (RISE-0MVLFZZDM006YXPI)', () => {
     for (const mechanic of PROGRESSION_MECHANICS) {
       expect(victory).toContain(mechanic.toLowerCase());
     }
-    // The immediate mechanics end on the single immobility condition: a side
-    // can make no legal action (an empty hand and an empty deck).
+    // The mechanical ends: a side can make no legal action (an empty hand
+    // and an empty deck), or a single side completes the whole-timeline wall
+    // (RISE-0MW7V58ZP0058NMI Q2=A).
     expect(victory).toMatch(/make no legal action|no legal action/);
     expect(victory).toMatch(/empty hand and an empty deck/);
     // The match-level outcome rule still holds on every path, and it is stated
@@ -1099,8 +1100,9 @@ describe('README progression-mechanic copy (RISE-0MVLFZZDM006YXPI)', () => {
       expect(helpWinning).toContain(mechanic.toLowerCase());
       expect(victory).toContain(mechanic.toLowerCase());
     }
-    // One end condition, one wording: both surfaces describe the single
-    // immobility end (RISE-0MW7V58ZP0058NMI retired the last-slot trigger).
+    // Both ends, one wording: the surfaces name the immobility end (a side
+    // with no legal action) and the completed whole-timeline wall
+    // (RISE-0MW7V58ZP0058NMI retired the last-slot trigger, Q2=A).
     expect(helpWinning).toMatch(/make no legal action/);
     // The README emphasises the phrase in bold; strip the markdown markers
     // before comparing the two surfaces.
@@ -2256,6 +2258,29 @@ describe('timeline-victory documentation (RISE-0MW2AYXJZ005NT97)', () => {
     expect(config).toMatch(/opposing character in a slot does not break control/);
   });
 
+  it('never claims the wall waits for the immobility end (Q2=B superseded)', () => {
+    const config = buildConfig();
+    const victory = victoryAndDefeat();
+    const resolvedTable = plain(sectionOf(README, 'Project layout', 2));
+    const helpWinning = helpSection('Win / Loss Conditions');
+    const helpTestPlan = helpSection('Test Plan');
+
+    // The wall is an end trigger now: no surface may claim the second win
+    // condition is "decided once the match has ended on immobility" or that
+    // full timeline control "never ends a match early" (the Q2=B answer,
+    // superseded 2026-11-12 by RISE-0MW7V58ZP0058NMI's Q2=A reversal).
+    expect(config).not.toMatch(/decided once the match has ended on immobility/);
+    expect(victory).not.toMatch(/decided once the match has ended on immobility/);
+    expect(victory).not.toMatch(/never ends a match early/);
+    expect(resolvedTable).not.toMatch(/decided once the match has ended on immobility/);
+    // The in-game copy must not claim the match ends only on immobility, that
+    // the wall waits for the immobility end, or that it never ends a match
+    // (the Win/Loss opening and Test Plan step 10 carry the stale claims).
+    expect(helpWinning).not.toMatch(/ends only when a side can make no legal/);
+    expect(helpTestPlan).not.toMatch(/never ended early/);
+    expect(helpTestPlan).not.toMatch(/let the match end on immobility/);
+  });
+
   it('states the both/neither fallback, the level-VP rule and the decision reason', () => {
     const config = buildConfig();
 
@@ -2312,6 +2337,48 @@ describe('timeline-victory documentation (RISE-0MW2AYXJZ005NT97)', () => {
     expect(body).toContain(TIMELINE_VICTORY_ENV_VAR.toLowerCase());
     expect(body).toMatch(/at least one of its own characters in every slot/);
     expect(body).toMatch(/wall ends the match/);
+  });
+
+  it('never words the retired last-slot end in the module docblocks', () => {
+    const stateModule = plain(
+      readFileSync(
+        fileURLToPath(new URL('../../src/TheRisingState.ts', import.meta.url)),
+        'utf-8',
+      ),
+    );
+    const transcriptModule = plain(
+      readFileSync(
+        fileURLToPath(new URL('../../src/TheRisingTranscript.ts', import.meta.url)),
+        'utf-8',
+      ),
+    );
+    const turnController = plain(
+      readFileSync(
+        fileURLToPath(new URL('../../src/scenes/TheRisingTurnController.ts', import.meta.url)),
+        'utf-8',
+      ),
+    );
+    const sceneModule = plain(
+      readFileSync(
+        fileURLToPath(new URL('../../src/scenes/TheRisingScene.ts', import.meta.url)),
+        'utf-8',
+      ),
+    );
+    const rulesModule = plain(
+      readFileSync(
+        fileURLToPath(new URL('../../src/TheRisingRules.ts', import.meta.url)),
+        'utf-8',
+      ),
+    );
+
+    // No docblock may describe the endpoint as the retired last-slot end, and
+    // the module doc may not resurrect the superseded Q2=B claim that full
+    // timeline control "never ends a match early".
+    expect(stateModule).not.toMatch(/one side holds the last slot/);
+    expect(transcriptModule).not.toMatch(/held the last slot/);
+    expect(turnController).not.toMatch(/holds the last slot/);
+    expect(sceneModule).not.toMatch(/carry the last slot/);
+    expect(rulesModule).not.toMatch(/full timeline control never ends a match early/);
   });
 
   it('states the condition in the module docblocks it claims', () => {

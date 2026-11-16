@@ -103,7 +103,7 @@ export const GAME_INFO = {
   sceneKey: 'TheRisingScene',
   title: '1916: The Rising',
   description:
-    'A commemorative solitaire timeline game. Meet the spirits of Irish history and lay their testimony in the correct chronological order to carry the last slot before the adversary can answer.',
+    'A commemorative solitaire timeline game. Meet the spirits of Irish history and lay their testimony in the correct chronological order to build a whole-timeline wall before the adversary can answer.',
   thumbnail: 'games/the-rising/thumbnail',
 } as const;
 

@@ -33,8 +33,10 @@
  *   **tie** removes both stacks and scores nothing);
  *   a resolved slot 0 also scores its winner's own strength and shifts the
  *   timeline towards the present, compacting the surviving row to slot 0. The
- *   match ends when one side holds
- *   the last slot and the other can neither draw nor place; most VP wins.
+ *   match ends when a side can make no legal action at all — an empty hand
+ *   and an empty deck — or, under the timeline-victory ruleset, the moment a
+ *   single side completes the whole-timeline wall; most VP wins (or the wall
+ *   rule decides).
  *
  * **Symmetric coexistence gate (RISE-0MVLFQGU7002K8KY).** A slot may only be
  * contested by two figures who could have been alive at the same time: their

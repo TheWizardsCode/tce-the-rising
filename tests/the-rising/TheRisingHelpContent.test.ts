@@ -152,8 +152,9 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
     expect(text).toMatch(/slot 0 resolves, the winner additionally scores\s+its own card's strength/);
     expect(text).toMatch(/shifts to the first occupied slot/);
     expect(text).toMatch(/cascading until\s+slot 0 is uncontested or empty/);
-    // The single immobility end: no legal action, an empty hand and an empty
-    // deck (RISE-0MW7V58ZP0058NMI retired the last-slot trigger).
+    // The mechanical ends: a side with no legal action at all — an empty
+    // hand and an empty deck — or a single side completing the whole-timeline
+    // wall (RISE-0MW7V58ZP0058NMI retired the last-slot trigger, Q2=A).
     expect(text).toMatch(/make no legal action at all/);
     expect(text).toMatch(/empty hand and an empty deck/);
   });

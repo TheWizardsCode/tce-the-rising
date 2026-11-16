@@ -29,8 +29,9 @@
  *   - `card-disposal` — a resolved card left the board for its owner's zone:
  *     the loser to the face-up discard pile, and under `instantFaceOff` the
  *     winner to the **bottom** of its draw deck (RISE-0MVPXOD4E009V20N);
- *   - `game-end` — the session ended (a side held the last slot while its
- *     opponent could neither draw nor play; most victory points wins).
+ *   - `game-end` — the session ended (a side could make no legal action at
+ *     all, or a single side completed the whole-timeline wall; most victory
+ *     points wins, or the wall rule decides).
  *
  * The retired resource vocabulary — `counter`, `wrong-play`,
  * `question-chosen` and `insight-awarded`, plus the conversation/Memory/
