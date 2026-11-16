@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
+  <!--
+    1916: The Rising — full-screen arena backdrop (parent AC1).
+
+    A black stage with a two-tone border: the top half of the border is the
+    Irish-tricolour orange (#FF883E, adversary side) and the bottom half is the
+    Irish-tricolour green (#169B62, player side) — the same side colours the
+    era strip uses (RISING_ERA_BAND). The border is a horizontal split, so the
+    top edge and the upper halves of the two side edges are orange and the
+    bottom edge and the lower halves of the side edges are green. At the
+    canonical 1280×720 viewport the border is 24 px thick
+    (RISING_ARENA_BORDER_WIDTH); the renderer stretches the rasterised texture
+    to the live viewport, so the border scales with the screen.
+  -->
+  <rect x="0" y="0" width="1280" height="720" fill="#000000"/>
+  <g>
+    <rect x="0" y="0" width="1280" height="24" fill="#FF883E"/>
+    <rect x="0" y="0" width="24" height="360" fill="#FF883E"/>
+    <rect x="1256" y="0" width="24" height="360" fill="#FF883E"/>
+  </g>
+  <g>
+    <rect x="0" y="696" width="1280" height="24" fill="#169B62"/>
+    <rect x="0" y="360" width="24" height="360" fill="#169B62"/>
+    <rect x="1256" y="360" width="24" height="360" fill="#169B62"/>
+  </g>
+</svg>

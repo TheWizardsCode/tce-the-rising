@@ -71,6 +71,10 @@ import {
   preloadDeckBackAssets,
 } from './TheRisingDeckAssets';
 import {
+  ensureRisingArenaBackdrop,
+  preloadRisingArenaBackdrop,
+} from './TheRisingArenaBackdrop';
+import {
   createInitialState,
   type RisingState,
 } from '../TheRisingState';
@@ -187,6 +191,12 @@ export class TheRisingScene extends CardGameScene {
     // `create()` covers an asset-less/headless run.
     preloadPortraitAssets(this, import.meta.env.BASE_URL);
 
+    // Load the full-screen arena backdrop (parent AC1): a committed black
+    // image with a two-tone border, rasterised at the canonical viewport so
+    // the renderer can stretch it to the live stage. The guard in `create()`
+    // covers an asset-less/headless run.
+    preloadRisingArenaBackdrop(this, import.meta.env.BASE_URL);
+
     for (const [name, key] of Object.entries(THERISING_SFX_KEYS)) {
       const file = THERISING_AUDIO_FILES[name as keyof typeof THERISING_SFX_KEYS];
       if (!file) continue;
@@ -226,6 +236,11 @@ export class TheRisingScene extends CardGameScene {
     // did not load (headless/test harness, or a distribution without the
     // artwork) so no card face paints Phaser's `__MISSING` placeholder.
     ensurePortraitTextureFallbacks(this);
+
+    // Arena backdrop guard: generate the deterministic black + two-tone border
+    // stage when the committed asset did not load (headless test harness, or a
+    // distribution without the artwork). A no-op once `preload()` loaded it.
+    ensureRisingArenaBackdrop(this);
 
     // Sound system (skipped in replay mode, which renders silently).
     if (!this.replayMode) {

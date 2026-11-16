@@ -406,6 +406,11 @@ framing is commemorative rather than partisan.
   is recoloured), so they remain **CC0-1.0** and are in-house modifications
   owned by the project. The game ships no bespoke card illustrations and no
   third-party artwork.
+- **Arena backdrop** — `games/the-rising/arena-backdrop.svg` is an original
+  in-house SVG (a plain black stage with the two-tone Irish-tricolour border),
+  authored for this project and licensed **CC0-1.0**; no third-party asset is
+  used. A headless or asset-less run paints an identical deterministic
+  fallback at runtime, so the stage never diverges between builds.
 - **Audio** — the nine SFX in `audio/the-rising/` (`card-draw`, `card-flip`,
   `card-swap`, `illegal-move`, `score-reveal`, `turn-change`, `ui-click`,
   `game-win`, `game-lost`) are copies of the shared procedurally generated

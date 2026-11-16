@@ -29,6 +29,10 @@ import {
   RISING_ADVERSARY_BACK_KEY,
   RISING_PLAYER_BACK_KEY,
 } from '../../src/scenes/TheRisingDeckAssets';
+import {
+  RISING_ARENA_BACKDROP_KEY,
+  RISING_ARENA_ROW_DEPTH,
+} from '../../src/scenes/TheRisingConstants';
 import { resetRevealAdversaryHandToolState } from '../../src/scenes/debug/revealAdversaryTool';
 import { BOARD_SLOT_COUNT, HAND_CAP, createInitialState, type RisingState } from '../../src/TheRisingState';
 import { resolveZoneBounds } from '../../src/scenes/TheRisingLayoutAdapter';
@@ -78,6 +82,30 @@ describe('TheRisingScene smoke', () => {
     expect(scene.risingState).toBeTruthy();
     expect(scene.risingLayout.viewport.width).toBeGreaterThan(0);
     expect(scene.risingLayout.viewport.height).toBeGreaterThan(0);
+  });
+
+  /**
+   * Parent AC1/AC4 — the renderer owns the full-screen arena backdrop: a
+   * black stage with the two-tone border, sized to the live viewport, hidden
+   * until the animator reveals it, and textured (never __MISSING).
+   */
+  it('creates the full-screen arena backdrop container, hidden and textured', async () => {
+    const scene = await bootScene();
+
+    const backdrop = scene.boardRenderer.arenaBackdrop;
+    expect(backdrop).toBeTruthy();
+    // Hidden by default: the tableau plays normally until the stage reveals.
+    expect(backdrop.visible).toBe(false);
+    // Above the tableau (the face-off panel / discard flight), below the rows.
+    expect(backdrop.depth).toBeGreaterThan(22);
+    expect(backdrop.depth).toBeLessThan(RISING_ARENA_ROW_DEPTH);
+    // Covers the live viewport (origin at 0,0, stretched to the viewport).
+    const image = backdrop.list[0] as Phaser.GameObjects.Image;
+    expect(image).toBeTruthy();
+    expect(image.displayWidth).toBe(scene.risingLayout.viewport.width);
+    expect(image.displayHeight).toBe(scene.risingLayout.viewport.height);
+    expect(image.texture.key).toBe(RISING_ARENA_BACKDROP_KEY);
+    expect(image.texture.key).not.toBe('__MISSING');
   });
 
   it('renders the draw deck as a pile and the hand through the shared HandView', async () => {

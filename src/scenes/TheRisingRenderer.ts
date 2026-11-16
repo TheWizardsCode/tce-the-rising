@@ -105,6 +105,7 @@ import {
   toCardRelative,
 } from './TheRisingCardFace';
 import { portraitTextureKey, type PortraitSide } from '../TheRisingPortraits';
+import { ensureRisingArenaBackdrop } from './TheRisingArenaBackdrop';
 import { portraitAttribution } from '../TheRisingAttribution';
 import { formatAttritionReadout, formatAttritionVictoryStrength } from '../TheRisingAttrition';
 import {
@@ -118,6 +119,9 @@ import {
 import {
   RISING_CARD_H,
   RISING_CARD_W,
+  RISING_ARENA_BACKDROP_DEPTH,
+  RISING_ARENA_BACKDROP_KEY,
+  RISING_ARENA_ROW_DEPTH,
   RISING_CARD_RAISE_DEPTH,
   RISING_DISCARD_FLIGHT_DEPTH,
   RISING_FACE_OFF_DEPTH,
@@ -669,6 +673,16 @@ export class TheRisingRenderer {
   public readonly playerVpText: Phaser.GameObjects.Text;
   /** HUD: the adversary's victory-point total. */
   public readonly adversaryVpText: Phaser.GameObjects.Text;
+  /**
+   * The full-screen arena backdrop container (parent AC1/AC4).
+   *
+   * Created once per renderer under {@link RISING_ARENA_BACKDROP_DEPTH} and
+   * sized to the live viewport; hidden until the animator reveals the stage,
+   * so the tableau plays normally and the arena covers it only while a
+   * face-off resolution presents. The container is public so the animator can
+   * fade/show it without reaching into presentation internals.
+   */
+  public readonly arenaBackdrop: Phaser.GameObjects.Container;
 
   private readonly scene: Phaser.Scene;
   private readonly layout: TheRisingLayout;
@@ -957,6 +971,12 @@ export class TheRisingRenderer {
         ? this.renderAdversaryCardBack(card as unknown as Adversary)
         : this.renderAdversaryFace(card as unknown as Adversary),
     );
+
+    // The full-screen arena backdrop (parent AC1/AC4): a black + two-tone
+    // border container covering the live viewport, hidden until the animator
+    // reveals the stage. The texture guard ensures a headless or asset-less
+    // renderer still paints the deterministic fallback stage.
+    this.arenaBackdrop = this.createArenaBackdropContainer(layout);
 
     this.refreshAll();
   }
@@ -1318,6 +1338,28 @@ export class TheRisingRenderer {
   }
 
   // ── Construction helpers ────────────────────────────────
+
+  /**
+   * Create the full-screen arena backdrop container (parent AC1/AC4).
+   *
+   * A single container at {@link RISING_ARENA_BACKDROP_DEPTH} holding the
+   * backdrop image stretched to the live viewport. It starts hidden (`visible:
+   * false`) so normal play shows the tableau; the animator reveals and fades it
+   * for the duration of an arena presentation, when it is the highest tableau
+   * element (below the arena rows at {@link RISING_ARENA_ROW_DEPTH}) and keeps
+   * the rest of the board behind the obscured screen.
+   */
+  private createArenaBackdropContainer(layout: TheRisingLayout): Phaser.GameObjects.Container {
+    ensureRisingArenaBackdrop(this.scene);
+    const { width, height } = layout.viewport;
+    const image = this.scene.add.image(0, 0, RISING_ARENA_BACKDROP_KEY).setOrigin(0, 0);
+    image.setDisplaySize(width, height);
+    const container = this.scene.add
+      .container(0, 0, [image])
+      .setDepth(RISING_ARENA_BACKDROP_DEPTH)
+      .setVisible(false);
+    return container;
+  }
 
   private createHudText(
     point: { x: number; y: number },
@@ -3785,6 +3827,7 @@ export class TheRisingRenderer {
     this.cardTooltipCards = [];
     this.clearFaceOffIndications();
     this.clearHandSelection();
+    this.arenaBackdrop.destroy();
     this.clearCompatibleHandHighlight();
     this.clearBoard();
     this.drawDeckPile.destroy();

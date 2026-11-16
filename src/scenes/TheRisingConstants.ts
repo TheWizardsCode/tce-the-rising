@@ -383,6 +383,165 @@ export const RISING_HELPER_TUCK_BEAT_DURATION =
   RISING_HELPER_TUCK_HOLD_DURATION +
   RISING_HELPER_TUCK_RETURN_DURATION;
 
+// ── Arena stage (RISE-0MWGQJQK7007M6W3, parent AC1) ──────
+//
+// Every face-off resolution is presented on a full-screen arena: a black
+// backdrop with a two-tone border — top half Irish-tricolour orange
+// (adversary side), bottom half Irish-tricolour green (player side) — with
+// the contesting cards standing in two opposing rows. The constants below are
+// the arena's cadence: the fade durations, the two row anchors (as viewport
+// fractions, mirrored by `rising.layout.json` and the layout adapter), the
+// border colours and the stage budget assertion. Presentation only: no rule,
+// balance, transcript, save/load or end-condition change (parent Q1: A).
+
+/**
+ * Texture key of the full-screen arena backdrop.
+ *
+ * Loaded by {@link TheRisingScene} from `assets/games/the-rising/` and
+ * rasterised at the canonical viewport; the renderer stretches it to the
+ * live viewport, so the two-tone border scales with the screen. A headless
+ * or asset-less run falls back to a deterministically drawn texture via
+ * {@link ensureRisingArenaBackdrop}.
+ */
+export const RISING_ARENA_BACKDROP_KEY = 'rising-arena-backdrop';
+
+/**
+ * Depth of the full-screen arena backdrop container.
+ *
+ * Above the whole tableau — board cards (`0`), the hand band, the face-off
+ * panel ({@link RISING_FACE_OFF_DEPTH}) and the discard flight
+ * ({@link RISING_DISCARD_FLIGHT_DEPTH}) — and strictly below the retreat of
+ * the game-over modal (2000), so while the backdrop is up the rest of the
+ * tableau stays behind the obscured screen. The contesting cards render above
+ * it ({@link RISING_ARENA_ROW_DEPTH}).
+ */
+export const RISING_ARENA_BACKDROP_DEPTH = 30;
+
+/**
+ * Depth of a contesting card standing in an arena row.
+ *
+ * Above the backdrop ({@link RISING_ARENA_BACKDROP_DEPTH}) and below every
+ * transient overlay the arena never replaces (the game-over modal), so the
+ * two rows read as standing on the stage rather than behind it.
+ */
+export const RISING_ARENA_ROW_DEPTH = 40;
+
+/**
+ * Vertical anchor (fraction of viewport height) of the adversary row.
+ *
+ * The adversary row stands **above** the player row, mirroring the side
+ * colours of the two-tone border (adversary orange on top, player green
+ * below). Mirrored by the `arenaAdversaryRow` zone in `rising.layout.json`;
+ * the layout adapter's fallback anchors read it here so the shipped layout and
+ * a degraded document cannot drift apart (parent AC1/AC2).
+ */
+export const RISING_ARENA_ADVERSARY_ROW_Y = 0.3;
+
+/**
+ * Vertical anchor (fraction of viewport height) of the player row.
+ *
+ * The player row stands **below** the adversary row. Mirrored by the
+ * `arenaPlayerRow` zone in `rising.layout.json` (see
+ * {@link RISING_ARENA_ADVERSARY_ROW_Y}).
+ */
+export const RISING_ARENA_PLAYER_ROW_Y = 0.7;
+
+/**
+ * Duration (ms) of the backdrop reveal fade-in (parent AC1).
+ *
+ * The stage fades in beneath the contesting cards; the animator reads this
+ * named constant so reveal and constants cannot drift. Asserted against the
+ * stage budget by {@link arenaFadeFitsBudget} at module load.
+ */
+export const RISING_ARENA_REVEAL_FADE_DURATION = 500;
+
+/**
+ * Duration (ms) of the backdrop clear fade-out (parent AC1).
+ *
+ * The stage fades out to reveal the tableau, then the survivors return to the
+ * timeline. Asserted against the stage budget by {@link arenaFadeFitsBudget}
+ * at module load.
+ */
+export const RISING_ARENA_CLEAR_FADE_DURATION = 500;
+
+/**
+ * Stage budget (ms): the longest a single arena backdrop fade may last.
+ *
+ * A named bound for the new stage cadence — a single fade must never stretch
+ * the arena past the read cadence on its own (parent risk: *timing*). Both
+ * shipped fades (500 ms) fit comfortably under it, and
+ * {@link arenaFadeFitsBudget} fires if a future re-tune grows one past it.
+ */
+export const RISING_ARENA_MAX_FADE_DURATION = 1000;
+
+/**
+ * Whether an arena backdrop fade duration fits the stage budget (parent AC3).
+ *
+ * `duration` is one fade's length (ms). An over-budget duration is rejected
+ * with a message naming the constant, so a re-tune cannot silently stretch the
+ * arena cadence — the same fail-loud pattern the duel budgets use
+ * (`duelStepFitsBudget`). Pure and Phaser-free, so unit tests can pin it.
+ */
+export function arenaFadeFitsBudget(duration: number): boolean {
+  if (duration > RISING_ARENA_MAX_FADE_DURATION) {
+    throw new Error(
+      `Arena fade exceeds budget: ${duration}ms > ${RISING_ARENA_MAX_FADE_DURATION}ms ` +
+      `(reveal=${RISING_ARENA_REVEAL_FADE_DURATION}ms, clear=${RISING_ARENA_CLEAR_FADE_DURATION}ms)`,
+    );
+  }
+  return duration <= RISING_ARENA_MAX_FADE_DURATION;
+}
+
+// Fail-loud at load time, mirroring the animator's load-time cadence gate for
+// the helper tuck beat: if a future re-tune grows a fade past the stage
+// budget, this module import throws before any scene can paint a stretched
+// stage.
+if (!arenaFadeFitsBudget(RISING_ARENA_REVEAL_FADE_DURATION)) {
+  throw new Error('RISING_ARENA_REVEAL_FADE_DURATION exceeds RISING_ARENA_MAX_FADE_DURATION');
+}
+if (!arenaFadeFitsBudget(RISING_ARENA_CLEAR_FADE_DURATION)) {
+  throw new Error('RISING_ARENA_CLEAR_FADE_DURATION exceeds RISING_ARENA_MAX_FADE_DURATION');
+}
+
+/**
+ * Fill colour of the arena backdrop — a plain black stage.
+ *
+ * Matches the two-tone border's black field: the border is drawn on top of
+ * this base, so the arena reads as a black screen with the adversary-orange /
+ * player-green frame (parent AC1).
+ */
+export const RISING_ARENA_BACKDROP_FILL = 0x000000;
+
+/**
+ * Colour of the arena border's **top** half (Irish-tricolour orange).
+ *
+ * The same hunger-art orange the era strip uses for the adversary side
+ * (`RISING_ERA_BAND.marker.adversary` = `#FF883E`), so the top half of the
+ * frame reads as “theirs” above the player's green (parent AC1, constraint:
+ * matching the game's adversary-orange / player-green colour coding).
+ */
+export const RISING_ARENA_BORDER_TOP_COLOUR = 0xff883e;
+
+/**
+ * Colour of the arena border's **bottom** half (Irish-tricolour green).
+ *
+ * The same green the era strip uses for the spirit side
+ * (`RISING_ERA_BAND.marker.spirit` = `#169B62`), so the bottom half of the
+ * frame reads as “ours” below the adversary's orange.
+ */
+export const RISING_ARENA_BORDER_BOTTOM_COLOUR = 0x169b62;
+
+/**
+ * Thickness (px) of the arena backdrop's two-tone border at the canonical
+ * viewport.
+ *
+ * The committed SVG rasterises this literally; the deterministic fallback
+ * draws the same width, so the frame never changes shape between an asset
+ * build and a headless run (parent constraint: no runtime procedural
+ * divergence).
+ */
+export const RISING_ARENA_BORDER_WIDTH = 24;
+
 /** Audio filenames for each SFX key, relative to the game's audio directory. */
 export const THERISING_AUDIO_FILES: Readonly<Record<keyof typeof THERISING_SFX_KEYS, string>> = {
   SPIRIT_DEAL: 'card-draw.wav',
