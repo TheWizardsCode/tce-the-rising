@@ -2630,8 +2630,9 @@ describe('the strategic-opponent baseline is indexed and quoted (RISE-0MW3N3LMI0
  * is played onto a figure already on the board (either side's), base-strength
  * addition, not a support modifier, positive-only single-person moments and
  * the two-person `+N` / `−N` polarity, both sides play moments — and requires
- * the design page to mark itself design-only and not implemented, so no reader
- * mistakes it for shipped rules. Same copy-guard discipline as the
+ * the design page to state which parts ship (the moment card data,
+ * RISE-0MWJ74D7Z001TDJ3) and which remain design intent, so no reader
+ * mistakes design copy for shipped rules. Same copy-guard discipline as the
  * supporting-actors and ordered-placement slices above.
  */
 describe('README key-moments copy (RISE-0MWEZ0CMM0077MKM)', () => {
@@ -2697,18 +2698,21 @@ describe('README key-moments copy (RISE-0MWEZ0CMM0077MKM)', () => {
  *
  * `docs/key-moments-design.md` documents the mechanic in the established
  * companion-doc style, records the confirmed rule and its relationship to the
- * shipped rules, and marks the mechanic design-only. It must state the same
- * agreed invariants as the README section so the two documents cannot read as
- * contradicting each other.
+ * shipped rules, and states which parts ship and which are still design
+ * intent. It must state the same agreed invariants as the README section so
+ * the two documents cannot read as contradicting each other.
  */
 describe('key-moments design doc (RISE-0MWEZ0CMM0077MKM)', () => {
   const doc = collapse(KEY_MOMENTS_DESIGN_DOC);
 
-  it('exists and marks the mechanic design-only and not implemented', () => {
+  it('marks the moment card data shipped and the mechanic not implemented', () => {
     expect(KEY_MOMENTS_DESIGN_DOC.length).toBeGreaterThan(0);
-    expect(KEY_MOMENTS_DESIGN_DOC).toMatch(/design-only/);
-    expect(KEY_MOMENTS_DESIGN_DOC).toMatch(/not implemented/i);
-    expect(doc).toMatch(/nothing in `src\/` ships moments today/);
+    // The moment card data now ships (RISE-0MWJ74D7Z001TDJ3); the deck, face,
+    // adversary policy and help copy do not, so the page says so explicitly
+    // rather than claiming the mechanic is design-only.
+    expect(KEY_MOMENTS_DESIGN_DOC).toMatch(/data shipped/);
+    expect(KEY_MOMENTS_DESIGN_DOC).toMatch(/mechanic not implemented/i);
+    expect(doc).toMatch(/moment card \*\*data and content\*\* now/);
   });
 
   it('states the agreed invariants', () => {

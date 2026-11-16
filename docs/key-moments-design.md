@@ -1,12 +1,14 @@
 # Key moments (design)
 
-> **Status: design-only — not implemented.** This page records the
-> key-moments card type for the GDD. Nothing in `src/` ships moments today:
-> no moment card data, no moment deck, no moment face, no adversary moment
-> policy and no in-game help entry describes them. The shipped rules are the
-> README's § *The game* (see the
-> [Key moments](#relationship-to-the-shipped-rules) section below); this page
-> is the design intent an implementing work item promotes to shipped rules.
+> **Status: data shipped; mechanic not implemented.** This page records the
+> key-moments card type for the GDD. The moment card **data and content** now
+> ship (`src/data/moments.json` + `MOMENT_CARDS` / `validateMomentCards` in
+> `src/TheRisingContent.ts`, RISE-0MWJ74D7Z001TDJ3); the moment deck, moment
+> face, adversary moment policy and the in-game help entry are not yet
+> implemented. The shipped rules are the README's § *The game* (see the
+> [Key moments](#relationship-to-the-shipped-rules) section below); this
+> page is the design intent an implementing work item promotes to shipped
+> rules.
 
 A **moment** is a second, narrative card type that records *something a person
 did*: a point in time at which a figure acted. It is played onto a figure
@@ -213,8 +215,9 @@ attenuation/attrition on the same terms.
 - **Design intent only:** the deck composition, the 1–2 value range, the
   per-figure cap and the card face/tooltip fields are design intent recorded
   here and tracked to implementation by the follow-up work items of
-  RISE-0MWEZ0CMM0077MKM, not shipped rules. Nothing in `src/` implements a
-  moment today, and the status banner at the top of this page says so.
+  RISE-0MWEZ0CMM0077MKM, not shipped rules. The moment card data itself now
+  ships (RISE-0MWJ74D7Z001TDJ3 — see the status banner at the top of this
+  page); nothing else implements a moment today.
 
 ## Where the mechanic will live (follow-up scope)
 

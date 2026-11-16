@@ -7,8 +7,13 @@ import {
   ERAS,
   MAX_ADVERSARY_STRENGTH,
   MIN_ADVERSARY_STRENGTH,
+  MAX_MOMENT_CARDS_PER_SIDE,
+  MIN_MOMENT_CARDS_PER_SIDE,
+  MAX_MOMENT_VALUE,
+  MIN_MOMENT_VALUE,
   MAX_SPIRIT_STRENGTH,
   MIN_SPIRIT_STRENGTH,
+  MOMENT_CARDS,
   REQUIRED_SPIRITS_PER_ERA,
   REQUIRED_TESTIMONIES_PER_SPIRIT,
   ROSTER,
@@ -25,10 +30,12 @@ import {
   seedToNumber,
   selectSpirits,
   validateAdversaries,
+  validateMomentCards,
   validateRoster,
   type Adversary,
   type DateRange,
   type Era,
+  type MomentCard,
   type Roster,
   type Spirit,
 } from '../../src/TheRisingContent';
@@ -1478,5 +1485,259 @@ describe('TheRisingContent — each Ormond id resolves its own figure (AC5)', ()
     expect(lifetimesOverlap(DUKE_ORMOND, 'daibhidh-o-bruadair')).toBe(true);
     expect(lifetimesOverlap(DUKE_ORMOND, 'geoffrey-keating')).toBe(true);
     expect(lifetimesOverlap(EARL_ORMOND, 'geoffrey-keating')).toBe(false);
+  });
+});
+
+// ── Moment cards (RISE-0MWJ74D7Z001TDJ3) ────────────────────────────────────
+
+type MutableMomentCard = DeepMutable<MomentCard>;
+
+function mutableMoments(): MutableMomentCard[] {
+  return JSON.parse(JSON.stringify(MOMENT_CARDS)) as MutableMomentCard[];
+}
+
+function momentErrorCodes(result: ReturnType<typeof validateMomentCards>): string[] {
+  return result.errors.map((error) => error.code);
+}
+
+/** Resolve a moment card's figures to their roster era ids (unknown ids dropped). */
+function momentEraIds(card: MomentCard): string[] {
+  const eraById = new Map<string, string>();
+  for (const spirit of SPIRITS) {
+    eraById.set(spirit.id, spirit.eraId);
+  }
+  for (const adversary of ADVERSARIES) {
+    eraById.set(adversary.id, adversary.eraId);
+  }
+  return card.figures
+    .map((figureId) => eraById.get(figureId))
+    .filter((eraId): eraId is string => eraId !== undefined);
+}
+
+describe('TheRisingContent — moment deck content (RISE-0MWJ74D7Z001TDJ3)', () => {
+  it('ships a curated 10–15 moment cards per side, scarcer than the 67 figures', () => {
+    expect(MOMENT_CARDS.length).toBeGreaterThanOrEqual(20);
+    expect(MOMENT_CARDS.length).toBeLessThanOrEqual(30);
+    const spiritCount = MOMENT_CARDS.filter((card) => card.side === 'spirit').length;
+    const adversaryCount = MOMENT_CARDS.filter((card) => card.side === 'adversary').length;
+    expect(spiritCount).toBeGreaterThanOrEqual(MIN_MOMENT_CARDS_PER_SIDE);
+    expect(spiritCount).toBeLessThanOrEqual(MAX_MOMENT_CARDS_PER_SIDE);
+    expect(adversaryCount).toBeGreaterThanOrEqual(MIN_MOMENT_CARDS_PER_SIDE);
+    expect(adversaryCount).toBeLessThanOrEqual(MAX_MOMENT_CARDS_PER_SIDE);
+  });
+
+  it('gives every moment card an id, title, text, value, polarity, side, figures and a reference', () => {
+    for (const card of MOMENT_CARDS) {
+      expect(card.id.trim().length, `moment "${card.id}" has a blank id`).toBeGreaterThan(0);
+      expect(card.title.trim().length, `moment "${card.id}" has a blank title`).toBeGreaterThan(0);
+      expect(card.text.trim().length, `moment "${card.id}" has blank text`).toBeGreaterThan(0);
+      expect(card.value).toBeGreaterThanOrEqual(MIN_MOMENT_VALUE);
+      expect(card.value).toBeLessThanOrEqual(MAX_MOMENT_VALUE);
+      expect(['single', 'two-person']).toContain(card.polarity);
+      expect(['spirit', 'adversary']).toContain(card.side);
+      expect(card.figures.length, `moment "${card.id}" has no figures`).toBeGreaterThan(0);
+      expect(card.primaryReference.id.trim().length).toBeGreaterThan(0);
+    }
+    expect(new Set(MOMENT_CARDS.map((card) => card.id)).size).toBe(MOMENT_CARDS.length);
+  });
+
+  it('uses mostly +1 values with a minority of +2, and a minority of two-person cards', () => {
+    const plusOnes = MOMENT_CARDS.filter((card) => card.value === MIN_MOMENT_VALUE).length;
+    const plusTwos = MOMENT_CARDS.filter((card) => card.value === MAX_MOMENT_VALUE).length;
+    expect(plusOnes).toBeGreaterThan(plusTwos);
+    expect(plusTwos).toBeGreaterThan(0);
+
+    const single = MOMENT_CARDS.filter((card) => card.polarity === 'single').length;
+    const twoPerson = MOMENT_CARDS.filter((card) => card.polarity === 'two-person').length;
+    expect(single).toBeGreaterThan(twoPerson);
+    expect(twoPerson).toBeGreaterThan(0);
+
+    // Each side's deck independently holds a clear majority of +1 values and
+    // a minority of two-person cards.
+    for (const side of ['spirit', 'adversary'] as const) {
+      const deck = MOMENT_CARDS.filter((card) => card.side === side);
+      expect(deck.filter((card) => card.value === MIN_MOMENT_VALUE).length).toBeGreaterThan(
+        deck.filter((card) => card.value === MAX_MOMENT_VALUE).length,
+      );
+      expect(deck.filter((card) => card.value === MAX_MOMENT_VALUE).length).toBeGreaterThan(0);
+      expect(deck.filter((card) => card.polarity === 'two-person').length).toBeGreaterThan(0);
+    }
+  });
+
+  it('spans all seven era chapters in each side\'s deck', () => {
+    const eraIds = new Set(ERAS.map((era) => era.id));
+    for (const side of ['spirit', 'adversary'] as const) {
+      const covered = new Set(
+        MOMENT_CARDS.filter((card) => card.side === side)
+          .flatMap(momentEraIds)
+          .filter((eraId) => eraIds.has(eraId)),
+      );
+      expect(covered.size, `side "${side}" must cover all seven era chapters`).toBe(eraIds.size);
+    }
+  });
+
+  it('gives every figure at most one moment card', () => {
+    const seen = new Set<string>();
+    for (const card of MOMENT_CARDS) {
+      for (const figureId of card.figures) {
+        expect(seen.has(figureId), `figure "${figureId}" appears on more than one moment card`).toBe(
+          false,
+        );
+        seen.add(figureId);
+      }
+    }
+  });
+
+  it('resolves every moment figure and citation against the shared namespace and SOURCES', () => {
+    const figureIds = new Set([...SPIRITS.map((spirit) => spirit.id), ...ADVERSARIES.map((a) => a.id)]);
+    const sourceIds = new Set(Object.keys(SOURCES));
+    for (const card of MOMENT_CARDS) {
+      for (const figureId of card.figures) {
+        expect(figureIds.has(figureId), `unknown figure "${figureId}" on moment "${card.id}"`).toBe(
+          true,
+        );
+      }
+      expect(sourceIds.has(card.primaryReference.id), `unknown source on moment "${card.id}"`).toBe(
+        true,
+      );
+    }
+  });
+
+  it('passes its own validator with no errors', () => {
+    const result = validateMomentCards();
+    expect(result.errors).toEqual([]);
+    expect(result.ok).toBe(true);
+  });
+});
+
+describe('TheRisingContent — moment validation failures (RISE-0MWJ74D7Z001TDJ3)', () => {
+  it('rejects an empty deck', () => {
+    const result = validateMomentCards([], SPIRITS, ADVERSARIES, SOURCES);
+    expect(result.ok).toBe(false);
+    expect(momentErrorCodes(result)).toContain('empty-deck');
+  });
+
+  it('flags missing and duplicate ids', () => {
+    const missing = mutableMoments();
+    missing[0].id = '';
+    expect(momentErrorCodes(validateMomentCards(missing, SPIRITS, ADVERSARIES, SOURCES))).toContain(
+      'missing-id',
+    );
+
+    const duplicate = mutableMoments();
+    duplicate[1].id = duplicate[0].id;
+    expect(momentErrorCodes(validateMomentCards(duplicate, SPIRITS, ADVERSARIES, SOURCES))).toContain(
+      'duplicate-id',
+    );
+  });
+
+  it('flags an empty title or text', () => {
+    const title = mutableMoments();
+    title[0].title = '   ';
+    expect(momentErrorCodes(validateMomentCards(title, SPIRITS, ADVERSARIES, SOURCES))).toContain(
+      'empty-title',
+    );
+
+    const text = mutableMoments();
+    text[0].text = '';
+    expect(momentErrorCodes(validateMomentCards(text, SPIRITS, ADVERSARIES, SOURCES))).toContain(
+      'empty-text',
+    );
+  });
+
+  it('flags an empty or wrongly sized figures list', () => {
+    const empty = mutableMoments();
+    empty[0].figures = [];
+    expect(momentErrorCodes(validateMomentCards(empty, SPIRITS, ADVERSARIES, SOURCES))).toContain(
+      'empty-figures',
+    );
+
+    const singleWithTwo = mutableMoments();
+    singleWithTwo[0].figures = [singleWithTwo[0].figures[0], singleWithTwo[0].figures[0]];
+    expect(
+      momentErrorCodes(validateMomentCards(singleWithTwo, SPIRITS, ADVERSARIES, SOURCES)),
+    ).toContain('invalid-figure-count');
+
+    const twoPersonWithOne = mutableMoments();
+    const twoPerson = twoPersonWithOne.find((card) => card.polarity === 'two-person')!;
+    twoPerson.figures = [twoPerson.figures[0]];
+    expect(
+      momentErrorCodes(validateMomentCards(twoPersonWithOne, SPIRITS, ADVERSARIES, SOURCES)),
+    ).toContain('invalid-figure-count');
+  });
+
+  it('flags a two-person moment that does not pair one spirit with one adversary', () => {
+    const deck = mutableMoments();
+    const twoPerson = deck.find((card) => card.polarity === 'two-person')!;
+    twoPerson.figures = [twoPerson.figures[0], 'wolfe-tone']; // both spirits
+    expect(momentErrorCodes(validateMomentCards(deck, SPIRITS, ADVERSARIES, SOURCES))).toContain(
+      'two-person-sides-mismatch',
+    );
+  });
+
+  it('flags an unknown figure id', () => {
+    const deck = mutableMoments();
+    deck[0].figures = ['not-a-figure'];
+    expect(momentErrorCodes(validateMomentCards(deck, SPIRITS, ADVERSARIES, SOURCES))).toContain(
+      'unknown-figure',
+    );
+  });
+
+  it('flags a figure appearing on a second moment card (one-moment-per-figure)', () => {
+    const deck = mutableMoments();
+    // Reuse the first figure of card 1 on card 0; all other fields stay valid.
+    deck[0].figures = [deck[1].figures[0]];
+    expect(momentErrorCodes(validateMomentCards(deck, SPIRITS, ADVERSARIES, SOURCES))).toContain(
+      'duplicate-figure',
+    );
+  });
+
+  it('flags a value outside the 1–2 range', () => {
+    const tooStrong = mutableMoments();
+    Object.assign(tooStrong[0], { value: MAX_MOMENT_VALUE + 1 });
+    expect(momentErrorCodes(validateMomentCards(tooStrong, SPIRITS, ADVERSARIES, SOURCES))).toContain(
+      'invalid-value',
+    );
+
+    const tooWeak = mutableMoments();
+    Object.assign(tooWeak[0], { value: MIN_MOMENT_VALUE - 1 });
+    expect(momentErrorCodes(validateMomentCards(tooWeak, SPIRITS, ADVERSARIES, SOURCES))).toContain(
+      'invalid-value',
+    );
+  });
+
+  it('flags an unknown polarity or side', () => {
+    const polarity = mutableMoments();
+    Object.assign(polarity[0], { polarity: 'triple' });
+    expect(momentErrorCodes(validateMomentCards(polarity, SPIRITS, ADVERSARIES, SOURCES))).toContain(
+      'invalid-polarity',
+    );
+
+    const side = mutableMoments();
+    Object.assign(side[0], { side: 'elsewhere' });
+    expect(momentErrorCodes(validateMomentCards(side, SPIRITS, ADVERSARIES, SOURCES))).toContain(
+      'unknown-side',
+    );
+  });
+
+  it('flags a missing or unknown primary reference', () => {
+    const missing = mutableMoments();
+    missing[0].primaryReference = { id: '' };
+    expect(
+      momentErrorCodes(validateMomentCards(missing, SPIRITS, ADVERSARIES, SOURCES)),
+    ).toContain('missing-primary-reference');
+
+    const unknown = mutableMoments();
+    unknown[0].primaryReference = { id: 'not-a-source' };
+    expect(momentErrorCodes(validateMomentCards(unknown, SPIRITS, ADVERSARIES, SOURCES))).toContain(
+      'unknown-source',
+    );
+  });
+
+  it('flags a side whose deck falls outside the 10–15 bounds', () => {
+    const oneSided = MOMENT_CARDS.filter((card) => card.side === 'spirit');
+    const result = validateMomentCards(oneSided, SPIRITS, ADVERSARIES, SOURCES);
+    expect(result.ok).toBe(false);
+    expect(momentErrorCodes(result)).toContain('side-count-out-of-range');
   });
 });

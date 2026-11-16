@@ -485,6 +485,14 @@ adversary participant — so the same moment can help one side of a face-off or
 hurt the other. The adversary plays moments too, under its existing win-first
 deterministic policy.
 
+**The shipped decks.** Each side's moments deck ships a curated 10–15 sourced
+moment cards (24 in total) spanning all seven era chapters — see
+`src/data/moments.json`, mirrored as `MOMENT_CARDS` in `src/TheRisingContent.ts`
+and validated by `validateMomentCards`. The deck is deliberately scarcer than
+the 67 figures per side: mostly single-person `+1` boosts, with a minority of
+`+2` and a few two-person `+N`/`−N` cards, and no figure appears on more than
+one card.
+
 ### Victory and defeat
 
 How a match ends is the same under both shipped mechanics —
