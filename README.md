@@ -457,6 +457,34 @@ floor) and `instantFaceOff` measures **0.580**; the split is not the cause. See
 [`docs/balance/contested-slot-gate-cadence-decision.md`](docs/balance/contested-slot-gate-cadence-decision.md)
 for the final-tree evidence, the attribution and the retune extension path.
 
+### Key moments
+
+A **moment** is a second card type that records *something a figure did* — a
+point in time at which a spirit or an adversary acted — and is played onto a
+figure that is **already on the board** to change its strength. Each side has
+its **own moments deck**, and drawing from your deck may yield **either a
+figure or a moment** (see
+[`docs/key-moments-design.md`](docs/key-moments-design.md) for the mechanic's
+full design, its card anatomy, the worked arithmetic and the values still open
+for design).
+
+Playing a moment is the turn's **single action** — it replaces draw, play or
+discard — and it may target a figure on **either side** of the board. A
+moment's strength is **added to that figure's base strength**: it raises the
+victory points a losing card concedes, exactly as authored base strength does,
+and it is consumed by loser attenuation and attrition on the same terms (a
+figure reduced to zero by a moment leaves the board, mirroring loser
+attenuation). A moment is **not a face-off modifier** and never enters the
+support bonus or its `+2` per side per slot cap (see
+[Supporting actors](#supporting-actors)); it is a change to a card's **base
+strength**, in the same way stacking sums its members' base strengths. A
+**single-person** moment is **positive-only** — it can only raise the figure it
+is played on. A **two-person** moment is played on **either participant** at
+the player's choice — `+N` strength on the spirit participant, `−N` on the
+adversary participant — so the same moment can help one side of a face-off or
+hurt the other. The adversary plays moments too, under its existing win-first
+deterministic policy.
+
 ### Victory and defeat
 
 How a match ends is the same under both shipped mechanics —

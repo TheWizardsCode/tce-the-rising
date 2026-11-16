@@ -125,6 +125,11 @@ const STACKING_DESIGN_DOC = readFileSync(
   'utf-8',
 );
 
+const KEY_MOMENTS_DESIGN_DOC = readFileSync(
+  fileURLToPath(new URL('../../docs/key-moments-design.md', import.meta.url)),
+  'utf-8',
+);
+
 const BALANCE_README = readFileSync(
   fileURLToPath(new URL('../../docs/balance/README.md', import.meta.url)),
   'utf-8',
@@ -2544,4 +2549,140 @@ describe('the strategic-opponent baseline is indexed and quoted (RISE-0MW3N3LMI0
       }
     },
   );
+});
+
+/**
+ * Key-moments GDD copy (RISE-0MWEZ0CMM0077MKM).
+ *
+ * The key-moments card type is a GDD expansion: README § *The game* gains a
+ * `### Key moments` section stating the confirmed rule, and
+ * `docs/key-moments-design.md` records the mechanic, the card anatomy, the
+ * worked arithmetic and the values still open for design. This slice pins the
+ * agreed invariants — own moments deck per side, a draw may yield either a
+ * figure or a moment, playing a moment is the turn's single action, a moment
+ * is played onto a figure already on the board (either side's), base-strength
+ * addition, not a support modifier, positive-only single-person moments and
+ * the two-person `+N` / `−N` polarity, both sides play moments — and requires
+ * the design page to mark itself design-only and not implemented, so no reader
+ * mistakes it for shipped rules. Same copy-guard discipline as the
+ * supporting-actors and ordered-placement slices above.
+ */
+describe('README key-moments copy (RISE-0MWEZ0CMM0077MKM)', () => {
+  it('places the Key moments section among the face-off-affecting rules', () => {
+    const support = README.indexOf('### Supporting actors');
+    const moments = README.indexOf('### Key moments');
+    const victory = README.indexOf('### Victory and defeat');
+    expect(support).toBeGreaterThan(-1);
+    expect(moments).toBeGreaterThan(support);
+    expect(victory).toBeGreaterThan(moments);
+  });
+
+  it('states the moment card type, its own deck and the draw stream', () => {
+    const moments = section('Key moments');
+    expect(moments).toMatch(/moment/);
+    expect(moments).toMatch(/own moments deck/);
+    expect(moments).toMatch(/either a\s+figure or a moment/);
+  });
+
+  it('states the turn action, the targeting and the base-strength addition', () => {
+    const moments = section('Key moments');
+    expect(moments).toMatch(/single action/);
+    expect(moments).toMatch(/replaces draw, play or\s+discard/);
+    expect(moments).toMatch(/already on the board/);
+    expect(moments).toMatch(/either side/);
+    expect(moments).toMatch(/added to that figure's base strength/);
+    expect(moments).toMatch(/victory points a losing card concedes/);
+    expect(moments).toMatch(/loser attenuation and attrition/);
+  });
+
+  it('keeps the moment out of the support bonus and its cap', () => {
+    const moments = section('Key moments');
+    expect(moments).toMatch(/not a face-off modifier/);
+    expect(moments).toMatch(/never enters the\s+support bonus/);
+    expect(moments).toMatch(/\+2/);
+    expect(moments).toMatch(/per side per slot cap/);
+  });
+
+  it('states the polarity of single-person and two-person moments', () => {
+    const moments = section('Key moments');
+    expect(moments).toMatch(/single-person/);
+    expect(moments).toMatch(/positive-only/);
+    expect(moments).toMatch(/two-person/);
+    expect(moments).toMatch(/either participant/);
+    expect(moments).toMatch(/\+n/);
+    expect(moments).toMatch(/−n/);
+    expect(moments).toMatch(/spirit participant/);
+    expect(moments).toMatch(/adversary participant/);
+  });
+
+  it('states that the adversary plays moments too', () => {
+    expect(section('Key moments')).toMatch(/adversary plays moments too/);
+  });
+
+  it('links the design page from the section', () => {
+    expect(README).toContain('docs/key-moments-design.md');
+    expect(section('Key moments')).toMatch(/docs\/key-moments-design\.md/);
+  });
+});
+
+/**
+ * The key-moments design page (RISE-0MWEZ0CMM0077MKM).
+ *
+ * `docs/key-moments-design.md` documents the mechanic in the established
+ * companion-doc style, records the confirmed rule and its relationship to the
+ * shipped rules, and marks the mechanic design-only. It must state the same
+ * agreed invariants as the README section so the two documents cannot read as
+ * contradicting each other.
+ */
+describe('key-moments design doc (RISE-0MWEZ0CMM0077MKM)', () => {
+  const doc = collapse(KEY_MOMENTS_DESIGN_DOC);
+
+  it('exists and marks the mechanic design-only and not implemented', () => {
+    expect(KEY_MOMENTS_DESIGN_DOC.length).toBeGreaterThan(0);
+    expect(KEY_MOMENTS_DESIGN_DOC).toMatch(/design-only/);
+    expect(KEY_MOMENTS_DESIGN_DOC).toMatch(/not implemented/i);
+    expect(doc).toMatch(/nothing in `src\/` ships moments today/);
+  });
+
+  it('states the agreed invariants', () => {
+    expect(doc).toMatch(/own moments deck/);
+    expect(doc).toMatch(/either a\s+figure or a moment/);
+    expect(doc).toMatch(/single action/);
+    expect(doc).toMatch(/already on the board/);
+    expect(doc).toMatch(/base strength/);
+    expect(doc).toMatch(/not a face-off modifier/);
+    expect(doc).toMatch(/positive-only/);
+    expect(doc).toMatch(/either participant/);
+    expect(doc).toMatch(/spirit participant/);
+    expect(doc).toMatch(/adversary participant/);
+    expect(doc).toMatch(/adversary plays moments too/);
+  });
+
+  it('records the open design decisions with recommended defaults', () => {
+    expect(doc).toMatch(/open design decision/);
+    expect(doc).toMatch(/recommended default/);
+    expect(doc).toMatch(/1–2/);
+    expect(doc).toMatch(/one moment per figure/);
+  });
+
+  it('records at least three worked face-off arithmetic examples', () => {
+    expect(doc).toMatch(/1\. a moment boosting a champion/);
+    expect(doc).toMatch(/2\. a two-person moment reducing an opposing figure/);
+    expect(doc).toMatch(/3\. interaction with the support cap/);
+    expect(doc).toMatch(/mutual destruction/);
+    expect(doc).toMatch(/vp/);
+  });
+
+  it('records the balance considerations and the per-figure cap question', () => {
+    expect(doc).toMatch(/balance considerations/);
+    expect(doc).toMatch(/tie \/ mutual-destruction/);
+    expect(doc).toMatch(/attrition and attenuation/);
+    expect(doc).toMatch(/per-figure cap/);
+  });
+
+  it('names its relationship to the shipped rules', () => {
+    expect(doc).toMatch(/relationship to the shipped rules/);
+    expect(doc).toMatch(/shipped and delivered/);
+    expect(doc).toMatch(/design intent only/);
+  });
 });
