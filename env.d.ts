@@ -103,6 +103,27 @@ interface ImportMetaEnv {
    * never parse this variable anywhere else.
    */
   readonly VITE_RISING_FACE_OFF_LOSER_ATTENUATION?: string;
+
+  /**
+   * Whether this build plays the **slot-0 shift** mechanic.
+   *
+   * A standalone boolean build-time flag: `true` enables the slot-0
+   * "shift-left" mechanic (a resolved slot 0 shifts the timeline left), while
+   * `false` — and every unset, blank or unrecognised value — disables it, so
+   * slot 0 plays as an ordinary slot with no extra configuration. The value is
+   * trimmed and matched case-insensitively; a fallback is reported once as a
+   * diagnostic and parsing never throws.
+   *
+   * It is orthogonal to `VITE_RISING_PROGRESSION_MECHANIC`,
+   * `VITE_RISING_FACE_OFF_ATTRITION`, `VITE_RISING_TIMELINE_VICTORY`,
+   * `VITE_RISING_FACE_OFF_SUPPORT_SWEEP` and
+   * `VITE_RISING_FACE_OFF_LOSER_ATTENUATION`, so it composes with both shipped
+   * mechanics and all other rulesets. There is no Settings entry and no
+   * runtime toggle (a build-time decision only). Read through
+   * `src/TheRisingSlot0Shift.ts` (via `getSlot0Shift`) — never parse this
+   * variable anywhere else.
+   */
+  readonly VITE_RISING_SLOT0_SHIFT?: string;
 }
 
 /**
