@@ -33,7 +33,7 @@
  * | `attrition-wipe`      | {@link TheRisingAttritionWipePayload}              | A won face-off's victor is wiped out by the damage it paid           | Dev overlay, replay |
  * | `both-card-vp`        | {@link TheRisingBothCardVpPayload}                 | A slot-0 resolution scores the winner for **both** cards             | Dev overlay, replay |
  * | `timeline-shift`      | {@link TheRisingTimelineShiftPayload}              | A slot-0 resolution clears both cards and slides the timeline left   | Dev overlay, replay |
- * | `game-end`            | {@link TheRisingGameEndPayload}                    | The session ends (the last-slot end condition holds)                 | Dev overlay, replay |
+ * | `game-end`            | {@link TheRisingGameEndPayload}                    | The session ends (a side can make no legal action)                   | Dev overlay, replay |
  * | `undo` / `redo`       | engine {@link UndoPayload} / {@link RedoPayload}   | The player undoes or redoes an action (engine names reused)          | Dev overlay, replay |
  *
  * Round boundaries reuse the **engine's** `turn-started` / `turn-completed`
@@ -214,7 +214,7 @@ export interface TheRisingBothCardVpPayload
 export interface TheRisingTimelineShiftPayload
   extends Omit<RisingTimelineShiftEvent, 'type'> {}
 
-/** The session ended (the last-slot end condition held). */
+/** The session ended (a side could make no legal action). */
 export interface TheRisingGameEndPayload
   extends Omit<RisingGameEndEvent, 'type'> {}
 
@@ -354,7 +354,7 @@ export const THERISING_EVENT_CATALOGUE: readonly TheRisingEventCatalogueEntry[] 
   {
     name: 'game-end',
     payload: 'turn, outcome, both VP totals',
-    whenEmitted: 'The session ends (the last-slot end condition holds).',
+    whenEmitted: 'The session ends (a side can make no legal action).',
     consumer: 'Dev "Game Events" overlay, replay',
   },
 ];

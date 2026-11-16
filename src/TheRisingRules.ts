@@ -50,8 +50,8 @@
  *    timeline-victory flag a side that holds **at least one of its own
  *    characters in every slot** wins regardless of the VP balance
  *    ({@link evaluateMatchOutcome}, RISE-0MW2AYVZJ0065D2U); the condition is
- *    decided only once the established last-slot end trigger has fired — full
- *    timeline control never ends a match early.
+ *    graded only once the immobility end trigger has fired — full timeline
+ *    control never ends a match early (RISE-0MW7V58ZP0058NMI).
  *
  * Every function is deterministic: the same state and the same placement
  * always produce the same result and the same score change.
@@ -71,10 +71,7 @@ import {
 } from './TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
-  HAND_CAP,
   effectiveStrength,
-  isAdversarySlotFree,
-  isSlotFree,
   isValidSlotIndex,
   stackMembers,
   stackDepth,
@@ -93,6 +90,7 @@ import {
   type ProgressionMechanic,
 } from './TheRisingProgression';
 import { createAttritionRng, getFaceOffAttrition } from './TheRisingAttrition';
+import { getFaceOffLoserAttenuation } from './TheRisingLoserAttenuation';
 import { getFaceOffSupportSweep } from './TheRisingSupportSweep';
 import { getTimelineVictory } from './TheRisingTimelineVictory';
 
@@ -160,15 +158,17 @@ export {
  *   {@link mayContestFigures} / {@link evaluatePlacementGate}, so the rules
  *   layer carries no inline window comparison and no second "adult age".
  * - **Ordering** — a contested slot is a **face-off** gated by coexistence
- *   alone, regardless of the death years of cards in other slots; an
- *   **uncontested** slot (empty, or holding only the same side's stack) keeps
- *   the **combined** timeline — player and adversary cards together — in
- *   **non-decreasing representative-death-year order left → right**
+ *   alone, and a slot the player already occupies is a **stack target** likewise
+ *   gated by coexistence alone (RISE-0MW6M3LBD001PDSW): neither is constrained
+ *   by the death years of cards in other slots. Only an **empty slot (free on
+ *   both sides)** keeps the **combined** timeline — player and adversary cards
+ *   together — in **non-decreasing death-year order left → right**
  *   ({@link canPlaceInOrder}, fed the combined board from
- *   {@link stateBoardToLoopBoard}). The representative year is
- *   `max(deathYear)` over the existing members and every card of the play, and
- *   the check runs once per play on the final stack shape, so a batch cannot
- *   sneak an out-of-order card past the rule.
+ *   {@link stateBoardToLoopBoard}). The check runs once per play on the final
+ *   stack shape, so a batch cannot sneak an out-of-order card past the rule.
+ *   Occupancy is read from the **raw** board, so a slot holding an
+ *   unresolvable own card still counts as occupied and skips the ordering
+ *   check.
  *
  * If **any** card fails any gate the whole play is illegal and nothing is
  * placed; the rejection names the offending card (an existing stack member, a
@@ -246,6 +246,11 @@ export function canPlaceFromHand(
     slotIndex,
     candidate: figures[0],
     contested: opposing !== null,
+    // Raw own-side occupancy: a slot the player already holds is a stack
+    // target, not an ordered opening (RISE-0MW6M3LBD001PDSW). `ownMembers`
+    // (the resolvable subset) cannot stand in for this — an unresolvable own
+    // card still occupies the slot.
+    ownOccupied: stackDepth(state.board, slotIndex, 'player') > 0,
     opposing: opposing
       ? ADVERSARIES.find((figure) => figure.id === opposing.adversaryId) ?? null
       : null,
@@ -630,10 +635,10 @@ export function scorePlacement(
 // Memory/conversation/Insight), **immediate face-offs** (higher total strength
 // wins, an exact tie is a mutual destruction — both cards removed, no VP — the
 // winner's side scores the loser's strength in VP, the losing card is removed)
-// and a last-slot end condition — the side with the most VP wins, and a level
-// standing being a player win (that match-level VP tie rule is unchanged,
-// decision D2, and distinct from a drawn duel's mutual destruction,
-// RISE-0MVRMI9F0007HXBW).
+// and an immobility end condition — the match ends when a side can make no
+// legal action at all, and the side with the most VP wins, a level standing
+// being a player win (that match-level VP tie rule is unchanged, decision D2,
+// and distinct from a drawn duel's mutual destruction, RISE-0MVRMI9F0007HXBW).
 //
 // The confirmed **+1 chronological placement bonus** was retired
 // (RISE-0MVTU0HG7002DZWM): a face-off total is now exactly
@@ -1227,8 +1232,19 @@ export interface AttritionAbsorption {
 export interface StackStrengthReduction {
   /** The absorbed member's spirit or adversary id. */
   readonly cardId: string;
-  /** The side that owns the member — the side that won the contest. */
+  /**
+   * The side that owns the member. It is the **winning** side for a
+   * winner-pays attrition reduction and the **losing** side for a
+   * loser-attenuation reduction (RISE-0MW7VGD1X0024R2X).
+   */
   readonly side: BoardSide;
+  /**
+   * The slot the reduced member occupies. Omitted for a winner-pays reduction at
+   * the resolving slot (the legacy shape); present for a loser-attenuation
+   * reduction, whose survivor can sit in a supporter slot beside the contest.
+   * The `resolve-slot` fold defaults an absent value to the resolving slot.
+   */
+  readonly slotIndex?: number;
   /** The member's position within its stack (`0` = bottom, ascending). */
   readonly stackIndex: number;
   /** The member's effective strength as the damage reached it. */
@@ -1353,6 +1369,178 @@ function randomIndex(rng: () => number, count: number): number {
   return Math.min(count - 1, Math.max(0, scaled));
 }
 
+// ── Loser attenuation (RISE-0MW7VGD1X0024R2X) ────────────────
+//
+// The loser-attenuation ruleset replaces the all-or-nothing defeat of a
+// **lost** face-off: instead of every participating card leaving play, the
+// losing side absorbs a strength reduction equal to the **winning side's
+// summed base strength**. The reduction is applied to the contested-slot stack
+// first (weakest member first, the attrition absorption semantics), then spills
+// to the losing side's contributing supporters in seeded-random order; only a
+// card reduced to zero leaves play, and damage left once every participating
+// card is exhausted is discarded. It is the mirror of the winner-pays attrition
+// rule and composes with it (the winner still pays the loser's summed base
+// strength).
+
+/**
+ * One participating member the losing side's attenuation touched, in absorption
+ * order.
+ *
+ * Unlike {@link AttritionAbsorption} it carries the member's **slot**, because
+ * the reduction can spill from the contested slot into an adjacent supporter
+ * stack: a consumer persisting the survivor's `strengthReduction` must know
+ * which placement to write. `strengthAfter` is `0` exactly when `removed`.
+ */
+export interface LoserAttenuationAbsorption {
+  /** The affected member's spirit or adversary id. */
+  readonly cardId: string;
+  /** The side that owns the member (the losing side). */
+  readonly side: BoardSide;
+  /** The slot the member occupies — the contested slot or a supporter slot. */
+  readonly slotIndex: number;
+  /** The member's position within its stack (`0` = bottom, ascending). */
+  readonly stackIndex: number;
+  /** The member's effective strength as the damage reached it. */
+  readonly strengthBefore: number;
+  /** The strength left after absorption (`0` when removed). */
+  readonly strengthAfter: number;
+  /** Whether the member was removed from play (`strengthAfter === 0`). */
+  readonly removed: boolean;
+}
+
+/**
+ * The loser-attenuation aftermath of one **lost** face-off.
+ *
+ * Present only when the ruleset is on and the slot was a genuine loss (not a
+ * tie and not an attrition wipe, which keep the mutual-destruction removal).
+ * It names every participating member the reduction touched, in absorption
+ * order (contested stack weakest-first, then supporters in seeded-random
+ * order), so the record fully describes the graduated defeat.
+ */
+export interface SlotLoserAttenuation {
+  /**
+   * The total strength the losing side absorbed: the **winning** side's summed
+   * base strength. Support bonuses never add to it (the mirror of the winner's
+   * attrition basis).
+   */
+  readonly damage: number;
+  /** The side that lost the contest and absorbed the reduction. */
+  readonly loser: BoardSide;
+  /**
+   * Every participating member the reduction touched, in absorption order. A
+   * member listed with `removed: false` **survives** at its reduced strength; a
+   * `removed: true` member was reduced to zero and leaves play.
+   */
+  readonly absorbed: readonly LoserAttenuationAbsorption[];
+  /**
+   * Damage left once every participating card was exhausted. It is discarded —
+   * it never spills to a non-contributing card.
+   */
+  readonly discarded: number;
+}
+
+/** A supporter stack a loser's reduction can spill into. */
+export interface LoserSupporterStack {
+  /** The side that owns the supporter stack (the losing side). */
+  readonly side: BoardSide;
+  /** The slot the supporter stack occupies (immediately beside the contest). */
+  readonly slotIndex: number;
+  /** The stack's members, bottom to top. */
+  readonly members: readonly AttritionTargetMember[];
+}
+
+/**
+ * Pick a seeded-random permutation of `0…count−1` from an injected RNG.
+ *
+ * Used to choose the order in which a loser's contributing supporters absorb
+ * the remaining reduction. Deterministic from the caller's RNG (never
+ * `Math.random()`), so the same seed replays the same supporter order.
+ */
+function seededIndices(count: number, rng: () => number): number[] {
+  const indices = Array.from({ length: count }, (_, index) => index);
+  for (let i = count - 1; i > 0; i -= 1) {
+    const j = randomIndex(rng, i + 1);
+    const swap = indices[i]!;
+    indices[i] = indices[j]!;
+    indices[j] = swap;
+  }
+  return indices;
+}
+
+/**
+ * Apply the loser-attenuation `damage` to a losing side's participating cards.
+ *
+ * The **single** loser-attenuation loop (the mirror of
+ * {@link applyAttritionDamage}): the contested-slot stack absorbs first
+ * (weakest member first, seeded tie-break), then the remaining damage spills to
+ * the contributing supporter stacks in **seeded-random** order, each absorbing
+ * weakest-first the same way. A member reduced to zero is marked `removed`; the
+ * survivors keep the strength they were left with. Damage left after every
+ * participating card is exhausted is reported as `discarded` rather than
+ * spilling to a non-contributing card.
+ *
+ * Pure and total: inputs are never mutated, a non-positive/`NaN`/infinite
+ * `damage` or an empty participating set absorbs nothing, and the returned
+ * entries are in the order the damage reached the members.
+ *
+ * @param contestedMembers The losing stack in the contested slot, each naming
+ *   its owning side.
+ * @param contestedSlot    The slot the contested stack occupies.
+ * @param supporters       The losing side's contributing supporter stacks.
+ * @param damage           The total reduction (the winning side's summed base
+ *   strength in the resolver's own call).
+ * @param rng              The seeded RNG for supporter order and equal-strength
+ *   choices.
+ * @returns The absorbed members in absorption order plus any discarded damage.
+ */
+export function applyLoserAttenuation(
+  contestedMembers: readonly AttritionTargetMember[],
+  contestedSlot: number,
+  supporters: readonly LoserSupporterStack[],
+  damage: number,
+  rng: () => number = createAttritionRng(0, 0),
+): { absorbed: readonly LoserAttenuationAbsorption[]; discarded: number } {
+  if (!Number.isFinite(damage) || damage <= 0) {
+    return { absorbed: [], discarded: 0 };
+  }
+
+  const absorbed: LoserAttenuationAbsorption[] = [];
+  let remaining = Math.trunc(damage);
+  const record = (entry: AttritionAbsorption, slotIndex: number): void => {
+    absorbed.push({
+      cardId: entry.cardId,
+      side: entry.side,
+      slotIndex,
+      stackIndex: entry.stackIndex,
+      strengthBefore: entry.strengthBefore,
+      strengthAfter: entry.strengthAfter,
+      removed: entry.removed,
+    });
+    remaining -= entry.strengthBefore - entry.strengthAfter;
+  };
+
+  // 1. The contested stack absorbs first, weakest member first.
+  for (const entry of applyAttritionDamage(contestedMembers, remaining, rng)) {
+    record(entry, contestedSlot);
+  }
+
+  // 2. Remaining damage spills to the contributing supporters in
+  //    seeded-random order, each absorbing weakest-first the same way.
+  if (remaining > 0) {
+    for (const index of seededIndices(supporters.length, rng)) {
+      if (remaining <= 0) {
+        break;
+      }
+      const supporter = supporters[index]!;
+      for (const entry of applyAttritionDamage(supporter.members, remaining, rng)) {
+        record(entry, supporter.slotIndex);
+      }
+    }
+  }
+
+  return { absorbed, discarded: Math.max(0, remaining) };
+}
+
 /**
  * Options for {@link resolveBoardFaceOffs}.
  *
@@ -1385,10 +1573,27 @@ export interface ResolveBoardFaceOffsOptions {
    */
   readonly supportSweep?: boolean;
   /**
+   * Whether the **loser-attenuation** ruleset applies: a lost face-off reduces
+   * the losing side's participating cards (contested stack first, then its
+   * contributing supporters in seeded-random order) by the winning side's
+   * summed base strength instead of removing them, with only cards reduced to
+   * zero leaving play. Defaults to the build-time flag
+   * ({@link getFaceOffLoserAttenuation}), so an ordinary caller inherits the
+   * build's ruleset; an explicit `false` is the test/tool override that pins the
+   * shipped aftermath (wholesale losing removal + support sweep).
+   *
+   * Orthogonal to {@link attrition} and {@link supportSweep}: the winner still
+   * pays attrition and a tie/wipe still sweeps both sides. It only replaces the
+   * **loss** aftermath, so an exact tie (and an attrition wipe) keep today's
+   * mutual-destruction removal.
+   */
+  readonly loserAttenuation?: boolean;
+  /**
    * The seeded RNG used for equal-strength tie-breaks. Defaults to
    * `createAttritionRng(0, slotIndex)` — deterministic from the slot, so the
-   * same board always resolves identically. Only consulted when attrition
-   * applies and two members share the weakest strength.
+   * same board always resolves identically. Consulted when attrition applies
+   * and two members share the weakest strength, and when loser attenuation
+   * picks the supporter absorption order.
    */
   readonly rng?: () => number;
 }
@@ -1496,6 +1701,17 @@ export interface SlotFaceOff {
    * tell a wipe from an exact tie.
    */
   readonly attrition?: SlotAttrition;
+  /**
+   * The loser-attenuation aftermath of a **lost** contest
+   * (RISE-0MW7VGD1X0024R2X): the reduction, the losing side and every member
+   * the reduction touched, in absorption order.
+   *
+   * **Absent** when the ruleset is off, on an exact-strength tie and on an
+   * attrition wipe (all of which keep the mutual-destruction removal). Present
+   * on a genuine loss; a member listed with `removed: false` survives at its
+   * reduced strength, and a `removed: true` member leaves play.
+   */
+  readonly loserAttenuation?: SlotLoserAttenuation;
 }
 
 /**
@@ -1641,6 +1857,8 @@ export function resolveBoardFaceOffs(
 ): BoardFaceOffResolution {
   const attritionEnabled = options.attrition ?? getFaceOffAttrition();
   const supportSweepEnabled = options.supportSweep ?? getFaceOffSupportSweep();
+  const loserAttenuationEnabled =
+    options.loserAttenuation ?? getFaceOffLoserAttenuation();
   const faceOffs: SlotFaceOff[] = [];
   const winners: (BoardSide | null)[] = [];
   const winningDeathYears: number[] = [];
@@ -1759,9 +1977,16 @@ export function resolveBoardFaceOffs(
       }
     }
 
-    // A wipe is a **mutual destruction**: it behaves exactly like an exact tie
-    // (both stacks leave, nobody scores, no winning death year) but is recorded
-    // separately in `wipedSlots`.
+    // A wipe is a **mutual destruction** only when the loser-attenuation
+    // ruleset is off (the legacy baseline pins it byte-identical). With the
+    // flag on (the shipped default) the wipe keeps its tie-shaped public
+    // record — nobody scores, no winning death year, `wipedSlots` recorded,
+    // the WIPED presentation intact — but the **losing** side is attenuated
+    // instead of being swept: its contested stack absorbs the winner's base
+    // strength (weakest-first) and then its contributing supporters in
+    // seeded-random order, removal at zero only. The winner still pays the
+    // full price: its whole stack leaves (it was wiped by the damage it
+    // absorbed, AC4 unchanged).
     const tieEquivalent = tie || wiped;
     const outcome: 'player' | 'adversary' | 'tie' = tieEquivalent ? 'tie' : successor!;
     const winner: BoardSide | null = tieEquivalent ? null : successor;
@@ -1770,34 +1995,155 @@ export function resolveBoardFaceOffs(
       : successor === 'player'
         ? 'adversary'
         : 'player';
-    // The slot's own removals, in member order. A **tie** or a **wipe** removes
-    // both stacks (a mutual destruction); a win removes the whole losing stack
-    // while the winner's stack stays (at its reduced strength under attrition).
+    // The slot's own removals, in member order. A **tie** removes both stacks
+    // (a mutual destruction) and a flag-off **wipe** does too; a win removes
+    // the whole losing stack while the winner's stack stays (at its reduced
+    // strength under attrition). An attenuated wipe removes the winner's whole
+    // stack (wiped by the price it paid) plus the loser's zero-reduced
+    // members.
     const slotRemovedCardIds: string[] = [];
+    // The loser-attenuation aftermath of a genuine loss **or an attenuated
+    // wipe** (absent on an exact tie, a flag-off wipe and with the flag off).
+    // Declared here so the sweep gate below reads it.
+    let loserAttenuation: SlotLoserAttenuation | undefined;
     if (tieEquivalent) {
       if (wiped) {
         wipedSlots.push(slot);
       } else {
         tiedSlots.push(slot);
       }
-      // Keyed by the member's **own** side and slot as well as id: a card id
-      // that names both a spirit and an adversary (a hand-built board) must
-      // never sweep the other side's copy elsewhere on the board.
-      for (const [side, members] of [
-        ['player', playerMembers],
-        ['adversary', adversaryMembers],
-      ] as const) {
-        for (const member of members) {
-          recordRemoval(side, slot, member.cardId, member.stackIndex, slotRemovedCardIds);
+      if (wiped && loserAttenuationEnabled) {
+        // Graduated wipe (parent AC1/AC4): the losing side (the lower-total
+        // side) absorbs the winner's base strength instead of leaving whole,
+        // contested stack first (weakest-first) then its contributing
+        // supporters in seeded-random order. Only zero-reduced members leave;
+        // the survivors keep their reduced strength. The winner's own stack
+        // leaves below via the attrition record (every member was wiped).
+        const losingSide: BoardSide = successor === 'player' ? 'adversary' : 'player';
+        const losingMembers = losingSide === 'player' ? playerMembers : adversaryMembers;
+        const winnerBaseStrength =
+          successor === 'player' ? playerBaseStrength : adversaryBaseStrength;
+        const losingSupport = losingSide === 'player' ? playerSupport : adversarySupport;
+        const supporterStacks = losingSupport.helpers.map((helper) => ({
+          side: losingSide,
+          slotIndex: helper.slotIndex,
+          members: faceOffStackMembers(board, losingSide, helper.slotIndex).map((member) => ({
+            ...member,
+            side: losingSide,
+          })),
+        }));
+        const attenuation = applyLoserAttenuation(
+          losingMembers.map((member) => ({ ...member, side: losingSide })),
+          slot,
+          supporterStacks,
+          winnerBaseStrength,
+          options.rng ?? createAttritionRng(0, slot),
+        );
+        for (const entry of attenuation.absorbed) {
+          if (entry.removed) {
+            recordRemoval(
+              entry.side,
+              entry.slotIndex,
+              entry.cardId,
+              entry.stackIndex,
+              slotRemovedCardIds,
+            );
+          } else {
+            damagedStrength.set(
+              `${entry.side}:${entry.slotIndex}:${entry.cardId}:${entry.stackIndex}`,
+              entry.strengthAfter,
+            );
+          }
+        }
+        loserAttenuation = {
+          damage: winnerBaseStrength,
+          loser: losingSide,
+          absorbed: attenuation.absorbed,
+          discarded: attenuation.discarded,
+        };
+        // Record the winner's whole stack: it was wiped by the damage it paid.
+        for (const entry of attrition?.absorbed ?? []) {
+          if (entry.removed) {
+            recordRemoval(
+              entry.side,
+              slot,
+              entry.cardId,
+              entry.stackIndex,
+              slotRemovedCardIds,
+            );
+          }
+        }
+      } else {
+        // Exact tie, and flag-off wipe: both stacks removed wholesale (the
+        // mutual destruction the sweep gate below widens to both sides).
+        // Keyed by the member's **own** side and slot as well as id: a card
+        // id that names both a spirit and an adversary (a hand-built board)
+        // must never sweep the other side's copy elsewhere on the board.
+        for (const [side, members] of [
+          ['player', playerMembers],
+          ['adversary', adversaryMembers],
+        ] as const) {
+          for (const member of members) {
+            recordRemoval(side, slot, member.cardId, member.stackIndex, slotRemovedCardIds);
+          }
         }
       }
     } else {
       const losingMembers = outcome === 'player' ? adversaryMembers : playerMembers;
-      for (const member of losingMembers) {
-        // Keyed by side and slot as well as id: a card id that names both a
-        // spirit and an adversary (a hand-built board) must never sweep the
-        // other side's copy elsewhere on the board.
-        recordRemoval(loser!, slot, member.cardId, member.stackIndex, slotRemovedCardIds);
+      const losingSide = loser!;
+      if (loserAttenuationEnabled) {
+        // Graduated defeat (RISE-0MW7VGD1X0024R2X): the losing side absorbs the
+        // **winning** side's summed base strength, contested stack first
+        // (weakest-first) then its contributing supporters in seeded-random
+        // order. Only members reduced to zero leave play; survivors keep their
+        // reduced strength on the swept board.
+        const winnerBaseStrength =
+          successor === 'player' ? playerBaseStrength : adversaryBaseStrength;
+        const losingSupport = losingSide === 'player' ? playerSupport : adversarySupport;
+        const supporterStacks = losingSupport.helpers.map((helper) => ({
+          side: losingSide,
+          slotIndex: helper.slotIndex,
+          members: faceOffStackMembers(board, losingSide, helper.slotIndex).map((member) => ({
+            ...member,
+            side: losingSide,
+          })),
+        }));
+        const attenuation = applyLoserAttenuation(
+          losingMembers.map((member) => ({ ...member, side: losingSide })),
+          slot,
+          supporterStacks,
+          winnerBaseStrength,
+          options.rng ?? createAttritionRng(0, slot),
+        );
+        for (const entry of attenuation.absorbed) {
+          if (entry.removed) {
+            recordRemoval(
+              entry.side,
+              entry.slotIndex,
+              entry.cardId,
+              entry.stackIndex,
+              slotRemovedCardIds,
+            );
+          } else {
+            damagedStrength.set(
+              `${entry.side}:${entry.slotIndex}:${entry.cardId}:${entry.stackIndex}`,
+              entry.strengthAfter,
+            );
+          }
+        }
+        loserAttenuation = {
+          damage: winnerBaseStrength,
+          loser: losingSide,
+          absorbed: attenuation.absorbed,
+          discarded: attenuation.discarded,
+        };
+      } else {
+        for (const member of losingMembers) {
+          // Keyed by side and slot as well as id: a card id that names both a
+          // spirit and an adversary (a hand-built board) must never sweep the
+          // other side's copy elsewhere on the board.
+          recordRemoval(losingSide, slot, member.cardId, member.stackIndex, slotRemovedCardIds);
+        }
       }
       // Attrition removes a **winning** member whose strength the damage took
       // to zero (AC3). The losing stack keeps its place in the removal list
@@ -1818,7 +2164,12 @@ export function resolveBoardFaceOffs(
     // whole, because the support read-out sums the stack. `recordRemoval`
     // de-duplicates, so a helper stack that is also a resolved losing stack is
     // never counted twice.
-    if (supportSweepEnabled) {
+    //
+    // Loser attenuation replaces the loss sweep: when a genuine loss was
+    // attenuated, the losing side's supporters are **reduced** (above) rather
+    // than swept, so the sweep is skipped for that slot. A tie or an attrition
+    // wipe still sweeps both sides (the mutual destruction is unchanged).
+    if (supportSweepEnabled && loserAttenuation === undefined) {
       // The rule itself lives in `sweptSupporterStacks`, so the immediate path
       // applies the identical sweep scope.
       for (const {
@@ -1864,6 +2215,7 @@ export function resolveBoardFaceOffs(
       playerVp,
       adversaryVp,
       ...(attrition ? { attrition } : {}),
+      ...(loserAttenuation ? { loserAttenuation } : {}),
     });
     // Positional: a tied slot pushes `null` at its own index.
     winners.push(winner);
@@ -1924,6 +2276,10 @@ export function resolveBoardFaceOffs(
 //    for both sides, intake Q6 A), **both** slot-0 stacks are removed (intake
 //    Q7 A), and the remaining cards shift towards the present by the whole
 //    leading gap (the lowest occupied slot becomes slot 0, so slot 4 empties).
+//    A slot-0 winner that attrition leaves **alive** is exempt: only the losing
+//    stack leaves, the winner holds slot 0 at its reduced strength, neither the
+//    both-card VP nor the shift applies, and the cascade terminates because
+//    slot 0 stays occupied (RISE-0MW6MIT3K006ODLN).
 //    If the shift re-contests slot 0 the resolution cascades in the same call
 //    (intake Q9 A) until slot 0 is uncontested or empty.
 
@@ -1966,7 +2322,9 @@ export interface CardDisposal {
  * it exposes each side's stack membership and summed base strength alongside
  * the totals. A losing stack leaves the board **whole** (`removedCardIds` names
  * every member), a slot-0 shift removes **both** slot-0 stacks whole, and under
- * `instantFaceOff` every member of both stacks is disposed of per card.
+ * `instantFaceOff` every member of both stacks is disposed of per card. A
+ * slot-0 winner that attrition leaves **alive** is the exception: only the
+ * losing stack leaves and the winner stays at slot 0 (RISE-0MW6MIT3K006ODLN).
  */
 export interface ImmediateFaceOffStep {
   /** The slot that resolved this step. */
@@ -2021,11 +2379,13 @@ export interface ImmediateFaceOffStep {
    * re-deriving the scoring rule. */
   readonly ownStrengthVp: number;
   /** Every card id removed from the board this step (every member of both
-   * slot-0 stacks on a slot-0 resolution, every member of the losing stack
-   * otherwise, plus — under attrition — any winning member the damage took to
-   * zero, plus — with the support-sweep ruleset on — every member of the swept
-   * side(s)' contributing adjacent-slot supporter stacks). Exactly once per
-   * card, and the step's `next` board no longer holds any of them. */
+   * slot-0 stacks on a slot-0 resolution whose winner leaves, every member of
+   * the losing stack otherwise — including a slot-0 winner that survives
+   * attrition and therefore stays — plus — under attrition — any winning member
+   * the damage took to zero, plus — with the support-sweep ruleset on — every
+   * member of the swept side(s)' contributing adjacent-slot supporter stacks).
+   * Exactly once per card, and the step's `next` board no longer holds any of
+   * them. */
   readonly removedCardIds: readonly string[];
   /** The per-card disposal destinations this step records: each member of the
    * losing stack to its owner's face-up discard pile, each swept supporter stack
@@ -2065,6 +2425,17 @@ export interface ImmediateFaceOffStep {
    * like a tie.
    */
   readonly attrition?: SlotAttrition;
+  /**
+   * The loser-attenuation aftermath of this step's **lost** contest
+   * (RISE-0MW7VGD1X0024R2X): the reduction the losing side absorbed, its side
+   * and every participating member the reduction touched, in absorption order.
+   *
+   * Copied verbatim from the shared resolver's {@link SlotFaceOff.loserAttenuation},
+   * so the immediate and end-of-board paths report the same aftermath (parent
+   * AC6). Absent on a tie, an attrition wipe, with the flag off and on a
+   * **voided** slot.
+   */
+  readonly loserAttenuation?: SlotLoserAttenuation;
   /** Whether the timeline shifted towards the present after this step — always
    * by the whole leading gap, so the surviving row re-opens at slot 0
    * (RISE-0MW0VSK2Z0082YMF). */
@@ -2128,6 +2499,43 @@ function withAttritionDamage(
   });
 }
 
+/**
+ * Apply a loser-attenuation aftermath to the board's surviving members.
+ *
+ * Unlike {@link withAttritionDamage} (which damages only the resolving slot's
+ * winning stack), a loser-attenuation spill can lower a supporter in an
+ * **adjacent** slot, so the reduction is applied by the exact identity
+ * `side:slotIndex:cardId:stackIndex`. Removed members are already absent from
+ * the board, and a non-finite/absent list leaves the board byte-identical.
+ */
+function withLoserAttenuationDamage(
+  cards: readonly BoardCard[],
+  absorbed: readonly LoserAttenuationAbsorption[],
+): readonly BoardCard[] {
+  if (absorbed.length === 0) {
+    return cards;
+  }
+  const reduced = new Map<string, number>();
+  for (const entry of absorbed) {
+    if (entry.removed) {
+      continue;
+    }
+    reduced.set(
+      `${entry.side}:${entry.slotIndex}:${entry.cardId}:${entry.stackIndex}`,
+      entry.strengthAfter,
+    );
+  }
+  if (reduced.size === 0) {
+    return cards;
+  }
+  return cards.map((card) => {
+    const strengthAfter = reduced.get(
+      `${card.side}:${card.slotIndex}:${card.cardId}:${card.stackIndex}`,
+    );
+    return strengthAfter === undefined ? card : { ...card, strength: strengthAfter };
+  });
+}
+
 /** Whether both sides hold a card in `slotIndex`. */
 function isContestedSlot(board: LoopBoard, slotIndex: number): boolean {
   return (
@@ -2143,9 +2551,12 @@ function isContestedSlot(board: LoopBoard, slotIndex: number): boolean {
  * totals, tie rule, winner, loser and losing-stack summed-base VP as the shared
  * board resolver — so the immediate path cannot drift from it. A losing
  * **stack** leaves whole (every member). A slot-0
- * resolution (`shiftTimeline`) adds the both-card own-strength VP, removes
- * **both** slot-0 stacks and compacts the remaining timeline to the front (the
- * whole leading gap closes, not a fixed one slot). Under
+ * resolution (`shiftTimeline`) normally adds the both-card own-strength VP,
+ * removes **both** slot-0 stacks and compacts the remaining timeline to the
+ * front (the whole leading gap closes, not a fixed one slot). A slot-0 winner
+ * that attrition leaves **alive** is exempt: only the losing stack leaves, the
+ * winner holds slot 0 at its reduced strength and the timeline does not shift
+ * (RISE-0MW6MIT3K006ODLN). Under
  * a disposing mechanic (`disposeWinner`, `instantFaceOff`) both stacks also
  * leave a **non-slot-0** resolution, each member with a recorded destination:
  * the winning stack's members to the bottom of their owner's draw deck, the
@@ -2234,9 +2645,15 @@ function resolveImmediateSlot(
    * the stack.
    */
   const supportSweepEnabled = options.supportSweep ?? getFaceOffSupportSweep();
-  const sweptSupporters = supportSweepEnabled
-    ? sweptSupporterStacks(isTie, loser, faceOff.playerSupport, faceOff.adversarySupport)
-    : [];
+  // Loser attenuation (RISE-0MW7VGD1X0024R2X) replaces the loss sweep: a losing
+  // side's supporters are **reduced** rather than swept, so the sweep stands
+  // down when the shared resolver reported an attenuated loss. A tie or an
+  // attrition wipe keeps the mutual-destruction sweep (it has no loser).
+  const attenuatedLoss = faceOff.loserAttenuation !== undefined;
+  const sweptSupporters =
+    supportSweepEnabled && !attenuatedLoss
+      ? sweptSupporterStacks(isTie, loser, faceOff.playerSupport, faceOff.adversarySupport)
+      : [];
   const disposals: CardDisposal[] = disposeWinner
     ? isTie
       ? bothMembers.map(({ member, side }) => ({
@@ -2278,15 +2695,39 @@ function resolveImmediateSlot(
       }
     }
   }
-  // A slot-0 shift removes both stacks; a tie removes both stacks at any slot
-  // (mutual destruction); a disposing non-zero resolution removes both stacks
-  // too, so the resolved non-zero slot is left empty (no shift). Otherwise only
-  // the losing stack leaves.
-  const removeBoth = isTie || shiftTimeline || disposeWinner;
-  const removedMembers = removeBoth
-    ? [...faceOff.playerMembers, ...faceOff.adversaryMembers]
-    : loserMembers;
-  const removedCardIds = removedMembers.map((member) => member.cardId);
+  // A slot-0 resolution normally clears **both** stacks and shifts the
+  // timeline, but with the attrition ruleset on a winner that survives the
+  // aftermath stays at slot 0 at its reduced strength: only the losing stack
+  // leaves and the timeline does not shift (RISE-0MW6MIT3K006ODLN). A winner
+  // "survives" only on a won contest where attrition actually applied (a tie
+  // and a wipe both leave `isTie` true) and the disposing mechanic is not
+  // removing it (`disposeWinner` drains the winner to its deck).
+  const winnerSurvives =
+    !isTie && faceOff.attrition !== undefined && !disposeWinner;
+  // A losing stack the attenuation did **not** remove keeps the contested slot
+  // contested and stops the timeline shifting (RISE-0MW7VGD1X0024R2X): the
+  // losing side stays at reduced strength beside the winner. The plan models
+  // this on the shipped slot-0 winner-survives exception (RISE-0MW6MIT3K006ODLN).
+  const loserSurvives =
+    attenuatedLoss
+    && !disposeWinner
+    && faceOff.loserAttenuation!.absorbed.some((entry) => !entry.removed);
+  // Remove both stacks on a tie (mutual destruction), under the disposing
+  // mechanic (the winner leaves too), and on a slot-0 resolution whose winner
+  // does **not** survive attrition and whose losing stack the attenuation did
+  // not keep (the legacy both-card/shift rule). A tie-shaped **attenuated
+  // wipe** is not a mutual destruction: the wiped winner's whole stack leaves
+  // (recorded via the shared attrition record below) while the losing side's
+  // survivors keep the contested slot, exactly like an attenuated loss
+  // (RISE-0MW7VGD1X0024R2X).
+  const removeBoth =
+    (isTie && !attenuatedLoss)
+    || disposeWinner
+    || (shiftTimeline && !winnerSurvives && !loserSurvives);
+  // The timeline shifts only when the slot-0 winner actually leaves play, so a
+  // surviving winner (or a surviving attenuated loser) keeps slot 0 occupied and
+  // the cascade terminates.
+  const shifts = shiftTimeline && !winnerSurvives && !loserSurvives;
   /**
    * One removal's identity: `side:slot:cardId:stackIndex`.
    *
@@ -2304,33 +2745,57 @@ function resolveImmediateSlot(
   ): string => `${side}:${slot}:${cardId}:${stackIndex}`;
   /** Every card this step removes, keyed so each is recorded exactly once. */
   const removedKeys = new Set<string>();
+  const removedCardIds: string[] = [];
+  const recordRemovalNow = (
+    side: BoardSide,
+    slot: number,
+    cardId: string,
+    stackIndex: number,
+  ): void => {
+    const key = removalKey(side, slot, cardId, stackIndex);
+    if (removedKeys.has(key)) {
+      return;
+    }
+    removedKeys.add(key);
+    removedCardIds.push(cardId);
+  };
   if (removeBoth) {
     for (const member of faceOff.playerMembers) {
-      removedKeys.add(removalKey('player', slotIndex, member.cardId, member.stackIndex));
+      recordRemovalNow('player', slotIndex, member.cardId, member.stackIndex);
     }
     for (const member of faceOff.adversaryMembers) {
-      removedKeys.add(removalKey('adversary', slotIndex, member.cardId, member.stackIndex));
+      recordRemovalNow('adversary', slotIndex, member.cardId, member.stackIndex);
     }
+  } else if (attenuatedLoss) {
+    // The contested survivors stay; the members the reduction took to zero are
+    // recorded by the shared loser-attenuation loop below (including a reduced
+    // supporter in an adjacent slot).
   } else if (loser !== null) {
     for (const member of loserMembers) {
-      removedKeys.add(removalKey(loser, slotIndex, member.cardId, member.stackIndex));
+      recordRemovalNow(loser, slotIndex, member.cardId, member.stackIndex);
     }
+  }
+  // Loser attenuation removes a participating member the reduction took to zero
+  // — in the contested stack **or** a contributing supporter in an adjacent
+  // slot. Recorded unconditionally (deduped) so a supporter that leaves under
+  // the disposing mechanic is still named, even when the slot's own stacks are
+  // removed wholesale.
+  for (const entry of faceOff.loserAttenuation?.absorbed ?? []) {
+    if (!entry.removed) {
+      continue;
+    }
+    recordRemovalNow(entry.side, entry.slotIndex, entry.cardId, entry.stackIndex);
   }
   // Attrition also removes a **winning** member whose strength the damage took
   // to zero, so the immediate board must drop it too even though the losing
   // stack is the only one a plain win removes. When the whole slot is removed
   // anyway (a slot-0 shift, a tie-equivalent wipe, `instantFaceOff`) every
-  // member is already in `removedCardIds`, so the absorbed member must not be
-  // listed a second time — a duplicate would double-count the removal for every
-  // consumer that totals `removedCardIds`.
+  // member is already recorded, so the keyed de-duplication keeps it once.
   for (const entry of faceOff.attrition?.absorbed ?? []) {
     if (!entry.removed) {
       continue;
     }
-    removedKeys.add(removalKey(entry.side, slotIndex, entry.cardId, entry.stackIndex));
-    if (!removeBoth) {
-      removedCardIds.push(entry.cardId);
-    }
+    recordRemovalNow(entry.side, slotIndex, entry.cardId, entry.stackIndex);
   }
   // The sweep widens the removal scope beyond the resolving slot: each swept
   // supporter stack leaves from its **own** slot (so a swept slot-1 supporter is
@@ -2339,44 +2804,60 @@ function resolveImmediateSlot(
   // exactly once even if that stack were also a resolved stack.
   for (const { side, slotIndex: helperSlot } of sweptSupporters) {
     for (const member of faceOffStackMembers(board, side, helperSlot)) {
-      const key = removalKey(side, helperSlot, member.cardId, member.stackIndex);
-      if (removedKeys.has(key)) {
-        continue;
-      }
-      removedKeys.add(key);
-      removedCardIds.push(member.cardId);
+      recordRemovalNow(side, helperSlot, member.cardId, member.stackIndex);
     }
   }
   // The **surviving** damaged members, for the state fold to persist
   // (RISE-0MVXY8I670004VOV): `strengthBefore − strengthAfter` becomes the
   // member's `strengthReduction` on the board, so every later rules read sees
   // the reduced strength. Only present when the ruleset damaged a survivor that
-  // **stays on the board** — a slot-0 shift, a wipe and `instantFaceOff` all
-  // remove the winning stack, so a member of it has nothing to persist — and a
-  // flag-off step keeps the pre-attrition record shape.
+  // **stays on the board** — a slot-0 shift whose winner leaves, a wipe and
+  // `instantFaceOff` all remove the winning stack, so a member of it has
+  // nothing to persist — and a flag-off step keeps the pre-attrition record
+  // shape. A slot-0 winner that survives attrition is exactly such a survivor:
+  // it keeps slot 0 and its reductions must be reported (RISE-0MW6MIT3K006ODLN).
   const strengthReductions: StackStrengthReduction[] = removeBoth
     ? []
-    : (faceOff.attrition?.absorbed ?? [])
-        .filter((entry) => !entry.removed)
-        .map((entry) => ({
-          cardId: entry.cardId,
-          side: entry.side,
-          stackIndex: entry.stackIndex,
-          strengthBefore: entry.strengthBefore,
-          strengthAfter: entry.strengthAfter,
-        }));
+    : [
+        // The winner-pays attrition survivors (the legacy shape: no slot, so the
+        // fold defaults it to the resolving slot).
+        ...(faceOff.attrition?.absorbed ?? [])
+          .filter((entry) => !entry.removed)
+          .map((entry) => ({
+            cardId: entry.cardId,
+            side: entry.side,
+            stackIndex: entry.stackIndex,
+            strengthBefore: entry.strengthBefore,
+            strengthAfter: entry.strengthAfter,
+          })),
+        // The loser-attenuation survivors, each carrying its own slot because the
+        // spill can leave a reduced supporter in an adjacent slot
+        // (RISE-0MW7VGD1X0024R2X).
+        ...(faceOff.loserAttenuation?.absorbed ?? [])
+          .filter((entry) => !entry.removed)
+          .map((entry) => ({
+            cardId: entry.cardId,
+            side: entry.side,
+            slotIndex: entry.slotIndex,
+            stackIndex: entry.stackIndex,
+            strengthBefore: entry.strengthBefore,
+            strengthAfter: entry.strengthAfter,
+          })),
+      ];
 
   // Slot 0 scores the winner its **own** stack's summed base strength (base
   // strengths, not the bonus-inflated total) in addition to the losing stack's
   // summed base strength. A **tie** scores nobody: the both-card award is the
-  // winner's, and a tie has no winner (RISE-0MVRMI9F0007HXBW).
+  // winner's, and a tie has no winner (RISE-0MVRMI9F0007HXBW). A slot-0 winner
+  // that **survives** attrition does not take the both-card award and scores
+  // only the losing stack's base strength (RISE-0MW6MIT3K006ODLN).
   const winnerBaseStrength =
     winner === 'player'
       ? faceOff.playerBaseStrength
       : winner === 'adversary'
         ? faceOff.adversaryBaseStrength
         : 0;
-  const ownStrengthVp = shiftTimeline && !isTie
+  const ownStrengthVp = shifts && !isTie
     ? winnerBaseStrength * FACE_OFF_VP_PER_STRENGTH
     : 0;
   const playerVp = faceOff.playerVp + (winner === 'player' ? ownStrengthVp : 0);
@@ -2394,7 +2875,11 @@ function resolveImmediateSlot(
       return true;
     }
     // Anything else still standing at the resolving slot leaves only when the
-    // slot's whole content is removed; its members are already keyed above.
+    // slot's whole content is removed. On an attenuated loss the reduced
+    // survivors of the losing stack **stay** in the contested slot.
+    if (attenuatedLoss && !removeBoth) {
+      return true;
+    }
     return !removeBoth && card.side !== loser;
   });
   // The conveyor compacts the surviving row to slot 0 by closing the **whole**
@@ -2402,17 +2887,23 @@ function resolveImmediateSlot(
   // the lowest occupied slot among the survivors — read through the same helper
   // the `shift-timeline` transition uses — so the rules board and the folded
   // state can never disagree.
-  const shiftDistance = shiftTimeline ? timelineShiftDistance({ cards: survivors }) : 0;
+  const shiftDistance = shifts ? timelineShiftDistance({ cards: survivors }) : 0;
   const next: LoopBoard = {
-    cards: withAttritionDamage(
-      shiftTimeline
-        ? survivors.map((card) => ({ ...card, slotIndex: card.slotIndex - shiftDistance }))
-        : survivors,
-      // The shift already moved the slot indices, so apply the damage to the
-      // surviving members by identity (side + stack position) rather than by
-      // the pre-shift slot number.
-      faceOff.attrition?.absorbed ?? [],
-      shiftTimeline ? slotIndex - shiftDistance : slotIndex,
+    cards: withLoserAttenuationDamage(
+      withAttritionDamage(
+        shifts
+          ? survivors.map((card) => ({ ...card, slotIndex: card.slotIndex - shiftDistance }))
+          : survivors,
+        // The shift already moved the slot indices, so apply the damage to the
+        // surviving members by identity (side + stack position) rather than by
+        // the pre-shift slot number.
+        faceOff.attrition?.absorbed ?? [],
+        shifts ? slotIndex - shiftDistance : slotIndex,
+      ),
+      // The loser-attenuation survivors keep their reduced strength, including
+      // a reduced supporter in an adjacent slot (its own slot number is used, so
+      // no shift remap is needed — a surviving loser never shifts).
+      faceOff.loserAttenuation?.absorbed ?? [],
     ),
   };
 
@@ -2438,7 +2929,7 @@ function resolveImmediateSlot(
       loserCardId: faceOff.loserCardId,
       playerVp,
       adversaryVp,
-      bothCardVp: shiftTimeline && !isTie,
+      bothCardVp: shifts && !isTie,
       ownStrengthVp,
       removedCardIds,
       disposals,
@@ -2449,7 +2940,8 @@ function resolveImmediateSlot(
       // path never re-derives the damage, so a wipe here is exactly the wipe a
       // legacy full-board call reports for the same stacks.
       ...(faceOff.attrition ? { attrition: faceOff.attrition } : {}),
-      shifted: shiftTimeline,
+      ...(faceOff.loserAttenuation ? { loserAttenuation: faceOff.loserAttenuation } : {}),
+      shifted: shifts,
     },
     next,
   };
@@ -2505,9 +2997,14 @@ export interface ResolveImmediateFaceOffsOptions extends ResolveBoardFaceOffsOpt
  *   compacts every remaining card to the front by the whole leading gap (the
  *   lowest occupied slot becomes slot 0, so slot 4 empties). A slot-0
  *   **tie** still removes both stacks and still shifts, but awards `0` to both
- *   sides (`ownStrengthVp: 0`, `bothCardVp: false`). The shift can re-contest
- *   slot 0, which resolves again in the same call — a **cascade** — and a
- *   cascaded contest that ties follows the same mutual-destruction rule.
+ *   sides (`ownStrengthVp: 0`, `bothCardVp: false`). A slot-0 **win the winner
+ *   survives** (attrition on) is the exception: only the losing stack leaves,
+ *   the winner holds slot 0 at its reduced strength, `shifted` and
+ *   `bothCardVp` are `false`, `ownStrengthVp` is `0`, and the winner still
+ *   scores the losing stack's summed base strength (RISE-0MW6MIT3K006ODLN). The
+ *   shift can re-contest slot 0, which resolves again in the same call — a
+ *   **cascade** — and a cascaded contest that ties follows the same
+ *   mutual-destruction rule.
  * - The cascade is bounded by {@link BOARD_SLOT_COUNT}: every step strictly
  *   drains two cards from slot 0, so at most five steps can run on a ten-card
  *   board. `cascadeTerminated` reports whether slot 0 ended the call
@@ -2618,6 +3115,13 @@ export function resolveImmediateFaceOffs(
     }
     record(resolved.step, resolved.next);
     cascadeSteps += 1;
+    if (!resolved.step.shifted) {
+      // A step that did **not** shift moved no new card into slot 0: a surviving
+      // loser (RISE-0MW7VGD1X0024R2X) or a surviving winner keeps the contested
+      // slot occupied, so re-resolving would repeat the same contest. Terminate
+      // the cascade and leave the slot contested, as the ruleset intends.
+      break;
+    }
   }
 
   return {
@@ -2758,9 +3262,11 @@ export function evaluateConfirmedMatchOutcome(
 // least one of its own characters in each of the five slots** controls the
 // whole timeline and wins regardless of the VP balance. The producer's three
 // decisions are fixed: control is *own* occupancy, so an opposing character may
-// share a slot (Q1=A); the condition is decided only at the established
-// last-slot end trigger and never ends a match early (Q2=B); and a simultaneous
-// double control falls back to the unchanged VP rule (Q3=A).
+// share a slot (Q1=A); the wall **ends** the match the moment a single side
+// completes it (Q2=A, reversed on 2026-11-12 — the earlier Q2=B "never ends
+// early" answer is superseded by the manual-review rejection) and, at the
+// immobility end, decides who won; and a simultaneous double control falls back
+// to the unchanged VP rule (Q3=A).
 
 /**
  * Per-side coverage of the timeline, and who — if anyone — controls all of it.
@@ -2885,9 +3391,9 @@ export interface MatchOutcomeOptions extends TimelineControlOptions {
  * `decidedBy: 'victory-points'`.
  *
  * This function decides **who won**, never **whether the match is over**: the
- * established last-slot end condition ({@link evaluateProgressiveEndCondition})
- * remains the only end trigger, so full timeline control never ends a match
- * early (Q2=B).
+ * end triggers are the immobility end condition and the completed whole-timeline
+ * wall ({@link evaluateProgressiveEndCondition}), so the wall can now end a
+ * match as well as decide it (Q2=A, RISE-0MW7V58ZP0058NMI).
  *
  * Pure and total: it reads the board and the two VP totals, and no new RNG or
  * persisted state is involved.
@@ -2914,31 +3420,53 @@ export function evaluateMatchOutcome(
   };
 }
 
-// ── Progressive-face-off end condition (progressiveFaceOff, AC5) ──────────
+// ── End condition (progressiveFaceOff / instantFaceOff, AC5) ────────────
 //
-// Parent RISE-0MVLFZZDM006YXPI AC5. The match ends on a last-slot trigger: one
-// side **occupies the last (rightmost) slot** and the
-// opposing side **cannot draw or play** — its hand is at {@link HAND_CAP} (so
-// it cannot draw) and it has **no legal placement** (every hand card is
-// blocked, either by the chronological ordering rule or by the coexistence
-// rule). The draw deck need not be empty. Most victory points win, and a tie
-// is a player win (the unchanged outcome rule).
+// RISE-0MW7V58ZP0058NMI decisions Q1=B / Q2=A / Q3=A. A match ends when **either**
+// end holds:
 //
-// This is the pure, renderer-free predicate the turn controller evaluates after
-// each action. It reuses the same ordering/coexistence helpers the placement
-// gates use, so the model cannot drift from the legal actions the player and
-// the adversary can actually take.
+// 1. **Full immobility** — a side can make no legal action at all (empty hand
+//    and empty deck; it cannot place, draw or discard).
+// 2. **The whole-timeline wall is complete** (Q2=A, reversed on 2026-11-12) — a
+//    side holds at least one of its **own** characters in **every** timeline
+//    slot, so the wall it built wins the match then and there. The wall is an
+//    end trigger exactly like immobility; it no longer waits for deck
+//    exhaustion (the earlier Q2=B "never ends a match early" answer is
+//    superseded). When **both** sides hold every slot, no single side owns the
+//    timeline and the wall does NOT end the match (Q3=A: the unchanged
+//    victory-point rule decides at the immobility trigger, AC4).
+//
+// The winner of a match that ends this way is decided by the unchanged
+// whole-timeline "wall" rule when the build-time flag is on
+// ({@link evaluateMatchOutcome} → {@link evaluateTimelineControl}), otherwise
+// by the victory-point rule (most VP wins, a level standing is a player win —
+// decision D2). This predicate is pure and renderer-free; it reports
+// **whether** the match is over and **which** end (immobility or wall) fired;
+// the winner is always graded by {@link evaluateMatchOutcome}.
 
-/** Options for {@link evaluateProgressiveEndCondition}. */
-export interface ProgressiveEndConditionOptions {
-  /** Roster used to resolve player cards' birth/death years (defaults to {@link ROSTER}). */
+/**
+ * Options for {@link evaluateProgressiveEndCondition}.
+ *
+ * The immobility clause reads only each side's hand and deck sizes, and the
+ * wall clause reads only the board; the roster and adversary deck are no longer
+ * consulted. They are retained on the options type (and ignored) so existing
+ * callers keep compiling; new callers may omit them.
+ */
+export interface ProgressiveEndConditionOptions extends TimelineControlOptions {
+  /** Retained for compatibility; the end condition does not read it. */
   readonly roster?: Roster;
-  /** Adversary deck used to resolve adversary cards' birth/death years (defaults to {@link ADVERSARIES}). */
+  /** Retained for compatibility; the end condition does not read it. */
   readonly adversaryDeck?: AdversaryDeck;
+  /**
+   * Whether the timeline-victory ruleset applies — and therefore whether a
+   * completed whole-timeline wall ends the match (Q2=A). Defaults to the
+   * build-time flag ({@link getTimelineVictory}).
+   */
+  readonly timelineVictory?: boolean;
 }
 
 /**
- * The evaluation of the progressive-face-off end condition.
+ * The evaluation of the match end condition (RISE-0MW7V58ZP0058NMI).
  *
  * `over` is the match-ending signal; the remaining fields expose **why** so the
  * turn controller can report the trigger and the tests can pin each clause.
@@ -2946,150 +3474,91 @@ export interface ProgressiveEndConditionOptions {
 export interface ProgressiveEndConditionEvaluation {
   /** Whether the end condition holds — the match should end. */
   readonly over: boolean;
-  /** The side occupying the last (rightmost) slot, or `null` when neither does. */
-  readonly occupyingSide: BoardSide | null;
-  /** The opposing side unable to draw or play, or `null` when no side occupies the last slot. */
-  readonly unableSide: BoardSide | null;
-  /** Whether the unable side's hand is at {@link HAND_CAP} (it cannot draw). */
-  readonly handAtCap: boolean;
-  /** Whether the unable side has any legal placement for any hand card. */
-  readonly hasLegalPlacement: boolean;
   /**
-   * The match outcome if it were to end now: most VP wins, and a level standing
-   * is a player win (decision D2 — the match-level rule, distinct from a drawn
-   * face-off's mutual destruction).
+   * The sides that can make **no legal action at all** (empty hand and empty
+   * deck), in the fixed order player then adversary. Empty while the match is
+   * still live.
+   */
+  readonly immobileSides: readonly BoardSide[];
+  /** Whether the player can make no legal action at all. */
+  readonly playerImmobile: boolean;
+  /** Whether the adversary can make no legal action at all. */
+  readonly adversaryImmobile: boolean;
+  /**
+   * The side that holds at least one of its **own** characters in **every**
+   * timeline slot, or `null` when neither side does — or when **both** do
+   * (simultaneous double control is not a wall end; Q3=A). The board fact is
+   * reported regardless of the build-time flag, exactly like
+   * {@link evaluateTimelineControl}.
+   */
+  readonly controllingSide: BoardSide | null;
+  /**
+   * Whether the whole-timeline wall **ended** the match: a single side holds
+   * every slot and the timeline-victory ruleset is on (Q2=A / Q3=A).
+   */
+  readonly wallEnded: boolean;
+  /**
+   * The **victory-point** outcome if the match ended now: most VP wins and a
+   * level standing is a player win (decision D2 — the match-level rule,
+   * distinct from a drawn face-off's mutual destruction). This is deliberately
+   * the raw VP rule: the whole-timeline wall that decides a finished match is
+   * composed on top of it by {@link evaluateMatchOutcome} (the function the
+   * turn controller, the game-over dialog and the transcript actually grade
+   * with), so the wall is never double-applied here.
    */
   readonly outcome: ConfirmedMatchOutcome;
 }
 
-/** The side occupying the last (rightmost) slot, player-first on a contested slot 4. */
-function lastSlotOccupant(state: RisingState): BoardSide | null {
-  const slotIndex = BOARD_SLOT_COUNT - 1;
-  if (topOfStack(state.board, slotIndex, 'player') !== null) {
-    return 'player';
-  }
-  if (topOfStack(state.board, slotIndex, 'adversary') !== null) {
-    return 'adversary';
-  }
-  return null;
-}
-
-/** The hand of one side. */
-function sideHand(state: RisingState, side: BoardSide): readonly string[] {
-  return side === 'player' ? state.hand : state.adversaryHand;
-}
-
-/** The free slots of one side (the side's own occupancy only). */
-function sideFreeSlots(state: RisingState, side: BoardSide): readonly number[] {
-  const slots: number[] = [];
-  for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
-    const free = side === 'player'
-      ? isSlotFree(state.board, slot)
-      : isAdversarySlotFree(state.board, slot);
-    if (free) {
-      slots.push(slot);
-    }
-  }
-  return slots;
+/** Whether `side` can make no legal action at all (empty hand and empty deck). */
+function sideIsImmobile(state: RisingState, side: BoardSide): boolean {
+  return side === 'player'
+    ? state.hand.length === 0 && state.drawDeck.length === 0
+    : state.adversaryHand.length === 0 && state.adversaryDeck.length === 0;
 }
 
 /**
- * Whether `side` has any legal placement for any card in its hand.
+ * Whether a match has ended, and which end fired (AC2/Q2=A).
  *
- * Mirrors the single placement gate exactly
- * ({@link evaluatePlacementGate}, RISE-0MVPAAGM3008OJAB): a slot the other side
- * already holds is a face-off gated by coexistence alone, an empty slot keeps
- * the combined timeline order. The progressive end-condition therefore agrees
- * with both sides' gates — the end condition and an accepted play can never
- * disagree. A hand card outside the supplied
- * roster/deck has no resolvable lifespan, so it is treated as placeable (the
- * same defensive convention the placement gates and
- * {@link ./TheRisingAdversary.hasLegalOrderedAdversaryPlacement} use).
- */
-function sideHasLegalPlacement(
-  state: RisingState,
-  side: BoardSide,
-  board: LoopBoard,
-  roster: Roster,
-  adversaryDeck: AdversaryDeck,
-): boolean {
-  const hand = sideHand(state, side);
-  for (const slotIndex of sideFreeSlots(state, side)) {
-    const opposingId =
-      side === 'player'
-        ? topOfStack(state.board, slotIndex, 'adversary')?.adversaryId
-        : topOfStack(state.board, slotIndex, 'player')?.spiritId;
-    // Occupancy — not resolvability — makes the slot a face-off. An occupant
-    // whose id is outside the roster cannot be proven impossible, so the gate
-    // treats the pair as contestable.
-    const contested = opposingId !== undefined;
-    const opposing = opposingId
-      ? side === 'player'
-        ? adversaryDeck.find((candidate) => candidate.id === opposingId) ?? null
-        : roster.spirits.find((candidate) => candidate.id === opposingId) ?? null
-      : null;
-    for (const cardId of hand) {
-      const figure = side === 'player'
-        ? roster.spirits.find((candidate) => candidate.id === cardId)
-        : adversaryDeck.find((candidate) => candidate.id === cardId);
-      if (!figure) {
-        return true;
-      }
-      if (evaluatePlacementGate({ board, slotIndex, candidate: figure, contested, opposing }).legal) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-/**
- * Whether the `progressiveFaceOff` match has ended, and why (parent AC5).
+ * The match ends when a side can make **no legal action at all**: no card to
+ * place, no card to draw and no card to discard. Because discarding is always
+ * legal while a side holds a card, that is exactly an **empty hand and an empty
+ * deck** — the headless harness's `deck-exhausted` end. Last-slot occupancy is
+ * deliberately **not** an end trigger (AC1).
  *
- * The match ends when one side **occupies the last (rightmost) slot** and the
- * opposing side cannot draw or play — its hand is at {@link HAND_CAP} and it
- * has no legal placement. The draw deck is deliberately ignored, so a match
- * with cards still in the deck can end this way. The outcome is evaluated with
- * the unchanged match-level rule (decision D2): most victory points win, and a
- * level standing is a player win — a drawn **face-off** is a different rule.
+ * The match also ends when the **whole-timeline wall is complete** (Q2=A,
+ * reversed 2026-11-12): a single side holds at least one of its **own**
+ * characters in **every** timeline slot, so it has built the wall that wins the
+ * match. The wall is an end trigger evaluated after every action, exactly like
+ * the immobility clause; it no longer waits for deck exhaustion. When **both**
+ * sides hold every slot, no single side controls the timeline, so the wall does
+ * not end the match and the unchanged victory-point rule decides at the
+ * immobility trigger (Q3=A / AC4).
  *
- * Pure and total: the same state and roster always give the same evaluation,
- * and an empty/partial board simply reports `over: false`.
+ * Pure and total: the same state always gives the same evaluation.
  */
 export function evaluateProgressiveEndCondition(
   state: RisingState,
   options: ProgressiveEndConditionOptions = {},
 ): ProgressiveEndConditionEvaluation {
-  const roster = options.roster ?? ROSTER;
-  const adversaryDeck = options.adversaryDeck ?? ADVERSARIES;
-  const board = stateBoardToLoopBoard(state, roster, adversaryDeck);
-  const outcome = evaluateConfirmedMatchOutcome(state.playerVp, state.adversaryVp);
-  const occupyingSide = lastSlotOccupant(state);
-  if (occupyingSide === null) {
-    return {
-      over: false,
-      occupyingSide: null,
-      unableSide: null,
-      handAtCap: false,
-      hasLegalPlacement: true,
-      outcome,
-    };
+  const playerImmobile = sideIsImmobile(state, 'player');
+  const adversaryImmobile = sideIsImmobile(state, 'adversary');
+  const immobileSides: BoardSide[] = [];
+  if (playerImmobile) {
+    immobileSides.push('player');
   }
-  const unableSide: BoardSide = occupyingSide === 'player' ? 'adversary' : 'player';
-  const handAtCap = sideHand(state, unableSide).length >= HAND_CAP;
-  const hasLegalPlacement = sideHasLegalPlacement(
-    state,
-    unableSide,
-    board,
-    roster,
-    adversaryDeck,
-  );
+  if (adversaryImmobile) {
+    immobileSides.push('adversary');
+  }
+  const control = evaluateTimelineControl(state, options);
+  const timelineVictory = options.timelineVictory ?? getTimelineVictory();
+  const wallEnded = timelineVictory && control.controllingSide !== null;
   return {
-    over: handAtCap && !hasLegalPlacement,
-    occupyingSide,
-    unableSide,
-    handAtCap,
-    hasLegalPlacement,
-    outcome,
+    over: playerImmobile || adversaryImmobile || wallEnded,
+    immobileSides,
+    playerImmobile,
+    adversaryImmobile,
+    controllingSide: control.controllingSide,
+    wallEnded,
+    outcome: evaluateConfirmedMatchOutcome(state.playerVp, state.adversaryVp),
   };
 }

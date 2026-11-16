@@ -1,0 +1,548 @@
+/**
+ * The historical sweep corpus is labelled with the opponent that measured it
+ * (RISE-0MW3N3KUR003RUD6; parent RISE-0MW3GUJUA000XKGB AC4, label half).
+ *
+ * The reference player became strategic (RISE-0MW3N3JJL007L46P) after the
+ * historical corpus was measured with the constructive `'legacy-single'`
+ * opponent. The figures themselves are history — annotated, never rewritten —
+ * so a reader must be able to tell which opponent produced a committed figure
+ * without guessing from its date. This file makes that labelling executable:
+ *
+ * - **Every** committed sweep artefact carries a machine-readable label
+ *   (`<dir>/opponent.json`, or `<basename>.opponent.json` for a loose report
+ *   pair) naming the reference player that measured it (AC4). A new, unlabelled
+ *   pre-change sweep directory fails here rather than slipping into the corpus
+ *   silently.
+ * - The label is **derived from the payload, not asserted**: a report that
+ *   records `player.policy` must be labelled with exactly that policy, and the
+ *   pre-seam corpus — which predates the seam and records no policy — must be
+ *   labelled `'legacy-single'`. Hand-editing a label away from its measurement
+ *   fails here.
+ * - The label names a profile the sweep CLI accepts, so the annotation points
+ *   at a reproduction that actually runs (AC1).
+ * - Every markdown twin states in prose which opponent measured its figures and
+ *   the `--player-policy` that reproduces them (AC2).
+ * - `'legacy-single'` is the profile the legacy reproduction spec pins, so the
+ *   label and the executable proof cannot drift apart (AC1).
+ * - **No measured figure moved** (AC3): every committed payload is pinned to
+ *   the sha256 it held before the annotation, so the annotation is provably
+ *   additive — labels and prose only.
+ *
+ * The annotation itself is applied by `scripts/label-historical-sweeps.ts`,
+ * committed so the corpus can be re-labelled reproducibly. This file reads the
+ * committed tree only; it never regenerates a sweep.
+ */
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, it } from 'vitest';
+
+import { parseArgs } from '../../scripts/rising-cadence-report';
+
+const BALANCE_DIR = fileURLToPath(new URL('../../docs/balance/', import.meta.url));
+const LEGACY_SPEC = fileURLToPath(
+  new URL('./TheRisingLegacyPlayer.test.ts', import.meta.url),
+);
+
+/** The constructive opponent the pre-seam corpus was measured with. */
+const LEGACY_OPPONENT = 'legacy-single';
+
+/** The prose line the annotation writes into each markdown twin (AC2). */
+const PROSE_LINE = /^> This sweep was measured with the \*\*([^*]+)\*\* reference player[^\n]*$/m;
+
+/** One committed sweep artefact — a directory, or a loose `<name>.md`/`.json` pair. */
+interface SweepArtefact {
+  /** The directory name, or the loose pair's basename. */
+  readonly name: string;
+  /** Whether the artefact is a directory (the corpus's normal shape). */
+  readonly isDirectory: boolean;
+  /** The machine-readable label sidecar. */
+  readonly labelPath: string;
+  /** The generated payload the label is derived from, when one is committed. */
+  readonly payloadPath: string | null;
+  /** The markdown twins that must carry the prose line. */
+  readonly markdownPaths: readonly string[];
+}
+
+/** A committed payload's reference-player block (absent before the policy seam). */
+interface PayloadPlayer {
+  readonly policy?: string;
+}
+
+/** Whether a JSON file is an annotation sidecar rather than a generated payload. */
+function isLabelFile(file: string): boolean {
+  return file === 'opponent.json' || file.endsWith('.opponent.json');
+}
+
+/** The generated payload of a sweep directory (the headline report preferred). */
+function payloadIn(dir: string): string | null {
+  const payloads = readdirSync(dir)
+    .filter((file) => file.endsWith('.json') && !isLabelFile(file))
+    .sort();
+  const headline = payloads.find((file) => file === 'confirmed-clock-cadence.json');
+  const chosen = headline ?? payloads[0];
+  return chosen === undefined ? null : join(dir, chosen);
+}
+
+/** Enumerate every committed sweep artefact under `docs/balance/`. */
+function sweepArtefacts(): SweepArtefact[] {
+  const entries = readdirSync(BALANCE_DIR)
+    .filter((name) => name.startsWith('rising-sweep-'))
+    .sort();
+  const artefacts: SweepArtefact[] = [];
+
+  for (const name of entries) {
+    const fullPath = join(BALANCE_DIR, name);
+    if (!statSync(fullPath).isDirectory()) {
+      continue;
+    }
+    artefacts.push({
+      name,
+      isDirectory: true,
+      labelPath: join(fullPath, 'opponent.json'),
+      payloadPath: payloadIn(fullPath),
+      markdownPaths: readdirSync(fullPath)
+        .filter((file) => file.endsWith('.md'))
+        .sort()
+        .map((file) => join(fullPath, file)),
+    });
+  }
+
+  for (const name of entries) {
+    if (!name.endsWith('.md') || statSync(join(BALANCE_DIR, name)).isDirectory()) {
+      continue;
+    }
+    // A `*-decision.md` under docs/balance is a decision record, not a sweep
+    // twin: it has no payload and names no reference player, so it is not part
+    // of the labelled sweep corpus (RISE-0MW3GUBZA009EKRE).
+    if (name.endsWith('-decision.md')) {
+      continue;
+    }
+    const basename = name.slice(0, -'.md'.length);
+    const payloadPath = join(BALANCE_DIR, `${basename}.json`);
+    artefacts.push({
+      name: basename,
+      isDirectory: false,
+      labelPath: join(BALANCE_DIR, `${basename}.opponent.json`),
+      payloadPath: existsSync(payloadPath) ? payloadPath : null,
+      markdownPaths: [join(BALANCE_DIR, name)],
+    });
+  }
+
+  return artefacts;
+}
+
+const ARTEFACTS = sweepArtefacts();
+const DIRECTORIES = ARTEFACTS.filter((artefact) => artefact.isDirectory);
+
+/** The opponent a committed payload records, or the pre-seam default. */
+function measuredOpponent(payloadPath: string | null): string {
+  if (payloadPath === null) {
+    return LEGACY_OPPONENT;
+  }
+  const payload = JSON.parse(readFileSync(payloadPath, 'utf8')) as {
+    readonly player?: PayloadPlayer;
+    readonly playerPolicy?: string;
+  };
+  // Two payload shapes record the measuring policy: the cadence report's
+  // `player` block (the post-seam baselines) and the weight-sensitivity
+  // table's top-level `playerPolicy`. Anything older records neither - that
+  // corpus predates the seam and was measured with the constructive player.
+  return payload.player?.policy ?? payload.playerPolicy ?? LEGACY_OPPONENT;
+}
+
+/** Read an artefact's machine-readable label. */
+function readLabel(artefact: SweepArtefact): { readonly opponent: string } {
+  expect(
+    existsSync(artefact.labelPath),
+    `${artefact.name} carries no opponent label (${artefact.labelPath})`,
+  ).toBe(true);
+  return JSON.parse(readFileSync(artefact.labelPath, 'utf8')) as { readonly opponent: string };
+}
+
+/** The pre-annotation sha256 of every committed payload (AC3). */
+const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
+  'docs/balance/rising-sweep-1000-contested-slot-gate/confirmed-clock-cadence.json':
+    '61c85e3bad8a2517e77b1fb3ffe3c52be39ff75912cca8cbab88b1b7a6dabcc2',
+  'docs/balance/rising-sweep-1000-post-coexistence/confirmed-clock-cadence.json':
+    '0fec434c33814fdd27864379129e036b310464813df3b53858a6a974b7a99eea',
+  'docs/balance/rising-sweep-1000-progressiveFaceOff-tie-neutral.json':
+    'f00e93925f07d18b4547f973b97a7031e905d5373198a10b6d6fdbfab4c3b364',
+  'docs/balance/rising-sweep-1000/confirmed-clock-cadence.json':
+    '52a5246197b04292495f03d11a18409a46b7796324daeb7bf32a995ea90ff46b',
+  'docs/balance/rising-sweep-250-attrition-first-occupied-shift/confirmed-clock-cadence.json':
+    '2e8e6539aa27cbfa23850cf60e6585e541ff20e0e4159797d1c1c11ddd3c2a83',
+  'docs/balance/rising-sweep-250-attrition/confirmed-clock-cadence.json':
+    '8e1d4750e6be276f9322a12330d51b5dba2477333cf0454a6392baf5070581da',
+  'docs/balance/rising-sweep-250-clock-support/confirmed-clock-cadence.json':
+    'fa559d2d63dec28e719edd519dc81ad52d1aefd170c0bf8f1843a597209c6723',
+  'docs/balance/rising-sweep-250-clock/confirmed-clock-cadence.json':
+    'e0941b6d77a22c63878e5263c9b1db0411b6295c7ebcc3709418e9fa21a8d081',
+  'docs/balance/rising-sweep-250-contested-slot-gate/confirmed-clock-cadence.json':
+    '4e6392a7a0f7437d4840109550adb229c82abfae5748134b5952b072323c1937',
+  'docs/balance/rising-sweep-250-instantFaceOff-ai-contest/confirmed-clock-cadence.json':
+    'a06b469a6820a3652682262dbe28f0f9c136bdbb9f62cb05f384237e052be819',
+  'docs/balance/rising-sweep-250-instantFaceOff-ai-contest/pre-change-baseline-4476026.json':
+    '66958e62f3ce3a438d750ff17f2d7c12a9f82b4afd78eca90b7a7e048c6edd4f',
+  'docs/balance/rising-sweep-250-instantFaceOff-final-tree/confirmed-clock-cadence.json':
+    'a1db65cea6d2f0108a14fcd9c840a3b796916047d68e5b0d565bcb2c08b23c66',
+  'docs/balance/rising-sweep-250-instantFaceOff/confirmed-clock-cadence.json':
+    '038b705087175326370b9306fabfa5a0f26cb55ee56dac79170f374f4c8d7d54',
+  'docs/balance/rising-sweep-250-progressiveFaceOff-ai-contest/confirmed-clock-cadence.json':
+    'a01023ebb4a8888e21d7c2dd0b4089c0f7e9bf0bf734dce270650a32d75dd6c7',
+  'docs/balance/rising-sweep-250-progressiveFaceOff-ai-contest/pre-change-baseline-4476026.json':
+    '3d07fa8dff8d3361c8db39fc4e97a7cd58acc7625777d90f6ca5061146caca76',
+  'docs/balance/rising-sweep-250-progressiveFaceOff-batch-fix/confirmed-clock-cadence.json':
+    '0f9c3bee93ff848e485588cc2f3fa0cd33ab9aa1d2f42be9b938f377a2e5f865',
+  'docs/balance/rising-sweep-250-progressiveFaceOff-contested-slot-gate/confirmed-clock-cadence.json':
+    '5c3d1af80d70218a050466ef89b274db47ab3733afc84532fb8ba21ace838901',
+  'docs/balance/rising-sweep-250-progressiveFaceOff-final-tree/confirmed-clock-cadence.json':
+    '0c7330af12ec7f170bc1bfd3e1cd2244255a639c8ee56226ab34a33ad7eed7cc',
+  'docs/balance/rising-sweep-250-progressiveFaceOff-first-occupied-shift/confirmed-clock-cadence.json':
+    'd64f7543c16d754265ceafade14ea30ade49c3d60ef2f92138a6eec704919595',
+  'docs/balance/rising-sweep-250-progressiveFaceOff-support-tuned/confirmed-clock-cadence.json':
+    '83e3a87982f1b821a20830cbed0ff007ba392bd16227dbaf86da268805bfd281',
+  'docs/balance/rising-sweep-250-progressiveFaceOff-support/confirmed-clock-cadence.json':
+    '8e3e67eb9986fa4d2b36a253581c4be0bc0ca9ea89d2e58a8b8f0c5f8a419c7e',
+  'docs/balance/rising-sweep-250-progressiveFaceOff-unplayable-discard/confirmed-clock-cadence.json':
+    '0596124996f355372ff2cbd362f7fa0b82ce7bc2e6c6a2abb1e268ba32273107',
+  'docs/balance/rising-sweep-250-progressiveFaceOff-unplayable-discard/pre-trigger-baseline-6247cbd.json':
+    'be4981c32fbf1793504fae6b78e359f0f0e4b0ff7ac14ea647b6fe38bf5c8b6a',
+  'docs/balance/rising-sweep-250-progressiveFaceOff/confirmed-clock-cadence.json':
+    '730c29ab42897d7e14f663ca001a877b14676a2884bc20481974210b58bd49a8',
+  'docs/balance/rising-sweep-250-strategic-player-sensitivity/weight-sensitivity.json':
+    'c48937ce2da1d82ae53bdd29a9007271f3e6f74bb4954c4c3087b1d203fc4337',
+  'docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.json':
+    'd42299a76db34d9ce91f96d472d3fb58f13b36241f5d0d10331925f38aad673e',
+  // RISE-0MW9NLYJV00113AC: the two strategic baselines were re-recorded at a
+  // clean commit under the shipped default (loser attenuation on), growing the
+  // structured `generation.ruleset` block with the flag they measured. The
+  // measured figures are unchanged; the pins track the deliberate re-record.
+  //
+  // RISE-0MW7VGD1X0024R2X: a wiped winner now applies loser attenuation to the
+  // losing side (instead of destroying every participating card), a genuine
+  // rules change that moves the strategic cadence and weight-sensitivity
+  // figures. All four strategic evidence payloads were re-recorded under the
+  // new ruleset; these pins track that deliberate re-record.
+  'docs/balance/rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.json':
+    'cd4b9c6d31994a730d5c6667f1abbb6a1c22480c8fd10c65d4f62d00283c5b5e',
+  'docs/balance/rising-sweep-250-strategic-player/confirmed-clock-cadence.json':
+    '22674ff6c3c876630bfde0783543bb30ea9d299a285a959b9b0ad5f020d7d26e',
+  // RISE-0MWAVDPYP009O77V: the current-configuration non-stacking sweep, added
+  // as deliberate corpus growth (a payload added is pinned here per the AC3
+  // note above), not a rewrite of a historical figure.
+  'docs/balance/rising-sweep-250-legacy-single/confirmed-clock-cadence.json':
+    '38e9b2f6456b5f015714ba2c72844740985be9410b19c550fa1b922bfb3830e0',
+  // RISE-0MWCQ6KJ7006S5Y1: the retune's own "before" sweeps — the shipped
+  // configuration re-measured on the retune's implementation base for the
+  // strategic and the non-stacking player. Deliberate corpus growth (new
+  // payloads), not a rewrite of a historical figure.
+  'docs/balance/rising-sweep-250-retune-before/confirmed-clock-cadence.json':
+    '6b63e0ff5ccf19e84d27798f12bc6480a6d4fa5223518a51298fefd27fb21548',
+  'docs/balance/rising-sweep-250-retune-before-legacy-single/confirmed-clock-cadence.json':
+    '36fec7ba83dc6cf120a1f56a7e160f35764bc5c09f73891d2bb6b2dcf81e8671',
+  'docs/balance/rising-sweep-250-strategic-player-calibrated/confirmed-clock-cadence.json':
+    'c54b19df1e82c888f11fb0c870a27b49e50dc38a9fd81f257ec436b35e6cf059',
+  'docs/balance/rising-sweep-250-strategic-baseline/confirmed-clock-cadence.json':
+    '02628aa805a18b8900d02fff5f0b7912a2d3b104076b5566b3cb76c2de5044ab',
+  'docs/balance/rising-sweep-250-strength-pass/confirmed-clock-cadence.json':
+    'f3c841e62c08824aff4c0ce0ee40257684150e102e762d6af816e4d30af7dd6b',
+  'docs/balance/rising-sweep-250-strength-pass/pre-balance-baseline-45dd97d.json':
+    '3a642e525b6d6f372cb528d6602f78d2fee5a95a6df8fcd8a6a8b9a60089b170',
+  'docs/balance/rising-sweep-250/confirmed-clock-cadence.json':
+    '602159efc382771101950b0070acc7288296981db28893b2791f5e2cb6836697',
+};
+
+/** The committed payload paths of every artefact (labelled or not). */
+function committedPayloads(): string[] {
+  const paths: string[] = [];
+  for (const artefact of ARTEFACTS) {
+    if (artefact.payloadPath !== null) {
+      paths.push(artefact.payloadPath);
+    }
+    if (artefact.isDirectory) {
+      for (const file of readdirSync(join(BALANCE_DIR, artefact.name))) {
+        if (!file.endsWith('.json') || isLabelFile(file)) {
+          continue;
+        }
+        const path = join(BALANCE_DIR, artefact.name, file);
+        if (path !== artefact.payloadPath) {
+          paths.push(path);
+        }
+      }
+    }
+  }
+  return paths;
+}
+
+/** A path relative to `docs/balance/`, the form the pins are recorded in. */
+function relativeToBalance(path: string): string {
+  return `docs/balance/${path.slice(BALANCE_DIR.length)}`;
+}
+
+describe('the historical sweep corpus is labelled with its measuring opponent (AC4)', () => {
+  it('enumerates the committed corpus', () => {
+    // A guard against an empty or broken enumeration: the corpus is large and
+    // the pinned pre-change batches below are all present in it.
+    expect(DIRECTORIES.length).toBeGreaterThan(20);
+    for (const name of [
+      'rising-sweep-250-progressiveFaceOff-final-tree',
+      'rising-sweep-250-instantFaceOff-final-tree',
+      'rising-sweep-250-progressiveFaceOff-ai-contest',
+      'rising-sweep-250-instantFaceOff-ai-contest',
+      'rising-sweep-250-progressiveFaceOff-first-occupied-shift',
+    ]) {
+      expect(DIRECTORIES.map((artefact) => artefact.name)).toContain(name);
+    }
+    // The loose report pair is part of the corpus too, not a stray file.
+    expect(ARTEFACTS.map((artefact) => artefact.name)).toContain(
+      'rising-sweep-1000-progressiveFaceOff-tie-neutral',
+    );
+  });
+
+  it('gives every sweep artefact a machine-readable label naming an opponent', () => {
+    for (const artefact of ARTEFACTS) {
+      const label = readLabel(artefact);
+      // The sidecar is an annotation, so it carries exactly one fact.
+      expect(Object.keys(label), `${artefact.name} label keys`).toEqual(['opponent']);
+      expect(typeof label.opponent, `${artefact.name} opponent type`).toBe('string');
+      expect(label.opponent.trim(), `${artefact.name} opponent`).not.toBe('');
+    }
+  });
+
+  it('labels each sweep with the opponent its own payload records', () => {
+    for (const artefact of ARTEFACTS) {
+      const label = readLabel(artefact);
+      expect(label.opponent, `${artefact.name} label vs its payload`).toBe(
+        measuredOpponent(artefact.payloadPath),
+      );
+    }
+    // Both eras are represented: the corpus is the pre-seam one, and the
+    // strategic baselines that followed the seam are labelled as measured.
+    const labels = ARTEFACTS.map((artefact) => readLabel(artefact).opponent);
+    expect(labels.filter((label) => label === LEGACY_OPPONENT).length).toBeGreaterThan(20);
+    expect(labels).toContain('strategic');
+  });
+
+  it('names a player policy the sweep CLI can reproduce the figures with', () => {
+    for (const artefact of ARTEFACTS) {
+      const { opponent } = readLabel(artefact);
+      const options = parseArgs([
+        '--seeds',
+        '1',
+        '--player-policy',
+        opponent,
+      ]);
+      expect(options.playerPolicy, `${artefact.name} reproduce profile`).toBe(opponent);
+    }
+  });
+});
+
+describe('every labelled sweep states in prose which opponent measured it (AC2)', () => {
+  it('names the labelled opponent and its --player-policy in every markdown twin', () => {
+    for (const artefact of ARTEFACTS) {
+      const { opponent } = readLabel(artefact);
+      expect(artefact.markdownPaths.length, `${artefact.name} has no markdown twin`).toBeGreaterThan(0);
+      // A weight-sensitivity table is reproduced with `--weight-sensitivity`; a
+      // cadence report is not. The prose command must match the payload it sits
+      // beside (RISE-0MWACBH110093ACD).
+      const isWeightSensitivity =
+        artefact.payloadPath !== null && basename(artefact.payloadPath) === 'weight-sensitivity.json';
+      for (const markdownPath of artefact.markdownPaths) {
+        const markdown = readFileSync(markdownPath, 'utf8');
+        const prose = PROSE_LINE.exec(markdown);
+        if (prose) {
+          expect(
+            prose[1],
+            `${relativeToBalance(markdownPath)} names the wrong opponent`,
+          ).toBe(opponent);
+          // The line points at the reproduction profile, not just the name.
+          expect(
+            prose[0],
+            `${relativeToBalance(markdownPath)} names no reproduce profile`,
+          ).toContain(`--player-policy ${opponent}`);
+          // The reproduce command names the right report mode: a sensitivity
+          // table needs `--weight-sensitivity`, a cadence report must not
+          // carry it.
+          if (isWeightSensitivity) {
+            expect(
+              prose[0],
+              `${relativeToBalance(markdownPath)} reproduce command omits --weight-sensitivity`,
+            ).toContain('--weight-sensitivity');
+          } else {
+            expect(
+              prose[0],
+              `${relativeToBalance(markdownPath)} repeats --weight-sensitivity on a cadence report`,
+            ).not.toContain('--weight-sensitivity');
+          }
+          continue;
+        }
+        // Reports the CLI generates outside cadence mode (the
+        // weight-sensitivity table) state the same two facts as structured
+        // bullets: the measuring policy, and the `--player-policy` that
+        // reproduces the table.
+        const statesOpponent = new RegExp(
+          `^- Player policy: \\*\\*${opponent}\\*\\*`,
+          'm',
+        ).test(markdown);
+        const namesReproduction = new RegExp(
+          `^- Reproduce: .*--player-policy ${opponent}(?:\\s|$)`,
+          'm',
+        ).test(markdown);
+        expect(
+          statesOpponent,
+          `${relativeToBalance(markdownPath)} states no measuring opponent`,
+        ).toBe(true);
+        expect(
+          namesReproduction,
+          `${relativeToBalance(markdownPath)} names no reproduce profile`,
+        ).toBe(true);
+      }
+    }
+  });
+});
+
+describe("'legacy-single' is the profile the reproduction spec proves (AC1)", () => {
+  it('pins the same profile and labels every batch it reproduces', () => {
+    const spec = readFileSync(LEGACY_SPEC, 'utf8');
+    // The reproduction spec names the profile explicitly, so the label and the
+    // executable proof cannot drift apart.
+    expect(spec).toMatch(/playerPolicy: 'legacy-single'/);
+
+    const reproduced = [
+      'rising-sweep-250-progressiveFaceOff-final-tree',
+      'rising-sweep-250-instantFaceOff-final-tree',
+      'rising-sweep-250-progressiveFaceOff-ai-contest',
+      'rising-sweep-250-instantFaceOff-ai-contest',
+      'rising-sweep-250-progressiveFaceOff-first-occupied-shift',
+    ];
+    for (const name of reproduced) {
+      // The spec reads these committed payloads by name…
+      expect(spec, `${name} is not reproduced by the legacy spec`).toContain(name);
+      // …and each one is labelled with the profile the spec reproduces it with.
+      const artefact = ARTEFACTS.find((candidate) => candidate.name === name);
+      expect(artefact, `${name} is not in the labelled corpus`).toBeDefined();
+      expect(readLabel(artefact!).opponent, `${name} label`).toBe(LEGACY_OPPONENT);
+    }
+  });
+});
+
+describe('decision records that quote the pre-change corpus name the opponent (AC5)', () => {
+  /**
+   * The records whose figures are the pre-seam corpus's. Each one must say
+   * **who measured** those figures, not merely cite them: the label on the
+   * sweep and the label in the record have to agree.
+   */
+  const RECORDS = [
+    'ai-contest-stacking-decision.md',
+    'support-bonus-retune-decision.md',
+    'contested-slot-gate-cadence-decision.md',
+    'coexistence-discard-cadence-decision.md',
+    'tie-neutral-disposal-decision.md',
+    'shared-timeline-cadence-decision.md',
+    'confirmed-clock-cadence-decision.md',
+    'unplayable-discard-cadence-decision.md',
+  ] as const;
+
+  it('names legacy-single as the measuring opponent of the pre-change figures', () => {
+    for (const record of RECORDS) {
+      const markdown = readFileSync(join(BALANCE_DIR, record), 'utf8');
+      // Whitespace is collapsed first: the sentence wraps differently in each
+      // record, but it must always say the pre-change sweep figures were
+      // measured with `legacy-single`.
+      const collapsed = markdown.replace(/\s+/g, ' ');
+      expect(collapsed, record).toMatch(
+        /pre-change sweep figures[^.]{0,60} measured with the \*\*`legacy-single`\*\*/,
+      );
+    }
+  });
+});
+
+describe('the annotation changed no measured figure (AC3)', () => {
+  it('keeps every committed payload byte-identical to its pre-annotation value', () => {
+    const payloads = committedPayloads();
+    const pinned = Object.keys(PRE_ANNOTATION_FIGURES);
+    // The pin covers the corpus exactly: a payload added or removed is a
+    // deliberate corpus change that must update this list (and its figures).
+    expect(payloads.map(relativeToBalance).sort()).toEqual([...pinned].sort());
+
+    for (const payloadPath of payloads) {
+      const digest = createHash('sha256').update(readFileSync(payloadPath)).digest('hex');
+      expect(digest, `${relativeToBalance(payloadPath)} no longer holds its committed figures`).toBe(
+        PRE_ANNOTATION_FIGURES[relativeToBalance(payloadPath)],
+      );
+    }
+  });
+
+  it('keeps the annotation out of the generated payloads', () => {
+    // The label lives in a sidecar precisely so the payload stays untouched;
+    // an opponent field inside a payload would be a rewrite, not an annotation.
+    for (const payloadPath of committedPayloads()) {
+      const payload = JSON.parse(readFileSync(payloadPath, 'utf8')) as Record<string, unknown>;
+      expect(payload, `${relativeToBalance(payloadPath)} carries an opponent annotation`).not.toHaveProperty(
+        'opponent',
+      );
+    }
+  });
+});
+
+describe('every payload is labelled history or cleanly generated evidence (release verification)', () => {
+  /** Dataset-carrying JSON files inside one labelled artefact. */
+  function payloadsOf(artefact: SweepArtefact): string[] {
+    if (!artefact.isDirectory) {
+      return artefact.payloadPath === null ? [] : [artefact.payloadPath];
+    }
+    return readdirSync(join(BALANCE_DIR, artefact.name))
+      .filter((file) => file.endsWith('.json') && !isLabelFile(file))
+      .map((file) => join(BALANCE_DIR, artefact.name, file));
+  }
+
+  it('keeps legacy payloads byte-identical to their pinned history', () => {
+    let legacyPayloads = 0;
+    for (const artefact of ARTEFACTS) {
+      if (readLabel(artefact).opponent !== LEGACY_OPPONENT) {
+        continue;
+      }
+      for (const payloadPath of payloadsOf(artefact)) {
+        legacyPayloads += 1;
+        const digest = createHash('sha256').update(readFileSync(payloadPath)).digest('hex');
+        expect(
+          PRE_ANNOTATION_FIGURES[relativeToBalance(payloadPath)],
+          `${relativeToBalance(payloadPath)} is not pinned history`,
+        ).toBe(digest);
+      }
+    }
+    // The annotation's whole premise: history is annotated, never rewritten.
+    expect(legacyPayloads).toBeGreaterThan(20);
+  });
+
+  it('records a clean (non-dirty) base commit for every non-legacy baseline', () => {
+    let generatedPayloads = 0;
+    for (const artefact of ARTEFACTS) {
+      if (readLabel(artefact).opponent === LEGACY_OPPONENT) {
+        continue;
+      }
+      for (const payloadPath of payloadsOf(artefact)) {
+        generatedPayloads += 1;
+        const payload = JSON.parse(readFileSync(payloadPath, 'utf8')) as {
+          readonly baseCommit?: unknown;
+        };
+        expect(
+          typeof payload.baseCommit,
+          `${relativeToBalance(payloadPath)} records no base commit`,
+        ).toBe('string');
+        // A payload generated on a dirty tree cannot be reproduced from any
+        // commit, so the release evidence may never carry the `-dirty` suffix.
+        expect(
+          String(payload.baseCommit),
+          `${relativeToBalance(payloadPath)} was generated on a dirty tree`,
+        ).not.toMatch(/-dirty$/);
+      }
+    }
+    // The strategic baseline, its armed/disarmed comparison and both weight
+    // sensitivity tables — the evidence this epic exists to produce.
+    expect(generatedPayloads).toBeGreaterThanOrEqual(4);
+  });
+});

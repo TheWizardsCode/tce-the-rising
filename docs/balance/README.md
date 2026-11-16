@@ -29,6 +29,285 @@ VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
 Add `--compare` to sweep every shipped mechanic on the same batch and record the
 like-for-like per-mechanic comparison table in one report.
 
+### Reference opponent and the deep-stack threshold
+
+The report names and measures the **reference opponent** the sweep played
+(RISE-0MW3N3K65002K7EB):
+
+- `--player-policy <strategic|legacy-single|stack-max>` — default `strategic`,
+the harness's per-turn scoring opponent. `legacy-single` is the constructive
+pre-seam player and is what every historical sweep below was measured with;
+`stack-max` is the declared largest-legal-stack bracket, used only to bound an
+effect, never as a headline. Both values are echoed in the report metadata and
+markdown.
+- `--deep-stack-threshold <n>` — default the shipped `DEEP_STACK_THRESHOLD`
+(`2`). It forwards the adversary's deep-stack contest lever, so a threshold
+above the batch's `maxStackDepth` measures the trigger **disarmed** on the same
+seeds.
+- `--trigger-companion` — measures the **same** batch a second time with the
+  trigger **disarmed** and records both readings in one payload: the armed
+  reading is the headline, and the disarm threshold is derived as the deepest
+  *reachable* player stack + 1 (the 67-spirit roster + 1 = `68`), so the trigger
+  provably cannot fire there. The payload's `player.trigger` block carries both
+  thresholds with their stacking and hit counts, so the measured difference is
+  attributable to the trigger rather than to the changed opponent.
+
+Every report states the player's **stacking rate** (share of multi-card plays),
+the **mean stack depth it leaves behind** and the trigger's hit counts —
+`contestStacks` (adversary multi-card plays into a player-held slot) and
+`deepContestPlacements` (those against a player stack at least the threshold
+deep) — per mechanic. The figures are folded from the harness's per-match
+records, so the report aggregates the measurement rather than re-deriving it.
+
+Reproduce a historical (constructive-opponent) sweep explicitly:
+
+```bash
+npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --player-policy legacy-single --json
+```
+
+### Strategic-opponent baseline — armed vs disarmed trigger (RISE-0MW3N3LMI0081XZ7)
+
+The reference opponent is the seeded **strategic** player, and it *does* stack:
+multi-card plays are 6.8% of its `progressiveFaceOff` plays and 13.8% of its
+`instantFaceOff` plays, leaving stacks up to 8 / 6 deep. The figures are
+re-measured under the immobility end and the whole-timeline wall end
+(RISE-0MW7V58ZP0058NMI; the wall has been an end trigger since 2026-11-12,
+Q2=A) with the shipped face-off loser attenuation on
+(RISE-0MW7VGD1X0024R2X). That makes the
+deep-stack contest trigger measurable for the first time — the constructive
+player never stacked, so the trigger had nothing to fire on
+(RISE-0MW3GUJUA000XKGB).
+
+Both baselines are committed as generated evidence (never hand-edited), each
+recording an **armed** reading at the shipped threshold
+(`DEEP_STACK_THRESHOLD` = 2) and a **disarmed** reading at **68** (above every
+reachable player stack) on the **same** 250 seeds, in one payload:
+
+- [`rising-sweep-250-strategic-player/`](./rising-sweep-250-strategic-player/confirmed-clock-cadence.md)
+  — `progressiveFaceOff`.
+- [`rising-sweep-250-strategic-player-instantFaceOff/`](./rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.md)
+  — `instantFaceOff`.
+
+| Metric (250 seeds, strategic player) | progressiveFaceOff armed | progressiveFaceOff disarmed | instantFaceOff armed | instantFaceOff disarmed |
+| --- | --- | --- | --- | --- |
+| Deep-stack threshold | 2 | 68 | 2 | 68 |
+| Stacking rate (multi-card plays) | 6.7% | 6.8% | 13.8% | 13.9% |
+| Mean / max player stack depth | 1.43 / 8 | 1.52 / 9 | 0.85 / 6 | 0.81 / 6 |
+| Contest stacks | 320 | 62 | 312 | 2 |
+| Deep-contest placements (trigger hits) | **317** | **0** | **312** | **0** |
+| Player win rate (ties count as wins) | 74.4% | 97.6% | 94.8% | 98.8% |
+| Average victory points (player / adversary) | 21.69 / 14.57 | 23.69 / 8.40 | 48.52 / 26.12 | 49.59 / 20.68 |
+
+The comparison is attributable to the trigger alone: the same seeds, the same
+strategic player and the same ruleset, with the trigger provably unable to fire
+in the disarmed column. The measured effect is material and **favours the
+adversary** — arming the trigger costs the player roughly 23.2
+(`progressiveFaceOff`) / 4.0 (`instantFaceOff`) win-rate points and 6.2 / 5.4
+adversary victory points. These figures were re-measured at the calibrated
+`hold: 0.25` reference-player weight (RISE-0MW3GUBZA009EKRE). Recording that
+effect is this baseline's job; whether the trigger keeps its shipped threshold
+is the decision record's call (RISE-0MW3N3NX4003B5TM), and no rule or weight
+was tuned here.
+
+Reproduce both mechanics, armed and disarmed, in one run each (the disarmed
+reading is the `--trigger-companion` sweep):
+
+```bash
+# progressiveFaceOff — armed (default threshold) + disarmed on the same batch
+npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --player-policy strategic --trigger-companion \
+  --write docs/balance/rising-sweep-250-strategic-player
+
+# instantFaceOff — the same, under the disposal mechanic
+VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
+  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --player-policy strategic --trigger-companion \
+  --write docs/balance/rising-sweep-250-strategic-player-instantFaceOff
+```
+
+Each payload records the player policy, both thresholds, the weight set, the
+measured mechanic, the seed prefix/count, the ruleset flags it ran under — in
+the exact command **and** in the structured `generation.ruleset` block
+(progression mechanic, attrition, support sweep, timeline victory and face-off
+loser attenuation) — plus a named in-process reproduction sub-batch
+(`reproduction`) that the evidence suite replays seed for seed
+(`tests/the-rising/rising-cadence-evidence.test.ts`). A baseline is therefore
+readable without interpreting a command string: the block names the ruleset the
+figures belong to.
+
+### Reference-player calibration, the calibration ruleset and the shipped-configuration verdict (RISE-0MW3GUBZA009EKRE / RISE-0MWAVDPYP009O77V)
+
+The reference player is a *measuring instrument* for a plausible human, not a
+near-optimal solver. The calibration **`hold: 1 → 0.25`** was measured on a
+**non-shipped calibration ruleset** — attrition **off**, loser attenuation
+**off** — chosen so the batch matched the original 6.66 premise. On that ruleset
+the 250-seed `progressiveFaceOff` batch records **0.552 win rate / spread 5.81**
+(player 12.88 / adversary 7.07); the `hold: 1` baseline recorded 0.564 / 6.66.
+
+**That 5.81 is not the shipped game.** On the **current feature-flag
+configuration** (all defaults on, including the immobility end and the
+whole-timeline wall end from RISE-0MW7V58ZP0058NMI — a completed wall now ends
+the match, Q2=A — plus the face-off loser attenuation from
+RISE-0MW7VGD1X0024R2X and the later ordering change) the committed 250-seed
+sweeps record:
+
+| Player | Win rate | Player / adversary VP | VP spread | Verdict vs current 1.9 ceiling |
+| --- | --- | --- | --- | --- |
+| strategic (calibrated, `hold: 0.25`) | **0.744** | **21.69 / 14.57** | **7.12** | **BREACH** |
+| legacy-single (non-stacking) | **0.472** | **15.73 / 16.57** | **0.84** | met |
+
+The immobility end and the wall end raised the VP totals and let the strategic
+instrument run away (a multi-point spread), while the non-stacking player is
+inside the envelope. **The ceiling is scoped to the configuration it was measured on.** The
+**≤ 6.0** re-baselined ceiling is **retired as a shipped-game ceiling** (it is the
+non-shipped calibration ruleset's historical bar; the shipped config now exceeds
+even it). The **current accepted** ceiling is a win-rate floor **0.38** and a
+VP-spread ceiling **1.9** (producer ruling A, RISE-0MVZEOVQG0075XSU), which
+supersedes the 0.40–0.60 / ≤ 1 retune envelope. On the shipped configuration the
+strategic spread **breaches 1.9**, so a deck-neutral, policy-first retune is
+**required** and is carried by **RISE-0MWC9J1OD001CT26** (the producer directed
+a new rebalance item; no tuning lever ships in this record-correction slice). The
+figures above track the committed payloads — those are authoritative if a later
+re-record moves them; the breach verdict is what this record corrects.
+
+### Retune attempt and park decision (RISE-0MWC9J1OD001CT26)
+
+The retune item re-baselined this reading on its own implementation base
+(`rising-sweep-250-retune-before/`, strategic 0.744 / 21.69 / 14.57 → spread
+**7.12**; `rising-sweep-250-retune-before-legacy-single/`, 0.520 / 11.86 /
+12.46 → spread **0.60**) and then searched the authorised deck-neutral levers —
+shipped adversary appetite first, then reference-player instrument weights —
+on the same 250 seeds and default ruleset. **No candidate reached spread ≤ 1.9
+with both win rates ≥ 0.38**: best legacy-safe spread **5.96**
+(`player-weight denial=1`), best combined **5.29** (`denial-enemy 3` +
+`denial=1`, legacy 0.304), and the strong-appetite `deepStackThreshold=1` row
+(3.87) collapses the non-stacking player to **0.092** — the exact `dst=1`
+precedent. The producer **parked the retune** (decision C, 2026-11-14): the
+frontier archive and the residual gap are recorded under
+[`rising-sweep-250-retune-candidates/`](./rising-sweep-250-retune-candidates/candidates.md)
+and in the decision record; **no lever ships**. The strategic **breach verdict
+stands** (7.12 vs the 1.9 ceiling).
+
+Committed evidence:
+
+- [`rising-sweep-250-strategic-baseline/`](./rising-sweep-250-strategic-baseline/confirmed-clock-cadence.md)
+  — pre-calibration baseline on the calibration ruleset (`hold: 1`, base
+  `69cebd9`): 56.4% win rate, spread 6.66.
+- [`rising-sweep-250-strategic-player-calibrated/`](./rising-sweep-250-strategic-player-calibrated/confirmed-clock-cadence.md)
+  — calibrated sweep on the calibration ruleset (`hold: 0.25`): 55.2% win rate,
+  spread 5.81.
+- [`rising-sweep-250-strategic-player/`](./rising-sweep-250-strategic-player/confirmed-clock-cadence.md)
+  — the **current-configuration** strategic sweep (base `de13142`): 0.744 win
+  rate, VP 21.69 / 14.57, spread **7.12** (breach).
+- [`rising-sweep-250-legacy-single/`](./rising-sweep-250-legacy-single/confirmed-clock-cadence.md)
+  — the **current-configuration** non-stacking sweep (base `6dc17bf`): 0.472 win
+  rate, VP 15.73 / 16.57, spread **0.84** (met).
+- [`rising-sweep-250-retune-before/`](./rising-sweep-250-retune-before/confirmed-clock-cadence.md)
+  — the retune's fresh same-base strategic before-reading (base `2cc50c4`):
+  0.744 win rate, VP 21.69 / 14.57, spread **7.12** (breach reproduced).
+- [`rising-sweep-250-retune-before-legacy-single/`](./rising-sweep-250-retune-before-legacy-single/confirmed-clock-cadence.md)
+  — the retune's same-base non-stacking before-reading (base `2cc50c4`):
+  0.520 win rate, VP 11.86 / 12.46, spread **0.60** (met).
+- [`rising-sweep-250-retune-candidates/`](./rising-sweep-250-retune-candidates/candidates.md)
+  — the authorised-lever candidate frontier (appetite first, then instrument;
+  all rows on the same 250 seeds): no candidate reached spread ≤ 1.9 with both
+  win rates ≥ 0.38 — the retune was parked by producer decision C (2026-11-14).
+
+Reproduce the calibration-ruleset sweeps (attrition and loser attenuation off,
+so the 6.66 / 5.81 figures are reproducible):
+
+```bash
+# baseline (pre-calibration) — measured at base 69cebd9 with hold: 1
+VITE_RISING_FACE_OFF_ATTRITION=false VITE_RISING_FACE_OFF_LOSER_ATTENUATION=false \
+  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --player-policy strategic \
+  --write docs/balance/rising-sweep-250-strategic-baseline
+
+# calibrated — the calibrated hold: 0.25 weight
+VITE_RISING_FACE_OFF_ATTRITION=false VITE_RISING_FACE_OFF_LOSER_ATTENUATION=false \
+  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --player-policy strategic \
+  --write docs/balance/rising-sweep-250-strategic-player-calibrated
+```
+
+Reproduce the **current-configuration** sweeps (all default flags on — the game
+that ships):
+
+```bash
+# strategic — the shipped measuring instrument (payload base de13142)
+VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff \
+VITE_RISING_FACE_OFF_ATTRITION=true VITE_RISING_FACE_OFF_LOSER_ATTENUATION=true \
+VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true \
+  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --seed-prefix rising-sweep --player-policy strategic \
+  --trigger-companion --write docs/balance/rising-sweep-250-strategic-player
+
+# non-stacking floor (payload base 6dc17bf)
+VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff \
+VITE_RISING_FACE_OFF_ATTRITION=true VITE_RISING_FACE_OFF_LOSER_ATTENUATION=true \
+VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true \
+  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --seed-prefix rising-sweep --player-policy legacy-single \
+  --trigger-companion --write docs/balance/rising-sweep-250-legacy-single
+```
+
+### Weight sensitivity of the strategic scorer (RISE-0MW3N3N95008SJ0O)
+
+The strategic player's weights are **declared, not tuned to produce hits** — so
+the finding the baseline above measures must not depend on one hand-picked
+vector. `scripts/rising-cadence-report.ts --weight-sensitivity` therefore sweeps
+every weight **one at a time** over a declared grid (each weight varied by a
+declared factor around its default, all other weights at their declared
+defaults) on the **same** 250-seed batch, and reports each cell's stacking rate,
+mean/max player stack depth and the trigger's `contestStacks` /
+`deepContestPlacements`.
+
+Both mechanics are committed as generated evidence (never hand-edited), beside
+the baseline they sweep:
+
+- [`rising-sweep-250-strategic-player-sensitivity/`](./rising-sweep-250-strategic-player-sensitivity/weight-sensitivity.md)
+  — `progressiveFaceOff`.
+- [`rising-sweep-250-strategic-player-sensitivity-instantFaceOff/`](./rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.md)
+  — `instantFaceOff`.
+
+```bash
+# progressiveFaceOff — the declared default vector plus every weight at x0.5/x2
+npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --player-policy strategic --weight-sensitivity \
+  --write docs/balance/rising-sweep-250-strategic-player-sensitivity
+
+# instantFaceOff — the same grid under the disposal mechanic
+VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
+  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --player-policy strategic --weight-sensitivity \
+  --write docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff
+```
+
+The grid is declared in the script (`STRATEGIC_WEIGHT_NAMES` /
+`STRATEGIC_WEIGHT_SENSITIVITY_FACTORS`), never in `src/`. Each payload identifies
+the declared default vector, reports **every** cell, and carries a computed
+weight-robustness verdict for the stacking/trigger finding. **No cell is
+selected from the grid, no weight is chosen because it produces trigger hits,
+and no default changes here** — the table exists to show whether the finding is a
+property of the game's arithmetic or of one vector (RISE-0MW3N3N95008SJ0O AC4).
+
+**Finding — existence is weight-robust, magnitude is not.** Every one of the 17
+cells per mechanic forms player stacks and produces deep-contest hits, so the
+stacking behaviour and the trigger's exposure are properties of the game's
+arithmetic rather than of the shipped vector. The *size* of that exposure does
+move with the weights: `progressiveFaceOff` spans a 3.7–7.1% stacking rate and
+259–326 deep-contest placements (default cell 6.7% / 317), and `instantFaceOff`
+spans 3.8–14.5% and 101–336 (default cell 13.8% / 312). Under `instantFaceOff`
+`tempox0.5` and `handScarcityx2` fall below the declared parity band (half the
+default cell's stacking rate and hits) — halving the per-extra-card reward and
+doubling the per-card cost suppress the same stacking trade-off from opposite
+sides. The other weights move the figures only slightly, and the two `hold` cells
+are identical under `instantFaceOff` because the durability term is published as
+`0` there. The verdict is therefore "the finding exists everywhere; its magnitude
+is materially weight-dependent", and the baseline above should be quoted as a
+range, not a point, until the `tempo`/`handScarcity` balance is itself re-derived.
+
 ### Ruleset selection (attrition build flag)
 
 A sweep always measures the **build-resolved** ruleset: there is no `--ruleset`
@@ -40,10 +319,11 @@ progression mechanic is — by the build-time
 face-off resolution consults by default:
 
 ```bash
-# Flag off (the default): the established ruleset — the existing baseline.
-npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 --json
+# Flag off (explicit opt-out): the established ruleset — the existing baseline.
+VITE_RISING_FACE_OFF_ATTRITION=false \
+  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 --json
 
-# Flag on: a won face-off damages the winning stack.
+# Flag on (the default): a won face-off damages the winning stack.
 VITE_RISING_FACE_OFF_ATTRITION=true \
   npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
   --write docs/balance/rising-sweep-250-attrition

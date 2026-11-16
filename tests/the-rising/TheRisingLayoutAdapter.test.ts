@@ -1092,7 +1092,38 @@ describe('stackMemberRaise (hover raise geometry)', () => {
   const band = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT).board;
   const budget = boardSlotFanBudget(band, SLOT_COUNT);
 
-  it('raises a covered member away from the pile along its own fan axis', () => {
+  /**
+   * The card-local point a player's pointer sits on when they hover a covered
+   * member's exposed sliver: a few pixels in from the resting face's left edge.
+   *
+   * The exposed sliver is always on the left of the shipped centred fan —
+   * members paint left → right, so the stack-mate painted above every covered
+   * member is to its right — which is exactly the point the raise must stay
+   * under (AC2/AC5).
+   */
+  const SLIVER_TRIGGER_LOCAL = { x: -CARD_WIDTH / 2 + 4, y: 0 };
+
+  /**
+   * Where a resting trigger point lands in the raised face's local frame.
+   *
+   * The raise keeps the member's tilt and translates it horizontally, so the
+   * trigger's position inside the raised face is the resting local point minus
+   * the world step rotated back through the member's tilt (the renderer's own
+   * `cardFaceContains` inverse-transform rule). A local point inside
+   * `[-w/2, w/2] × [-h/2, h/2]` is on the raised face.
+   */
+  function triggerInRaisedLocal(
+    rest: { offset: number; angle: number },
+    raised: { offset: number; angle: number },
+  ): { x: number; y: number } {
+    const delta = raised.offset - rest.offset;
+    return {
+      x: SLIVER_TRIGGER_LOCAL.x - delta * Math.cos(rest.angle),
+      y: SLIVER_TRIGGER_LOCAL.y + delta * Math.sin(rest.angle),
+    };
+  }
+
+  it('steps a covered member towards its uncovered side, never along its own offset', () => {
     for (const depth of [2, 3, 4, 5]) {
       const spreads = stackFanSpreads(depth, { budget });
       for (let index = 0; index < depth - 1; index += 1) {
@@ -1100,17 +1131,36 @@ describe('stackMemberRaise (hover raise geometry)', () => {
         const raise = stackMemberRaise(spreads, index);
         expect(raise.covered).toBe(true);
         expect(raise.rest).toEqual(rest);
-        // The raised member keeps its own tilt and steps away from the centre
-        // by the exported lift distance, in the direction its offset points.
+        // The raised member keeps its own tilt.
         expect(raise.raised.angle).toBe(rest.angle);
-        const direction = Math.sign(rest.offset);
-        expect(raise.raised.offset - rest.offset).toBeCloseTo(
-          direction * RISING_CARD_RAISE_LIFT_PX,
+        if (rest.offset === 0) {
+          // The fan's middle member is fully exposed by the forward z-order
+          // raise alone (its exposed sliver is left but stepping it would only
+          // collide with a stack-mate), so it keeps its offset.
+          expect(raise.raised.offset).toBe(rest.offset);
+          continue;
+        }
+        // Every covered member's stack-mate is painted to its right, so the
+        // exposed sliver is on its left and the step is always leftwards —
+        // including members right of the fan centre, whose old `sign(offset)`
+        // step pushed the face out from under the pointer.
+        expect(raise.raised.offset).toBeCloseTo(
+          rest.offset - RISING_CARD_RAISE_LIFT_PX,
           9,
         );
-        // A centred member has no fan axis to step along, so it keeps its rest
-        // offset (the renderer may still bring it forward in z-order).
-        if (direction === 0) expect(raise.raised.offset).toBe(rest.offset);
+        expect(raise.raised.offset).toBeLessThan(rest.offset);
+      }
+    }
+  });
+
+  it('keeps the trigger point on the raised face at every depth and member', () => {
+    for (const depth of [2, 3, 4, 5]) {
+      const spreads = stackFanSpreads(depth, { budget });
+      for (let index = 0; index < depth - 1; index += 1) {
+        const raise = stackMemberRaise(spreads, index);
+        const local = triggerInRaisedLocal(raise.rest, raise.raised);
+        expect(Math.abs(local.x)).toBeLessThanOrEqual(CARD_WIDTH / 2);
+        expect(Math.abs(local.y)).toBeLessThanOrEqual(CARD_HEIGHT / 2);
       }
     }
   });

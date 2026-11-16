@@ -320,11 +320,20 @@ export class TheRisingScene extends CardGameScene {
     // session-scoped reveal toggle so a fresh/resumed session cannot inherit a
     // revealed hand from a previous one (RISE-0MVCFSM9B0019M8L AC4).
     resetRevealAdversaryHandToolState();
-    this.boardRenderer = new TheRisingRenderer(this, state, this.risingLayout);
+    this.boardRenderer = new TheRisingRenderer(
+      this,
+      state,
+      this.risingLayout,
+      this.soundManager,
+    );
     this.boardRenderer.refreshAll();
 
     this.animator = new TheRisingAnimator(this, this.soundManager);
-    this.animator.reducedMotion = this.resolveReducedMotion();
+    const reducedMotion = this.resolveReducedMotion();
+    this.animator.reducedMotion = reducedMotion;
+    // The renderer mirrors the flag so a mid-animation badge repaint is a no-op
+    // under reduced motion (RISE-0MWBX02H2005S77V AC5).
+    this.boardRenderer.reducedMotion = reducedMotion;
 
     // Interactive layer: draw/board/hand clicks, drag-and-drop and the
     // placement undo/redo history.

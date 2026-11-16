@@ -67,6 +67,17 @@ import {
   cascadeStepOffset,
   dragFanOffsets,
   pairBeatFits,
+  // ── Face-off duel cadence (RISE-0MWBX02H2005S77V, AC4) ──
+  RISING_EXCHANGE_DURATION_FIRST,
+  RISING_EXCHANGE_SHRINK_FACTOR,
+  RISING_EXCHANGE_DURATION_MIN,
+  RISING_EXCHANGE_PAUSE,
+  RISING_CRUMBLE_DURATION,
+  RISING_FACEOFF_STEP_BUDGET,
+  duelExchangeDuration,
+  duelStepTotal,
+  duelStepFitsBudget,
+  duelExchangePlan,
 } from '../../src/scenes/TheRisingAnimator';
 // Namespace import so the Slice-1 discard tests can reach the timing constants
 // Slice 2 adds (`RISING_DISCARD_FLIGHT_DURATION` / `RISING_DISCARD_REVEAL_MS`)
@@ -79,7 +90,7 @@ import {
 // Namespace import so AC4 can pin the animator's no-op branch by injecting a
 // non-immediate mechanic at the single read point the gate actually consumes.
 import * as progressionModule from '../../src/TheRisingProgression';
-import { RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, THERISING_SFX_KEYS, THERISING_AUDIO_FILES } from '../../src/scenes/TheRisingConstants';
+import { RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_HAND_TURN_DEPTH, THERISING_SFX_KEYS, THERISING_AUDIO_FILES } from '../../src/scenes/TheRisingConstants';
 import {
   RISING_HELPER_TUCK_BADGE_DEPTH,
   RISING_HELPER_TUCK_BEAT_DURATION,
@@ -833,39 +844,111 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
     expect(soundManager.play).not.toHaveBeenCalled();
   });
 
-  it('reveals the face only once the flight lands (AC2)', () => {
+  it('turns the card over in the hand before any slide, then slides face-up with no landing flip (AC1)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
     const onReveal = vi.fn();
     const onComplete = vi.fn();
+    const target = { x: 10, y: 20, scaleX: 1 } as { x: number; y: number; scaleX: number };
 
     animator.placeAdversaryOnBoard({
-      target: { x: 10, y: 20, scaleX: 1 } as never,
+      target: target as never,
       destination: { x: 300, y: 400 },
       reveal: true,
       onReveal,
       onComplete,
     });
 
-    // Mid-flight the card is still face-down: no flip tween yet, and the
-    // reveal fires only after the shared flight duration.
-    expect(scene.tweens.add).not.toHaveBeenCalled();
+    // Beat 1 is the in-place turn-over: the close tween exists **before** any
+    // placement call, the card has not moved, and the face is still hidden.
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    expect(mocks.placeCard).not.toHaveBeenCalled();
     expect(onReveal).not.toHaveBeenCalled();
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(target).toMatchObject({ x: 10, y: 20 });
+
+    // The flip's midpoint swaps the face while the card is still at its
+    // captured hand coordinates; the slide has not started yet.
+    const close = scene.tweens.add.mock.calls[0][0] as { onComplete?: () => void };
+    close.onComplete?.();
+    expect(onReveal).toHaveBeenCalledTimes(1);
+    expect(target).toMatchObject({ x: 10, y: 20 });
+    expect(mocks.placeCard).not.toHaveBeenCalled();
+    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
+
+    // Only once the flip completes does the shared placement flight start —
+    // the one entry point, at the shared duration and SFX beat.
+    const open = scene.tweens.add.mock.calls[1][0] as { onComplete?: () => void };
+    open.onComplete?.();
+    expect(mocks.placeCard).toHaveBeenCalledTimes(1);
+    const opts = mocks.placeCard.mock.calls[0][0] as Record<string, unknown>;
+    expect(opts.destX).toBe(300);
+    expect(opts.destY).toBe(400);
+    expect(opts.duration).toBe(RISING_ANIM_DURATION);
+    expect((opts.sfx as Record<string, string>).start).toBe(THERISING_SFX_KEYS.SPIRIT_PLACE);
+    // No landing flip: the card arrived face-up, so the flip tween count stays
+    // at the two halves of the in-hand turn-over.
+    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
+    expect(onComplete).not.toHaveBeenCalled();
+
+    // The landing hook fires from the slide's completion.
     expect(scene.time.delayedCall).toHaveBeenCalledWith(
       RISING_ANIM_DURATION,
       expect.any(Function),
     );
-
-    // The landing beat flips the card: its midpoint swaps the face and its
-    // completion settles the placement.
     (scene.time.delayedCall.mock.calls[0][1] as () => void)();
-    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
+  });
+
+  it('raises the flipping card above the hand band for the presentation and restores it on landing (AC2)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const setDepth = vi.fn();
+    const target = { x: 10, y: 20, scaleX: 1, depth: 0, setDepth };
+
+    animator.placeAdversaryOnBoard({
+      target: target as never,
+      destination: { x: 300, y: 400 },
+      reveal: true,
+    });
+
+    // Above every hand card (the row band tops out below this) and below the
+    // face-off panel — the named band constant, never a bare number.
+    expect(RISING_HAND_TURN_DEPTH).toBeGreaterThan(RISING_FACE_OFF_DEPTH - 1);
+    expect(RISING_HAND_TURN_DEPTH).toBeLessThan(RISING_FACE_OFF_DEPTH);
+    expect(setDepth).toHaveBeenNthCalledWith(1, RISING_HAND_TURN_DEPTH);
+
+    // The flight starts only after the flip; its landing settles the depth back
+    // to the card's captured resting value.
     const close = scene.tweens.add.mock.calls[0][0] as { onComplete?: () => void };
     close.onComplete?.();
-    expect(onReveal).toHaveBeenCalledTimes(1);
     const open = scene.tweens.add.mock.calls[1][0] as { onComplete?: () => void };
     open.onComplete?.();
-    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(setDepth).toHaveBeenCalledTimes(1);
+    (scene.time.delayedCall.mock.calls[0][1] as () => void)();
+    expect(setDepth).toHaveBeenNthCalledWith(2, 0);
+  });
+
+  it('never flips a revealed hand (AC3)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const flipSpy = vi.spyOn(animator, 'flipCard');
+    const onReveal = vi.fn();
+
+    animator.placeAdversaryOnBoard({
+      target: { x: 10, y: 20, scaleX: 1 } as never,
+      destination: { x: 300, y: 400 },
+      reveal: false,
+      onReveal,
+    });
+
+    // Plain placement flight only: no card back is forced on, no flip tween is
+    // created and the reveal callback never fires.
+    expect(flipSpy).toHaveBeenCalledTimes(0);
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(mocks.placeCard).toHaveBeenCalledTimes(1);
+    expect(onReveal).not.toHaveBeenCalled();
   });
 
   it('flies a revealed hand face-up with no flip (AC2)', () => {
@@ -928,9 +1011,10 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
   // These are green today: they pin the machinery the contested flight reuses,
   // so the implementation cannot diverge from the player's placement pace.
 
-  it('anchors a face-down contested landing on RISING_PLACE_REVEAL_MS and a revealed one on RISING_ANIM_DURATION (AC4/AC6)', () => {
-    // Face-down: the face must be on show before the placement settles, so the
-    // anchor is the flight plus the flip — never the flight alone.
+  it('anchors a face-down contested landing on RISING_PLACE_REVEAL_MS after the turn-over and slide, a revealed one on RISING_ANIM_DURATION (AC4/AC6)', () => {
+    // Face-down: the turn-over (flip) and the slide are both required before
+    // the placement settles, so the anchor is the flip plus the flight — never
+    // the flight alone, and never the flip's end.
     const hiddenScene = makeScene();
     const hiddenAnimator = new TheRisingAnimator(hiddenScene as never, null);
     const hiddenSettled = vi.fn();
@@ -940,23 +1024,26 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
       reveal: true,
       onComplete: hiddenSettled,
     });
-    expect(hiddenScene.time.delayedCall).toHaveBeenCalledWith(
-      RISING_ANIM_DURATION,
-      expect.any(Function),
-    );
+    // The flip runs first: the slide (and its completion timer) has not begun.
+    expect(hiddenScene.time.delayedCall).not.toHaveBeenCalled();
     expect(hiddenSettled).not.toHaveBeenCalled();
-    // The flight lands: the flip starts, and the settle must not fire while the
-    // face is still turning over.
-    (hiddenScene.time.delayedCall.mock.calls[0][1] as () => void)();
     const close = hiddenScene.tweens.add.mock.calls[0][0] as { onComplete?: () => void };
     close.onComplete?.();
     expect(hiddenSettled).not.toHaveBeenCalled();
     const open = hiddenScene.tweens.add.mock.calls[1][0] as { onComplete?: () => void };
     open.onComplete?.();
+    // The flip is done and the slide has started; the settle still waits for
+    // the slide to land.
+    expect(hiddenScene.time.delayedCall).toHaveBeenCalledWith(
+      RISING_ANIM_DURATION,
+      expect.any(Function),
+    );
+    expect(hiddenSettled).not.toHaveBeenCalled();
+    (hiddenScene.time.delayedCall.mock.calls[0][1] as () => void)();
     expect(hiddenSettled).toHaveBeenCalledTimes(1);
     // Both beats are the project's own totals — a contested hold adds no
     // hardcoded millisecond window of its own.
-    expect(RISING_PLACE_REVEAL_MS).toBe(RISING_ANIM_DURATION + RISING_FLIP_DURATION);
+    expect(RISING_PLACE_REVEAL_MS).toBe(RISING_FLIP_DURATION + RISING_ANIM_DURATION);
 
     // Revealed: the same anchor is the flight itself; there is no flip beat.
     const openScene = makeScene();
@@ -997,6 +1084,70 @@ describe('adversary placement flight (RISE-0MVN2IDVL002NA9C)', () => {
     expect(scene.tweens.add).not.toHaveBeenCalled();
     // The face is swapped before the settled board lands, on the same tick.
     expect(sequence).toEqual(['reveal', 'settle']);
+  });
+});
+
+// ── Placement SFX under reduced motion (RISE-0MVTOOUZC006MT9X)
+
+// The core `placeCard` helper plays no SFX in its reduced-motion branch
+// (it snaps instantly). Under reduced motion the animator must play
+// the placement beat itself so the "a card was played" signal is never
+// lost. Under full motion the beat stays sourced from `placeCard`'n `start`
+// SFX so the animator does not double-play it.
+
+describe('placement SFX under reduced motion (RISE-0MVTOOUZC006MT9X)', () => {
+  beforeEach(() => {
+    mocks.dealCard.mockClear();
+    mocks.placeCard.mockClear();
+    mocks.shakeIllegalMove.mockClear();
+    mocks.popTextOrIcon.mockClear();
+    mocks.safePlaySound.mockClear();
+  });
+
+  it('plays the placement beat under reduced motion (AC1)', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+    animator.reducedMotion = true;
+    const onComplete = vi.fn();
+
+    animator.placeOnBoard({
+      target: { x: 0, y: 0 } as never,
+      destination: { x: 100, y: 200 },
+      onComplete,
+    });
+
+    // placeCard is called with reduced motion and the placement SFX key.
+    expect(mocks.placeCard).toHaveBeenCalledTimes(1);
+    expect((mocks.placeCard.mock.calls[0][0] as Record<string, unknown>).reducedMotion).toBe(true);
+    expect((mocks.placeCard.mock.calls[0][0] as Record<string, unknown>).sfx).toEqual({
+      start: THERISING_SFX_KEYS.SPIRIT_PLACE,
+    });
+    // The animator plays the placement beat itself.
+    expect(soundManager.play).toHaveBeenCalledTimes(1);
+    expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.SPIRIT_PLACE);
+    // snap preserved: completion settles on the instant window (50 ms under
+    // reduced motion), with no travel or flip tween.
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(scene.time.delayedCall).toHaveBeenCalledWith(50, onComplete);
+  });
+
+  it('does not double-play the placement beat under full motion (AC3)', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+
+    animator.placeOnBoard({
+      target: { x: 0, y: 0 } as never,
+      destination: { x: 100, y: 200 },
+    });
+
+    // placeCard is called with full motion and the placement SFX key.
+    expect(mocks.placeCard).toHaveBeenCalledTimes(1);
+    expect((mocks.placeCard.mock.calls[0][0] as Record<string, unknown>).reducedMotion).toBe(false);
+    // The animator does not play any SFX — the beat stays sourced from
+    // placeCard's `start` SFX, so there is no double-play.
+    expect(soundManager.play).not.toHaveBeenCalled();
   });
 });
 
@@ -1117,6 +1268,513 @@ describe('end-of-round pair beat budget (AC5)', () => {
     expect(pairBeatFits(finalBeats, false)).toBe(false);
     expect(pairBeatFits(finalBeats, true)).toBe(true);
     expect(pairBeatFits([RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET + 1], true)).toBe(false);
+  });
+});
+
+// ── Face-off duel cadence (RISE-0MWBX02H2005S77V, AC4) ──────────────
+//
+// The duel cadence is a named, tested constant: first-exchange duration,
+// per-exchange shrink factor with a floor, inter-exchange pause, crumble
+// duration, and the contested-step beat budget with an assertion.
+
+describe('face-off duel cadence constants (AC4)', () => {
+  it('exports RISING_EXCHANGE_DURATION_FIRST with a documented default (AC1)', () => {
+    expect(RISING_EXCHANGE_DURATION_FIRST).toBe(600);
+  });
+
+  it('exports RISING_EXCHANGE_SHRINK_FACTOR between 0 and 1 (AC2)', () => {
+    expect(RISING_EXCHANGE_SHRINK_FACTOR).toBeGreaterThan(0);
+    expect(RISING_EXCHANGE_SHRINK_FACTOR).toBeLessThan(1);
+    expect(RISING_EXCHANGE_SHRINK_FACTOR).toBe(0.7);
+  });
+
+  it('exports RISING_EXCHANGE_DURATION_MIN as the floor (AC3)', () => {
+    expect(RISING_EXCHANGE_DURATION_MIN).toBe(200);
+  });
+
+  it('exports RISING_EXCHANGE_PAUSE (AC4)', () => {
+    expect(RISING_EXCHANGE_PAUSE).toBe(150);
+  });
+
+  it('exports RISING_CRUMBLE_DURATION (AC5)', () => {
+    expect(RISING_CRUMBLE_DURATION).toBe(500);
+  });
+
+  it('exports RISING_FACEOFF_STEP_BUDGET as the contested-step budget (AC6)', () => {
+    expect(RISING_FACEOFF_STEP_BUDGET).toBe(3500);
+  });
+
+  describe('duelExchangeDuration', () => {
+    it('returns the first exchange duration for index 0', () => {
+      expect(duelExchangeDuration(0)).toBe(RISING_EXCHANGE_DURATION_FIRST);
+    });
+
+    it('shrinks each subsequent exchange by the shrink factor', () => {
+      const first = duelExchangeDuration(0);
+      const second = duelExchangeDuration(1);
+      // second = first × shrink_factor, floored
+      const expected = Math.max(first * RISING_EXCHANGE_SHRINK_FACTOR, RISING_EXCHANGE_DURATION_MIN);
+      expect(second).toBe(expected);
+      expect(second).toBeLessThan(first);
+    });
+
+    it('floors at RISING_EXCHANGE_DURATION_MIN regardless of index', () => {
+      const min = RISING_EXCHANGE_DURATION_MIN;
+      // At a high enough index, the shrink would bring us below the floor.
+      const deep = duelExchangeDuration(20);
+      expect(deep).toBe(min);
+      // And any index beyond that stays at the floor.
+      expect(duelExchangeDuration(30)).toBe(min);
+    });
+
+    it('each later exchange is strictly shorter than its predecessor (until floor)', () => {
+      // Walk exchanges until we hit the floor.
+      let prev = duelExchangeDuration(0);
+      for (let i = 1; i < 50; i++) {
+        const cur = duelExchangeDuration(i);
+        if (cur === RISING_EXCHANGE_DURATION_MIN) {
+          // Once at floor, all subsequent stay equal.
+          const rest = duelExchangeDuration(i + 1);
+          expect(rest).toBe(RISING_EXCHANGE_DURATION_MIN);
+          break;
+        }
+        expect(cur).toBeLessThan(prev);
+        prev = cur;
+      }
+    });
+  });
+
+  describe('duelStepTotal', () => {
+    it('sums exchanges + pauses + crumble', () => {
+      // 2 exchanges: 600 + 420 = 1020
+      // 1 pause: 150
+      // 1 crumble: 500
+      const total = duelStepTotal(2, 1);
+      expect(total).toBe(600 + 420 + 150 + 500);
+    });
+
+    it('single exchange with no crumble', () => {
+      expect(duelStepTotal(1, 0)).toBe(600);
+    });
+
+    it('single exchange with crumble', () => {
+      expect(duelStepTotal(1, 1)).toBe(600 + 500);
+    });
+
+    it('three exchanges: 600 + 420 + 294 + 2×150 + 500', () => {
+      const total = duelStepTotal(3, 1);
+      // 600 + (600×0.7) + (600×0.49) + 300 + 500
+      expect(total).toBe(600 + 420 + 294 + 300 + 500);
+    });
+
+    it('four exchanges: none hit the floor yet', () => {
+      // 600 + (600×0.7=420) + (600×0.49=294) + (600×0.343=205.8) + 3×150
+      // = 600 + 420 + 294 + 205.8 + 450 = 1969.8
+      const total = duelStepTotal(4, 0);
+      expect(total).toBeCloseTo(1969.8);
+    });
+
+    it('zero exchanges returns zero', () => {
+      expect(duelStepTotal(0, 0)).toBe(0);
+    });
+  });
+
+  describe('duelStepFitsBudget (AC7)', () => {
+    it('accepts a 2-exchange duel with crumble', () => {
+      // 600 + 420 + 150 + 500 = 1670 ≤ 3500
+      expect(duelStepFitsBudget(2, 1)).toBe(true);
+    });
+
+    it('accepts a 3-exchange duel with crumble', () => {
+      // 600 + 420 + 294 + 300 + 500 = 2114 ≤ 3500
+      expect(duelStepFitsBudget(3, 1)).toBe(true);
+    });
+
+    it('accepts a 4-exchange duel with crumble', () => {
+      // 600 + 420 + 294 + 200 + 450 + 500 = 2464 ≤ 3500
+      expect(duelStepFitsBudget(4, 1)).toBe(true);
+    });
+
+    it('throws when the total exceeds the budget', () => {
+      // A very large exchange count will exceed the budget.
+      expect(() => duelStepFitsBudget(20, 5)).toThrow(
+        /Duel step exceeds budget: \d+(\.\d+)?ms > 3500ms/,
+      );
+    });
+
+    it('includes constant names in the error message', () => {
+      expect(() => duelStepFitsBudget(20, 5)).toThrow(
+        /exchanges=20.*crumbleCount=5.*first=600.*shrink=0\.7.*min=200.*pause=150.*crumble=500/,
+      );
+    });
+
+    it('does not throw for a 5-exchange duel', () => {
+      // 600 + 420 + 294 + 205.8 + 200 + 4×150 + 500 = ~2249.8 ≤ 3500
+      expect(duelStepFitsBudget(5, 1)).toBe(true);
+    });
+
+    it('does not throw for a 6-exchange duel', () => {
+      // All after index 3 are floored at 200: 600 + 420 + 294 + 205.8 + 200 + 200 + 5×150 + 500 = ~2599.8
+      expect(duelStepFitsBudget(6, 1)).toBe(true);
+    });
+
+    it('is idempotent — calling with same params always passes or always throws', () => {
+      // Pass case: call twice.
+      expect(duelStepFitsBudget(3, 1)).toBe(true);
+      expect(duelStepFitsBudget(3, 1)).toBe(true);
+
+      // Fail case: throw each time.
+      expect(() => duelStepFitsBudget(20, 5)).toThrow();
+      expect(() => duelStepFitsBudget(20, 5)).toThrow();
+    });
+  });
+});
+
+// ── Face-off duel choreography (RISE-0MWBX02H2005S77V, AC3/AC4/AC5/AC6) ──
+//
+// A decided face-off is presented as a paced duel of shrinking exchanges: the
+// attacker lunges and slashes, the defender counter-strikes, both badges
+// repaint to their truthful reduced values, a card at zero crumbles, and the
+// completion callback fires once the duel resolves. The schedule never exceeds
+// the recorded step budget.
+
+describe('duelExchangePlan (AC4/AC5)', () => {
+  it('steps the defender down one point per exchange to zero', () => {
+    const plan = duelExchangePlan(3, 3, 3, 0);
+    expect(plan.map((step) => step.defenderStrength)).toEqual([2, 1, 0]);
+  });
+
+  it('leaves the attacker unchanged when no attrition was paid (truthful)', () => {
+    const plan = duelExchangePlan(3, 3, 3, 0);
+    expect(plan.every((step) => step.attackerStrength === 3)).toBe(true);
+  });
+
+  it('spreads the attacker attrition evenly across the exchanges', () => {
+    // Attacker starts at 3 and pays 1 attrition across 3 exchanges.
+    const plan = duelExchangePlan(3, 2, 3, 0);
+    expect(plan).toHaveLength(3);
+    expect(plan[plan.length - 1]!.attackerStrength).toBe(2);
+    // The attacker never drops below its truthful final value.
+    expect(plan.every((step) => step.attackerStrength >= 2)).toBe(true);
+  });
+
+  it('makes each later exchange shorter, floored (shrinking cadence)', () => {
+    const plan = duelExchangePlan(3, 3, 3, 0);
+    expect(plan[0]!.duration).toBe(RISING_EXCHANGE_DURATION_FIRST);
+    for (let i = 1; i < plan.length; i += 1) {
+      expect(plan[i]!.duration).toBeLessThanOrEqual(plan[i - 1]!.duration);
+      expect(plan[i]!.duration).toBeGreaterThanOrEqual(RISING_EXCHANGE_DURATION_MIN);
+    }
+    expect(plan[0]!.duration).toBeGreaterThan(plan[1]!.duration);
+  });
+
+  it('always produces at least one exchange', () => {
+    const plan = duelExchangePlan(1, 1, 1, 1);
+    expect(plan).toHaveLength(1);
+    expect(plan[0]!.attackerStrength).toBe(1);
+    expect(plan[0]!.defenderStrength).toBe(1);
+  });
+
+  it('lands on exactly the requested final strengths', () => {
+    const plan = duelExchangePlan(2, 1, 4, 0);
+    const last = plan[plan.length - 1]!;
+    expect(last.attackerStrength).toBe(1);
+    expect(last.defenderStrength).toBe(0);
+  });
+
+  it('stays within the recorded step budget for a decided step', () => {
+    const plan = duelExchangePlan(3, 2, 3, 0);
+    // One crumble (the defender) and plan.length exchanges must fit.
+    expect(() => duelStepFitsBudget(plan.length, 1)).not.toThrow();
+  });
+
+  it('plans a 5+ exchange duel with a strictly shrinking cadence floored at the minimum (AC4)', () => {
+    // A five-point defender swing (5 → 0) runs five exchanges — the AC4
+    // "5+" exchange count alongside the 1- and 3-exchange cases pinned above.
+    const plan = duelExchangePlan(5, 5, 5, 0);
+    expect(plan).toHaveLength(5);
+    expect(plan.map((step) => step.defenderStrength)).toEqual([4, 3, 2, 1, 0]);
+    // The attacker paid no attrition: its displayed strength never moves.
+    expect(plan.every((step) => step.attackerStrength === 5)).toBe(true);
+    // The first exchange is the longest and every later one is strictly
+    // shorter until the floor pins the tail: 600 → 420 → 294 → 205.8 → 200.
+    expect(plan[0]!.duration).toBe(RISING_EXCHANGE_DURATION_FIRST);
+    for (let i = 1; i < plan.length; i += 1) {
+      expect(plan[i]!.duration).toBeLessThan(plan[i - 1]!.duration);
+    }
+    expect(plan[plan.length - 1]!.duration).toBe(RISING_EXCHANGE_DURATION_MIN);
+    // The whole five-exchange step plus the defender's crumble still fits the
+    // recorded beat budget.
+    expect(duelStepFitsBudget(plan.length, 1)).toBe(true);
+  });
+});
+
+describe('duelExchange (AC3/AC5/AC6)', () => {
+  /** Build a duel combatant with a mock sprite. */
+  function combatant(
+    cardId: string,
+    side: 'player' | 'adversary',
+    x: number,
+    y: number,
+    displayedStrength: number,
+  ): {
+    cardId: string;
+    side: 'player' | 'adversary';
+    slotIndex: number;
+    sprite: { x: number; y: number; setScale: ReturnType<typeof vi.fn> };
+    displayedStrength: number;
+  } {
+    return {
+      cardId,
+      side,
+      slotIndex: 2,
+      sprite: { x, y, setScale: vi.fn() },
+      displayedStrength,
+    };
+  }
+
+  it('plays the whole duel and completes after the defender crumbles (AC3/AC6)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    const onComplete = vi.fn();
+    const onStrengthChange = vi.fn();
+    const attacker = combatant('winner', 'player', 200, 360, 3);
+    const defender = combatant('loser', 'adversary', 200, 230, 3);
+
+    animator.duelExchange({
+      attacker: attacker as never,
+      defender: defender as never,
+      attackerFinalStrength: 3,
+      defenderFinalStrength: 0,
+      onStrengthChange,
+      onComplete,
+    });
+
+    // The first exchange's lunge is the first tween; nothing has struck yet.
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    expect(onComplete).not.toHaveBeenCalled();
+
+    // Drive every scheduled tween/callback to completion by repeatedly firing
+    // the most-recent onComplete and delayed calls until the duel completes.
+    let guard = 0;
+    while (!onComplete.mock.calls.length && guard < 200) {
+      guard += 1;
+      const calls = scene.tweens.add.mock.calls;
+      let fired = false;
+      for (let i = calls.length - 1; i >= 0; i -= 1) {
+        const candidate = calls[i]?.[0] as
+          | { onComplete?: () => void; _fired?: boolean }
+          | undefined;
+        if (candidate && typeof candidate.onComplete === 'function' && !candidate._fired) {
+          candidate._fired = true;
+          candidate.onComplete();
+          fired = true;
+          break;
+        }
+      }
+      if (!fired) {
+        // No tween to fire: drain a delayed call (inter-exchange pause).
+        const delayed = scene.time.delayedCall.mock.calls;
+        const next = delayed.find((call) => !(call as unknown as { _fired?: boolean })._fired);
+        if (next) {
+          (next as unknown as { _fired?: boolean })._fired = true;
+          (next[1] as () => void)();
+        } else if (!onComplete.mock.calls.length) {
+          // Nothing left to drive but not complete — fail loudly.
+          break;
+        }
+      }
+    }
+
+    expect(guard).toBeLessThan(200);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    // The defender's badge repainted down to zero on the final exchange.
+    expect(onStrengthChange).toHaveBeenCalledWith('loser', 'adversary', 2, 0);
+    // The attacker stayed truthful (no attrition): always 3.
+    const attackerStrengths = onStrengthChange.mock.calls
+      .filter((call) => call[0] === 'winner')
+      .map((call) => call[3]);
+    expect(attackerStrengths.every((value) => value === 3)).toBe(true);
+    // The defender crumbled (scale collapsed to zero).
+    expect(defender.sprite.setScale).toHaveBeenCalledWith(0);
+  });
+
+  it('snaps the whole duel under reduced motion (AC7)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    animator.reducedMotion = true;
+    const onComplete = vi.fn();
+    const onStrengthChange = vi.fn();
+
+    animator.duelExchange({
+      attacker: combatant('winner', 'player', 200, 360, 3) as never,
+      defender: combatant('loser', 'adversary', 200, 230, 3) as never,
+      attackerFinalStrength: 3,
+      defenderFinalStrength: 0,
+      onStrengthChange,
+      onComplete,
+    });
+
+    // No travel, no strokes, no crumble: the beat collapses to one tick.
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(scene.add.graphics).not.toHaveBeenCalled();
+    expect(onStrengthChange).not.toHaveBeenCalled();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('asserts the budget before animating and throws when it cannot fit', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    // A defender swinging from a huge strength to zero would need many
+    // exchanges, exceeding the recorded step budget.
+    expect(() =>
+      animator.duelExchange({
+        attacker: combatant('winner', 'player', 200, 360, 3) as never,
+        defender: combatant('loser', 'adversary', 200, 230, 40) as never,
+        attackerFinalStrength: 3,
+        defenderFinalStrength: 0,
+        onComplete: vi.fn(),
+      }),
+    ).toThrow(/Duel step exceeds budget/);
+    // Nothing animated: the assertion fires before any tween.
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Drive a duel's scheduled tweens/delays to completion, recording the
+   * observable events in the order the choreography fires them.
+   *
+   * Tweens are fired newest-first (each exchange's return tween completes
+   * before its predecessor's), and an inter-exchange pause is drained as the
+   * `pause` event. The crumble is identified by its unique {@link RISING_CRUMBLE_DURATION}
+   * tween; the caller's completion mock swings when the beat settles.
+   */
+  function driveDuel(
+    scene: FakeScene,
+    onSettle: ReturnType<typeof vi.fn>,
+    onStrengthChange: ReturnType<typeof vi.fn>,
+  ): string[] {
+    const trace: string[] = [];
+    onStrengthChange.mockImplementation(
+      (cardId: string, _side: string, _slot: number, strength: number) => {
+        trace.push(`repaint:${cardId}:${strength}`);
+      },
+    );
+    let guard = 0;
+    while (!onSettle.mock.calls.length && guard < 200) {
+      guard += 1;
+      const calls = scene.tweens.add.mock.calls;
+      let fired = false;
+      for (let i = calls.length - 1; i >= 0; i -= 1) {
+        const candidate = calls[i]?.[0] as
+          | { onComplete?: () => void; _fired?: boolean; duration?: number }
+          | undefined;
+        if (candidate && typeof candidate.onComplete === 'function' && !candidate._fired) {
+          candidate._fired = true;
+          if (candidate.duration === RISING_CRUMBLE_DURATION) trace.push('crumble');
+          candidate.onComplete();
+          fired = true;
+          break;
+        }
+      }
+      if (!fired) {
+        const delayed = scene.time.delayedCall.mock.calls;
+        const next = delayed.find((call) => !(call as unknown as { _fired?: boolean })._fired);
+        if (next) {
+          (next as unknown as { _fired?: boolean })._fired = true;
+          trace.push('pause');
+          (next[1] as () => void)();
+        } else if (!onSettle.mock.calls.length) {
+          // Nothing left to drive but not complete — fail loudly.
+          break;
+        }
+      }
+    }
+    expect(guard).toBeLessThan(200);
+    expect(onSettle).toHaveBeenCalledTimes(1);
+    trace.push('settle');
+    return trace;
+  }
+
+  it('fires exchange → badge repaint → pause → next exchange → crumble → settle in order (AC1)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    const onSettle = vi.fn();
+    const onStrengthChange = vi.fn();
+    const attacker = combatant('winner', 'player', 200, 360, 3);
+    const defender = combatant('loser', 'adversary', 200, 230, 3);
+
+    animator.duelExchange({
+      attacker: attacker as never,
+      defender: defender as never,
+      attackerFinalStrength: 3,
+      defenderFinalStrength: 0,
+      onStrengthChange,
+      onComplete: () => onSettle(),
+    });
+
+    const trace = driveDuel(scene, onSettle, onStrengthChange);
+
+    // The defender (3 → 0) trades three exchanges: each repaints both badges
+    // truthfully (attacker steady at 3, defender 2 → 1 → 0), a readable pause
+    // leads into the next exchange, the zero exchange crumbles the defender
+    // out, and only then does the beat settle.
+    expect(trace).toEqual([
+      'repaint:winner:3', 'repaint:loser:2', 'pause',
+      'repaint:winner:3', 'repaint:loser:1', 'pause',
+      'repaint:winner:3', 'repaint:loser:0',
+      'crumble',
+      'settle',
+    ]);
+
+    // The choreography derives each exchange's motion from the shrinking
+    // cadence: the first lunge is 35% of the longest exchange duration, the
+    // inter-exchange pauses use the named pause constant, and the crumble
+    // uses the named crumble duration.
+    const tweenConfigs = scene.tweens.add.mock.calls.map(
+      (call) => call[0] as Record<string, unknown>,
+    );
+    const firstLunge = tweenConfigs[0];
+    expect(firstLunge?.duration).toBe(Math.round(duelExchangeDuration(0) * 0.35));
+    expect(scene.time.delayedCall.mock.calls.map((call) => call[0])).toEqual([
+      RISING_EXCHANGE_PAUSE,
+      RISING_EXCHANGE_PAUSE,
+    ]);
+    const crumble = tweenConfigs.find((config) => config.duration === RISING_CRUMBLE_DURATION);
+    expect(crumble).toBeTruthy();
+  });
+
+  it('runs a single exchange straight to crumble and settle with no pause (AC1/AC4)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    const onSettle = vi.fn();
+    const onStrengthChange = vi.fn();
+    const attacker = combatant('winner', 'player', 200, 360, 1);
+    const defender = combatant('loser', 'adversary', 200, 230, 1);
+
+    animator.duelExchange({
+      attacker: attacker as never,
+      defender: defender as never,
+      attackerFinalStrength: 1,
+      defenderFinalStrength: 0,
+      onStrengthChange,
+      onComplete: () => onSettle(),
+    });
+
+    const trace = driveDuel(scene, onSettle, onStrengthChange);
+    // One exchange: the truthful repaints, then the defender at zero crumbles
+    // and the beat settles — no pause (there is no next exchange to separate).
+    expect(trace).toEqual([
+      'repaint:winner:1', 'repaint:loser:0',
+      'crumble',
+      'settle',
+    ]);
+    expect(scene.time.delayedCall).not.toHaveBeenCalled();
+    const tweenConfigs = scene.tweens.add.mock.calls.map(
+      (call) => call[0] as Record<string, unknown>,
+    );
+    // The single exchange uses the longest (first) cadence duration.
+    expect(tweenConfigs[0]?.duration).toBe(Math.round(duelExchangeDuration(0) * 0.35));
   });
 });
 
@@ -1775,6 +2433,152 @@ describe('helper tuck beat (parent AC6)', () => {
     animator.reducedMotion = true;
     animator.tuckHelpers({ slotIndex: 3, moves: [], onComplete });
     expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  // ── Deferred-return mode (RISE-0MWC4C49S0019AZK, parent AC7) ──
+  //
+  // When the duel interposes between tuck and return, the caller defers the
+  // return: the helpers slide in behind the champion and **stay**, `onTucked`
+  // reports their arrival, and the returned handle triggers their return.
+
+  it('defers the return: helpers tuck in, onTucked fires, and the handle returns them (parent AC7)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onTucked = vi.fn();
+    const onComplete = vi.fn();
+    const helper = makeHelperSprite(100, 400);
+    const move = {
+      cardId: 'john-de-courcy',
+      target: helper as never,
+      strength: 3,
+      from: { x: 100, y: 400 },
+      to: { x: 220, y: 330 },
+    };
+
+    const returnHelpers = animator.tuckHelpers({
+      slotIndex: 1,
+      moves: [move],
+      deferReturn: true,
+      onTucked,
+      onComplete,
+    });
+
+    // The tuck-in slide is scheduled; the helper is dropped behind the board
+    // cards exactly as the auto-return beat does.
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    const slide = scene.tweens.add.mock.calls[0][0] as Record<string, unknown> & {
+      onComplete?: () => void;
+    };
+    expect(slide).toMatchObject({ x: 220, y: 330, duration: RISING_HELPER_TUCK_SLIDE_DURATION });
+    expect(helper.setDepth).toHaveBeenCalledWith(RISING_HELPER_TUCK_DEPTH);
+    expect(onTucked).not.toHaveBeenCalled();
+
+    // Landing the slide paints the badge and fires onTucked — and **no return
+    // tween** is scheduled yet: the helper stays behind the champion while the
+    // duel interposes (parent AC7).
+    slide.onComplete?.();
+    expect(scene.add.text).toHaveBeenCalledTimes(1);
+    expect(onTucked).toHaveBeenCalledTimes(1);
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    expect(onComplete).not.toHaveBeenCalled();
+
+    // The duel has settled: the handle slides the helper home to its slot and
+    // depth, destroys the badge and completes the beat.
+    expect(returnHelpers).toBeTypeOf('function');
+    returnHelpers!();
+    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
+    const back = scene.tweens.add.mock.calls[1][0] as Record<string, unknown> & {
+      onComplete?: () => void;
+    };
+    expect(back).toMatchObject({
+      x: 100,
+      y: 400,
+      delay: RISING_HELPER_TUCK_HOLD_DURATION,
+      duration: RISING_HELPER_TUCK_RETURN_DURATION,
+    });
+    expect(onComplete).not.toHaveBeenCalled();
+    const badge = scene.add.text.mock.results[0].value as {
+      destroy: ReturnType<typeof vi.fn>;
+    };
+    back.onComplete?.();
+    expect(helper.setDepth).toHaveBeenLastCalledWith(0);
+    expect(badge.destroy).toHaveBeenCalledTimes(1);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for every helper of the call before firing onTucked, then returns them all together', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onTucked = vi.fn();
+    const onComplete = vi.fn();
+    const left = makeHelperSprite(0, 330);
+    const right = makeHelperSprite(200, 330);
+
+    const returnHelpers = animator.tuckHelpers({
+      slotIndex: 2,
+      moves: [
+        { cardId: 'ruaidri-ua-conchobair', target: left as never, strength: 3, from: { x: 0, y: 330 }, to: { x: 90, y: 330 } },
+        { cardId: 'cathal-crobhdearg', target: right as never, strength: 2, from: { x: 200, y: 330 }, to: { x: 230, y: 330 } },
+      ],
+      deferReturn: true,
+      onTucked,
+      onComplete,
+    });
+
+    const leftSlide = scene.tweens.add.mock.calls[0][0] as { onComplete?: () => void };
+    const rightSlide = scene.tweens.add.mock.calls[1][0] as { onComplete?: () => void };
+    // One helper has arrived but the other is still travelling: no signal yet.
+    leftSlide.onComplete?.();
+    expect(onTucked).not.toHaveBeenCalled();
+    rightSlide.onComplete?.();
+    expect(onTucked).toHaveBeenCalledTimes(1);
+    // Both badges painted, still no return tweens.
+    expect(scene.add.text).toHaveBeenCalledTimes(2);
+    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
+
+    // The handle returns both helpers and completes once the last lands.
+    returnHelpers!();
+    expect(scene.tweens.add).toHaveBeenCalledTimes(4);
+    const leftBack = scene.tweens.add.mock.calls[2][0] as { onComplete?: () => void };
+    const rightBack = scene.tweens.add.mock.calls[3][0] as { onComplete?: () => void };
+    leftBack.onComplete?.();
+    expect(onComplete).not.toHaveBeenCalled();
+    rightBack.onComplete?.();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('collapses deferred mode under reduced motion and for no helpers, with a no-op handle', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const onTucked = vi.fn();
+    const onComplete = vi.fn();
+    const helper = makeHelperSprite(100, 400);
+
+    const noOp = animator.tuckHelpers({
+      slotIndex: 1,
+      moves: [
+        { cardId: 'henry-ii', target: helper as never, strength: 3, from: { x: 100, y: 400 }, to: { x: 220, y: 330 } },
+      ],
+      deferReturn: true,
+      onTucked,
+      onComplete,
+    });
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(scene.add.text).not.toHaveBeenCalled();
+    expect(onTucked).toHaveBeenCalledTimes(1);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    // The no-op handle still completes the beat for a caller that fires it.
+    noOp?.();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+
+    onTucked.mockClear();
+    onComplete.mockClear();
+    animator.reducedMotion = false;
+    animator.tuckHelpers({ slotIndex: 3, moves: [], deferReturn: true, onTucked, onComplete });
+    expect(onTucked).toHaveBeenCalledTimes(1);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(scene.tweens.add).not.toHaveBeenCalled();
   });
 
   it('keeps the composed tuck beat inside the attack beat, so the per-slot pair budget is untouched (AC9)', () => {

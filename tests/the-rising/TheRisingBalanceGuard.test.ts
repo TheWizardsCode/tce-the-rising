@@ -22,6 +22,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  ERA_PARITY_THRESHOLD,
   checkBalance,
   solveBalance,
   targetTotalForDeckSize,
@@ -166,6 +167,44 @@ function perturbed(overrides: Readonly<Record<string, BalanceStrength>>): Balanc
   return { ...input, strengths: { ...input.strengths, ...overrides } };
 }
 
+/**
+ * Find a single committed spirit whose strength can be raised so that exactly
+ * one era chapter's Spirit-vs-Adversary delta becomes 2 — the smallest edit
+ * that leaves the parity band. Derived from the committed data rather than a
+ * hard-coded card, so a future rebalance keeps the teeth case meaningful.
+ */
+function raisingToDeltaOfTwo(): { id: string; next: BalanceStrength; eraId: string } {
+  const input = committedInput();
+  const parity = checkById(checkBalance(input), 'era-parity');
+  const deltas = new Map<string, number>(
+    String(parity.detail.deltas)
+      .split(',')
+      .map((entry) => {
+        const index = entry.lastIndexOf(':');
+        return [entry.slice(0, index), Number(entry.slice(index + 1))];
+      }),
+  );
+
+  for (const era of input.eras) {
+    const eraDelta = deltas.get(era.id) ?? 0;
+    for (const id of era.spiritIds) {
+      const current = input.strengths[id];
+      for (const next of [current + 1, 3] as BalanceStrength[]) {
+        if (next <= current || next > 3) {
+          continue;
+        }
+        if (Math.abs(eraDelta + (next - current)) === 2) {
+          return { id, next, eraId: era.id };
+        }
+      }
+    }
+  }
+
+  throw new Error(
+    'The committed data has no spirit edit that shifts one era to |delta| = 2.',
+  );
+}
+
 describe('TheRisingBalanceGuard — the committed decks satisfy every invariant', () => {
   it('ships both decks at the deck-size-derived target', () => {
     expect(committedTotals()).toEqual({
@@ -196,6 +235,24 @@ describe('TheRisingBalanceGuard — the committed decks satisfy every invariant'
     const delta = Number(check.detail.delta);
     expect(delta, 'women must average strictly above men').toBeGreaterThan(0);
     expect(delta, 'women must average at most 0.5 above men').toBeLessThanOrEqual(0.5);
+  });
+
+  it('keeps every era chapter within one Spirit-vs-Adversary point', () => {
+    const input = committedInput();
+    const check = checkById(checkBalance(input), 'era-parity');
+    expect(check.passed, check.reason).toBe(true);
+    expect(check.detail.threshold).toBe(ERA_PARITY_THRESHOLD);
+    expect(check.detail.eras, 'era chapters outside the parity band').toBe('');
+
+    // One delta per authored era chapter, each inside the hard band.
+    const deltas = String(check.detail.deltas).split(',');
+    expect(deltas).toHaveLength(input.eras.length);
+    for (const entry of deltas) {
+      const delta = Number(entry.slice(entry.lastIndexOf(':') + 1));
+      expect(Math.abs(delta), `delta for ${entry}`).toBeLessThanOrEqual(
+        ERA_PARITY_THRESHOLD,
+      );
+    }
   });
 
   it('holds only integer strengths in the 1..3 range for every shipped card', () => {
@@ -324,5 +381,17 @@ describe('TheRisingBalanceGuard — a balance-breaking edit is rejected (the gua
     const check = checkById(report, 'gender-tilt');
     expect(check.passed).toBe(false);
     expect(Number(check.detail.delta)).toBeLessThanOrEqual(0);
+  });
+
+  it('rejects an edit that pushes one era to a Spirit-vs-Adversary delta of 2', () => {
+    const { id, next, eraId } = raisingToDeltaOfTwo();
+
+    const report = checkBalance(perturbed({ [id]: next }));
+
+    expect(report.ok).toBe(false);
+    const check = checkById(report, 'era-parity');
+    expect(check.passed).toBe(false);
+    expect(String(check.detail.eras)).toContain(`${eraId}:2`);
+    expect(check.detail.maxAbsDelta).toBe(2);
   });
 });

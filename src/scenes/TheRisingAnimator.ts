@@ -9,8 +9,9 @@
  *
  * Under the confirmed core loop (RISE-0MV75X0CS0059QL1) the animator covers:
  * dealing a drawn card into hand, placing a card onto a shared-board slot
- * (both the player's and the adversary's — the adversary flight adds a landing
- * reveal, RISE-0MVN2IDVL002NA9C), discarding a card onto its owner's discard
+ * (both the player's and the adversary's — the adversary turns its card over
+ * **in its hand** and then slides it face-up onto the slot,
+ * RISE-0MWBX68GF0066W77), discarding a card onto its owner's discard
  * pile (the adversary's flying its back and revealing on landing,
  * RISE-0MW3MG6H30017F24), per-slot face-off VP pops, the per-pair
  * attack beat that accompanies an immediate face-off, the mutual-destruction
@@ -24,7 +25,7 @@
  * Memory/Insight economy is removed, AC4).
  *
  * A placement always goes through {@link TheRisingAnimator.placeOnBoard}: the
- * adversary's flight is that same entry point plus an optional landing reveal,
+ * adversary's flight is that same entry point preceded by an in-hand turn-over,
  * so the two sides' placement pacing and audio cannot diverge. A discard
  * travels through the shared core `discardCard` helper's **destination** path on
  * the beat {@link RISING_DISCARD_FLIGHT_DURATION} declares (the derived total
@@ -42,7 +43,7 @@ import { dealCard, discardCard, placeCard, popTextOrIcon, shakeIllegalMove } fro
 import type { DiscardCardOptions } from '@ui';
 import { FONT_FAMILY } from '@ui/constants';
 import { safePlaySound, type SoundManager } from '@core-engine';
-import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_HELPER_TUCK_BADGE_DEPTH, RISING_HELPER_TUCK_BEAT_DURATION, RISING_HELPER_TUCK_DEPTH, RISING_HELPER_TUCK_HOLD_DURATION, RISING_HELPER_TUCK_RETURN_DURATION, RISING_HELPER_TUCK_SLIDE_DURATION } from './TheRisingConstants';
+import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_HAND_TURN_DEPTH, RISING_HELPER_TUCK_BADGE_DEPTH, RISING_HELPER_TUCK_BEAT_DURATION, RISING_HELPER_TUCK_DEPTH, RISING_HELPER_TUCK_HOLD_DURATION, RISING_HELPER_TUCK_RETURN_DURATION, RISING_HELPER_TUCK_SLIDE_DURATION } from './TheRisingConstants';
 import type { BoardSide } from '../TheRisingOrdering';
 import { getProgressionMechanic, isImmediateFaceOffMechanic } from '../TheRisingProgression';
 
@@ -50,14 +51,14 @@ import { getProgressionMechanic, isImmediateFaceOffMechanic } from '../TheRising
 export const RISING_ANIM_DURATION = 380;
 
 /**
- * Duration (ms) of the in-place reveal flip after a card lands.
+ * Duration (ms) of a container-safe card flip.
  *
  * The player's drawn card flies face-down from the deck and flips face-up in
- * place once the flight lands (RISE-0MVCFRD8I007Z1W3 AC1); an adversary card
- * played from a face-down hand does the same on its board slot
- * (RISE-0MVN2IDVL002NA9C AC2). The flip is a
- * container-safe `scaleX` close/open tween ({@link TheRisingAnimator.flipCard})
- * that takes this long end-to-end (two half-duration tweens).
+ * place once the flight lands (RISE-0MVCFRD8I007Z1W3 AC1). An adversary card
+ * played from a face-down hand instead flips **in the hand**, before it slides
+ * to its slot (RISE-0MWBX68GF0066W77 AC1). The flip is a container-safe
+ * `scaleX` close/open tween ({@link TheRisingAnimator.flipCard}) that takes
+ * this long end-to-end (two half-duration tweens).
  */
 export const RISING_FLIP_DURATION = 260;
 
@@ -71,10 +72,13 @@ export const RISING_FLIP_DURATION = 260;
 export const RISING_DEAL_FLIP_MS = RISING_ANIM_DURATION + RISING_FLIP_DURATION;
 
 /**
- * Total (ms) of an animated adversary placement: the hand → slot flight plus
- * the in-place landing reveal flip (RISE-0MVN2IDVL002NA9C AC2).
+ * Total (ms) of an animated adversary placement: the in-hand turn-over flip
+ * plus the face-up hand → slot flight (RISE-0MWBX68GF0066W77 AC1/AC4).
  *
- * Browser tests await this one derived constant instead of a hardcoded
+ * The two beats run in that order — turn the card over in the hand, then slide
+ * it face-up — so the total is {@link RISING_FLIP_DURATION} +
+ * {@link RISING_ANIM_DURATION}, the same 640 ms the old landing-reveal order
+ * cost. Browser tests await this one derived constant instead of a hardcoded
  * window, so re-pacing the placement is a one-constant change.
  */
 export const RISING_PLACE_REVEAL_MS = RISING_ANIM_DURATION + RISING_FLIP_DURATION;
@@ -350,6 +354,165 @@ export function cascadeReleaseOffset(stepCount: number): number {
 /** Duration (ms) of a tied pair's removal beat (each stroke's fade). */
 export const RISING_TIE_REMOVAL_DURATION = RISING_ATTACK_SLASH_DURATION;
 
+// ── Face-off duel cadence (RISE-0MWBX02H2005S77V, AC4) ──────────────
+//
+// A contested face-off step is choreographed as a sequence of visible duel
+// exchanges: the attacker lunges and slashes, the defender counter-strikes,
+// each card's strength badge repaints to its true reduced value, and then —
+// while both sides still hold cards in the contest — the next exchange begins.
+// Later exchanges are shorter than their predecessor (a shrinking, accelerating
+// cadence), floored so a long duel does not drag, and the total is asserted
+// against a named beat budget.
+//
+// This section is presentation only: the rules layer already resolved the
+// contest and recorded disposals, attrition, VP awards and the settled
+// outcome. The duel choreography derives from that record and must land on
+// exactly the same board state, transcript and end-condition evaluation.
+
+/**
+ * Duration (ms) of the first duel exchange.
+ *
+ * The first exchange is the longest and most deliberate, giving the player a
+ * clear read on what is happening — the attacker lunges, the slash lands,
+ * the defender counter-strikes, and both badges repaint to their true
+ * reduced values.
+ *
+ * Each subsequent exchange is shorter by {@link RISING_EXCHANGE_SHRINK_FACTOR},
+ * so a long duel accelerates rather than dragging. The floor
+ * ({@link RISING_EXCHANGE_DURATION_MIN}) prevents any exchange from shrinking
+ * below a readable minimum.
+ */
+export const RISING_EXCHANGE_DURATION_FIRST = 600;
+
+/**
+ * Per-exchange shrink factor for the face-off duel cadence.
+ *
+ * Each exchange after the first is `previousDuration × RISING_EXCHANGE_SHRINK_FACTOR`
+ * — a value between 0 and 1 — so later exchanges are shorter than their
+ * predecessor. For example, with 0.7: 600 → 420 → 294 → 200 (floor).
+ *
+ * The floor ({@link RISING_EXCHANGE_DURATION_MIN}) caps the acceleration so
+ * a long duel does not become a blur.
+ */
+export const RISING_EXCHANGE_SHRINK_FACTOR = 0.7;
+
+/**
+ * Minimum (ms) duration for any duel exchange.
+ *
+ * Even after repeated shrinkage, no exchange falls below this floor. It keeps
+ * the tail of a long duel readable and prevents a rapid-fire blur of exchanges.
+ */
+export const RISING_EXCHANGE_DURATION_MIN = 200;
+
+/**
+ * Pause (ms) between consecutive duel exchanges.
+ *
+ * A readable gap after each exchange so the player can process what happened —
+ * the badge repaint, any strength change — before the next blow lands.
+ */
+export const RISING_EXCHANGE_PAUSE = 150;
+
+/**
+ * Duration (ms) of a card's crumble animation.
+ *
+ * When a card's displayed strength reaches zero, it crumbles — scales/shrinks
+ * and fades — over this window, then exits the duel entirely. The crumble
+ * plays after the exchange that took it to zero and before the next exchange
+ * (if any) begins.
+ */
+export const RISING_CRUMBLE_DURATION = 500;
+
+/**
+ * Computed duration of a duel exchange at index `i` (zero-based).
+ *
+ * The first exchange is {@link RISING_EXCHANGE_DURATION_FIRST}; each subsequent
+ * exchange shrinks by {@link RISING_EXCHANGE_SHRINK_FACTOR}, floored at
+ * {@link RISING_EXCHANGE_DURATION_MIN}.
+ *
+ * This is a pure function of constants — no scene, no animation state — so it
+ * is directly testable.
+ *
+ * @param i - zero-based exchange index.
+ */
+export function duelExchangeDuration(i: number): number {
+  const raw = RISING_EXCHANGE_DURATION_FIRST * Math.pow(RISING_EXCHANGE_SHRINK_FACTOR, i);
+  return Math.max(raw, RISING_EXCHANGE_DURATION_MIN);
+}
+
+/**
+ * Total (ms) of a duel step: all exchanges, inter-exchange pauses, and crumble.
+ *
+ * The step comprises:
+ * - N exchanges, each with its own {@link duelExchangeDuration},
+ * - (N - 1) inter-exchange pauses of {@link RISING_EXCHANGE_PAUSE} ms,
+ * - One crumble animation of {@link RISING_CRUMBLE_DURATION} ms (played after
+ *   whichever exchange reduced a card to zero, if any).
+ *
+ * The budget assertion ({@link duelStepFitsBudget}) fires if the total exceeds
+ * {@link RISING_FACEOFF_STEP_BUDGET}. This is the single named budget that
+ * the scheduler checks before advancing to the next cascade step.
+ *
+ * @param exchangeCount - number of exchanges in the duel (≥ 1).
+ * @param crumbleCount - number of cards that crumble during the step (≥ 0).
+ */
+export function duelStepTotal(exchangeCount: number, crumbleCount: number): number {
+  let total = 0;
+  for (let i = 0; i < exchangeCount; i++) {
+    total += duelExchangeDuration(i);
+  }
+  // Inter-exchange pauses: one less than the number of exchanges.
+  if (exchangeCount > 1) {
+    total += (exchangeCount - 1) * RISING_EXCHANGE_PAUSE;
+  }
+  // Crumble: each card that reaches zero crumbles.
+  total += crumbleCount * RISING_CRUMBLE_DURATION;
+  return total;
+}
+
+/**
+ * Contested-step beat budget (ms) for a single face-off duel step.
+ *
+ * This is the maximum total time a single face-off duel step may consume
+ * (exchanges + pauses + crumble) before the scheduler advances to the next
+ * cascade step or the settled repaint. It is deliberately larger than
+ * the old per-slot interval ({@link RISING_CASCADE_STEP_INTERVAL}) because a
+ * multi-exchange duel must accommodate multiple blows with readable pacing.
+ *
+ * The budget is asserted by {@link duelStepFitsBudget} — if a computed step
+ * total exceeds this value, the assertion fires with a message naming the
+ * constants involved, so a future re-tune cannot silently break the cadence.
+ *
+ * Default: 3,500 ms. A three-exchange duel with crumble totals
+ * 600 + 420 + 294 + 150 + 150 + 500 = 2,114 ms, well within budget.
+ * Even a four-exchange duel (600 + 420 + 294 + 200 + 150×3 + 500 = 2,664 ms)
+ * fits comfortably.
+ */
+export const RISING_FACEOFF_STEP_BUDGET = 3500;
+
+/**
+ * Whether a duel step's total fits within the step budget.
+ *
+ * `exchangeCount` is the number of exchanges; `crumbleCount` is the number of
+ * cards that crumble during the step. If the computed total exceeds
+ * {@link RISING_FACEOFF_STEP_BUDGET}, the assertion fires with a clear message
+ * naming the constants and the offending total.
+ *
+ * Presentation only: this function reads constants and performs no animation.
+ */
+export function duelStepFitsBudget(exchangeCount: number, crumbleCount: number): boolean {
+  const total = duelStepTotal(exchangeCount, crumbleCount);
+  if (total > RISING_FACEOFF_STEP_BUDGET) {
+    throw new Error(
+      `Duel step exceeds budget: ${total}ms > ${RISING_FACEOFF_STEP_BUDGET}ms ` +
+      `(exchanges=${exchangeCount}, crumbleCount=${crumbleCount}, ` +
+      `first=${RISING_EXCHANGE_DURATION_FIRST}ms, ` +
+      `shrink=${RISING_EXCHANGE_SHRINK_FACTOR}, min=${RISING_EXCHANGE_DURATION_MIN}ms, ` +
+      `pause=${RISING_EXCHANGE_PAUSE}ms, crumble=${RISING_CRUMBLE_DURATION}ms)`,
+    );
+  }
+  return total <= RISING_FACEOFF_STEP_BUDGET;
+}
+
 /** A transformable card display object (a sprite or container). */
 export type RisingCardTarget = Phaser.GameObjects.Components.Transform &
   Phaser.GameObjects.GameObject;
@@ -442,25 +605,27 @@ export interface PlaceOnBoardOptions {
 
 /**
  * Options for flying an adversary's played card from its hand onto a
- * shared-board slot (RISE-0MVN2IDVL002NA9C).
+ * shared-board slot (RISE-0MVN2IDVL002NA9C, re-ordered by
+ * RISE-0MWBX68GF0066W77).
  *
  * The flight itself is {@link PlaceOnBoardOptions} — the player's placement
- * entry point — plus an optional landing reveal, so both sides share one
- * motion and one audio beat.
+ * entry point — preceded by an optional in-hand turn-over, so both sides share
+ * one motion and one audio beat.
  */
 export interface PlaceAdversaryOnBoardOptions extends PlaceOnBoardOptions {
   /**
-   * When true the card flies showing the adversary's own orange deck back
-   * (`deckBackKey('adversary')`, the same back its hand and draw deck paint)
-   * and flips face-up on landing (the default face-down adversary hand). When
-   * false/absent the card flies face-up with no flip — a revealed hand is
-   * never forced back to a card back (RISE-0MVCFSM9B0019M8L).
+   * When true the card is first turned over **in the hand** (showing the
+   * adversary's own orange deck back, `deckBackKey('adversary')`, at the
+   * flip's midpoint) and then slides face-up onto the slot (the default
+   * face-down adversary hand). When false/absent the card flies face-up with
+   * no flip — a revealed hand is never forced back to a card back
+   * (RISE-0MVCFSM9B0019M8L).
    */
   readonly reveal?: boolean;
   /**
-   * Called at the landing flip's midpoint (edge-on) so the caller can swap the
-   * visible face from face-down to face-up. Ignored when {@link reveal} is
-   * false/absent.
+   * Called at the in-hand turn-over's midpoint (edge-on) so the caller can
+   * swap the visible face from face-down to face-up, while the card is still
+   * at its hand position. Ignored when {@link reveal} is false/absent.
    */
   readonly onReveal?: () => void;
 }
@@ -663,6 +828,166 @@ export interface HelperTuckOptions {
   readonly moves: readonly HelperTuckMove[];
   /** Called once every move's tuck-and-return has completed. */
   readonly onComplete?: () => void;
+  /**
+   * Deferred-return mode (RISE-0MWC4C49S0019AZK, parent AC7): the helpers
+   * slide in behind the champion and **stay** — {@link onTucked} fires once
+   * they are all in place, and {@link TheRisingAnimator.tuckHelpers} returns
+   * a handle that triggers their return. The duel choreography interposes
+   * between tuck and return, so the supporters remain visible for it.
+   *
+   * Callers that omit it keep the existing auto-return behaviour unchanged.
+   */
+  readonly deferReturn?: boolean;
+  /** In deferred-return mode: fires once every move is tucked in (badges
+   * painted), before any return. */
+  readonly onTucked?: () => void;
+}
+
+/**
+ * One helper's tuck-in state, held for the deferred return
+ * (RISE-0MWC4C49S0019AZK, parent AC7).
+ *
+ * Built by {@link tuckInAndDeferReturn}; the same object records every side's
+ * helper so {@link returnTuckedHelpers} can slide them all back and destroy
+ * the badges with no display object outliving the beat (parent AC5/AC7).
+ */
+interface TuckedHelper {
+  readonly card: {
+    x: number;
+    y: number;
+    depth?: number;
+    setDepth?: (depth: number) => void;
+  };
+  /** The helper's resting position (its board slot) to return to. */
+  readonly x: number;
+  readonly y: number;
+  /** The depth to restore on the return. */
+  readonly restDepth: number;
+  /** The tuck badge to destroy on the return. */
+  readonly badge: Phaser.GameObjects.Text;
+}
+
+/**
+ * One combatant in a face-off duel (RISE-0MWBX02H2005S77V, parent AC3/AC5).
+ *
+ * A duel is fought between the two **primary** cards of a contested slot — the
+ * winner (attacker) and the loser (defender). The controller resolves every
+ * field from the resolution record and the board geometry; the animator only
+ * tweens and paints.
+ */
+export interface DuelCombatant {
+  /** The card's spirit/adversary id. */
+  readonly cardId: string;
+  /** Which side the card belongs to (colours the repaint lookup). */
+  readonly side: BoardSide;
+  /** The contested slot the card fights in. */
+  readonly slotIndex: number;
+  /** The card's live board sprite (lunges, counter-strikes and crumbles). */
+  readonly sprite: RisingCardTarget;
+  /** The card's displayed strength at the duel's start. */
+  readonly displayedStrength: number;
+}
+
+/**
+ * One step of a duel's exchange plan (RISE-0MWBX02H2005S77V, parent AC4).
+ *
+ * A step is one exchange: its duration (shrinking per {@link duelExchangeDuration})
+ * and both cards' truthful displayed strength **after** that exchange.
+ */
+export interface DuelExchangeStep {
+  /** Zero-based exchange index. */
+  readonly index: number;
+  /** Duration (ms) of this exchange, from the shrinking cadence. */
+  readonly duration: number;
+  /** The attacker's displayed strength after this exchange. */
+  readonly attackerStrength: number;
+  /** The defender's displayed strength after this exchange. */
+  readonly defenderStrength: number;
+}
+
+/**
+ * Derive a duel's exchange plan from the start and final truthful strengths.
+ *
+ * The defender (the loser) falls from its displayed strength to its final value
+ * (zero on a decided step) **one point per exchange**; the attacker (the
+ * winner) falls only by the attrition it actually paid, spread evenly across
+ * the same exchanges. The number of exchanges is the defender's point swing
+ * (at least one), and each exchange's duration comes from the named shrinking
+ * cadence ({@link duelExchangeDuration}).
+ *
+ * This is pure and presentation only, so a unit test can pin the sequencing,
+ * the truthful strength path and the shrinking cadence without a live scene.
+ *
+ * @param attackerStart - the attacker's displayed strength now.
+ * @param attackerFinal - the attacker's truthful final strength.
+ * @param defenderStart - the defender's displayed strength now.
+ * @param defenderFinal - the defender's truthful final strength (0 on a win).
+ */
+export function duelExchangePlan(
+  attackerStart: number,
+  attackerFinal: number,
+  defenderStart: number,
+  defenderFinal: number,
+): readonly DuelExchangeStep[] {
+  const attackerFrom = Math.round(attackerStart);
+  const attackerTo = Math.round(attackerFinal);
+  const defenderFrom = Math.round(defenderStart);
+  const defenderTo = Math.round(defenderFinal);
+  const exchanges = Math.max(1, Math.max(0, defenderFrom - defenderTo));
+  const plan: DuelExchangeStep[] = [];
+  for (let index = 0; index < exchanges; index += 1) {
+    const progress = (index + 1) / exchanges;
+    const isLast = index === exchanges - 1;
+    const defenderStrength = isLast
+      ? defenderTo
+      : Math.round(defenderFrom + (defenderTo - defenderFrom) * progress);
+    const attackerStrength = isLast
+      ? attackerTo
+      : Math.round(attackerFrom + (attackerTo - attackerFrom) * progress);
+    plan.push({
+      index,
+      duration: duelExchangeDuration(index),
+      attackerStrength,
+      defenderStrength,
+    });
+  }
+  return plan;
+}
+
+/**
+ * The face-off duel beat for one contested slot
+ * (RISE-0MWBX02H2005S77V, parent AC3/AC5/AC6).
+ *
+ * A decided face-off is presented as a paced duel between the two primary
+ * cards: each exchange has the attacker lunge and draw a slash across the
+ * defender while the defender visibly counter-strikes, then both badges
+ * repaint to their truthful reduced strengths. The exchanges repeat while the
+ * defender still holds strength; the exchange that takes it to zero crumbles
+ * the defender out, and the completion callback fires. A **tie** or an
+ * attrition **wipe** is never presented through this shape (the controller
+ * keeps `playTieRemoval` for it).
+ */
+export interface DuelExchangeOptions {
+  /** The winner (lunges and slashes). */
+  readonly attacker: DuelCombatant;
+  /** The loser (counter-strikes, then crumbles at zero). */
+  readonly defender: DuelCombatant;
+  /** The attacker's truthful final displayed strength (attrition-reduced). */
+  readonly attackerFinalStrength: number;
+  /** The defender's truthful final displayed strength (0 on a decided step). */
+  readonly defenderFinalStrength: number;
+  /**
+   * Repaint hook fired after each exchange with a card's new displayed value.
+   * The controller forwards this to `renderer.repaintCardStrength`.
+   */
+  readonly onStrengthChange?: (
+    cardId: string,
+    side: BoardSide,
+    slotIndex: number,
+    strength: number,
+  ) => void;
+  /** Called once the duel resolves (and any crumble has finished). */
+  readonly onComplete?: () => void;
 }
 
 /**
@@ -698,15 +1023,15 @@ export class TheRisingAnimator {
     target: RisingCardTarget,
     onMidpoint?: () => void,
     onComplete?: () => void,
-  ): void {
+  ): Phaser.Tweens.Tween | undefined {
     if (this.reducedMotion) {
       onMidpoint?.();
       onComplete?.();
-      return;
+      return undefined;
     }
     const restingScaleX = (target as unknown as { scaleX?: number }).scaleX ?? 1;
     const half = RISING_FLIP_DURATION / 2;
-    this.scene.tweens.add({
+    return this.scene.tweens.add({
       targets: target as unknown as object,
       scaleX: 0,
       duration: half,
@@ -879,6 +1204,11 @@ export class TheRisingAnimator {
    * Plays `sfx-card-swap` at the start of the placement motion. This is the
    * single placement entry point: the adversary's flight
    * ({@link placeAdversaryOnBoard}) delegates to it.
+   *
+   * Under reduced motion `placeCard` plays no SFX (it snaps instantly), so the
+   * animator plays `SPIRIT_PLACE` itself to keep the "a card was played" signal
+   * audible (RISE-0MVTOOUZC006MT9X). Full-motion placement is unchanged: the
+   * beat stays sourced from `placeCard`'s `start` SFX to avoid a double-play.
    */
   placeOnBoard(options: PlaceOnBoardOptions): Phaser.Tweens.Tween {
     const tween = placeCard({
@@ -891,25 +1221,43 @@ export class TheRisingAnimator {
       soundManager: this.soundManager,
       sfx: { start: THERISING_SFX_KEYS.SPIRIT_PLACE },
     });
+    if (this.reducedMotion) {
+      // placeCard plays no SFX in its reduced-motion branch, so the animator
+      // plays the placement beat itself to keep the "a card was played" signal
+      // audible (RISE-0MVTOOUZC006MT9X).
+      this.playSfx(THERISING_SFX_KEYS.SPIRIT_PLACE);
+    }
     this.scheduleCompletion(options.onComplete, RISING_ANIM_DURATION);
     return tween;
   }
 
   /**
-   * Fly an adversary's played card from its hand slot onto the chosen
-   * shared-board slot, revealing its face on landing
-   * (RISE-0MVN2IDVL002NA9C AC1/AC2/AC4).
+   * Present an adversary's played card: turn it over **in its hand**, then
+   * slide it face-up onto the chosen shared-board slot
+   * (RISE-0MWBX68GF0066W77 AC1/AC2/AC3/AC4).
    *
-   * The flight **is** {@link placeOnBoard}: same `placeCard` snap, same
-   * {@link RISING_ANIM_DURATION} and the same `sfx-card-swap` beat, so the
-   * player's and the adversary's placements cannot diverge in pace or audio.
-   * All this entry point adds is the optional landing reveal — a
-   * container-safe {@link flipCard} over {@link RISING_FLIP_DURATION} whose
-   * midpoint lets the caller drop the card-back overlay and show the face.
+   * The two beats are deliberately ordered so a play reads as one gesture —
+   * the adversary shows its card, then lays it down:
+   *
+   * 1. **Turn over in the hand.** A container-safe {@link flipCard} over
+   *    {@link RISING_FLIP_DURATION} runs at the card's captured hand position;
+   *    its midpoint lets the caller drop the card-back overlay and show the
+   *    face while the card is still in the hand region. The card is raised to
+   *    {@link RISING_HAND_TURN_DEPTH} for the whole presentation so a
+   *    neighbouring hand card cannot hide the turn-over (AC2).
+   * 2. **Slide face-up.** Once the flip completes, the slide **is**
+   *    {@link placeOnBoard}: same `placeCard` snap, same
+   *    {@link RISING_ANIM_DURATION} and the same `sfx-card-swap` beat, so the
+   *    player's and the adversary's placements cannot diverge in pace or
+   *    audio. There is **no** landing flip — the card arrives face-up — and
+   *    the caller's `onComplete` (the landing hook) fires only once it has
+   *    landed, so the contested hold and the settled repaint keep their order
+   *    (AC4). The raised depth is settled back to the card's resting value on
+   *    landing.
    *
    * Under reduced motion the card lands instantly: no travel, no flip and no
    * added delay (the reveal is applied on the same tick), while the placement
-   * beat is unchanged from the player's placement.
+   * beat is unchanged from the player's placement (AC5).
    *
    * Fire-and-forget: nothing waits on this flight, so a caller can hand the
    * round on immediately. A missing/destroyed target is Phaser's concern, not
@@ -918,7 +1266,9 @@ export class TheRisingAnimator {
   placeAdversaryOnBoard(options: PlaceAdversaryOnBoardOptions): Phaser.Tweens.Tween {
     const reveal = options.reveal ?? false;
     if (!reveal) {
-      // A revealed hand flies face-up: the player's placement, unchanged.
+      // A revealed hand flies face-up: the player's placement, unchanged — no
+      // card back is forced on, no flip is created and the reveal never fires
+      // (AC3).
       return this.placeOnBoard(options);
     }
     if (this.reducedMotion) {
@@ -933,15 +1283,33 @@ export class TheRisingAnimator {
       options.onComplete?.();
       return tween;
     }
-    return this.placeOnBoard({
-      target: options.target,
-      destination: options.destination,
-      onComplete: () => {
-        // The reveal starts only once the flight has landed, mirroring the
-        // draw's flight-then-flip beat (RISE-0MVCFRD8I007Z1W3).
-        this.flipCard(options.target, options.onReveal, options.onComplete);
-      },
-    });
+
+    // Raise the card above the hand band for the turn-over (AC2). The resting
+    // depth is captured now and settled back once the card lands on the slot.
+    const depthTarget = options.target as unknown as {
+      depth?: number;
+      setDepth?: (depth: number) => void;
+    };
+    const restingDepth = depthTarget.depth ?? 0;
+    depthTarget.setDepth?.(RISING_HAND_TURN_DEPTH);
+
+    // Beat 1: turn the card over in the hand (face swapped at the midpoint).
+    // A full-motion flip always creates its leading close tween, so the
+    // optional return only widens for the reduced-motion snap handled above.
+    return this.flipCard(options.target, options.onReveal, () => {
+      // Beat 2: now slide the face-up card onto the slot. The caller's
+      // `onComplete` (the landing hook) runs at the slide's completion, never
+      // at the flip's end, so the settled repaint cannot paint over a card
+      // still in flight.
+      this.placeOnBoard({
+        target: options.target,
+        destination: options.destination,
+        onComplete: () => {
+          depthTarget.setDepth?.(restingDepth);
+          options.onComplete?.();
+        },
+      });
+    }) as Phaser.Tweens.Tween;
   }
 
   /**
@@ -1358,6 +1726,190 @@ export class TheRisingAnimator {
   }
 
   /**
+   * Play a decided face-off as a paced duel of shrinking exchanges
+   * (RISE-0MWBX02H2005S77V, parent AC3/AC4/AC5/AC6).
+   *
+   * The duel is derived from the resolution record's truthful strengths: the
+   * defender (loser) falls to zero and crumbles, while the attacker (winner)
+   * falls only by the attrition it actually paid. The exchange plan comes from
+   * {@link duelExchangePlan} and its total is asserted against
+   * {@link RISING_FACEOFF_STEP_BUDGET} before a single tween runs, so a future
+   * re-tune fails loudly instead of silently lengthening the face-off (AC6).
+   *
+   * Each exchange has the attacker lunge and slash the defender while the
+   * defender counter-strikes, then both badges repaint to their truthful
+   * reduced values (AC1). A readable pause separates exchanges (AC2), and the
+   * sequence repeats while the defender still holds strength; the exchange
+   * that takes it to zero crumbles it out (AC3/AC4) and completes the beat.
+   *
+   * Under reduced motion there is no travel, slash or crumble: the beat snaps
+   * and the completion callback fires immediately (AC7) — the face-off panel
+   * and settled repaint carry the same information.
+   */
+  duelExchange(options: DuelExchangeOptions): void {
+    const { attacker, defender } = options;
+    const plan = duelExchangePlan(
+      attacker.displayedStrength,
+      options.attackerFinalStrength,
+      defender.displayedStrength,
+      options.defenderFinalStrength,
+    );
+
+    // Bound and assert the cadence before animating: the schedule is a named,
+    // tested constant, not ad-hoc arithmetic buried in the beat (AC6).
+    const crumbleCount =
+      (Math.round(options.defenderFinalStrength) <= 0 ? 1 : 0)
+      + (Math.round(options.attackerFinalStrength) <= 0 ? 1 : 0);
+    duelStepFitsBudget(plan.length, crumbleCount);
+
+    if (this.reducedMotion) {
+      options.onComplete?.();
+      return;
+    }
+
+    const attackerRest = { x: attacker.sprite.x, y: attacker.sprite.y };
+    const defenderRest = { x: defender.sprite.x, y: defender.sprite.y };
+
+    const runStep = (stepIndex: number): void => {
+      if (stepIndex >= plan.length) {
+        options.onComplete?.();
+        return;
+      }
+      const step = plan[stepIndex]!;
+      const attackerLunge = {
+        x: attackerRest.x + (defenderRest.x - attackerRest.x) * RISING_ATTACK_LUNGE_FRACTION,
+        y: attackerRest.y + (defenderRest.y - attackerRest.y) * RISING_ATTACK_LUNGE_FRACTION,
+      };
+      const defenderLunge = {
+        x: defenderRest.x + (attackerRest.x - defenderRest.x) * RISING_ATTACK_LUNGE_FRACTION,
+        y: defenderRest.y + (attackerRest.y - defenderRest.y) * RISING_ATTACK_LUNGE_FRACTION,
+      };
+      const lungeDuration = Math.max(1, Math.round(step.duration * 0.35));
+      const slashDuration = Math.max(1, Math.round(step.duration * 0.35));
+      const returnDuration = Math.max(1, step.duration - lungeDuration - slashDuration);
+
+      // The attacker's blow: lunge in, then a slash across the defender.
+      this.scene.tweens.add({
+        targets: attacker.sprite as unknown as object,
+        x: attackerLunge.x,
+        y: attackerLunge.y,
+        duration: lungeDuration,
+        ease: 'Sine.in',
+        onComplete: () => {
+          this.playSfx(THERISING_SFX_KEYS.ATTACK_SLASH);
+          const blow = this.drawSlashStroke(defenderRest);
+          // The defender's counter-strike: lunge toward the attacker with its
+          // own stroke, so each side visibly strikes (AC1).
+          this.scene.tweens.add({
+            targets: defender.sprite as unknown as object,
+            x: defenderLunge.x,
+            y: defenderLunge.y,
+            duration: slashDuration,
+            ease: 'Sine.inOut',
+          });
+          const counter = this.drawSlashStroke(
+            { x: attackerLunge.x, y: attackerLunge.y },
+          );
+          this.scene.tweens.add({
+            targets: blow as unknown as object,
+            alpha: 0,
+            duration: slashDuration,
+            ease: 'Sine.out',
+            onComplete: () => blow.destroy(),
+          });
+          this.scene.tweens.add({
+            targets: counter as unknown as object,
+            alpha: 0,
+            duration: slashDuration,
+            ease: 'Sine.out',
+            onComplete: () => counter.destroy(),
+          });
+
+          // Repaint both badges to their truthful values for this exchange.
+          options.onStrengthChange?.(
+            attacker.cardId,
+            attacker.side,
+            attacker.slotIndex,
+            step.attackerStrength,
+          );
+          options.onStrengthChange?.(
+            defender.cardId,
+            defender.side,
+            defender.slotIndex,
+            step.defenderStrength,
+          );
+
+          // Withdraw both cards to rest before the next exchange (or crumble).
+          this.scene.tweens.add({
+            targets: attacker.sprite as unknown as object,
+            x: attackerRest.x,
+            y: attackerRest.y,
+            duration: returnDuration,
+            ease: 'Sine.out',
+          });
+          this.scene.tweens.add({
+            targets: defender.sprite as unknown as object,
+            x: defenderRest.x,
+            y: defenderRest.y,
+            duration: returnDuration,
+            ease: 'Sine.out',
+            onComplete: () => {
+              const defenderDone = step.defenderStrength <= 0;
+              const attackerDone = step.attackerStrength <= 0;
+              if (defenderDone) {
+                this.crumbleCard(defender.sprite, () => options.onComplete?.());
+                return;
+              }
+              if (attackerDone) {
+                this.crumbleCard(attacker.sprite, () => options.onComplete?.());
+                return;
+              }
+              // A readable pause, then the next (shorter) exchange (AC2/AC4).
+              this.scene.time.delayedCall(RISING_EXCHANGE_PAUSE, () => {
+                runStep(stepIndex + 1);
+              });
+            },
+          });
+        },
+      });
+    };
+
+    runStep(0);
+  }
+
+  /**
+   * Crumble a card out of the duel: scale it down and fade it out over
+   * {@link RISING_CRUMBLE_DURATION}, then run the completion callback
+   * (RISE-0MWBX02H2005S77V, parent AC5).
+   *
+   * Presentation only: the rules layer already removed the loser; the crumble
+   * is the visible exit. It is a no-op beyond an immediate callback under
+   * reduced motion, where the settled repaint already paints the removal.
+   */
+  private crumbleCard(card: RisingCardTarget, onComplete?: () => void): void {
+    if (this.reducedMotion) {
+      onComplete?.();
+      return;
+    }
+    const target = card as unknown as {
+      scale?: number;
+      alpha?: number;
+      setScale?: (value: number) => void;
+    };
+    this.scene.tweens.add({
+      targets: card as unknown as object,
+      scale: 0,
+      alpha: 0,
+      duration: RISING_CRUMBLE_DURATION,
+      ease: 'Sine.in',
+      onComplete: () => {
+        target.setScale?.(0);
+        onComplete?.();
+      },
+    });
+  }
+
+  /**
    * Slide a side's eligible helpers from their board slots to tuck **behind**
    * the contested card, hold them there with their base strength visible,
    * then slide them back to their own slots (parent AC6).
@@ -1383,18 +1935,67 @@ export class TheRisingAnimator {
    *
    * Presentation only: rules state is never touched.
    */
-  tuckHelpers(options: HelperTuckOptions): void {
+  /**
+   * Slide a side's eligible helpers from their board slots to tuck **behind**
+   * the contested card, hold them there with their base strength visible,
+   * then slide them back to their own slots (parent AC6).
+   *
+   * The beat runs in parallel with the pair's attack beat: its fixed total
+   * {@link RISING_HELPER_TUCK_BEAT_DURATION} fits inside
+   * {@link RISING_ATTACK_BEAT_DURATION}, so the tuck adds no wall-clock time
+   * to the pair and the per-slot beat budget holds (AC9 — asserted by
+   * `pairBeatFits` in the unit tests). Each helper is lifted below the board
+   * cards ({@link RISING_HELPER_TUCK_DEPTH}) so it reads as stepping in
+   * **behind** the contested card, and a base-strength badge
+   * (`helper-tuck-strength-<slot>-<cardId>`) is painted above the tuck at
+   * {@link RISING_HELPER_TUCK_BADGE_DEPTH} for the hold, then destroyed on
+   * the return — no display object lingers past the beat (AC5). The helper's
+   * own card stays on the board the whole time: support never removes a
+   * helper, win or lose (AC6).
+   *
+   * In deferred-return mode (`deferReturn`, RISE-0MWC4C49S0019AZK) the return
+   * half is held back: the helpers slide in, {@link HelperTuckOptions.onTucked}
+   * fires once they are all in place, and the method returns a handle that
+   * triggers their return (so the duel can interpose, AC7). The handle fires
+   * the call's {@link HelperTuckOptions.onComplete} once every returned helper
+   * lands; on the reduced-motion or empty-move paths the call completes
+   * immediately and the handle is a no-op.
+   *
+   * Under reduced motion there is no travel: the same information (each
+   * helper's strength and the side's support bonus) is carried by the face-off
+   * panel's support read-out, which paints on the same tick — the beat
+   * collapses and the callback fires immediately (AC6, the existing
+   * reduced-motion contract).
+   *
+   * Presentation only: rules state is never touched.
+   */
+  tuckHelpers(options: HelperTuckOptions): (() => void) | undefined {
     const { moves } = options;
     if (moves.length === 0) {
+      options.onTucked?.();
       options.onComplete?.();
-      return;
+      return undefined;
     }
     if (this.reducedMotion) {
       // No travel and no badge: the read-out on the panel paints the same
       // strengths and bonus on this tick (AC6 reduced-motion contract).
+      options.onTucked?.();
       options.onComplete?.();
-      return;
+      return undefined;
     }
+    if (options.deferReturn) {
+      return this.tuckInAndDeferReturn(options);
+    }
+    this.tuckAndReturn(options);
+    return undefined;
+  }
+
+  /**
+   * The existing tuck → hold → return beat, byte-for-byte (the auto-return
+   * mode of {@link TheRisingAnimator.tuckHelpers}).
+   */
+  private tuckAndReturn(options: HelperTuckOptions): void {
+    const { moves } = options;
     const target = (move: HelperTuckMove): {
       x: number;
       y: number;
@@ -1442,6 +2043,86 @@ export class TheRisingAnimator {
               }
             },
           });
+        },
+      });
+    }
+  }
+
+  /**
+   * One helper's tuck-in state, held for the deferred return
+   * (RISE-0MWC4C49S0019AZK, parent AC7).
+   */
+  private tuckInAndDeferReturn(options: HelperTuckOptions): () => void {
+    const pending: TuckedHelper[] = [];
+    let tucked = 0;
+    for (const move of options.moves) {
+      const card = move.target as unknown as {
+        x: number;
+        y: number;
+        depth?: number;
+        setDepth?: (depth: number) => void;
+      };
+      // Restart from the helper's resting position, as the auto-return beat
+      // does (the caller captured it from the live sprite).
+      card.x = move.from.x;
+      card.y = move.from.y;
+      const restDepth = card.depth ?? 0;
+      card.setDepth?.(RISING_HELPER_TUCK_DEPTH);
+      this.scene.tweens.add({
+        targets: card as object,
+        x: move.to.x,
+        y: move.to.y,
+        duration: RISING_HELPER_TUCK_SLIDE_DURATION,
+        ease: 'Sine.inOut',
+        onComplete: () => {
+          pending.push({
+            card,
+            x: move.from.x,
+            y: move.from.y,
+            restDepth,
+            badge: this.paintHelperStrengthBadge(options.slotIndex, move),
+          });
+          tucked += 1;
+          if (tucked < options.moves.length) return;
+          options.onTucked?.();
+        },
+      });
+    }
+    return () => this.returnTuckedHelpers(pending, options.onComplete);
+  }
+
+  /**
+   * Slide every deferred helper back to its slot and depth, then fire the
+   * call's completion callback once the last return lands (parent AC7: "the
+   * surviving supporters that tucked in animate back to their original board
+   * slot and depth after the duel completes").
+   */
+  private returnTuckedHelpers(
+    pending: readonly TuckedHelper[],
+    onComplete?: () => void,
+  ): void {
+    let remaining = pending.length;
+    if (remaining === 0) {
+      onComplete?.();
+      return;
+    }
+    for (const move of pending) {
+      this.scene.tweens.add({
+        targets: move.card as object,
+        x: move.x,
+        y: move.y,
+        delay: RISING_HELPER_TUCK_HOLD_DURATION,
+        duration: RISING_HELPER_TUCK_RETURN_DURATION,
+        ease: 'Sine.inOut',
+        onComplete: () => {
+          // The helper returns to its slot and its depth: the board is
+          // exactly as it was before the beat (AC6).
+          move.card.setDepth?.(move.restDepth);
+          move.badge.destroy();
+          remaining -= 1;
+          if (remaining === 0) {
+            onComplete?.();
+          }
         },
       });
     }

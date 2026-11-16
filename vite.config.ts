@@ -95,7 +95,8 @@ export default defineConfig(({ mode }) => ({
           env: { GAMES_CONFIG: 'game' },
           include: ['tests/**/*.test.ts'],
           exclude: ['tests/**/*.browser.test.ts'],
-          // The seeded sweep suites run a 250-seed headless batch per test. The
+          // The seeded sweep suites run a 250-seed headless batch per test
+          // (some, like `TheRisingLegacyPlayer`, run two batches). The
           // unplayable-discard policy (RISE-0MVWIE76A007SC4K) lengthened matches
           // by 77% and costs ~1.5x per action, so one batch now takes ~10 s on a
           // quiet host and ~30 s under load — well past the old 15 s default,
@@ -103,7 +104,23 @@ export default defineConfig(({ mode }) => ({
           // evidence must stay at 250 seeds, so the timeout is raised with
           // headroom rather than the batch shrunk; the figure is measured in
           // docs/balance/unplayable-discard-cadence-decision.md.
-          testTimeout: 180_000,
+          //
+          // Raised again 180 s -> 600 s (RISE-0MW6MIT3K006ODLN): the same batches
+          // now time out when the host runs several agent sessions' full suites
+          // concurrently — a timeout is a host-contention artifact, never an
+          // assertion failure, and the same tests pass in ~60–120 s on a quieter
+          // host. A higher ceiling keeps a loaded host from failing a green tree.
+          //
+          // Raised again 600 s -> 2400 s (RISE-0MW7V58ZP0058NMI): the immobility
+          // end (the only end trigger now) makes every match run to an empty
+          // hand and deck, ~5x longer than the retired last-slot cadence. The
+          // 250-seed adversary-policy batch alone measured ~932 s on a quiet
+          // host (previously ~155 s), so 600 s is now a deterministic timeout,
+          // not a contention artifact. The 250-seed cadence evidence must stay
+          // at 250 seeds, so the ceiling is raised with headroom rather than the
+          // batch shrunk; the accepted match length is recorded in
+          // docs/balance/coexistence-discard-cadence-decision.md.
+          testTimeout: 2_400_000,
           maxWorkers: 4,
         },
       },

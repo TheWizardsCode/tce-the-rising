@@ -84,9 +84,18 @@ import {
   type SlotFaceOff,
   type SupportBonus,
 } from '../TheRisingRules';
-import { ROSTER, ADVERSARIES, type Spirit, type Adversary } from '../TheRisingContent';
+import {
+  ROSTER,
+  ADVERSARIES,
+  adultWindow,
+  adultWindowsOverlap,
+  type AdultWindow,
+  type Spirit,
+  type Adversary,
+} from '../TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
+  reorderHand,
   stackDepth,
   stackMembers,
   stackStrength,
@@ -113,6 +122,7 @@ import {
   cascadeStepOffset,
   dragFanOffsets,
   type DragFanMember,
+  type DuelCombatant,
   type HelperTuckMove,
   type RisingCardTarget,
   type TimelineShiftCardMove,
@@ -121,18 +131,28 @@ import {
 import type { TheRisingTranscriptRecorder } from '../TheRisingTranscript';
 import { TheRisingEventLog } from '../TheRisingEvents';
 import type { GameEventEmitter } from '@core-engine/GameEventEmitter';
-import { DiscardSpiritCommand, PlaceSpiritCommand } from './TheRisingCommands';
+import { DiscardSpiritCommand, PlaceSpiritCommand, ReorderHandCommand } from './TheRisingCommands';
 
 // The turn's undo/redo commands live in a Phaser-free module
 // (`TheRisingCommands.ts`) so they can be unit-tested in Node; they are
 // re-exported here for callers that referenced them on the controller.
-export { DiscardSpiritCommand, PlaceSpiritCommand } from './TheRisingCommands';
+export { DiscardSpiritCommand, PlaceSpiritCommand, ReorderHandCommand } from './TheRisingCommands';
 
 /** The UI interaction mode (separate from the pure state-machine phase). */
 export type RisingUiPhase = 'idle' | 'placing';
 
 /** Distance (px) a selected hand card is raised out of the hand row. */
 export const HAND_SELECTION_LIFT = 20;
+
+/**
+ * Vertical tolerance (px) around the hand card centres for the reorder zone.
+ *
+ * Mirrors the core `HandView` hand-row band (`REORDER_ROW_BAND_PADDING`), so a
+ * release the engine's `isPointerInHandRowBand` accepts is always inside the
+ * zone that offers it — a narrower zone would silently refuse edge releases
+ * (RISE-0MWCQA5VB003H029 AC1).
+ */
+const HAND_REORDER_BAND_PADDING = 24;
 
 /**
  * The toast shown when a multi-card drag's fan straddles two timeline slots.
@@ -161,7 +181,7 @@ interface CapturedDisposal {
   readonly cardId: string;
   /** The detached board sprite the flight animates and destroys on landing. */
   readonly target: RisingCardTarget;
-  /** The board position the card was standing on (the flight's source). */
+  /** The board position the card fought on (the flight's source, AC9). */
   readonly source: { x: number; y: number };
 }
 
@@ -175,8 +195,8 @@ export interface HandDragData {
 /** Any draggable card in the scene. */
 export type RisingDragData = HandDragData;
 
-/** Drop-zone data attached to a registered drop target: a board slot index, or the discard zone. */
-export type RisingDropZoneData = number | 'discard';
+/** Drop-zone data attached to a registered drop target: a board slot index, the discard zone, or the player's hand row. */
+export type RisingDropZoneData = number | 'discard' | 'hand-row';
 
 /**
  * The settled outcome of one immediate face-off action (both flag mechanics,
@@ -230,9 +250,9 @@ export interface RisingTurnControllerOptions {
    */
   readonly onResolutionSequenceReleased?: () => void;
   /**
-   * Called once the match ends — the last-slot end condition holds. The scene
-   * uses this to show the game-over modal and clear the finished session's
-   * checkpoint (AC3).
+   * Called once the match ends — a side can make no legal action (immobility).
+   * The scene uses this to show the game-over modal and clear the finished
+   * session's checkpoint (AC3).
    */
   readonly onGameEnd?: (state: RisingState) => void;
   /** Optional transcript recorder; every key action is recorded when present. */
@@ -245,6 +265,56 @@ export interface RisingTurnControllerOptions {
   readonly gameEvents?: GameEventEmitter;
   /** Optional shared undo/redo manager (a fresh one is created by default). */
   readonly undoRedo?: UndoRedoManager;
+}
+
+/**
+ * The hand positions compatible with a selection — the pure decision behind
+ * the hand compatibility highlight (RISE-0MWBXAM3N004S0ZJ AC1/AC2).
+ *
+ * A hand card is compatible when its adult window overlaps **every** selected
+ * card's adult window, decided by the coexistence rule's single overlap
+ * definition ({@link adultWindow} / {@link adultWindowsOverlap} in
+ * `../TheRisingContent`). Selected cards are **never** reported — they carry
+ * their own grouped selection highlight — and a card whose window cannot be
+ * resolved (an unknown id) never matches, so the presentation can never
+ * advertise a card the rules could not co-place.
+ *
+ * Pure and renderer-free so the highlight can be unit-tested without a scene:
+ * nothing here reads Phaser state; the caller repaints from the result.
+ *
+ * @param hand            The player's hand (spirit/adversary ids, in hand order).
+ * @param selectedIndexes The currently selected hand positions.
+ * @returns The compatible, non-selected hand positions, in hand order.
+ */
+export function compatibleHandIndexes(
+  hand: readonly string[],
+  selectedIndexes: readonly number[],
+): number[] {
+  if (selectedIndexes.length === 0) {
+    return [];
+  }
+  const selected = new Set(selectedIndexes);
+  const selectedWindows: AdultWindow[] = [];
+  for (const index of selectedIndexes) {
+    const window = index >= 0 && index < hand.length ? adultWindow(hand[index]!) : null;
+    if (!window) {
+      // An unresolvable selection vintage never highlights — the player cannot
+      // be told a card "can be placed with" a card that has no window.
+      return [];
+    }
+    selectedWindows.push(window);
+  }
+  const compatible: number[] = [];
+  hand.forEach((spiritId, index) => {
+    if (selected.has(index)) {
+      return;
+    }
+    const window = adultWindow(spiritId);
+    if (window && selectedWindows.every((other) => adultWindowsOverlap(window, other))) {
+      compatible.push(index);
+    }
+  });
+  return compatible;
 }
 
 /**
@@ -434,10 +504,38 @@ export class TheRisingTurnController {
 
   private dragManager: DragDropManager | null = null;
   private registeredDraggables: Phaser.GameObjects.Container[] = [];
+  /**
+   * The drag data registered for each hand card sprite.
+   *
+   * The drag manager captures the data object at registration, so the
+   * controller keeps its own index from sprite → data: the scene-level drag
+   * listener needs the source hand index for the reorder preview, and a reorder
+   * re-registers every sprite with its new index
+   * (RISE-0MWCQA5VB003H029 AC3).
+   */
+  private readonly handDragData = new Map<Phaser.GameObjects.Container, HandDragData>();
   private boardSlots: Phaser.GameObjects.Zone[] = [];
   private drawZone: Phaser.GameObjects.Zone | null = null;
   /** The player's discard-zone hit zone (RISE-0MVLJDY46000S9I7 AC2/AC3). */
   private discardZone: Phaser.GameObjects.Zone | null = null;
+  /**
+   * The player hand row's drop zone (RISE-0MWCQA5VB003H029 AC1/AC2).
+   *
+   * Registered like any other `DragDropManager` drop target so the existing
+   * `onDrop` owns the gesture; it is re-built on every repaint from the live
+   * hand-row geometry and never overlaps the discard pile or the board slots.
+   */
+  private handRowZone: Phaser.GameObjects.Zone | null = null;
+  /**
+   * True while a reorder's `ReorderHandCommand` applies its state.
+   *
+   * `commitReorder` has already animated the hand row, so the command's
+   * `applyState` must not run the full `refresh()`/`setCards` repaint — that
+   * would snap the animation. The controller re-wires the lighter state (model,
+   * draggables, selection, depth) itself right after (RISE-0MWCQA5VB003H029
+   * AC1/AC3).
+   */
+  private reorderRepaintSuppressed = false;
   private gestureDragged = false;
   /**
    * True while the current drag was refused at pickup (`canPickUp` vetoed).
@@ -450,7 +548,9 @@ export class TheRisingTurnController {
   private attached = false;
   /**
    * The scene-level drag listener that keeps a multi-card fan under the
-   * pointer, kept by reference so {@link destroy} can remove exactly it.
+   * pointer and previews an inside-hand reorder.
+   *
+   * Kept by reference so {@link destroy} can remove exactly it.
    */
   private readonly onSceneDrag = (
     _pointer: Phaser.Input.Pointer,
@@ -458,11 +558,19 @@ export class TheRisingTurnController {
     dragX: number,
     dragY: number,
   ): void => {
-    if (!this.dragFan) return;
-    // Only the card the pointer actually holds drives the fan; any other drag
-    // (the fan is one gesture) is ignored.
-    if (!this.dragFan.some((member) => member.target === gameObject)) return;
-    this.animator.moveDragFan(this.dragFan, { x: dragX, y: dragY });
+    if (this.dragFan) {
+      // Only the card the pointer actually holds drives the fan; any other
+      // drag (the fan is one gesture) is ignored. A multi-card fan is a play,
+      // never a reorder, so no insertion marker may appear (AC5).
+      this.clearHandReorderPreview();
+      if (this.dragFan.some((member) => member.target === gameObject)) {
+        this.animator.moveDragFan(this.dragFan, { x: dragX, y: dragY });
+      }
+      return;
+    }
+    const dragged = this.handDragData.get(gameObject as Phaser.GameObjects.Container);
+    if (!dragged) return;
+    this.previewHandReorder(dragged.handIndex, dragX, dragY);
   };
 
   /**
@@ -475,6 +583,33 @@ export class TheRisingTurnController {
   private readonly onEscape = (): void => {
     if (this.selection.length === 0) return;
     this.clearSelection();
+  };
+
+  /**
+   * Handle the engine's committed inside-hand reorder
+   * (RISE-0MWCQA5VB003H029 AC1/AC3/AC4).
+   *
+   * `HandView.commitReorder` has already spliced its own display order and
+   * emitted `cardreorder`, so this handler only applies the matching move to
+   * the model (`reorderHand` on `RisingState.hand`), records it as one
+   * `ReorderHandCommand` undo step, and re-wires the light state the animated
+   * row did not touch. It deliberately does **not** repaint the hand: a full
+   * `setCards` rebuild here would snap the reorder tween.
+   */
+  private readonly onHandReorder = (event: { from: number; to: number }): void => {
+    const before = this.getState();
+    const result = reorderHand(before.hand, event.from, event.to);
+    if (!result.moved || result.movedCardId === null) return;
+
+    const after: RisingState = { ...before, hand: result.hand };
+    const command = new ReorderHandCommand(this, before, after, result.movedCardId);
+    this.reorderRepaintSuppressed = true;
+    try {
+      this.undoRedo.execute(command);
+    } finally {
+      this.reorderRepaintSuppressed = false;
+    }
+    this.afterHandReorder(before, after);
   };
 
   constructor(options: RisingTurnControllerOptions) {
@@ -544,6 +679,10 @@ export class TheRisingTurnController {
         this.dragInFlight = false;
         this.renderer.clearBoardSlotHighlights();
         this.endSelectionDrag();
+        // The reorder marker is transient: it must never outlive the gesture,
+        // whether the release reordered, returned to the hand or went to a
+        // pile (AC2).
+        this.clearHandReorderPreview();
       },
       onIllegal: (payload) => {
         const data = payload.data as RisingDragData | undefined;
@@ -559,7 +698,16 @@ export class TheRisingTurnController {
           const vetoedAtPickup = this.pickupVetoed;
           this.pickupVetoed = false;
           const deliveredToZone = payload.zone !== undefined;
-          if (!vetoedAtPickup && !deliveredToZone && this.isReturnToHandRelease(payload.pointer)) {
+          // A release on the hand-row zone that did not move the card is the
+          // "put it back" cancel: the zone exists only to make reorders work,
+          // so its own refusals (own slot, multi-card fan) must stay silent
+          // (RISE-0MWCQA5VB003H029 AC1/AC2). Delivered pile drops still
+          // explain — the discard pile shares the bottom band.
+          const returnedToHandRow = payload.zoneData === 'hand-row';
+          if (
+            !vetoedAtPickup &&
+            (returnedToHandRow || (!deliveredToZone && this.isReturnToHandRelease(payload.pointer)))
+          ) {
             return;
           }
           // The reason comes from the drop zone's `illegalReason` resolver (or
@@ -574,6 +722,10 @@ export class TheRisingTurnController {
     // already been applied when the fan's followers are placed around it.
     this.scene.input.on('drag', this.onSceneDrag);
     this.scene.input.keyboard?.on('keydown-ESC', this.onEscape);
+    // The engine's public reorder API reports a committed move; the controller
+    // owns the model/history half and the light re-wire that follows it
+    // (RISE-0MWCQA5VB003H029 AC1/AC3/AC4).
+    this.renderer.handView.on('cardreorder', this.onHandReorder);
 
     this.refresh();
   }
@@ -582,10 +734,12 @@ export class TheRisingTurnController {
   destroy(): void {
     this.clearDrawZone();
     this.clearDiscardZone();
+    this.clearHandRowZone();
     this.unregisterDraggables();
     this.clearBoardSlotZones();
     this.scene.input.off('drag', this.onSceneDrag);
     this.scene.input.keyboard?.off('keydown-ESC', this.onEscape);
+    this.renderer.handView.off('cardreorder', this.onHandReorder);
     this.endSelectionDrag();
     this.dragInFlight = false;
     this.dragManager?.destroy();
@@ -604,6 +758,8 @@ export class TheRisingTurnController {
     this.rebuildDrawZone();
     this.rebuildDiscardZone();
     this.rebuildBoardSlotZones();
+    this.wireBoardCardClicks();
+    this.rebuildHandRowZone();
     this.wireCardInteractivity();
     this.reapplySelection();
   }
@@ -624,7 +780,14 @@ export class TheRisingTurnController {
   applyState(state: RisingState): void {
     const previous = this.getState();
     this.setState(state);
-    this.refresh();
+    if (this.reorderRepaintSuppressed) {
+      // The reorder's animated row already shows this order; a full repaint
+      // here would rebuild the sprites and snap the tween. Keep the renderer's
+      // model in step and let `afterHandReorder` do the light re-wire.
+      this.renderer.setState(state);
+    } else {
+      this.refresh();
+    }
     this.emitRoundBoundary(previous, state);
     if (this.deferSettleNotification) return;
     this.onStateSettled?.(state.turn, state.phase);
@@ -753,9 +916,9 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Present an adversary's placement: fly the played card from the hand to the
-   * slot it chose and reveal its face on landing
-   * (RISE-0MVN2IDVL002NA9C AC1/AC2/AC3).
+   * Present an adversary's placement: turn the played card over **in its
+   * hand**, then slide it face-up from the hand to the slot it chose
+   * (RISE-0MVN2IDVL002NA9C, re-ordered by RISE-0MWBX68GF0066W77 AC1).
    *
    * Runs **after** `applyState`, so it animates the freshly painted board
    * sprite (never a stale one) and is fire-and-forget for an empty-slot
@@ -763,8 +926,8 @@ export class TheRisingTurnController {
    * cascade cadence. A contested placement instead passes a landing hook that
    * the caller sequences the settled repaint and the face-off beats from — the
    * flight's completion (`placeAdversaryOnBoard`'s `onComplete`, which the
-   * animator already threads through `placeOnBoard`/`flipCard`) is the landing
-   * beat (RISE-0MVXBSR4I008N0PF AC1/AC2).
+   * animator runs only after the in-hand turn-over **and** the slide have
+   * both finished) is the landing beat (RISE-0MVXBSR4I008N0PF AC1/AC2).
    *
    * The hand's mode is read **now** (not cached), so the dev-only "Reveal AI
    * Cards" toggle that flipped the hand mid-round is honoured: a revealed hand
@@ -799,8 +962,8 @@ export class TheRisingTurnController {
     located.x = source.x;
     located.y = source.y;
     const card = located as unknown as Phaser.GameObjects.Container;
-    // A face-down hand means the flight shows the card back and reveals on
-    // landing; a revealed hand stays face-up throughout.
+    // A face-down hand means the card is turned over in the hand before it
+    // slides; a revealed hand stays face-up throughout (AC3).
     const reveal = this.renderer.adversaryFacesHidden;
     if (reveal) this.renderer.showAdversaryCardBack(card, adversaryId);
     this.animator.placeAdversaryOnBoard({
@@ -1474,8 +1637,8 @@ export class TheRisingTurnController {
    * immediate cascade; otherwise the round settles back to the idle phase so
    * the player can act again. Either way the round's card movement is
    * presented after the state is applied — a draw flies to the hand, a
-   * placement flies from the hand to its slot and reveals on landing
-   * (RISE-0MVN2IDVL002NA9C AC1/AC3).
+   * placement is turned over in the hand and then slides face-up to its slot
+   * (RISE-0MVN2IDVL002NA9C AC1/AC3, re-ordered by RISE-0MWBX68GF0066W77).
    *
    * The auto adversary continuation is held back by the controller gate while
    * a cascade presentation plays (AC3): the scene's `onSpiritTurnSettled` only
@@ -1613,10 +1776,12 @@ export class TheRisingTurnController {
    * immediately). `resolve-slot` also folds each step's **disposals** into the
    * owner's zones, so under `instantFaceOff` the winner's deck-bottom and the
    * loser's discard entry are part of the same all-or-nothing fold. After the
-   * cascade the new end condition is evaluated
-   * ({@link evaluateProgressiveEndCondition}): when it holds the state settles
-   * to `game-over`, otherwise the round returns to `idle` — a full side simply
-   * cannot place more, and the match continues until the end condition.
+   * cascade the end condition is evaluated
+   * ({@link evaluateProgressiveEndCondition}): when a side can make no legal
+   * action, or a single side has completed the whole-timeline wall (Q2=A), the
+   * state settles to `game-over`, otherwise the round returns to
+   * `idle` — a full side simply cannot place more, and the match continues
+   * until a wall or immobility ends it.
    */
   private resolveProgressiveCascade(
     placedState: RisingState,
@@ -1671,12 +1836,13 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Evaluate the immediate face-off end condition after a non-cascade action
-   * (a draw or a discard) and settle the round. A draw can push the drawing
-   * side's hand to the cap while the opponent holds the last slot, so this runs
-   * after **every** action — the unchanged `progressiveFaceOff` end condition
-   * (one side holds the last slot and the other cannot draw or place), reused
-   * for `instantFaceOff` (parent AC6).
+   * Evaluate the match end condition after a non-cascade action (a draw or a
+   * discard) and settle the round. A draw or discard can empty a side's hand
+   * while its deck is already spent, so this runs after **every** action — the
+   * end condition (a side with no legal action, or a completed whole-timeline
+   * wall — Q2=A, RISE-0MW7V58ZP0058NMI), shared by `progressiveFaceOff` and
+   * `instantFaceOff` (parent AC6). The wall ends a match the moment a single
+   * side completes it.
    */
   private applyProgressiveEndCheck(state: RisingState): {
     readonly state: RisingState;
@@ -1802,6 +1968,13 @@ export class TheRisingTurnController {
    * simply skips the attack travel while its indication and VP award still
    * present. Presentation only: no rules state is touched.
    *
+   * Under reduced motion (parent AC8, RISE-0MWC4CA23006YAD7) the step's
+   * presentation snaps: the indication above already carries every strength
+   * value and outcome on the commit tick, the decided fight beat collapses to
+   * its audio (slash SFX and VP pop), and the tie strokes, disposal flights
+   * and helper tucks are skipped outright — the settled repaint and the
+   * panel's read-outs carry them. The sequenced duel never runs on this path.
+   *
    * `disposalFlights` are this step's captured `discard`-destination losers
    * (`instantFaceOff`, RISE-0MW3MIV5U0031FK9 AC2): each flies from the board
    * position it fought on to its **owner's** discard pile centre on this same
@@ -1874,38 +2047,80 @@ export class TheRisingTurnController {
           { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET },
         ]
       : [];
+    // The **decided** step's duel geometry — the winner's live board sprite
+    // and its strike point — is resolved once here and shared by the full
+    // fight and the reduced-motion audio snap, so the two presentational
+    // paths can never read the settled board differently (parent AC8). A
+    // removed winner simply contributes no travel while its indication and VP
+    // award still present.
+    const duel = step.outcome === 'tie'
+      ? undefined
+      : this.resolveStepWinnerGeometry(
+          step as ImmediateFaceOffStep & { readonly outcome: 'player' | 'adversary' },
+          settled,
+          slotCentre,
+        );
+
+    if (this.animator.reducedMotion) {
+      // Reduced-motion snap (parent AC8): the face-off resolves on this tick
+      // — no flights, no slash strokes, no crumble. The face-off indication
+      // (and the both-card indication above) landed instantly and already
+      // carries every strength value and outcome, so the decided step's fight
+      // beat collapses to its **audio** — the slash SFX and the VP pop still
+      // play (the animator's reduced-motion contract), so nothing is lost
+      // (AC3/AC6). The tie strokes, the disposal flights and the helper tucks
+      // are pure travel that carries nothing the panel's read-outs and the
+      // settled repaint do not already paint, so they are skipped outright
+      // (AC4/AC5). This branch is the duel-free shortcut the sequencing
+      // sibling's reduced-motion contract relies on: the choreographed duel
+      // never runs here — presentation goes straight to the settled state.
+      if (duel) {
+        this.animator.playCascadeStep({
+          stepIndex: 0,
+          winnerSide: duel.winner,
+          bothCardVp: step.ownStrengthVp,
+          ...(duel.attacker ? { attacker: duel.attacker as unknown as RisingCardTarget } : {}),
+          ...(duel.target ? { target: duel.target } : {}),
+          ...(slotCentre ? { vpAt: { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET } } : {}),
+        });
+      }
+      return;
+    }
+
     if (step.outcome === 'tie') {
       // A drawn duel: both tied cards are struck down together. There is no
       // winner to lunge at the loser, no both-card award and no attack beat.
       this.animator.playTieRemoval({ stepIndex: 0, strikes });
-    } else {
-      const winner: BoardSide = step.outcome;
-      const loser: BoardSide = winner === 'player' ? 'adversary' : 'player';
-      const winnerId = winner === 'player' ? step.playerId : step.adversaryId;
-      const winnerSlot = settled.board.findIndex((_slot, index) =>
-        winner === 'player'
-          ? topOfStack(settled.board, index, 'player')?.spiritId === winnerId
-          : topOfStack(settled.board, index, 'adversary')?.adversaryId === winnerId,
-      );
-      const attacker = winnerSlot >= 0
-        ? this.renderer.findBoardCard(winner, winnerSlot)
-        : undefined;
-      const target = slotCentre
-        ? {
-            x: slotCentre.x,
-            y: slotCentre.y + (loser === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
-          }
-        : undefined;
-      this.animator.playCascadeStep({
-        stepIndex: 0,
-        winnerSide: winner,
-        bothCardVp: step.ownStrengthVp,
-        ...(attacker ? { attacker: attacker as unknown as RisingCardTarget } : {}),
-        ...(target ? { target } : {}),
-        ...(slotCentre ? { vpAt: { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET } } : {}),
-      });
+      this.finishStepPresentation(step, disposalFlights);
+      return;
     }
 
+    // A decided step (RISE-0MWC4C49S0019AZK, parent AC6/AC7): when the winner
+    // still has a live sprite and the loser's fought sprite can be staged, the
+    // beat is the duel — support tuck → duel exchanges → supporter return —
+    // with the settled board, VP award and transcript exactly the rules layer
+    // produced. When no live foe pair exists (a slot-0 winner that left with
+    // the shift, a loser with no sprite), the legacy decided beat — the
+    // both-card award pop and the winner's lunge when it still has a sprite —
+    // then the disposals and the helpers' auto-return tuck play unchanged.
+    this.presentStepDuel(
+      step as ImmediateFaceOffStep & { readonly outcome: 'player' | 'adversary' },
+      duel!,
+      slotCentre,
+      disposalFlights,
+    );
+  }
+
+  /**
+   * The shared cascade-step tail for a step without a duel (a tie, or a
+   * decided step whose loser has no staged sprite): the disposal flights leave
+   * on this same beat and the support helpers tuck behind the contested card
+   * with their auto-return beat (parent AC6/AC7, unchanged behaviour).
+   */
+  private finishStepPresentation(
+    step: ImmediateFaceOffStep,
+    disposalFlights: readonly CapturedDisposal[],
+  ): void {
     // The disposed losers leave on this same beat: each flies from the board
     // position it fought on to its own discard pile (AC2/AC6) and is destroyed
     // on landing. Nothing is presented for a step with no capture, so a tie or
@@ -1926,6 +2141,247 @@ export class TheRisingTurnController {
   }
 
   /**
+   * Present a **decided** cascade step's duel: the support tuck → the duel
+   * exchanges → the supporters' return (RISE-0MWC4C49S0019AZK, parent AC6/AC7).
+   *
+   * The both-card award pop that the legacy lunge beat carried still plays (a
+   * slot-0 win's own-strength award), then both sides' eligible helpers tuck
+   * in behind their champion **and stay** (deferred return), the two primary
+   * cards duel (the winner lunges, the loser counter-strikes and crumbles) and
+   * only then do the surviving supporters animate back to their board slot and
+   * depth and the disposal flights leave. The settled board, VP award,
+   * transcript and end-condition evaluation are exactly what the rules layer
+   * produced — the duel is derived from the step record and never mutates it.
+   *
+   * When the loser also flies (a `discard`-destined capture), its own sprite
+   * is the duel's defender: it counter-strikes and crumbles where it fought,
+   * and the captured flight then leaves for the owner's pile on the duel's
+   * completion (the fought-position refinement lives with the disposal sibling,
+   * RISE-0MWC4CAAE004KRTI).
+   *
+   * Fallback: when no live foe pair can be staged (a slot-0 winner that left
+   * with the shift, or a loser whose sprite is gone), the legacy decided beat
+   * plays — the both-card award pop and the winner's lunge when it still has a
+   * sprite — then the disposal flights and the helpers' auto-return tuck,
+   * byte-for-byte the pre-duel presentation.
+   */
+  private presentStepDuel(
+    step: ImmediateFaceOffStep & { readonly outcome: 'player' | 'adversary' },
+    duel: {
+      readonly winner: BoardSide;
+      readonly attacker: (Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform) | undefined;
+      readonly target: { x: number; y: number } | undefined;
+    },
+    slotCentre: { x: number; y: number } | undefined,
+    disposalFlights: readonly CapturedDisposal[],
+  ): void {
+    const combatants = this.resolveStepDuelCombatants(step, duel, disposalFlights);
+    if (!combatants) {
+      // No live foe pair: the legacy decided beat (the award pop and, when the
+      // winner still has a sprite, its lunge; a removed winner still presents
+      // its indication and award).
+      this.animator.playCascadeStep({
+        stepIndex: 0,
+        winnerSide: duel.winner,
+        bothCardVp: step.ownStrengthVp,
+        ...(duel.attacker ? { attacker: duel.attacker as unknown as RisingCardTarget } : {}),
+        ...(duel.target ? { target: duel.target } : {}),
+        ...(slotCentre ? { vpAt: { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET } } : {}),
+      });
+      this.finishStepPresentation(step, disposalFlights);
+      return;
+    }
+
+    // The both-card award pop the legacy beat carried, played at the duel's
+    // start (the slot-0 own-strength award only).
+    if (step.ownStrengthVp > 0 && slotCentre) {
+      this.animator.popVp(step.ownStrengthVp, duel.winner, {
+        x: slotCentre.x,
+        y: slotCentre.y - RISING_BOARD_CARD_OFFSET,
+      });
+    }
+
+    // Tuck the helpers in behind their champions and keep them there while the
+    // duel plays (parent AC7); each call's returned handle triggers its own
+    // side's return after the duel. The sides are counted **before** any tuck
+    // lands, so the duel starts exactly once, when the last side's helpers are
+    // in place — whether `onTucked` fires synchronously (a stub or an empty
+    // tuck) or after the slide tween (the live animator).
+    const returnHelpers: Array<() => void> = [];
+    const tucks: Array<{ moves: HelperTuckMove[] }> = [];
+    for (const side of ['player', 'adversary'] as const) {
+      const support = side === 'player' ? step.playerSupport : step.adversarySupport;
+      const moves = this.collectHelperTuckMoves(step.slotIndex, side, support);
+      if (moves.length > 0) tucks.push({ moves });
+    }
+    let remainingTuckSides = tucks.length;
+    const startDuel = (): void => {
+      this.animator.duelExchange({
+        attacker: combatants!.attacker,
+        defender: combatants!.defender,
+        attackerFinalStrength: combatants!.attackerFinal,
+        defenderFinalStrength: combatants!.defenderFinal,
+        onStrengthChange: (cardId, side, slotIndex, strength) => {
+          this.renderer.repaintCardStrength(cardId, side, slotIndex, strength);
+        },
+        onComplete: () => {
+          // The duel has settled: the disposed losers leave for their piles and
+          // the surviving supporters animate back to their slots and depths.
+          this.flyDisposalFlights(disposalFlights);
+          for (const returnHelpersEntry of returnHelpers) returnHelpersEntry();
+        },
+      });
+    };
+    if (remainingTuckSides === 0) {
+      startDuel();
+      return;
+    }
+    for (const tuck of tucks) {
+      const handle = this.animator.tuckHelpers({
+        slotIndex: step.slotIndex,
+        moves: tuck.moves,
+        deferReturn: true,
+        onTucked: () => {
+          remainingTuckSides -= 1;
+          if (remainingTuckSides === 0) startDuel();
+        },
+      });
+      if (handle) returnHelpers.push(handle);
+    }
+  }
+
+  /**
+   * Resolve a decided step's two duel combatants from the step record and the
+   * staged geometry (RISE-0MWC4C49S0019AZK, parent AC3/AC6).
+   *
+   * The attacker is the winner's live board sprite; the defender is the
+   * loser's own sprite — the captured `discard`-destination flight target when
+   * one exists, else a disposable ghost at the position it fought on — with
+   * each card's displayed strength read from the step's own member records
+   * (the truthful effective values the resolution ran on). The attacker falls
+   * only by the attrition this step actually charged it
+   * ({@link StackStrengthReduction.strengthAfter} when present); the defender
+   * falls to zero and crumbles.
+   *
+   * Returns `undefined` when no live foe pair can be staged — the decided step
+   * then plays the legacy lunge beat instead.
+   */
+  private resolveStepDuelCombatants(
+    step: ImmediateFaceOffStep & { readonly outcome: 'player' | 'adversary' },
+    duel: {
+      readonly winner: BoardSide;
+      readonly attacker: (Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform) | undefined;
+    },
+    disposalFlights: readonly CapturedDisposal[],
+  ): {
+    readonly attacker: DuelCombatant;
+    readonly defender: DuelCombatant;
+    readonly attackerFinal: number;
+    readonly defenderFinal: number;
+  } | undefined {
+    const attackerSprite = duel.attacker;
+    const loser: BoardSide = duel.winner === 'player' ? 'adversary' : 'player';
+    const loserCardId = step.loserCardId;
+    if (!attackerSprite || !loserCardId) return undefined;
+
+    const winnerCardId = duel.winner === 'player' ? step.playerId : step.adversaryId;
+    const winnerMembers = duel.winner === 'player' ? step.playerMembers : step.adversaryMembers;
+    const loserMembers = duel.winner === 'player' ? step.adversaryMembers : step.playerMembers;
+    const winnerDisplayed = winnerMembers
+      .find((member) => member.cardId === winnerCardId)?.strength ?? 0;
+    const loserDisplayed = loserMembers
+      .find((member) => member.cardId === loserCardId)?.strength ?? 0;
+    // A duel needs both cards to hold strength: a zero-strength side is
+    // already gone and its fight is the settled repaint's — degrade to the
+    // legacy beat rather than staging an empty duel.
+    if (winnerDisplayed <= 0 || loserDisplayed <= 0) return undefined;
+
+    const captured = disposalFlights.find((flight) => flight.cardId === loserCardId);
+    const slotCentre = this.renderer.boardSlots()[step.slotIndex];
+    const fought = captured?.source
+      ?? (slotCentre
+        ? {
+            x: slotCentre.x,
+            y: slotCentre.y
+              + (loser === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
+          }
+        : undefined);
+    const defenderSprite = captured?.target
+      ?? (fought ? this.renderer.createDisposalFlightGhost(loser, loserCardId, fought) : undefined);
+    if (!defenderSprite) return undefined;
+
+    // Truthful display: the attacker falls only by the attrition it actually
+    // paid — the surviving member's recorded strength after absorption — and
+    // holds its displayed value when the damage never touched it.
+    const paid = step.attrition?.absorbed.find(
+      (member) => member.cardId === winnerCardId,
+    )?.strengthAfter;
+    const attackerFinal = paid !== undefined && paid >= 0 ? paid : winnerDisplayed;
+
+    return {
+      attacker: {
+        cardId: winnerCardId,
+        side: duel.winner,
+        slotIndex: step.slotIndex,
+        sprite: attackerSprite,
+        displayedStrength: winnerDisplayed,
+      },
+      defender: {
+        cardId: loserCardId,
+        side: loser,
+        slotIndex: step.slotIndex,
+        sprite: defenderSprite,
+        displayedStrength: loserDisplayed,
+      },
+      attackerFinal,
+      defenderFinal: 0,
+    };
+  }
+
+  /**
+   * Resolve a **decided** step's duel geometry from the settled board
+   * (RISE-0MWC4CA23006YAD7, parent AC8).
+   *
+   * The attacker — the winning side's live board sprite — is resolved against
+   * the **settled** board by card id, so a winner a later shift moved or
+   * removed contributes no travel while its indication and VP award still
+   * present; the strike point is the loser's side of the slot centre. The
+   * full fight beat and the reduced-motion audio snap both derive from this
+   * one record, so the two presentational paths can never read the board
+   * differently.
+   *
+   * Presentation only — the caller has already branched on a non-tie outcome.
+   */
+  private resolveStepWinnerGeometry(
+    step: ImmediateFaceOffStep & { readonly outcome: 'player' | 'adversary' },
+    settled: RisingState,
+    slotCentre: { x: number; y: number } | undefined,
+  ): {
+    readonly winner: BoardSide;
+    readonly attacker: (Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform) | undefined;
+    readonly target: { x: number; y: number } | undefined;
+  } {
+    const winner: BoardSide = step.outcome;
+    const loser: BoardSide = winner === 'player' ? 'adversary' : 'player';
+    const winnerId = winner === 'player' ? step.playerId : step.adversaryId;
+    const winnerSlot = settled.board.findIndex((_slot, index) =>
+      winner === 'player'
+        ? topOfStack(settled.board, index, 'player')?.spiritId === winnerId
+        : topOfStack(settled.board, index, 'adversary')?.adversaryId === winnerId,
+    );
+    const attacker = winnerSlot >= 0
+      ? this.renderer.findBoardCard(winner, winnerSlot)
+      : undefined;
+    const target = slotCentre
+      ? {
+          x: slotCentre.x,
+          y: slotCentre.y + (loser === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
+        }
+      : undefined;
+    return { winner, attacker, target };
+  }
+
+  /**
    * Capture each step's `discard`-destination losers **before** the settled
    * repaint removes them (`instantFaceOff`, RISE-0MW3MIV5U0031FK9 AC1).
    *
@@ -1935,8 +2391,9 @@ export class TheRisingTurnController {
    * resolves and before `undoRedo.execute` / `setState(cascade.next)` +
    * `refresh`. Each card is detached by **id** (`detachBoardCardById`), so the
    * repaint cannot destroy it and a losing stack's every member keeps its own
-   * face, and the detached sprite is remembered with the position it stood on,
-   * which is where its flight starts.
+   * face, and the detached sprite is remembered with the position it fought
+   * on, which is where its flight starts (a step that fought after a timeline
+   * shift is repositioned to its fought slot cell — see {@link captureDisposal}).
    *
    * Only `discard`-destination disposals are captured, and only for a
    * **decided** step: a tied step has no loser and keeps its
@@ -1969,7 +2426,11 @@ export class TheRisingTurnController {
       const flights: CapturedDisposal[] = [];
       for (const disposal of step.disposals) {
         if (disposal.destination !== 'discard') continue;
-        const flight = this.captureDisposal(disposal, step.slotIndex, slots);
+        // A step after the first always fought after a timeline shift (the
+        // cascade only advances by shifting): the loser's sprite still sits at
+        // its pre-shift slot when the capture runs, so the flight must start
+        // from the slot it fought on, never from that original slot (AC9/AC1).
+        const flight = this.captureDisposal(disposal, step.slotIndex, slots, index > 0);
         if (!flight) continue;
         flights.push(flight);
         receiving.add(disposal.side);
@@ -1986,46 +2447,67 @@ export class TheRisingTurnController {
 
   /**
    * Resolve one disposal's flying sprite and its captured start position
-   * (RISE-0MW3MIV5U0031FK9 AC1/AC7).
+   * (RISE-0MW3MIV5U0031FK9 AC1/AC7; fought-position refinement following the
+   * duel choreography, RISE-0MWC4CAAE004KRTI AC9/AC1).
    *
    * An already-painted board card is detached by id, so it keeps its own
    * sprite, fan position and face; the card just played has no board sprite
    * (the cascade owned the motion) and gets a disposable copy at its slot cell
    * instead. `undefined` means neither was available — the degraded path,
    * where the settled repaint carries the card.
+   *
+   * The captured start position is the slot cell the card **fought on**
+   * (`slotIndex`): on the first step the detached sprite already stands there,
+   * so its own position (fan offset included) is kept; on a post-shift step
+   * (`foughtAfterShift`) the sprite is still standing at its pre-shift slot
+   * when the capture runs, so it is repositioned to the fought cell and the
+   * flight starts there — never from the original slot (AC9/AC1).
    */
   private captureDisposal(
     disposal: CardDisposal,
     slotIndex: number,
     slots: readonly { x: number; y: number }[],
+    foughtAfterShift: boolean,
   ): CapturedDisposal | undefined {
-    const detached = this.renderer.detachBoardCardById(disposal.side, disposal.cardId);
-    if (detached) {
-      return {
-        side: disposal.side,
-        cardId: disposal.cardId,
-        target: detached as unknown as RisingCardTarget,
-        source: { x: detached.x, y: detached.y },
-      };
-    }
     const slotCentre = slots[slotIndex];
     if (!slotCentre) return undefined;
-    const source = {
+    // The slot cell the card fought on, offset to its side of the cell — the
+    // fight's own geometry, used for every post-shift step and as the ghost
+    // fallback's start point below.
+    const fought = {
       x: slotCentre.x,
       y: slotCentre.y
         + (disposal.side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
     };
+    const detached = this.renderer.detachBoardCardById(disposal.side, disposal.cardId);
+    if (detached) {
+      // On the first step the sprite's position **is** where the card fought
+      // (its own board slot and fan offset), so the flight starts there
+      // untouched. A post-shift step is different: the sprite still stands at
+      // its pre-shift slot while the settled repaint has not run, so the card
+      // is repositioned to the slot cell it fought on and the flight starts
+      // there (AC9/AC1: "not from the original slot or the hand").
+      if (foughtAfterShift) {
+        detached.setPosition(fought.x, fought.y);
+      }
+      return {
+        side: disposal.side,
+        cardId: disposal.cardId,
+        target: detached as unknown as RisingCardTarget,
+        source: foughtAfterShift ? fought : { x: detached.x, y: detached.y },
+      };
+    }
     const ghost = this.renderer.createDisposalFlightGhost(
       disposal.side,
       disposal.cardId,
-      source,
+      fought,
     );
     if (!ghost) return undefined;
     return {
       side: disposal.side,
       cardId: disposal.cardId,
       target: ghost as unknown as RisingCardTarget,
-      source,
+      source: fought,
     };
   }
 
@@ -2416,13 +2898,8 @@ export class TheRisingTurnController {
 
   /** Wire per-sprite pointer handlers for the hand. */
   private wireCardInteractivity(): void {
-    const state = this.getState();
-
-    this.renderer.handView.getSprites().forEach((sprite, index) => {
+    this.renderer.handView.getSprites().forEach((sprite) => {
       const gameObject = sprite as Phaser.GameObjects.Container;
-      const spiritId = state.hand[index];
-      if (!spiritId) return;
-      const data: HandDragData = { kind: 'hand', handIndex: index, spiritId };
 
       gameObject.on('pointerdown', () => {
         this.gestureDragged = false;
@@ -2432,48 +2909,165 @@ export class TheRisingTurnController {
           this.gestureDragged = false;
           return;
         }
-        this.handleHandCardClick(index);
+        // Derived on demand, not captured: after an animated reorder the
+        // sprites keep their objects in a new order, so a captured index would
+        // select the wrong card (RISE-0MWCQA5VB003H029 AC3/AC5).
+        const index = this.handIndexForSprite(gameObject);
+        if (index >= 0) this.handleHandCardClick(index);
       });
-
-      if (this.dragManager) {
-        this.dragManager.registerDraggable({
-          gameObject,
-          data,
-          canPickUp: (payload) => {
-            const dragged = payload.data as HandDragData | undefined;
-            const pickupable = dragged
-              ? this.getState().hand.includes(dragged.spiritId)
-              : false;
-            this.pickupVetoed = !pickupable;
-            if (!pickupable && dragged) {
-              // Inline reason: `resolveReason` only fills one when the callback
-              // left it unset, so this names the actual cause of the veto and
-              // the fallback below stays the "no drop target" explanation.
-              payload.reason = 'That card is no longer in your hand.';
-            }
-            return pickupable;
-          },
-          // Explains a vetoed pickup and a release that hit no drop target —
-          // the case that used to shake the card without a word and made a
-          // missed drop look like a broken control (RISE-0MVN2GP71001C6M5 AC3).
-          illegalReason: () =>
-            this.resolutionSequenceActive
-              ? 'The end-of-round resolution is still playing.'
-              : 'Release the card on a highlighted timeline slot or on your discard pile.',
-          onDrop: (payload) => {
-            const dragged = payload.data as HandDragData | undefined;
-            if (!dragged) return;
-            const zone = payload.zoneData as RisingDropZoneData | undefined;
-            if (zone === 'discard') {
-              this.handleDiscardDrop(dragged.handIndex);
-            } else if (typeof zone === 'number') {
-              this.handleHandDrop(dragged.handIndex, zone);
-            }
-          },
-        });
-        this.registeredDraggables.push(gameObject);
-      }
     });
+
+    this.registerHandDraggables();
+  }
+
+  /**
+   * Wire every rendered board card (each stacked member and each adversary
+   * card at every occupied slot) with the slot-consistent click
+   * (RISE-0MWBX8G3M004PTKD AC1/AC3).
+   *
+   * A board slot's drop zone (`board-slot-<n>`) only tiles the **middle band**
+   * of the cell, but an occupying card's face reaches ~50 px beyond it (the
+   * player's card below the zone, the adversary's above), and with
+   * `InputPlugin.topOnly` (the default) a `pointerdown` on that bare-card band
+   * is consumed by the card and never reaches the zone underneath — a click on
+   * the card did nothing while the same click on the exposed slot committed.
+   * The card *is* the slot's face, so its click is routed through the same
+   * legality seam the tiled zone invokes: resolve the slot from the live board
+   * model and call {@link handleBoardSlotClick}, keeping acceptance, toasts and
+   * batch semantics identical (AC1) and surfacing the same no-selection
+   * feedback on a bare click (AC3).
+   *
+   * The wiring follows the `refresh()` repaint lifecycle like
+   * {@link wireCardInteractivity}: board containers are destroyed and rebuilt
+   * on every repaint, so the handlers die with their container and are
+   * re-installed here from the fresh renderer model — no stale handler and no
+   * captured slot can outlive a repaint. The slot is resolved **at event time**
+   * via {@link TheRisingRenderer.boardCardSlotIndex}, so a card that shifted
+   * without a repaint (a helper tuck, a cascade) still clicks its live slot;
+   * `boardSprites` is the one board model, never duplicated here.
+   */
+  private wireBoardCardClicks(): void {
+    const renderer = this.renderer;
+    // A lightweight renderer double (unit harness) provides `boardSlots()` but
+    // may omit the board-card model; the wiring simply stays inert there,
+    // exactly how `rebuildBoardSlotZones` tolerates a double without
+    // `boardRow()` — never a crash in the refresh lifecycle.
+    if (
+      typeof renderer.findBoardStack !== 'function'
+      || typeof renderer.boardCardSlotIndex !== 'function'
+    ) {
+      return;
+    }
+    const sides: readonly BoardSide[] = ['player', 'adversary'];
+    for (let slot = 0; slot < renderer.boardSlots().length; slot += 1) {
+      for (const side of sides) {
+        for (const card of renderer.findBoardStack(side, slot)) {
+          card.on('pointerdown', () => {
+            const live = renderer.boardCardSlotIndex(card);
+            if (live !== undefined) this.surfaceBoardSlotClick(live);
+          });
+        }
+      }
+    }
+  }
+
+  /**
+   * Click a board slot — through its tiled zone **or** an occupying card — and
+   * surface any rejection the click produced.
+   *
+   * The click's legality gate is the slot's `handleBoardSlotClick`/`applyPlay`
+   * seam, unchanged; this wrapper only makes a rejected click explain itself.
+   * A bare click (nothing selected) previously returned its "Select a card in
+   * hand before playing." rejection to a handler that ignored it, so the card
+   * swallowed the gesture silently while the exposed slot did too
+   * (RISE-0MWBX8G3M004PTKD AC3/Q2=A): both surfaces now speak with the same
+   * voice through the single rejection-feedback choke point. With a pending
+   * play the rules-level rejection already toasts through `rejectSpirit` inside
+   * `commitPlay`, so only the early-return rejections surface here.
+   */
+  private surfaceBoardSlotClick(slotIndex: number): void {
+    const result = this.handleBoardSlotClick(slotIndex);
+    if (!result.legal && this.selection.length === 0 && result.reason) {
+      this.animator.rejectPlacement(null, result.reason);
+    }
+  }
+
+  /**
+   * The sprite's **current** hand index.
+   *
+   * Derived on demand instead of captured, so a reorder that re-lays the row
+   * without a repaint cannot leave a click handler pointing at the card's old
+   * position (RISE-0MWCQA5VB003H029 AC3/AC5).
+   */
+  private handIndexForSprite(gameObject: Phaser.GameObjects.GameObject): number {
+    return this.renderer.handView.getSprites().indexOf(gameObject);
+  }
+
+  /** Register (or re-register) every hand sprite as a draggable card. */
+  private registerHandDraggables(): void {
+    if (!this.dragManager) return;
+    const state = this.getState();
+    this.renderer.handView.getSprites().forEach((sprite, index) => {
+      const gameObject = sprite as Phaser.GameObjects.Container;
+      const spiritId = state.hand[index];
+      if (!spiritId) return;
+      this.registerHandDraggable(gameObject, { kind: 'hand', handIndex: index, spiritId });
+    });
+  }
+
+  /**
+   * Register one hand sprite with the drag manager and remember its data.
+   *
+   * Extracted so a reorder can refresh `HandDragData.handIndex` without
+   * touching the sprite's pointer handlers (RISE-0MWCQA5VB003H029 AC3).
+   */
+  private registerHandDraggable(
+    gameObject: Phaser.GameObjects.Container,
+    data: HandDragData,
+  ): void {
+    if (!this.dragManager) return;
+    this.dragManager.registerDraggable({
+      gameObject,
+      data,
+      canPickUp: (payload) => {
+        const dragged = payload.data as HandDragData | undefined;
+        const pickupable = dragged
+          ? this.getState().hand.includes(dragged.spiritId)
+          : false;
+        this.pickupVetoed = !pickupable;
+        if (!pickupable && dragged) {
+          // Inline reason: `resolveReason` only fills one when the callback
+          // left it unset, so this names the actual cause of the veto and
+          // the fallback below stays the "no drop target" explanation.
+          payload.reason = 'That card is no longer in your hand.';
+        }
+        return pickupable;
+      },
+      // Explains a vetoed pickup and a release that hit no drop target —
+      // the case that used to shake the card without a word and made a
+      // missed drop look like a broken control (RISE-0MVN2GP71001C6M5 AC3).
+      illegalReason: () =>
+        this.resolutionSequenceActive
+          ? 'The end-of-round resolution is still playing.'
+          : 'Release the card on a highlighted timeline slot or on your discard pile.',
+      onDrop: (payload) => {
+        const dragged = payload.data as HandDragData | undefined;
+        if (!dragged) return;
+        const zone = payload.zoneData as RisingDropZoneData | undefined;
+        if (zone === 'discard') {
+          this.handleDiscardDrop(dragged.handIndex);
+        } else if (zone === 'hand-row') {
+          // A release inside the player's hand row on a different slot: the
+          // reorder owns the gesture, and the engine has already animated the
+          // row by the time `commitReorder` returns (AC1/AC2).
+          this.commitHandReorder(dragged.handIndex, payload.pointer);
+        } else if (typeof zone === 'number') {
+          this.handleHandDrop(dragged.handIndex, zone);
+        }
+      },
+    });
+    this.registeredDraggables.push(gameObject);
+    this.handDragData.set(gameObject, data);
   }
 
   /** Rebuild the draw-deck hit zone (a click draws the front card). */
@@ -2548,6 +3142,193 @@ export class TheRisingTurnController {
     this.discardZone = null;
   }
 
+  // ── Inside-hand reorder (RISE-0MWCQA5VB003H029) ─────────
+
+  /**
+   * Rebuild the player hand row's drop zone.
+   *
+   * The zone is the `DragDropManager` drop target that makes the existing
+   * `onDrop` own the reorder gesture (rather than a second, engine-internal
+   * drag lifecycle on the same pointer — see the parent plan). Its geometry is
+   * the **card row envelope**, so it never overlaps the discard pile to its
+   * left or the board slots above it: a pile release therefore keeps the pile
+   * path and only a release inside the row can reorder (AC2).
+   */
+  private rebuildHandRowZone(): void {
+    this.clearHandRowZone();
+    if (!this.dragManager) return;
+    const envelope = this.handRowEnvelope();
+    if (!envelope) return;
+
+    const zone = this.scene.add.zone(
+      envelope.centerX,
+      envelope.centerY,
+      envelope.width,
+      envelope.height,
+    );
+    zone.setRectangleDropZone(envelope.width, envelope.height);
+    zone.setName('hand-row-zone');
+
+    this.dragManager.registerDropZone({
+      zone,
+      data: 'hand-row' as const,
+      canAccept: (payload) => {
+        const dragged = payload.data as RisingDragData | undefined;
+        if (!dragged) return false;
+        // Only a **single** hand card reorders: the multi-card fan is a play,
+        // and releasing it back on the hand row stays the silent cancel it
+        // always was (AC2/AC5).
+        if (this.selection.length > 1 && this.selection.includes(dragged.handIndex)) {
+          return false;
+        }
+        const to = this.reorderTargetForPointer(payload.pointer, dragged.handIndex);
+        return to !== null && to !== dragged.handIndex;
+      },
+      // A release on the card's own slot (or with no real move) is a silent
+      // "put it back": `onIllegal` recognises the hand-row zone and never
+      // raises a toast for it.
+      illegalReason: () => undefined,
+    });
+    this.handRowZone = zone;
+  }
+
+  /** Destroy the hand-row drop zone and unregister it. */
+  private clearHandRowZone(): void {
+    if (!this.handRowZone) return;
+    this.dragManager?.unregisterDropZone(this.handRowZone);
+    this.handRowZone.destroy();
+    this.handRowZone = null;
+  }
+
+  /**
+   * The player hand row's screen envelope, in scene coordinates.
+   *
+   * Derived from the engine's own resting positions (`getBasePosition`), never
+   * from layout guesses, so it follows the row when the hand changes size. The
+   * X span is the card row itself (leaving the discard pile to its left
+   * untouched); the Y span mirrors the engine's hand-row band so a release a
+   * little above or below the row still reorders.
+   */
+  private handRowEnvelope(): {
+    centerX: number;
+    centerY: number;
+    width: number;
+    height: number;
+  } | null {
+    const count = this.getState().hand.length;
+    if (count === 0) return null;
+    const view = this.renderer.handView;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let index = 0; index < count; index += 1) {
+      const base = view.getBasePosition(index);
+      if (!base) continue;
+      minX = Math.min(minX, base.x);
+      maxX = Math.max(maxX, base.x);
+      minY = Math.min(minY, base.y);
+      maxY = Math.max(maxY, base.y);
+    }
+    if (!Number.isFinite(minX) || !Number.isFinite(maxX)) return null;
+    const left = minX - RISING_CARD_W / 2;
+    const right = maxX + RISING_CARD_W / 2;
+    return {
+      centerX: (left + right) / 2,
+      centerY: (minY + maxY) / 2,
+      width: Math.max(1, right - left),
+      height: (maxY - minY) + RISING_CARD_H + 2 * HAND_REORDER_BAND_PADDING,
+    };
+  }
+
+  /** The insertion index a reorder of `sourceIndex` would land on, or `null`. */
+  private reorderTargetForPointer(
+    pointer: Phaser.Input.Pointer | undefined,
+    sourceIndex: number,
+  ): number | null {
+    if (!pointer) return null;
+    const x = typeof pointer.worldX === 'number' ? pointer.worldX : pointer.x;
+    const y = typeof pointer.worldY === 'number' ? pointer.worldY : pointer.y;
+    return this.reorderTargetFromPoint(x, y, sourceIndex);
+  }
+
+  /**
+   * The reorder target for a scene point, or `null` when the point is not a
+   * reorder (outside the row band, outside the row's X span, or no move).
+   */
+  private reorderTargetFromPoint(x: number, y: number, sourceIndex: number): number | null {
+    const view = this.renderer.handView;
+    if (!view.isPointerInHandRowBand(y)) return null;
+    const envelope = this.handRowEnvelope();
+    if (!envelope) return null;
+    if (Math.abs(x - envelope.centerX) > envelope.width / 2) return null;
+    return view.computeReorderInsertionIndex(x, sourceIndex);
+  }
+
+  /**
+   * Show the engine's insertion marker while a lone hand card is dragged over
+   * the row (AC1). The marker lives in the view and is cleared whenever the
+   * pointer leaves the row or the release is a no-op.
+   */
+  private previewHandReorder(sourceIndex: number, x: number, y: number): void {
+    const to = this.reorderTargetFromPoint(x, y, sourceIndex);
+    if (to === null || to === sourceIndex) {
+      this.clearHandReorderPreview();
+      return;
+    }
+    this.renderer.handView.previewReorder(x, y, sourceIndex);
+  }
+
+  /**
+   * Clear the engine's transient insertion marker, if any.
+   *
+   * The engine has no dedicated `hide` call, so this previews a point far
+   * outside the hand-row band: `previewReorder` clears the marker and returns
+   * `null` when nothing will move.
+   */
+  private clearHandReorderPreview(): void {
+    this.renderer.handView.previewReorder(0, Number.NEGATIVE_INFINITY, 0);
+  }
+
+  /**
+   * Commit a release inside the hand row.
+   *
+   * The view performs the animated re-layout, plays `sfx-card-swap` through the
+   * scene's sound manager and emits `cardreorder`; {@link onHandReorder} then
+   * owns the model, history and re-wire. A release that is not a real move is
+   * a no-op here (the zone's `canAccept` normally prevents this path).
+   */
+  private commitHandReorder(
+    from: number,
+    pointer: Phaser.Input.Pointer | undefined,
+  ): void {
+    const to = this.reorderTargetForPointer(pointer, from);
+    if (to === null || to === from) return;
+    this.renderer.handView.commitReorder(from, to);
+  }
+
+  /**
+   * Re-wire the light state an animated reorder does not repaint (AC3).
+   *
+   * - every draggable is re-registered so `HandDragData.handIndex` points at
+   *   the card's new position (and the next drag's `onDrop` reads the new
+   *   index);
+   * - the hand depth band is re-applied, because the engine commit re-assigns
+   *   `depth = index` for its row tween;
+   * - the controller's index-based selection is remapped by **card identity**,
+   *   never by index, so it can never end up pointing at a different card. Its
+   *   painted highlight is repainted by the next `refresh()` like any other
+   *   selection repaint.
+   */
+  private afterHandReorder(before: RisingState, after: RisingState): void {
+    this.unregisterDraggables();
+    this.registerHandDraggables();
+    this.renderer.applyHandDepths(this.renderer.handView);
+    this.selection = this.selection
+      .map((index) => after.hand.indexOf(before.hand[index] ?? ''))
+      .filter((index) => index >= 0);
+  }
+
   /**
    * Rebuild the interactive board-slot zones (one per shared slot).
    *
@@ -2582,7 +3363,7 @@ export class TheRisingTurnController {
       const zone = this.scene.add.zone(position.x, position.y, zoneWidth, zoneHeight);
       zone.setRectangleDropZone(zoneWidth, zoneHeight);
       zone.setName(`board-slot-${slot}`);
-      zone.on('pointerdown', () => this.handleBoardSlotClick(slot));
+      zone.on('pointerdown', () => this.surfaceBoardSlotClick(slot));
 
       this.dragManager?.registerDropZone({
         zone,
@@ -2857,11 +3638,13 @@ export class TheRisingTurnController {
 
   /** Unregister every draggable hand card (call before a renderer rebuild). */
   private unregisterDraggables(): void {
-    if (!this.dragManager) return;
-    for (const gameObject of this.registeredDraggables) {
-      this.dragManager.unregisterDraggable(gameObject);
+    if (this.dragManager) {
+      for (const gameObject of this.registeredDraggables) {
+        this.dragManager.unregisterDraggable(gameObject);
+      }
     }
     this.registeredDraggables = [];
+    this.handDragData.clear();
   }
 
   /** Re-apply the current hand selection after a repaint. */
@@ -2877,17 +3660,20 @@ export class TheRisingTurnController {
     // are re-applied from the same legality source rather than left stale or
     // cleared (RISE-0MVN2GP71001C6M5 AC2).
     this.highlightDropSlotsForSelection();
+    this.repaintCompatibleHandHighlight();
   }
 
   /**
-   * Replace the pending selection, repainting the grouped highlight and the
-   * legal-slot highlights from the one selection model (parent AC5).
+   * Replace the pending selection, repainting the grouped highlight, the
+   * compatible-hand highlight and the legal-slot highlights from the one
+   * selection model (parent AC5).
    */
   private setSelection(indexes: readonly number[]): void {
     this.selection = [...indexes];
     this.uiPhase = this.selection.length > 0 ? 'placing' : 'idle';
     this.renderer.setHandSelection(this.selection, HAND_SELECTION_LIFT);
     this.highlightDropSlotsForSelection();
+    this.repaintCompatibleHandHighlight();
   }
 
   /**
@@ -2898,7 +3684,22 @@ export class TheRisingTurnController {
     this.selection = [];
     this.uiPhase = 'idle';
     this.renderer.clearHandSelection();
+    this.renderer.clearCompatibleHandHighlight();
     this.renderer.clearBoardSlotHighlights();
+  }
+
+  /**
+   * Repaint the hand compatibility highlight from the current selection
+   * (RISE-0MWBXAM3N004S0ZJ AC1–AC4).
+   *
+   * The compatible set is computed from the one selection model by the pure
+   * {@link compatibleHandIndexes} rule and handed to the renderer, which owns
+   * the painting. Presentation only: placement legality is untouched.
+   */
+  private repaintCompatibleHandHighlight(): void {
+    this.renderer.setCompatibleHandHighlight(
+      compatibleHandIndexes(this.getState().hand, this.selection),
+    );
   }
 
   /**

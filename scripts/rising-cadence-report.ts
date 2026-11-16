@@ -4,7 +4,7 @@
  *
  * Runs the seeded headless match harness over a deterministic batch of seeds
  * and reports the confirmed loop's **cadence**: boards to resolution, the
- * last-slot vs deck-exhaustion end split, the average per-match turn count,
+ * immobility vs completed-wall end split, the average per-match turn count,
  * the immediate face-off / timeline-shift cadence and the victory-point
  * outcomes. Nothing here changes a rule — it is measurement only, so a retune
  * decision can cite fresh data (AC3/AC4). The retired death-date clock's
@@ -22,17 +22,60 @@
  *
  * The report records the **balance metrics** the dead-end elimination slice
  * compares against its pre-change baseline (RISE-0MVLJDZ3H008G5VY AC4): win
- * rate (ties count as player wins), the end-reason split (last slot, deck
- * exhaustion, `stuck`, `turn-cap`), average victory points and average match
- * length (player turns).
+ * rate (ties count as player wins), the end-reason split (immobility
+ * `deck-exhausted`, the completed-wall `timeline-control` end, `stuck`,
+ * `turn-cap`), average victory points and average match length (player turns).
  *
  * Usage:
  *
  *   npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --write docs/balance
  *   npx vite-node scripts/rising-cadence-report.ts --seeds 250 --json
+ *   npx vite-node scripts/rising-cadence-report.ts --seeds 250 \
+ *     --player-policy legacy-single --json
  *   VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
  *     npx vite-node scripts/rising-cadence-report.ts --seeds 250 \
  *     --compare --write docs/balance/rising-sweep-250-instantFaceOff
+ *
+ * **The reference opponent is a flag** (RISE-0MW3N3K65002K7EB).
+ * `--player-policy <strategic|legacy-single|stack-max>` selects the harness's
+ * reference player (default `strategic`, the shipped opponent);
+ * `--player-policy legacy-single` reproduces the historical sweeps measured with
+ * the constructive player, and `stack-max` is the declared largest-stack
+ * bracket. `--deep-stack-threshold <n>` (default the shipped
+ * `DEEP_STACK_THRESHOLD`) forwards the trigger's depth lever to the adversary
+ * policy. Both values are echoed in the report metadata and markdown, and every
+ * report states the player's stacking rate, the mean/max stack depth it leaves
+ * behind, and the trigger's hit counts (`contestStacks`,
+ * `deepContestPlacements`) per mechanic.
+ *
+ * `--trigger-companion` runs the **same** batch a second time with the trigger
+ * **disarmed** (threshold derived as the armed batch's deepest player stack + 1)
+ * and records both readings, plus the weight set and the exact reproduce
+ * command, in one payload (RISE-0MW3N3LMI0081XZ7 AC2/AC3). The payload also
+ * records a named in-process reproduction sub-batch (`reproduction`), so a spec
+ * can re-run a handful of seeds and prove the committed figures reproduce
+ * (AC5).
+ *
+ * **Weight sensitivity mode (RISE-0MW3N3N95008SJ0O).** `--weight-sensitivity`
+ * runs the strategic player's **declared weight sensitivity grid** instead of the
+ * cadence report: the same committed seed batch is measured once at the declared
+ * default vector and then once per declared factor on each weight, varying one
+ * weight at a time (the grid is declared here, in {@link
+ * STRATEGIC_WEIGHT_SENSITIVITY_FACTORS} and {@link STRATEGIC_WEIGHT_NAMES} —
+ * never in `src/`). Each cell reports the player's stacking rate, mean/max stack
+ * depth and the trigger's `contestStacks` / `deepContestPlacements`, and the
+ * payload carries a computed weight-robustness verdict. The mode always plays
+ * the build-resolved mechanic, exactly like the cadence report, so the two
+ * committed twins under `docs/balance/rising-sweep-250-strategic-player-sensitivity{,-instantFaceOff}/`
+ * are produced by the same commands with and without
+ * `VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff`. No weight is selected from
+ * the grid and no default changes.
+ *
+ * Usage:
+ *
+ *   npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+ *     --player-policy strategic --weight-sensitivity \
+ *     --write docs/balance/rising-sweep-250-strategic-player-sensitivity
  *
  * The default seed prefix and count match the committed sweep test
  * (`tests/the-rising/the-rising-match.test.ts` uses 250 seeds; the F12
@@ -59,12 +102,147 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PROGRESSION_MECHANICS, type ProgressionMechanic } from '../src/TheRisingProgression';
-import { SLOT_ZERO_CONTEST_WEIGHT } from '../src/TheRisingAdversary';
 import {
+  ATTRITION_LOSS_WEIGHT,
+  BLOCK_FACEOFF_WEIGHT,
+  DATE_FIT_WEIGHT,
+  DEEP_STACK_THRESHOLD,
+  DENIAL_COMMIT_COST_WEIGHT,
+  DENIAL_ENEMY_STACK_WEIGHT,
+  DENIAL_NET_THRESHOLD,
+  DENIAL_SUPPORT_WEIGHT,
+  FOLLOW_UP_HELD_CERTAINTY,
+  INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT,
+  SACRIFICE_COST_WEIGHT,
+  SACRIFICE_ENEMY_STRENGTH_WEIGHT,
+  SACRIFICE_FRONT_SLOT_WEIGHT,
+  SACRIFICE_THRESHOLD,
+  SLOT_ZERO_CONTEST_WEIGHT,
+  TIMELINE_COVERAGE_WEIGHT,
+} from '../src/TheRisingAdversary';
+import { ROSTER, type Seed } from '../src/TheRisingContent';
+import { getFaceOffAttrition } from '../src/TheRisingAttrition';
+import { getFaceOffLoserAttenuation } from '../src/TheRisingLoserAttenuation';
+import { getFaceOffSupportSweep } from '../src/TheRisingSupportSweep';
+import { getTimelineVictory } from '../src/TheRisingTimelineVictory';
+import {
+  DEFAULT_STRATEGIC_PLAYER_WEIGHTS,
   runHeadlessSweep,
   sweepSeeds,
+  type HeadlessMatchSummary,
   type HeadlessSweepSummary,
+  type PlayerPolicy,
+  type StackingSummary,
+  type StrategicPlayerWeights,
 } from '../tests/the-rising/risingMatchHarness';
+
+/**
+ * How many seeds of the committed batch the payload records per-match, so a spec
+ * can **reproduce** the committed figures in-process on a named sub-batch
+ * (RISE-0MW3N3LMI0081XZ7 AC5) without re-running all 250 seeds per mechanic.
+ */
+export const REPRODUCTION_SUB_BATCH = 3;
+
+/**
+ * A deep-stack threshold strictly above any player stack a match can reach.
+ *
+ * A board slot holds cards the player committed to it, and the player owns only
+ * the shipped roster's spirits, so no slot can ever be deeper than
+ * {@link ROSTER}.spirits.length. The disarmed companion sweep uses
+ * `MAX_REACHABLE_PLAYER_STACK_DEPTH + 1`, which is therefore above the deepest
+ * **reachable** stack — not merely above the depth the armed batch happened to
+ * reach — so the trigger provably cannot fire there (RISE-0MW3N3LMI0081XZ7 AC2).
+ */
+export const MAX_REACHABLE_PLAYER_STACK_DEPTH = ROSTER.spirits.length;
+
+/**
+ * The strategic scorer's weight names, in the order the sensitivity grid walks
+ * them (RISE-0MW3N3N95008SJ0O AC1). Declared here, beside the grid factors, so
+ * the sweep is reproducible from the script rather than implied by the shape of
+ * {@link DEFAULT_STRATEGIC_PLAYER_WEIGHTS}.
+ */
+export const STRATEGIC_WEIGHT_NAMES = [
+  'vpSwing',
+  'denial',
+  'ownLoss',
+  'claim',
+  'hold',
+  'supportDelta',
+  'tempo',
+  'handScarcity',
+] as const satisfies readonly (keyof StrategicPlayerWeights)[];
+
+/** One weight name of the strategic scorer (a key of {@link StrategicPlayerWeights}). */
+export type StrategicWeightName = (typeof STRATEGIC_WEIGHT_NAMES)[number];
+
+/**
+ * The declared multiplicative factors the sensitivity sweep holds each weight
+ * at, one weight at a time around its default (RISE-0MW3N3N95008SJ0O AC1).
+ *
+ * Two factors bracket each default by half and double — a four-fold range per
+ * weight — which keeps the committed batch affordable (the grid is 1 default +
+ * 8 weights x 2 factors = 17 cells per mechanic, each a full 250-seed sweep)
+ * while being wide enough that a finding which survives it is not an artefact
+ * of one hand-picked vector.
+ */
+export const STRATEGIC_WEIGHT_SENSITIVITY_FACTORS = [0.5, 2] as const;
+
+/** One cell of the declared sensitivity grid: a full weight vector to measure. */
+export interface WeightSensitivityCell {
+  /** Stable cell id: `default` or `<weight>x<factor>`. */
+  readonly id: string;
+  /** The weight this cell varies, or `null` for the declared default vector. */
+  readonly weight: StrategicWeightName | null;
+  /** The multiplicative factor applied to {@link weight} (`1` for the default). */
+  readonly factor: number;
+  /** The full weight vector the cell runs with. */
+  readonly weights: Readonly<StrategicPlayerWeights>;
+  /** Whether this cell is the declared default vector (all weights as shipped). */
+  readonly isDefault: boolean;
+}
+
+/** Round a scaled weight to four decimals so float noise never reaches the grid. */
+function roundWeight(value: number): number {
+  return Math.round(value * 10000) / 10000;
+}
+
+/**
+ * The full declared sensitivity grid (RISE-0MW3N3N95008SJ0O AC1).
+ *
+ * The **default vector is the first cell** and every other cell varies exactly
+ * one weight by one declared factor; the rest of the vector is the default. The
+ * grid is a declaration, not a selection: nothing here ranks or chooses a cell.
+ *
+ * @returns The default cell followed by one cell per weight x factor, in
+ *   {@link STRATEGIC_WEIGHT_NAMES} then {@link STRATEGIC_WEIGHT_SENSITIVITY_FACTORS}
+ *   order.
+ */
+export function weightSensitivityCells(): readonly WeightSensitivityCell[] {
+  const cells: WeightSensitivityCell[] = [
+    {
+      id: 'default',
+      weight: null,
+      factor: 1,
+      weights: { ...DEFAULT_STRATEGIC_PLAYER_WEIGHTS },
+      isDefault: true,
+    },
+  ];
+  for (const weight of STRATEGIC_WEIGHT_NAMES) {
+    for (const factor of STRATEGIC_WEIGHT_SENSITIVITY_FACTORS) {
+      cells.push({
+        id: `${weight}x${factor}`,
+        weight,
+        factor,
+        weights: {
+          ...DEFAULT_STRATEGIC_PLAYER_WEIGHTS,
+          [weight]: roundWeight(DEFAULT_STRATEGIC_PLAYER_WEIGHTS[weight] * factor),
+        },
+        isDefault: false,
+      });
+    }
+  }
+  return cells;
+}
 
 /**
  * The pre-retune baseline this report compares against
@@ -134,6 +312,83 @@ export interface ReportOptions {
    * default: the table only exists when a caller asks for a sweep.
    */
   readonly slotZeroWeightCandidates: readonly number[];
+  /**
+   * The reference player's placement policy (RISE-0MW3N3K65002K7EB AC1).
+   *
+   * Defaults to `'strategic'`, the harness's shipped opponent;
+   * `'legacy-single'` reproduces the historical sweeps measured with the
+   * constructive player, and `'stack-max'` is the declared largest-stack
+   * bracket. Forwarded to every sweep this run takes.
+   */
+  readonly playerPolicy: PlayerPolicy;
+  /**
+   * The depth at which a player stack licenses the adversary's multi-card
+   * contest, forwarded as `AdversaryTurnOptions.deepStackThreshold` and used for
+   * the report's deep-contest count (RISE-0MW3N3K65002K7EB AC2/AC4).
+   *
+   * Defaults to the shipped {@link DEEP_STACK_THRESHOLD}; a value above the
+   * batch's `maxStackDepth` disarms the trigger, which is how an armed and a
+   * disarmed sweep are compared on one batch.
+   */
+  readonly deepStackThreshold: number;
+  /**
+   * Whether to run the **same batch** a second time with the deep-stack trigger
+   * disarmed and record both readings in this payload
+   * (RISE-0MW3N3LMI0081XZ7 AC2). The disarm threshold is derived from the armed
+   * batch's deepest player stack, so the measured difference is attributable to
+   * the trigger rather than to the changed opponent.
+   */
+  readonly triggerCompanion: boolean;
+  /**
+   * The net a denial attack must exceed before it is admissible, forwarded as
+   * `AdversaryTurnOptions.denialThreshold` (RISE-0MWCQ6JZ60079KN7 AC1/AC3).
+   * Defaults to the shipped {@link DENIAL_NET_THRESHOLD}, so a plain run
+   * measures exactly what the build plays.
+   */
+  readonly denialThreshold: number;
+  /**
+   * Value per point of enemy stack strength a denial removes, forwarded as
+   * `AdversaryTurnOptions.denialEnemyStackWeight` (RISE-0MWCQ6JZ60079KN7
+   * AC1/AC3). Defaults to the shipped {@link DENIAL_ENEMY_STACK_WEIGHT}.
+   */
+  readonly denialEnemyStackWeight: number;
+  /**
+   * Value per point of support bonus the removed enemy stack was lending,
+   * forwarded as `AdversaryTurnOptions.denialSupportWeight`
+   * (RISE-0MWCQ6JZ60079KN7 AC1/AC3). Defaults to the shipped
+   * {@link DENIAL_SUPPORT_WEIGHT}.
+   */
+  readonly denialSupportWeight: number;
+  /**
+   * Cost of one own card the denial play commits, forwarded as
+   * `AdversaryTurnOptions.denialCommitCostWeight` (RISE-0MWCQ6JZ60079KN7
+   * AC1/AC3). Defaults to the shipped {@link DENIAL_COMMIT_COST_WEIGHT}.
+   */
+  readonly denialCommitCostWeight: number;
+  /**
+   * The price a held-card follow-up plan is worth, forwarded as
+   * `AdversaryTurnOptions.followUpHeldCertainty` (RISE-0MWCQ6JZ60079KN7
+   * AC1/AC3/AC4). Defaults to the shipped {@link FOLLOW_UP_HELD_CERTAINTY}.
+   */
+  readonly followUpCertainty: number;
+  /**
+   * Per-term strategic player weight overrides, forwarded to the harness as
+   * `playerWeights` (RISE-0MWCQ6JZ60079KN7 AC1/AC3). Empty by default: a
+   * plain run plays the declared {@link DEFAULT_STRATEGIC_PLAYER_WEIGHTS}.
+   */
+  readonly playerWeightOverrides: Readonly<Partial<StrategicPlayerWeights>>;
+  /**
+   * Whether to run the strategic player's **declared weight sensitivity grid**
+   * instead of the cadence report (RISE-0MW3N3N95008SJ0O AC1).
+   *
+   * The mode measures the build-resolved mechanic once per grid cell — the
+   * default vector plus every declared factor on every weight, one weight at a
+   * time — and writes the sensitivity table. It is exclusive with `--compare`,
+   * `--trigger-companion` and `--slot-zero-weights`, whose readings would not
+   * apply to the grid, and it requires the `strategic` policy, the only player
+   * the weights are declared for.
+   */
+  readonly weightSensitivity: boolean;
 }
 
 /** Percentile (`p` in `[0, 1]`) of an ascending-sorted sample. */
@@ -168,6 +423,16 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
   let compare = false;
   let slotZeroWeight = SLOT_ZERO_CONTEST_WEIGHT;
   let slotZeroWeightCandidates: readonly number[] = [];
+  let playerPolicy: PlayerPolicy = 'strategic';
+  let deepStackThreshold = DEEP_STACK_THRESHOLD;
+  let denialThreshold = DENIAL_NET_THRESHOLD;
+  let denialEnemyStackWeight = DENIAL_ENEMY_STACK_WEIGHT;
+  let denialSupportWeight = DENIAL_SUPPORT_WEIGHT;
+  let denialCommitCostWeight = DENIAL_COMMIT_COST_WEIGHT;
+  let followUpCertainty = FOLLOW_UP_HELD_CERTAINTY;
+  const playerWeightOverrides: Partial<Record<StrategicWeightName, number>> = {};
+  let triggerCompanion = false;
+  let weightSensitivity = false;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--seeds') {
@@ -196,6 +461,54 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
         '--slot-zero-weights',
       );
       index += 1;
+    } else if (arg === '--player-policy') {
+      playerPolicy = parsePlayerPolicy(argv[index + 1]);
+      index += 1;
+    } else if (arg === '--deep-stack-threshold') {
+      deepStackThreshold = parseDeepStackThreshold(argv[index + 1]);
+      index += 1;
+    } else if (arg === '--denial-threshold') {
+      denialThreshold = parseWeight(argv[index + 1], '--denial-threshold');
+      index += 1;
+    } else if (arg === '--denial-enemy-stack-weight') {
+      denialEnemyStackWeight = parseWeight(argv[index + 1], '--denial-enemy-stack-weight');
+      index += 1;
+    } else if (arg === '--denial-support-weight') {
+      denialSupportWeight = parseWeight(argv[index + 1], '--denial-support-weight');
+      index += 1;
+    } else if (arg === '--denial-commit-cost-weight') {
+      denialCommitCostWeight = parseWeight(argv[index + 1], '--denial-commit-cost-weight');
+      index += 1;
+    } else if (arg === '--follow-up-certainty') {
+      followUpCertainty = parseWeight(argv[index + 1], '--follow-up-certainty');
+      index += 1;
+    } else if (arg === '--player-weight') {
+      // Repeatable per-term strategic player weight override
+      // `<term>=<value>` (RISE-0MWCQ6JZ60079KN7 AC1/AC2): terms are the
+      // declared scorer names and values are finite non-negative numbers, so
+      // an unknown term or a mistyped value fails loudly naming the input.
+      const assignment = argv[index + 1];
+      if (assignment === undefined || !assignment.includes('=')) {
+        throw new Error(
+          `--player-weight expects <term>=<value>, got "${assignment ?? ''}"`,
+        );
+      }
+      const [term, raw] = assignment.split('=') as [string, string];
+      if (!(STRATEGIC_WEIGHT_NAMES as readonly string[]).includes(term)) {
+        throw new Error(`--player-weight: unknown player weight term "${term}"`);
+      }
+      const value = Number(raw);
+      if (!Number.isFinite(value) || value < 0) {
+        throw new Error(
+          `--player-weight expects a non-negative number for "${term}", got "${raw}"`,
+        );
+      }
+      playerWeightOverrides[term as StrategicWeightName] = value;
+      index += 1;
+    } else if (arg === '--trigger-companion') {
+      triggerCompanion = true;
+    } else if (arg === '--weight-sensitivity') {
+      weightSensitivity = true;
     } else if (arg === '--mechanic') {
       // Removed with the retired clock mechanic (RISE-0MVRZKK34008WTXJ AC1):
       // the sweep always measures the build-resolved mechanic, so a stale
@@ -217,7 +530,40 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
     compare,
     slotZeroWeight,
     slotZeroWeightCandidates,
+    playerPolicy,
+    deepStackThreshold,
+    denialThreshold,
+    denialEnemyStackWeight,
+    denialSupportWeight,
+    denialCommitCostWeight,
+    followUpCertainty,
+    playerWeightOverrides,
+    triggerCompanion,
+    weightSensitivity,
   };
+}
+
+/** Parse one of the harness's declared player policies (RISE-0MW3N3K65002K7EB AC1). */
+function parsePlayerPolicy(raw: string | undefined): PlayerPolicy {
+  if (raw === 'strategic' || raw === 'legacy-single' || raw === 'stack-max') {
+    return raw;
+  }
+  throw new Error(
+    '--player-policy expects one of "strategic", "legacy-single" or "stack-max", ' +
+      `got "${raw}"`,
+  );
+}
+
+/**
+ * Parse the deep-stack threshold: a positive integer, so a sweep can never be
+ * measured with a threshold the trigger treats as inert-by-typo (AC2).
+ */
+function parseDeepStackThreshold(raw: string | undefined): number {
+  const value = Number(raw);
+  if (raw === undefined || !Number.isInteger(value) || value <= 0) {
+    throw new Error(`--deep-stack-threshold expects a positive integer, got "${raw}"`);
+  }
+  return value;
 }
 
 /** Parse one finite, non-negative weight argument (decision D4). */
@@ -268,6 +614,12 @@ interface MechanicCadenceFigures {
   readonly denialRungFires: number;
   /** Multi-card non-winning contest admissions across the batch. */
   readonly multiCardNonWinningContestAdmissions: number;
+  /**
+   * The player's stacking behaviour and the trigger's hit count on this
+   * mechanic's batch (RISE-0MW3N3K65002K7EB AC4): the per-mechanic figures the
+   * comparison table reports.
+   */
+  readonly stacking: StackingSummary;
 }
 
 /** Extract the comparison figures of a swept batch. */
@@ -282,7 +634,9 @@ function figuresOf(sweep: HeadlessSweepSummary): MechanicCadenceFigures {
     averageImmediateFaceOffs: sweep.cadence.averageImmediateFaceOffs,
     averageTimelineShifts: sweep.cadence.averageTimelineShifts,
     endSplit: {
-      lastSlot: sweep.cadence.lastSlotMatches,
+      // The last-slot end is retired (RISE-0MW7V58ZP0058NMI): the field is kept
+      // at `0` so the committed JSON schema stays readable by older tooling.
+      lastSlot: 0,
       deckExhausted: sweep.cadence.deckExhaustedMatches,
     },
     winRate:
@@ -306,6 +660,7 @@ function figuresOf(sweep: HeadlessSweepSummary): MechanicCadenceFigures {
       (total, summary) => total + summary.multiCardNonWinningContestAdmissions,
       0,
     ),
+    stacking: sweep.stacking,
   };
 }
 
@@ -354,12 +709,177 @@ export interface SlotZeroWeightFigure {
   readonly slotZeroTies: number;
 }
 
+/**
+ * The headline outcome figures of one swept batch, as the armed/disarmed
+ * comparison and the per-mechanic table both report them.
+ */
+function outcomeFiguresOf(sweep: HeadlessSweepSummary) {
+  return {
+    winRate:
+      sweep.matches === 0
+        ? 0
+        : Math.round((sweep.victoryPoints.playerWins / sweep.matches) * 10000) / 10000,
+    averagePlayerVp: sweep.victoryPoints.playerAverage,
+    averageAdversaryVp: sweep.victoryPoints.adversaryAverage,
+  };
+}
+
+/**
+ * One seed's stable per-match figures, recorded so a spec can re-run exactly
+ * that seed in-process and compare the result (RISE-0MW3N3LMI0081XZ7 AC5).
+ *
+ * Only scalars that the harness reports directly: no state, no timestamps, so a
+ * hand-edit is detectable and a reproduction is a plain equality check.
+ */
+export interface ReproductionMatchDigest {
+  readonly seed: Seed;
+  readonly turns: number;
+  readonly endReason: string;
+  readonly boardsResolved: number;
+  readonly immediateFaceOffs: number;
+  readonly timelineShifts: number;
+  readonly faceOffs: number;
+  readonly playerVp: number;
+  readonly adversaryVp: number;
+  readonly winner: string;
+  readonly tie: boolean;
+  readonly playerPlays: number;
+  readonly multiCardPlays: number;
+  readonly maxStackDepth: number;
+  readonly denialRungFires: number;
+  readonly maskedStalls: number;
+  readonly illegalTransitions: number;
+}
+
+/** Fold one match summary into its reproduction digest. */
+export function matchDigest(summary: HeadlessMatchSummary): ReproductionMatchDigest {
+  const depths = summary.playerPlacements.map((placement) => placement.stackDepth);
+  return {
+    seed: summary.seed,
+    turns: summary.turns,
+    endReason: summary.endReason,
+    boardsResolved: summary.boardsResolved,
+    immediateFaceOffs: summary.immediateFaceOffs,
+    timelineShifts: summary.timelineShifts,
+    faceOffs: summary.faceOffs.length,
+    playerVp: summary.playerVp,
+    adversaryVp: summary.adversaryVp,
+    winner: summary.outcome.winner,
+    tie: summary.outcome.tie,
+    playerPlays: summary.playerPlacements.length,
+    multiCardPlays: summary.playerPlacements.filter((placement) => placement.cardIds.length > 1)
+      .length,
+    maxStackDepth: depths.length === 0 ? 0 : Math.max(...depths),
+    denialRungFires: summary.denialRungFires,
+    maskedStalls: summary.maskedStalls.length,
+    illegalTransitions: summary.illegalTransitions.length,
+  };
+}
+
+/** The ruleset flags every recorded command pins explicitly, at their shipped defaults too. */
+function rulesetCommandPrefix(mechanic: ProgressionMechanic): string[] {
+  return [
+    `VITE_RISING_PROGRESSION_MECHANIC=${mechanic}`,
+    `VITE_RISING_FACE_OFF_ATTRITION=${getFaceOffAttrition()}`,
+    `VITE_RISING_FACE_OFF_SUPPORT_SWEEP=${getFaceOffSupportSweep()}`,
+    `VITE_RISING_TIMELINE_VICTORY=${getTimelineVictory()}`,
+    `VITE_RISING_FACE_OFF_LOSER_ATTENUATION=${getFaceOffLoserAttenuation()}`,
+    'npx vite-node --script scripts/rising-cadence-report.ts',
+  ];
+}
+
+/**
+ * The exact command that regenerates this payload (RISE-0MW3N3LMI0081XZ7 AC3).
+ *
+ * Reconstructed from the parsed options and the mechanic the matches actually
+ * played, so the recorded command and the measured run cannot disagree. The
+ * ruleset flags are prefixed explicitly even at their shipped defaults, so a
+ * later flag flip cannot silently reinterpret a committed baseline.
+ */
+export function reproduceCommand(
+  options: ReportOptions,
+  mechanic: ProgressionMechanic,
+): string {
+  const parts = [
+    ...rulesetCommandPrefix(mechanic),
+    `--seeds ${options.seeds}`,
+    `--seed-prefix ${options.seedPrefix}`,
+    `--player-policy ${options.playerPolicy}`,
+  ];
+  if (options.deepStackThreshold !== DEEP_STACK_THRESHOLD) {
+    parts.push(`--deep-stack-threshold ${options.deepStackThreshold}`);
+  }
+  if (options.slotZeroWeight !== SLOT_ZERO_CONTEST_WEIGHT) {
+    parts.push(`--slot-zero-weight ${options.slotZeroWeight}`);
+  }
+  if (options.denialThreshold !== DENIAL_NET_THRESHOLD) {
+    parts.push(`--denial-threshold ${options.denialThreshold}`);
+  }
+  if (options.denialEnemyStackWeight !== DENIAL_ENEMY_STACK_WEIGHT) {
+    parts.push(`--denial-enemy-stack-weight ${options.denialEnemyStackWeight}`);
+  }
+  if (options.denialSupportWeight !== DENIAL_SUPPORT_WEIGHT) {
+    parts.push(`--denial-support-weight ${options.denialSupportWeight}`);
+  }
+  if (options.denialCommitCostWeight !== DENIAL_COMMIT_COST_WEIGHT) {
+    parts.push(`--denial-commit-cost-weight ${options.denialCommitCostWeight}`);
+  }
+  if (options.followUpCertainty !== FOLLOW_UP_HELD_CERTAINTY) {
+    parts.push(`--follow-up-certainty ${options.followUpCertainty}`);
+  }
+  for (const term of STRATEGIC_WEIGHT_NAMES) {
+    const value = options.playerWeightOverrides[term];
+    if (value !== undefined) {
+      parts.push(`--player-weight ${term}=${value}`);
+    }
+  }
+  if (options.compare) {
+    parts.push('--compare');
+  }
+  if (options.triggerCompanion) {
+    parts.push('--trigger-companion');
+  }
+  if (options.writeDir !== null) {
+    parts.push(`--write ${options.writeDir}`);
+  }
+  return parts.join(' ');
+}
+
+/** The weights the headline sweep ran with, recorded for traceability (AC3). */
+function weightsOf(options: ReportOptions) {
+  return {
+    player: {
+      ...DEFAULT_STRATEGIC_PLAYER_WEIGHTS,
+      ...options.playerWeightOverrides,
+    },
+    adversary: {
+      slotZeroContestWeight: options.slotZeroWeight,
+      dateFitWeight: DATE_FIT_WEIGHT,
+      sacrificeEnemyStrengthWeight: SACRIFICE_ENEMY_STRENGTH_WEIGHT,
+      sacrificeFrontSlotWeight: SACRIFICE_FRONT_SLOT_WEIGHT,
+      sacrificeCostWeight: SACRIFICE_COST_WEIGHT,
+      sacrificeThreshold: SACRIFICE_THRESHOLD,
+      blockFaceoffWeight: BLOCK_FACEOFF_WEIGHT,
+      attritionLossWeight: ATTRITION_LOSS_WEIGHT,
+      instantFaceOffContestLossWeight: INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT,
+      timelineCoverageWeight: TIMELINE_COVERAGE_WEIGHT,
+      deepStackThreshold: options.deepStackThreshold,
+      denialEnemyStackWeight: options.denialEnemyStackWeight,
+      denialSupportWeight: options.denialSupportWeight,
+      denialCommitCostWeight: options.denialCommitCostWeight,
+      denialNetThreshold: options.denialThreshold,
+      followUpHeldCertainty: options.followUpCertainty,
+    },
+  };
+}
+
 /** Build the machine-readable cadence payload for a sweep. */
 export function buildReport(
   sweep: HeadlessSweepSummary,
   options: ReportOptions,
   companionSweeps: readonly HeadlessSweepSummary[],
   weightSweeps: ReadonlyArray<{ readonly weight: number; readonly sweep: HeadlessSweepSummary }> = [],
+  triggerCompanionSweep: HeadlessSweepSummary | null = null,
 ) {
   const summaries = sweep.summaries;
   const cadence = sweep.cadence;
@@ -382,6 +902,36 @@ export function buildReport(
   }
   const measuredMechanic: ProgressionMechanic = cadence.mechanic;
 
+  if (triggerCompanionSweep !== null) {
+    // The disarm is only meaningful when it is above every player stack the
+    // armed batch left behind, on the identical batch and mechanic
+    // (RISE-0MW3N3LMI0081XZ7 AC2). A mis-derived companion would silently
+    // measure a still-armed trigger, so refuse it loudly instead.
+    if (
+      triggerCompanionSweep.stacking.deepStackThreshold <= sweep.stacking.maxStackDepth ||
+      triggerCompanionSweep.stacking.deepStackThreshold <=
+        triggerCompanionSweep.stacking.maxStackDepth
+    ) {
+      throw new Error(
+        `the disarmed companion's threshold (${triggerCompanionSweep.stacking.deepStackThreshold}) ` +
+          `does not exceed a batch's deepest player stack (armed ${sweep.stacking.maxStackDepth}, ` +
+          `disarmed ${triggerCompanionSweep.stacking.maxStackDepth})`,
+      );
+    }
+    if (triggerCompanionSweep.matches !== sweep.matches) {
+      throw new Error(
+        `the disarmed companion measured ${triggerCompanionSweep.matches} matches, the armed sweep ` +
+          `${sweep.matches}; both must run the same batch`,
+      );
+    }
+    if (triggerCompanionSweep.seeds.join() !== sweep.seeds.join()) {
+      throw new Error('the disarmed companion ran a different seed batch; both must match');
+    }
+  }
+
+  const reproductionSummaries = sweep.summaries.slice(0, REPRODUCTION_SUB_BATCH);
+  const seeds = options.seeds;
+
   return {
     generatedAt: new Date().toISOString(),
     baseCommit: baseCommit(),
@@ -396,6 +946,82 @@ export function buildReport(
       variable: 'VITE_RISING_PROGRESSION_MECHANIC',
     },
     /**
+     * How the report was generated (RISE-0MW3N3LMI0081XZ7 AC3/AC5): the exact
+     * reproduce command and the ruleset flags the measurement actually ran
+     * under. The command is reconstructed from the parsed options and the
+     * mechanic read back from the matches, never hand-written.
+     *
+     * Every flag in the command is mirrored here, so the payload names the
+     * ruleset it measured instead of leaving a synonym behind in a string a
+     * later flag flip cannot reinterpret (RISE-0MW9NLYJV00113AC).
+     */
+    generation: {
+      script: 'scripts/rising-cadence-report.ts',
+      command: reproduceCommand(options, measuredMechanic),
+      ruleset: {
+        progressionMechanic: measuredMechanic,
+        attrition: getFaceOffAttrition(),
+        supportSweep: getFaceOffSupportSweep(),
+        timelineVictory: getTimelineVictory(),
+        loserAttenuation: getFaceOffLoserAttenuation(),
+      },
+    },
+    /**
+     * The weight set the headline sweep ran with (AC3): the strategic player's
+     * declared scorer weights and the adversary's scored constants. The two
+     * values a CLI flag can move (slot-0 weight, deep-stack threshold) are the
+     * ones recorded in {@link ReportOptions}, so the block can never claim a
+     * weight the run did not use.
+     */
+    weights: weightsOf(options),
+    /**
+     * The candidate vector (RISE-0MWCQ6JZ60079KN7 AC5): every overridable
+     * lever with the value this run used and the shipped value it overrides,
+     * marked the same way `deepStackThresholdOverridden` marks a candidate
+     * deep-stack threshold. A committed candidate row therefore names its
+     * levers without guessing from the reproduce command alone.
+     */
+    candidateVector: {
+      adversary: [
+        {
+          lever: 'denialThreshold',
+          value: options.denialThreshold,
+          shippedValue: DENIAL_NET_THRESHOLD,
+          overridden: options.denialThreshold !== DENIAL_NET_THRESHOLD,
+        },
+        {
+          lever: 'denialEnemyStackWeight',
+          value: options.denialEnemyStackWeight,
+          shippedValue: DENIAL_ENEMY_STACK_WEIGHT,
+          overridden: options.denialEnemyStackWeight !== DENIAL_ENEMY_STACK_WEIGHT,
+        },
+        {
+          lever: 'denialSupportWeight',
+          value: options.denialSupportWeight,
+          shippedValue: DENIAL_SUPPORT_WEIGHT,
+          overridden: options.denialSupportWeight !== DENIAL_SUPPORT_WEIGHT,
+        },
+        {
+          lever: 'denialCommitCostWeight',
+          value: options.denialCommitCostWeight,
+          shippedValue: DENIAL_COMMIT_COST_WEIGHT,
+          overridden: options.denialCommitCostWeight !== DENIAL_COMMIT_COST_WEIGHT,
+        },
+        {
+          lever: 'followUpHeldCertainty',
+          value: options.followUpCertainty,
+          shippedValue: FOLLOW_UP_HELD_CERTAINTY,
+          overridden: options.followUpCertainty !== FOLLOW_UP_HELD_CERTAINTY,
+        },
+      ],
+      player: STRATEGIC_WEIGHT_NAMES.map((term) => ({
+        term,
+        value: options.playerWeightOverrides[term] ?? DEFAULT_STRATEGIC_PLAYER_WEIGHTS[term],
+        shippedValue: DEFAULT_STRATEGIC_PLAYER_WEIGHTS[term],
+        overridden: options.playerWeightOverrides[term] !== undefined,
+      })),
+    },
+    /**
      * The slot-0 contest weight the headline sweep ran with (decision D4).
      * `shippedConstant` is the value compiled into the build, so a mismatch
      * means the run measured a candidate the build does not play.
@@ -405,7 +1031,45 @@ export function buildReport(
       shippedConstant: SLOT_ZERO_CONTEST_WEIGHT,
       overridden: options.slotZeroWeight !== SLOT_ZERO_CONTEST_WEIGHT,
     },
-    seeds: options.seeds,
+    /**
+     * The reference player this sweep measured and the deep-stack threshold it
+     * ran the trigger with (RISE-0MW3N3K65002K7EB AC3). `stacking` is the
+     * harness's own aggregate over the batch's per-match records, so the report
+     * cannot disagree with the instrument (AC6).
+     */
+    player: {
+      policy: options.playerPolicy,
+      deepStackThreshold: options.deepStackThreshold,
+      shippedDeepStackThreshold: DEEP_STACK_THRESHOLD,
+      deepStackThresholdOverridden: options.deepStackThreshold !== DEEP_STACK_THRESHOLD,
+      stacking: sweep.stacking,
+      /**
+       * The armed/disarmed trigger comparison on the identical seed batch
+       * (RISE-0MW3N3LMI0081XZ7 AC2), or `null` when `--trigger-companion` was
+       * not given. The disarm threshold sits above the armed batch's deepest
+       * player stack, so the deep-contest count can only fall to zero because
+       * the trigger is off — never because the opponent changed.
+       */
+      trigger:
+        triggerCompanionSweep === null
+          ? null
+          : {
+              armed: {
+                deepStackThreshold: options.deepStackThreshold,
+                stacking: sweep.stacking,
+                outcomes: outcomeFiguresOf(sweep),
+              },
+              disarmed: {
+                deepStackThreshold: triggerCompanionSweep.stacking.deepStackThreshold,
+                stacking: triggerCompanionSweep.stacking,
+                outcomes: outcomeFiguresOf(triggerCompanionSweep),
+              },
+              disarmedThresholdAboveArmedMaxStackDepth:
+                triggerCompanionSweep.stacking.deepStackThreshold > sweep.stacking.maxStackDepth,
+              sameSeedBatch: triggerCompanionSweep.seeds.join() === sweep.seeds.join(),
+            },
+    },
+    seeds,
     seedPrefix: options.seedPrefix,
     baseline: PRE_RETUNE_BASELINE,
     traceability: TRACEABILITY.map(([id, description]) => ({ id, description })),
@@ -472,7 +1136,7 @@ export function buildReport(
         averageAdversaryVp: adversaryVp,
         vpSpread: Math.round((playerVp - adversaryVp) * 100) / 100,
         averagePlayerTurns: figures.averagePlayerTurns,
-        lastSlotEnds: candidate.cadence.lastSlotMatches,
+        lastSlotEnds: 0,
         deckExhaustedEnds: candidate.cadence.deckExhaustedMatches,
         faceOffTies: tieMetricsOf(candidate).faceOffTies,
         slotZeroTies: tieMetricsOf(candidate).slotZeroTies,
@@ -527,6 +1191,28 @@ export function buildReport(
      * committed reports are never regenerated by this run.
      */
     comparison: [figuresOf(sweep), ...companionSweeps.map(figuresOf)],
+    /**
+     * The named in-process reproduction sub-batch (RISE-0MW3N3LMI0081XZ7 AC5):
+     * the first {@link REPRODUCTION_SUB_BATCH} seeds of the batch, with each
+     * match's stable figures. A spec re-runs exactly these seeds with the
+     * recorded policy and thresholds and compares the result, so a hand-edit or
+     * a stale regeneration fails against the committed JSON.
+     */
+    reproduction: {
+      seeds: reproductionSummaries.map((summary) => summary.seed),
+      policy: options.playerPolicy,
+      armed: {
+        deepStackThreshold: options.deepStackThreshold,
+        matches: reproductionSummaries.map(matchDigest),
+      },
+      disarmed:
+        triggerCompanionSweep === null
+          ? null
+          : {
+              deepStackThreshold: triggerCompanionSweep.stacking.deepStackThreshold,
+              matches: triggerCompanionSweep.summaries.slice(0, REPRODUCTION_SUB_BATCH).map(matchDigest),
+            },
+    },
     deadEnds: {
       maskedStallMatches: sweep.maskedStallSeeds.length,
       maskedStallSeeds: sweep.maskedStallSeeds,
@@ -541,7 +1227,7 @@ export function buildReport(
 }
 
 /** Render the report payload as Markdown. */
-function renderMarkdown(report: ReturnType<typeof buildReport>): string {
+export function renderMarkdown(report: ReturnType<typeof buildReport>): string {
   const { cadence } = report;
   const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
   const list = (entries: Array<[number, number]>) =>
@@ -561,7 +1247,12 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     `- Seeds: **${report.seeds}** (\`${report.seedPrefix}-0\` … \`${report.seedPrefix}-${report.seeds - 1}\`)`,
     `- Deck: the shipped 67-spirit roster (\`src/data/adversaries.json\`)`,
     `- Mechanic measured: **${report.mechanic}** (build-resolved by \`${report.mechanicSelection.variable}\`; ${mechanicDescription})`,
+    `- Player policy: **${report.player.policy}** (\`--player-policy\`; \`strategic\` is the harness default, \`legacy-single\` reproduces the historical constructive opponent, \`stack-max\` is the declared largest-stack bracket)`,
+    `- Deep-stack threshold: **${report.player.deepStackThreshold}** (\`--deep-stack-threshold\`${report.player.deepStackThresholdOverridden ? `; candidate override, the build ships \`${report.player.shippedDeepStackThreshold}\`` : '; the shipped constant'})`,
     `- Slot-0 contest weight: **${report.slotZeroContest.weight}**${report.slotZeroContest.overridden ? ` (candidate override; the build ships \`${report.slotZeroContest.shippedConstant}\`)` : ' (the shipped constant)'}`,
+    `- Deep-stack trigger: ${report.player.trigger === null ? '**armed** only (pass `--trigger-companion` for the disarmed reading on the same batch)' : `**armed** at ${report.player.trigger.armed.deepStackThreshold} and **disarmed** at ${report.player.trigger.disarmed.deepStackThreshold} on the same seeds`}`,
+    `- Reproduce: \`${report.generation.command}\``,
+    `- Reproduction sub-batch: ${report.reproduction.seeds.map((seed) => `\`${seed}\``).join(', ')} (re-run in-process; the committed per-seed figures are in the \`reproduction\` payload block)`,
     '',
     '## Headline cadence',
     '',
@@ -572,7 +1263,7 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     `| Median boards resolved | ${cadence.medianBoards} |`,
     `| Single-board matches | ${report.boards.singleBoardMatches} (${pct(report.boards.singleBoardRate)}) |`,
     `| Ends by deck exhaustion | ${cadence.deckExhaustedMatches} (${pct(cadence.matches === 0 ? 0 : cadence.deckExhaustedMatches / cadence.matches)}) |`,
-    `| Ends on the \`last-slot\` rule | ${cadence.lastSlotMatches} (${pct(cadence.matches === 0 ? 0 : cadence.lastSlotMatches / cadence.matches)}) |`,
+    `| Ends by completed wall | ${cadence.endReasons['timeline-control']} (${pct(cadence.matches === 0 ? 0 : (cadence.endReasons['timeline-control'] ?? 0) / cadence.matches)}) |`,
     `| Average immediate face-offs per match | ${cadence.averageImmediateFaceOffs} |`,
     `| Average timeline shifts per match | ${cadence.averageTimelineShifts} |`,
     `| Resolved face-offs | ${report.faceOffs} |`,
@@ -605,6 +1296,20 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     `- Average victory points: player ${report.outcomes.averagePlayerVp}, adversary ${report.outcomes.averageAdversaryVp}`,
     `- Average match length: ${report.turns.average} player turns (p50 ${report.turns.p50}, p90 ${report.turns.p90}, max ${report.turns.max})`,
     '',
+    '## Player stacking and the deep-stack trigger',
+    '',
+    'The reference opponent\'s stacking behaviour and the deep-stack contest',
+    'trigger\'s hits on this batch, folded from the harness\'s own per-match records',
+    '(RISE-0MW3N3K65002K7EB): a **contest stack** is an adversary play committing',
+    'more than one card into a player-held slot, and a **deep-contest placement** is',
+    'such a contest against a player stack at least the deep-stack threshold deep.',
+    '',
+    `- Player plays: ${report.player.stacking.playerPlays}; multi-card plays: ${report.player.stacking.multiCardPlays}`,
+    `- Stacking rate (multi-card plays): ${pct(report.player.stacking.stackingRate)}`,
+    `- Mean player stack depth left behind: ${report.player.stacking.meanStackDepth.toFixed(2)} (max ${report.player.stacking.maxStackDepth})`,
+    `- Trigger hits: ${report.player.stacking.contestStacks} contest stacks, of which ${report.player.stacking.deepContestPlacements} are deep-contest placements against a player stack at least ${report.player.stacking.deepStackThreshold} deep`,
+    '',
+    ...renderTriggerCompanion(report, pct),
     ...renderWeightSweep(report, pct),
     `## Per-mechanic comparison (same ${report.seeds} seeds)`,
     '',
@@ -643,6 +1348,50 @@ function renderMarkdown(report: ReturnType<typeof buildReport>): string {
 }
 
 /**
+ * Render the armed-vs-disarmed deep-stack trigger comparison
+ * (RISE-0MW3N3LMI0081XZ7 AC2).
+ *
+ * Empty when the run took no companion sweep, so a plain report is unchanged.
+ */
+function renderTriggerCompanion(
+  report: ReturnType<typeof buildReport>,
+  pct: (value: number) => string,
+): string[] {
+  const trigger = report.player.trigger;
+  if (trigger === null) {
+    return [];
+  }
+  const armed = trigger.armed;
+  const disarmed = trigger.disarmed;
+  return [
+    '### Armed vs disarmed deep-stack trigger (same batch)',
+    '',
+    'The trigger was measured twice on the **identical** seed batch: **armed** at the',
+    'shipped threshold, and **disarmed** at a threshold above the deepest player',
+    'stack the armed batch left behind. The two readings therefore differ only in',
+    'whether the trigger could fire, so the measured effect is attributable to the',
+    'trigger rather than to the changed reference opponent',
+    '(RISE-0MW3N3LMI0081XZ7 AC2).',
+    '',
+    `| Metric | Armed (threshold ${armed.deepStackThreshold}) | Disarmed (threshold ${disarmed.deepStackThreshold}) |`,
+    '| --- | --- | --- |',
+    `| Player plays | ${armed.stacking.playerPlays} | ${disarmed.stacking.playerPlays} |`,
+    `| Multi-card plays | ${armed.stacking.multiCardPlays} | ${disarmed.stacking.multiCardPlays} |`,
+    `| Stacking rate | ${pct(armed.stacking.stackingRate)} | ${pct(disarmed.stacking.stackingRate)} |`,
+    `| Mean player stack depth | ${armed.stacking.meanStackDepth.toFixed(2)} | ${disarmed.stacking.meanStackDepth.toFixed(2)} |`,
+    `| Max player stack depth | ${armed.stacking.maxStackDepth} | ${disarmed.stacking.maxStackDepth} |`,
+    `| Contest stacks | ${armed.stacking.contestStacks} | ${disarmed.stacking.contestStacks} |`,
+    `| Deep-contest placements (trigger hits) | ${armed.stacking.deepContestPlacements} | ${disarmed.stacking.deepContestPlacements} |`,
+    `| Player win rate | ${pct(armed.outcomes.winRate)} | ${pct(disarmed.outcomes.winRate)} |`,
+    `| Average victory points (player / adversary) | ${armed.outcomes.averagePlayerVp} / ${armed.outcomes.averageAdversaryVp} | ${disarmed.outcomes.averagePlayerVp} / ${disarmed.outcomes.averageAdversaryVp} |`,
+    '',
+    `- The disarm threshold exceeds the armed batch's deepest player stack: **${trigger.disarmedThresholdAboveArmedMaxStackDepth ? 'yes' : 'no'}**`,
+    `- Both readings ran the same seed batch: **${trigger.sameSeedBatch ? 'yes' : 'no'}**`,
+    '',
+  ];
+}
+
+/**
  * Render the slot-0 contest weight re-derivation table (decision D4,
  * RISE-0MVRMIF0T008A72W).
  *
@@ -673,11 +1422,11 @@ function renderWeightSweep(
     'is therefore re-derived rather than inherited: every row below is the same',
     'seeded batch re-run with the post-change rule and one candidate weight.',
     '',
-    '| W | Player win rate | Player / adversary VP | VP spread | Face-off ties | Slot-0 ties | Avg player turns | Last-slot ends | Deck-exhausted ends |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    '| W | Player win rate | Player / adversary VP | VP spread | Face-off ties | Slot-0 ties | Avg player turns | Deck-exhausted ends |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- |',
     ...report.weightSweep.map(
       (row) =>
-        `| ${row.weight}${row.chosen ? ' (**chosen**)' : ''} | ${pct(row.winRate)} (${row.playerWins}/${row.seeds}) | ${row.averagePlayerVp} / ${row.averageAdversaryVp} | ${row.vpSpread} | ${row.faceOffTies} | ${row.slotZeroTies} | ${row.averagePlayerTurns} | ${row.lastSlotEnds} | ${row.deckExhaustedEnds} |`,
+        `| ${row.weight}${row.chosen ? ' (**chosen**)' : ''} | ${pct(row.winRate)} (${row.playerWins}/${row.seeds}) | ${row.averagePlayerVp} / ${row.averageAdversaryVp} | ${row.vpSpread} | ${row.faceOffTies} | ${row.slotZeroTies} | ${row.averagePlayerTurns} | ${row.deckExhaustedEnds} |`,
     ),
     '',
     chosen === null
@@ -727,7 +1476,6 @@ function renderComparisonSections(
       'Average timeline shifts per match',
       values((fig) => fig.averageTimelineShifts.toFixed(2)),
     ),
-    row('Ends on the `last-slot` rule', values((fig) => String(fig.endSplit.lastSlot))),
     row('Ends by deck exhaustion', values((fig) => String(fig.endSplit.deckExhausted))),
     row('Player win rate (ties count as wins)', values((fig) => pct(fig.winRate))),
     row(
@@ -740,6 +1488,19 @@ function renderComparisonSections(
     row(
       'Multi-card non-winning contest admissions',
       values((fig) => String(fig.multiCardNonWinningContestAdmissions)),
+    ),
+    row('Stacking rate (multi-card plays)', values((fig) => pct(fig.stacking.stackingRate))),
+    row(
+      'Mean player stack depth left behind',
+      values((fig) => fig.stacking.meanStackDepth.toFixed(2)),
+    ),
+    row(
+      'Contest stacks (adversary multi-card contests)',
+      values((fig) => String(fig.stacking.contestStacks)),
+    ),
+    row(
+      'Deep-contest placements (trigger hits)',
+      values((fig) => String(fig.stacking.deepContestPlacements)),
     ),
     '',
     'Each column is one progression mechanic played over the **same** committed',
@@ -788,16 +1549,590 @@ function renderComparisonSections(
   return lines;
 }
 
+// ── Weight sensitivity sweep (RISE-0MW3N3N95008SJ0O) ─────────────────────────
+
+/** One measured cell of the declared weight sensitivity grid. */
+export interface WeightSensitivityRow {
+  /** The cell id (`default` or `<weight>x<factor>`). */
+  readonly cell: string;
+  /** The varied weight, or `null` for the declared default vector. */
+  readonly weight: StrategicWeightName | null;
+  /** The factor applied to {@link weight} (`1` for the default). */
+  readonly factor: number;
+  /** The full weight vector this cell ran with. */
+  readonly weights: StrategicPlayerWeights;
+  /** Whether this cell is the declared default vector. */
+  readonly isDefault: boolean;
+  /** The batch size the cell measured. */
+  readonly seeds: number;
+  /** The harness's own stacking/trigger aggregate for the cell's batch. */
+  readonly stacking: StackingSummary;
+  /** The cell's outcome figures, recorded beside the stacking read-out. */
+  readonly outcomes: {
+    readonly winRate: number;
+    readonly averagePlayerVp: number;
+    readonly averageAdversaryVp: number;
+  };
+}
+
+/** One metric's spread across the whole grid, with the default cell's reading. */
+export interface GridRange {
+  readonly min: number;
+  readonly max: number;
+  readonly default: number;
+}
+
+/**
+ * The declared parity band the weight-robustness verdict compares each cell
+ * against (RISE-0MW3N3N95008SJ0O AC3).
+ *
+ * A cell is at parity with the declared default vector when **both** its stacking
+ * rate and its deep-contest placement count are at least this share of the
+ * default cell's. The band separates the two questions the sweep must answer:
+ * does the finding **exist** in every cell (every cell stacks and fires), and is
+ * its **magnitude** a property of the game rather than of one vector (every cell
+ * stays within the band)? A finding that exists everywhere but collapses to a
+ * fraction of the default in some cells is reported as materially
+ * weight-dependent, because its measured exposure is not.
+ */
+export const WEIGHT_SENSITIVITY_PARITY_FACTOR = 0.5;
+
+/**
+ * The computed weight-robustness verdict (RISE-0MW3N3N95008SJ0O AC3).
+ *
+ * The finding under test is the parent item's: **the strategic player stacks
+ * and the deep-stack trigger fires**. The verdict is a plain predicate over the
+ * whole grid, never a selection from it:
+ *
+ * - {@link existenceInEveryCell} — every cell forms a player stack
+ *   (`stackingRate > 0`) **and** produces at least one deep-contest placement;
+ * - {@link cellsBelowParity} — cells whose stacking rate or trigger-hit count
+ *   falls below {@link WEIGHT_SENSITIVITY_PARITY_FACTOR} of the default cell's;
+ * - {@link robust} — both of the above are clean, i.e. the finding exists in
+ *   every cell **and** its magnitude is within the declared band everywhere.
+ *
+ * Anything else is *materially weight-dependent*, and the cells that break the
+ * finding (or its magnitude) are named.
+ */
+export interface WeightSensitivityVerdict {
+  readonly robust: boolean;
+  /** Whether every cell forms a player stack and produces a trigger hit. */
+  readonly existenceInEveryCell: boolean;
+  /** The declared share of the default's figures a cell must reach for parity. */
+  readonly parityFactor: number;
+  /** Cells whose batch recorded no multi-card player play. */
+  readonly cellsWithoutStacking: readonly string[];
+  /** Cells whose batch recorded no deep-contest placement. */
+  readonly cellsWithoutTriggerHits: readonly string[];
+  /** Holding cells whose stacking rate or hit count is below the parity band. */
+  readonly cellsBelowParity: readonly string[];
+  readonly stackingRate: GridRange;
+  readonly meanStackDepth: GridRange;
+  readonly contestStacks: GridRange;
+  readonly deepContestPlacements: GridRange;
+  /** A prose statement of the verdict, quoting the ranges the table reports. */
+  readonly statement: string;
+}
+
+/** One cell's per-match digests on the named reproduction sub-batch. */
+export interface WeightSensitivityReproduction {
+  readonly cell: string;
+  readonly matches: readonly ReproductionMatchDigest[];
+}
+
+/** The generated weight sensitivity payload (RISE-0MW3N3N95008SJ0O). */
+export interface WeightSensitivityReport {
+  readonly generatedAt: string;
+  readonly baseCommit: string;
+  readonly mode: 'weight-sensitivity';
+  /** The build-resolved mechanic the grid measured. */
+  readonly mechanic: ProgressionMechanic;
+  readonly mechanicSelection: { readonly source: 'build-resolved'; readonly variable: string };
+  readonly generation: {
+    readonly script: string;
+    readonly command: string;
+    readonly ruleset: {
+      readonly progressionMechanic: ProgressionMechanic;
+      readonly attrition: boolean;
+      readonly supportSweep: boolean;
+      readonly timelineVictory: boolean;
+      readonly loserAttenuation: boolean;
+    };
+  };
+  readonly seeds: number;
+  readonly seedPrefix: string;
+  readonly playerPolicy: 'strategic';
+  readonly deepStackThreshold: number;
+  readonly slotZeroContestWeight: number;
+  /** The declared default vector the grid is swept around (identified, never changed). */
+  readonly defaults: StrategicPlayerWeights;
+  /** The declared grid: the weight order, the factors and where they are declared. */
+  readonly grid: {
+    readonly declaredIn: string;
+    readonly weights: readonly StrategicWeightName[];
+    readonly factors: readonly number[];
+    readonly cells: number;
+  };
+  /** Every cell's measured figures, in declared grid order. */
+  readonly rows: readonly WeightSensitivityRow[];
+  readonly verdict: WeightSensitivityVerdict;
+  /** The named in-process reproduction sub-batch, per cell. */
+  readonly reproduction: {
+    readonly seeds: readonly Seed[];
+    readonly cells: readonly WeightSensitivityReproduction[];
+  };
+}
+
+/** A minimal/max/default range over the grid, rounded for the payload. */
+function gridRange(values: readonly number[], defaultValue: number): GridRange {
+  return {
+    min: values.length === 0 ? 0 : Math.min(...values),
+    max: values.length === 0 ? 0 : Math.max(...values),
+    default: defaultValue,
+  };
+}
+
+/** Format a rate as a percentage for the verdict prose (matching the markdown). */
+function verdictPct(value: number): string {
+  return `${(value * 100).toFixed(1)}%`;
+}
+
+/**
+ * The single-weight override a cell applies to the declared defaults.
+ *
+ * The default cell applies no override; every other cell names exactly one
+ * weight, which is the whole point of the one-at-a-time grid. The assertion
+ * narrows the computed key to the declared key union (an object literal cannot
+ * otherwise be proven to carry exactly one known key).
+ */
+function cellWeightOverride(
+  cell: WeightSensitivityCell,
+): Partial<StrategicPlayerWeights> {
+  if (cell.weight === null) {
+    return {};
+  }
+  return { [cell.weight]: cell.weights[cell.weight] } as Partial<StrategicPlayerWeights>;
+}
+
+/**
+ * Build the weight sensitivity payload from the measured grid.
+ *
+ * Pure assembly: every figure is read from the cell's {@link HeadlessSweepSummary}
+ * (the harness's own stacking aggregate), so the report cannot disagree with the
+ * instrument. The verdict is computed over **all** cells — no cell is ranked,
+ * chosen or highlighted as best.
+ *
+ * @param mechanic The build-resolved mechanic every cell measured.
+ * @param results  The measured cells, in {@link weightSensitivityCells} order.
+ * @param options  The parsed CLI options (write command, thresholds, batch).
+ * @returns The generated sensitivity payload.
+ */
+export function buildWeightSensitivityReport(
+  mechanic: ProgressionMechanic,
+  results: ReadonlyArray<{
+    readonly cell: WeightSensitivityCell;
+    readonly sweep: HeadlessSweepSummary;
+  }>,
+  options: ReportOptions,
+): WeightSensitivityReport {
+  if (results.length === 0) {
+    throw new Error('the weight sensitivity grid measured no cells');
+  }
+  const rows: WeightSensitivityRow[] = results.map(({ cell, sweep }) => {
+    const figures = figuresOf(sweep);
+    return {
+      cell: cell.id,
+      weight: cell.weight,
+      factor: cell.factor,
+      weights: { ...cell.weights },
+      isDefault: cell.isDefault,
+      seeds: sweep.matches,
+      stacking: sweep.stacking,
+      outcomes: {
+        winRate: figures.winRate,
+        averagePlayerVp: figures.averagePlayerVp,
+        averageAdversaryVp: figures.averageAdversaryVp,
+      },
+    };
+  });
+  const defaultRow = rows.find((row) => row.isDefault);
+  if (defaultRow === undefined) {
+    throw new Error('the weight sensitivity grid has no default cell to identify');
+  }
+
+  const cellsWithoutStacking = rows
+    .filter((row) => row.stacking.stackingRate <= 0)
+    .map((row) => row.cell);
+  const cellsWithoutTriggerHits = rows
+    .filter((row) => row.stacking.deepContestPlacements <= 0)
+    .map((row) => row.cell);
+  const existenceInEveryCell =
+    cellsWithoutStacking.length === 0 && cellsWithoutTriggerHits.length === 0;
+  // A cell is at parity only if it keeps both halves of the finding's magnitude
+  // (the declared share of the default's stacking rate and hit count). A cell
+  // that does not exist at all is already named above, never also here.
+  const parityStackingRate = defaultRow.stacking.stackingRate * WEIGHT_SENSITIVITY_PARITY_FACTOR;
+  const parityDeepContestPlacements =
+    defaultRow.stacking.deepContestPlacements * WEIGHT_SENSITIVITY_PARITY_FACTOR;
+  const cellsBelowParity = rows
+    .filter(
+      (row) =>
+        row.stacking.stackingRate < parityStackingRate ||
+        row.stacking.deepContestPlacements < parityDeepContestPlacements,
+    )
+    .map((row) => row.cell);
+  const robust = existenceInEveryCell && cellsBelowParity.length === 0;
+
+  const stackingRate = gridRange(
+    rows.map((row) => row.stacking.stackingRate),
+    defaultRow.stacking.stackingRate,
+  );
+  const meanStackDepth = gridRange(
+    rows.map((row) => row.stacking.meanStackDepth),
+    defaultRow.stacking.meanStackDepth,
+  );
+  const contestStacks = gridRange(
+    rows.map((row) => row.stacking.contestStacks),
+    defaultRow.stacking.contestStacks,
+  );
+  const deepContestPlacements = gridRange(
+    rows.map((row) => row.stacking.deepContestPlacements),
+    defaultRow.stacking.deepContestPlacements,
+  );
+
+  const cellCount = rows.length;
+  const defaultReading =
+    `stacking rate ${verdictPct(defaultRow.stacking.stackingRate)}, ` +
+    `${defaultRow.stacking.deepContestPlacements} deep-contest placements`;
+  const statement = robust
+    ? `The stacking/trigger finding is weight-robust under ${mechanic}: all ${cellCount} declared ` +
+      `grid cells form player stacks (stacking rate ${verdictPct(stackingRate.min)}-${verdictPct(stackingRate.max)}, ` +
+      `mean stack depth ${meanStackDepth.min.toFixed(2)}-${meanStackDepth.max.toFixed(2)}) and produce ` +
+      `deep-contest hits (${deepContestPlacements.min}-${deepContestPlacements.max}), and every cell stays ` +
+      `within the declared parity band of ${verdictPct(WEIGHT_SENSITIVITY_PARITY_FACTOR)} of the default's ` +
+      `figures. The declared default vector sits inside that range (${defaultReading}).`
+    : existenceInEveryCell
+      ? `The stacking/trigger finding exists in every one of the ${cellCount} declared grid cells under ` +
+        `${mechanic} (every cell forms player stacks and produces deep-contest hits), but its magnitude is ` +
+        `materially weight-dependent: stacking rate spans ${verdictPct(stackingRate.min)}-${verdictPct(stackingRate.max)} ` +
+        `and deep-contest placements span ${deepContestPlacements.min}-${deepContestPlacements.max}, and ` +
+        `${cellsBelowParity.length} cell(s) (${cellsBelowParity.join(', ')}) fall below the declared parity band of ` +
+        `${verdictPct(WEIGHT_SENSITIVITY_PARITY_FACTOR)} of the default cell (${defaultReading}). No cell is ` +
+        'preferred; the default is one cell among the grid.'
+      : `The stacking/trigger finding is materially weight-dependent under ${mechanic}: stacking rate spans ` +
+        `${verdictPct(stackingRate.min)}-${verdictPct(stackingRate.max)} and deep-contest placements span ` +
+        `${deepContestPlacements.min}-${deepContestPlacements.max} across the ${cellCount} declared cells; ` +
+        (cellsWithoutStacking.length === 0
+          ? 'every cell forms a player stack, but '
+          : `${cellsWithoutStacking.length} cell(s) form no player stack (${cellsWithoutStacking.join(', ')}) and `) +
+        (cellsWithoutTriggerHits.length === 0
+          ? 'every cell produces a deep-contest hit.'
+          : `${cellsWithoutTriggerHits.length} cell(s) produce no deep-contest hit (${cellsWithoutTriggerHits.join(', ')}).`) +
+        ` The declared default cell (${defaultReading}) is one cell among the ${cellCount}, not a chosen one.`;
+
+  const reproductionSeeds = results[0]?.sweep.seeds.slice(0, REPRODUCTION_SUB_BATCH) ?? [];
+  const reproductionCells: WeightSensitivityReproduction[] = results.map(({ cell, sweep }) => ({
+    cell: cell.id,
+    matches: sweep.summaries.slice(0, REPRODUCTION_SUB_BATCH).map(matchDigest),
+  }));
+
+  return {
+    generatedAt: new Date().toISOString(),
+    baseCommit: baseCommit(),
+    mode: 'weight-sensitivity',
+    mechanic,
+    mechanicSelection: {
+      source: 'build-resolved',
+      variable: 'VITE_RISING_PROGRESSION_MECHANIC',
+    },
+    generation: {
+      script: 'scripts/rising-cadence-report.ts',
+      command: weightSensitivityReproduceCommand(options, mechanic),
+      ruleset: {
+        progressionMechanic: mechanic,
+        attrition: getFaceOffAttrition(),
+        supportSweep: getFaceOffSupportSweep(),
+        timelineVictory: getTimelineVictory(),
+        loserAttenuation: getFaceOffLoserAttenuation(),
+      },
+    },
+    seeds: options.seeds,
+    seedPrefix: options.seedPrefix,
+    playerPolicy: 'strategic',
+    deepStackThreshold: options.deepStackThreshold,
+    slotZeroContestWeight: options.slotZeroWeight,
+    defaults: { ...DEFAULT_STRATEGIC_PLAYER_WEIGHTS },
+    grid: {
+      declaredIn: 'scripts/rising-cadence-report.ts',
+      weights: [...STRATEGIC_WEIGHT_NAMES],
+      factors: [...STRATEGIC_WEIGHT_SENSITIVITY_FACTORS],
+      cells: cellCount,
+    },
+    rows,
+    verdict: {
+      robust,
+      existenceInEveryCell,
+      parityFactor: WEIGHT_SENSITIVITY_PARITY_FACTOR,
+      cellsWithoutStacking,
+      cellsWithoutTriggerHits,
+      cellsBelowParity,
+      stackingRate,
+      meanStackDepth,
+      contestStacks,
+      deepContestPlacements,
+      statement,
+    },
+    reproduction: { seeds: reproductionSeeds, cells: reproductionCells },
+  };
+}
+
+/**
+ * The exact command that regenerates a weight sensitivity payload
+ * (RISE-0MW3N3N95008SJ0O AC2).
+ *
+ * Reconstructed from the parsed options and the mechanic read back from the
+ * matches, exactly as {@link reproduceCommand} is, so the committed table names
+ * the command that produced it.
+ */
+export function weightSensitivityReproduceCommand(
+  options: ReportOptions,
+  mechanic: ProgressionMechanic,
+): string {
+  const parts = [
+    ...rulesetCommandPrefix(mechanic),
+    `--seeds ${options.seeds}`,
+    `--seed-prefix ${options.seedPrefix}`,
+    '--player-policy strategic',
+    '--weight-sensitivity',
+  ];
+  if (options.deepStackThreshold !== DEEP_STACK_THRESHOLD) {
+    parts.push(`--deep-stack-threshold ${options.deepStackThreshold}`);
+  }
+  if (options.slotZeroWeight !== SLOT_ZERO_CONTEST_WEIGHT) {
+    parts.push(`--slot-zero-weight ${options.slotZeroWeight}`);
+  }
+  if (options.writeDir !== null) {
+    parts.push(`--write ${options.writeDir}`);
+  }
+  return parts.join(' ');
+}
+
+/**
+ * Run the declared weight sensitivity grid on the committed seed batch.
+ *
+ * One sweep per cell, all on the same seeds, the same reference player and the
+ * same ruleset, so the only thing that differs between cells is the one weight
+ * the cell varies. The mechanic is the build-resolved one, exactly as the
+ * cadence report measures it.
+ *
+ * @param options The parsed CLI options.
+ * @returns The generated sensitivity payload.
+ */
+export function runWeightSensitivity(options: ReportOptions): WeightSensitivityReport {
+  if (options.playerPolicy !== 'strategic') {
+    throw new Error(
+      '--weight-sensitivity measures the strategic player\'s declared weights; ' +
+        `it cannot run with --player-policy ${options.playerPolicy}`,
+    );
+  }
+  if (options.compare || options.triggerCompanion) {
+    throw new Error(
+      '--weight-sensitivity is exclusive with --compare and --trigger-companion: ' +
+        'those readings do not apply to the weight grid',
+    );
+  }
+  if (options.slotZeroWeightCandidates.length > 0) {
+    throw new Error(
+      '--weight-sensitivity is exclusive with --slot-zero-weights: the grid varies ' +
+        'the player\'s weights, one at a time',
+    );
+  }
+  const seeds = sweepSeeds(options.seeds, options.seedPrefix);
+  const adversaryOptions = {
+    slotZeroContestWeight: options.slotZeroWeight,
+    deepStackThreshold: options.deepStackThreshold,
+  } as const;
+  const results = weightSensitivityCells().map((cell) => ({
+    cell,
+    sweep: runHeadlessSweep(seeds, {
+      playerPolicy: 'strategic',
+      playerWeights: cellWeightOverride(cell),
+      adversaryOptions,
+    }),
+  }));
+  const mechanics = new Set(results.map((result) => result.sweep.cadence.mechanic));
+  const mechanic = results[0]?.sweep.cadence.mechanic;
+  if (
+    mechanics.size !== 1 ||
+    mechanic === undefined ||
+    mechanic === 'mixed' ||
+    mechanic === 'none'
+  ) {
+    throw new Error(
+      `the weight sensitivity grid played no single mechanic (saw ${[...mechanics].join(', ')}); ` +
+        'refusing to write a table that cannot name what it measured',
+    );
+  }
+  return buildWeightSensitivityReport(mechanic, results, options);
+}
+
+/** Render the weight sensitivity payload as Markdown (RISE-0MW3N3N95008SJ0O). */
+export function renderWeightSensitivityMarkdown(
+  report: WeightSensitivityReport,
+): string {
+  const pct = (value: number) => verdictPct(value);
+  const factorLabel = (factor: number) => `x${factor}`;
+  const verdictLabel = report.verdict.robust
+    ? '**weight-robust**'
+    : '**materially weight-dependent**';
+  // Per-weight table: the default value and the value each declared factor yields.
+  const weightRows = report.grid.weights.map((weight) => {
+    const values = report.grid.factors.map((factor) => {
+      const cellId = `${weight}x${factor}`;
+      const row = report.rows.find((candidate) => candidate.cell === cellId);
+      return row === undefined ? '-' : String(row.weights[weight]);
+    });
+    return `| \`${weight}\` | ${report.defaults[weight]} | ${values.join(' | ')} |`;
+  });
+  const rowLines = report.rows.map((row) => {
+    const changed = row.weight === null ? 'default vector' : `\`${row.weight}\``;
+    const value = row.weight === null ? '-' : String(row.weights[row.weight]);
+    return (
+      `| ${row.cell}${row.isDefault ? ' (**default**)' : ''} | ${changed} | ${factorLabel(row.factor)} | ${value} | ` +
+      `${pct(row.stacking.stackingRate)} | ${row.stacking.meanStackDepth.toFixed(2)} | ${row.stacking.maxStackDepth} | ` +
+      `${row.stacking.contestStacks} | ${row.stacking.deepContestPlacements} | ${pct(row.outcomes.winRate)} |`
+    );
+  });
+
+  return [
+    '# Strategic-player weight sensitivity sweep',
+    '',
+    `Generated ${report.generatedAt} from base commit \`${report.baseCommit}\` by \`scripts/rising-cadence-report.ts\`.`,
+    '',
+    '## Sample',
+    '',
+    `- Seeds: **${report.seeds}** (\`${report.seedPrefix}-0\` … \`${report.seedPrefix}-${report.seeds - 1}\`)`,
+    `- Mechanic measured: **${report.mechanic}** (build-resolved by \`${report.mechanicSelection.variable}\`)`,
+    `- Player policy: **${report.playerPolicy}** (the only policy the declared weights belong to)`,
+    `- Deep-stack threshold: **${report.deepStackThreshold}**`,
+    `- Slot-0 contest weight: **${report.slotZeroContestWeight}**`,
+    `- Grid: **${report.grid.cells} cells** — the declared default vector plus each of the ${report.grid.weights.length} weights at ${report.grid.factors.map(factorLabel).join(' and ')} of its default, one weight at a time (declared in \`${report.grid.declaredIn}\`)`,
+    `- Reproduce: \`${report.generation.command}\``,
+    `- Reproduction sub-batch: ${report.reproduction.seeds.map((seed) => `\`${seed}\``).join(', ')} (the committed per-cell, per-seed figures are in the \`reproduction\` payload block)`,
+    '',
+    '## Declared default weight vector',
+    '',
+    'The grid is swept around the vector the harness ships. It is identified here so',
+    'the table can be read against the weights the headline batch used; **no weight is',
+    'changed by this sweep**.',
+    '',
+    `| Weight | Default | ${report.grid.factors.map(factorLabel).join(' | ')} |`,
+    `| --- | --- | ${report.grid.factors.map(() => '---').join(' | ')} |`,
+    ...weightRows,
+    '',
+    '## Method',
+    '',
+    'Every cell re-runs the **same** committed seed batch, with the same reference',
+    'player and ruleset, and differs from the default only in the one weight the cell',
+    'names: the other weights stay at their declared defaults. The grid is declared',
+    'in the measure script (never in `src/`), and it is reported **whole** — no cell is',
+    'selected, ranked or preferred because it produces more trigger hits.',
+    '',
+    `## Sensitivity grid (${report.mechanic}, ${report.seeds} seeds)`,
+    '',
+    '| Cell | Changed weight | Factor | Value | Stacking rate | Mean stack depth | Max stack depth | Contest stacks | Deep-contest placements | Player win rate |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    ...rowLines,
+    '',
+    '## Weight robustness of the stacking/trigger finding',
+    '',
+    `- Verdict: ${verdictLabel}`,
+    `- Stacking rate across the grid: ${pct(report.verdict.stackingRate.min)}–${pct(report.verdict.stackingRate.max)} (declared default ${pct(report.verdict.stackingRate.default)})`,
+    `- Mean player stack depth across the grid: ${report.verdict.meanStackDepth.min.toFixed(2)}–${report.verdict.meanStackDepth.max.toFixed(2)} (declared default ${report.verdict.meanStackDepth.default.toFixed(2)})`,
+    `- Contest stacks across the grid: ${report.verdict.contestStacks.min}–${report.verdict.contestStacks.max} (declared default ${report.verdict.contestStacks.default})`,
+    `- Deep-contest placements across the grid: ${report.verdict.deepContestPlacements.min}–${report.verdict.deepContestPlacements.max} (declared default ${report.verdict.deepContestPlacements.default})`,
+    `- Existence in every cell (every cell stacks and fires): ${report.verdict.existenceInEveryCell ? 'yes' : 'no'}`,
+    `- Declared parity band: a cell is at parity when its stacking rate and trigger-hit count are each at least ${pct(report.verdict.parityFactor)} of the default cell's`,
+    `- Cells below the parity band: ${report.verdict.cellsBelowParity.length === 0 ? '— (none)' : report.verdict.cellsBelowParity.join(', ')}`,
+    `- Cells with no player stacking: ${report.verdict.cellsWithoutStacking.length === 0 ? '— (none)' : report.verdict.cellsWithoutStacking.join(', ')}`,
+    `- Cells with no deep-contest placement: ${report.verdict.cellsWithoutTriggerHits.length === 0 ? '— (none)' : report.verdict.cellsWithoutTriggerHits.join(', ')}`,
+    '',
+    report.verdict.statement,
+    '',
+    '> **No weight is selected from this table.** Each term is varied one at a time',
+    '> around its declared default precisely so the finding can be attributed to the',
+    '> game\'s arithmetic rather than to a hand-picked vector; the cell with the most',
+    '> hits is not preferred, and no default weight, rule or threshold changes here',
+    '> (RISE-0MW3N3N95008SJ0O AC4).',
+    '',
+    '## Traceability',
+    '',
+    '- **RISE-0MW3N3N95008SJ0O** — weight sensitivity sweep of the strategic scorer (this table).',
+    '- **RISE-0MW3GUJUA000XKGB** — parent: the strategic reference player; the weights are declared, not tuned to produce hits, and are sensitivity-swept.',
+    '',
+    'MEASUREMENT-ONLY: this sweep changes no rule and no weight; a retune is a separate work item.',
+    '',
+  ].join('\n');
+}
+
 export function main(): void {
   const options = parseArgs(process.argv.slice(2));
+  // `--weight-sensitivity` is its own report mode (RISE-0MW3N3N95008SJ0O): the
+  // same committed batch measured once per declared grid cell instead of a
+  // cadence report. It is dispatched before any cadence sweep runs.
+  if (options.weightSensitivity) {
+    const report = runWeightSensitivity(options);
+    writeWeightSensitivityReport(report, options);
+    if (options.json) {
+      console.log(JSON.stringify(report, null, 2));
+      return;
+    }
+    console.log(renderWeightSensitivityMarkdown(report));
+    return;
+  }
   const seeds = sweepSeeds(options.seeds, options.seedPrefix);
   // The sweep always measures the build-resolved mechanic; the generated
   // report names what was measured (RISE-0MVRZKK34008WTXJ AC1). The slot-0
-  // weight is forwarded to every adversary-policy call (decision D4), so a
-  // candidate can be measured without touching the shipped constant.
+  // weight and the deep-stack threshold are forwarded to every
+  // adversary-policy call (decision D4 / RISE-0MW3N3K65002K7EB AC2), so a
+  // candidate can be measured without touching a shipped constant.
+  //
+  // The player policy is a CLI option (RISE-0MW3N3K65002K7EB AC1): the default
+  // is the harness's `'strategic'` opponent, while `--player-policy
+  // legacy-single` reproduces the historical sweeps that were measured with the
+  // constructive player. Every sweep this run takes uses the same policy and
+  // threshold, so the comparison columns stay like-for-like.
+  const adversaryOptions = {
+    slotZeroContestWeight: options.slotZeroWeight,
+    deepStackThreshold: options.deepStackThreshold,
+    denialThreshold: options.denialThreshold,
+    denialEnemyStackWeight: options.denialEnemyStackWeight,
+    denialSupportWeight: options.denialSupportWeight,
+    denialCommitCostWeight: options.denialCommitCostWeight,
+    followUpHeldCertainty: options.followUpCertainty,
+  } as const;
   const sweep = runHeadlessSweep(seeds, {
-    adversaryOptions: { slotZeroContestWeight: options.slotZeroWeight },
+    playerPolicy: options.playerPolicy,
+    playerWeights: options.playerWeightOverrides,
+    adversaryOptions,
   });
+  // The armed/disarmed comparison runs the **same** seeds with the trigger
+  // disarmed, at a threshold above every player stack the armed batch left
+  // behind (RISE-0MW3N3LMI0081XZ7 AC2). The threshold is derived, never
+  // hand-picked, so it is provably above this batch's deepest reachable stack.
+  const triggerCompanionSweep = options.triggerCompanion
+    ? runHeadlessSweep(seeds, {
+        playerPolicy: options.playerPolicy,
+        playerWeights: options.playerWeightOverrides,
+        adversaryOptions: {
+          ...adversaryOptions,
+          // Above every *reachable* stack, not just this batch's observed
+          // maximum: the disarmed run can leave deeper stacks behind than the
+          // armed one, and the trigger must be provably unable to fire there.
+          deepStackThreshold: MAX_REACHABLE_PLAYER_STACK_DEPTH + 1,
+        },
+      })
+    : null;
   // `--compare` sweeps every shipped mechanic on the same batch so the report
   // carries the like-for-like per-mechanic comparison (AC2). The shipped
   // mechanics' committed reports are never regenerated.
@@ -807,7 +2142,9 @@ export function main(): void {
         .map((mechanic) =>
           runHeadlessSweep(seeds, {
             mechanic,
-            adversaryOptions: { slotZeroContestWeight: options.slotZeroWeight },
+            playerPolicy: options.playerPolicy,
+            playerWeights: options.playerWeightOverrides,
+            adversaryOptions,
           }),
         )
     : [];
@@ -818,9 +2155,13 @@ export function main(): void {
     sweep:
       weight === options.slotZeroWeight
         ? sweep
-        : runHeadlessSweep(seeds, { adversaryOptions: { slotZeroContestWeight: weight } }),
+        : runHeadlessSweep(seeds, {
+          playerPolicy: options.playerPolicy,
+          playerWeights: options.playerWeightOverrides,
+          adversaryOptions: { ...adversaryOptions, slotZeroContestWeight: weight },
+        }),
   }));
-  const report = buildReport(sweep, options, companionSweeps, weightSweeps);
+  const report = buildReport(sweep, options, companionSweeps, weightSweeps, triggerCompanionSweep);
 
   if (options.writeDir !== null) {
     const json = `${JSON.stringify(report, null, 2)}\n`;
@@ -848,6 +2189,34 @@ export function main(): void {
     return;
   }
   console.log(renderMarkdown(report));
+}
+
+/**
+ * Write the weight sensitivity payload and its Markdown twin beside it.
+ *
+ * A directory `--write` target receives `weight-sensitivity.{json,md}`; a target
+ * ending in `.md` is the markdown file itself, with its machine-readable twin
+ * beside it — the same convention the cadence report uses for a single-file
+ * sweep, under its own file name so a cadence report can never be overwritten.
+ */
+function writeWeightSensitivityReport(
+  report: WeightSensitivityReport,
+  options: ReportOptions,
+): void {
+  if (options.writeDir === null) {
+    return;
+  }
+  const json = `${JSON.stringify(report, null, 2)}\n`;
+  const markdown = renderWeightSensitivityMarkdown(report);
+  if (options.writeDir.endsWith('.md')) {
+    mkdirSync(dirname(options.writeDir), { recursive: true });
+    writeFileSync(options.writeDir, markdown, 'utf8');
+    writeFileSync(options.writeDir.replace(/\.md$/, '.json'), json, 'utf8');
+    return;
+  }
+  mkdirSync(options.writeDir, { recursive: true });
+  writeFileSync(join(options.writeDir, 'weight-sensitivity.json'), json, 'utf8');
+  writeFileSync(join(options.writeDir, 'weight-sensitivity.md'), markdown, 'utf8');
 }
 
 // Run only when executed as a script (`tsx scripts/...`). Importing the module

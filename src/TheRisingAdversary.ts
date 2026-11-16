@@ -167,14 +167,14 @@
  * ({@link getProgressionMechanic}) selects the **objective set**, not a separate
  * policy: the policy surface above stays shared and deterministic. The block
  * objective is the per-slot face-off denial on both surviving mechanics, and
- * both **immediate** mechanics ({@link isImmediateFaceOffMechanic}) share two
- * further objectives: **slot-0 contention**
- * ({@link SLOT_ZERO_CONTEST_WEIGHT} — winning or claiming the front earns it,
- * losing the front that hands the player the both-card bonus costs it) and the
- * **last-slot push** ({@link LAST_SLOT_PUSH_WEIGHT} — occupying the last slot is
- * one half of the shared end condition, which `instantFaceOff` reuses). Both
- * weights are exported, documented and overridable through
- * {@link AdversaryTurnOptions}.
+ * both **immediate** mechanics ({@link isImmediateFaceOffMechanic}) share the
+ * **slot-0 contention** objective ({@link SLOT_ZERO_CONTEST_WEIGHT} — winning or
+ * claiming the front earns it, losing the front that hands the player the
+ * both-card bonus costs it). The retired push for the rightmost slot is gone
+ * (RISE-0MW7V58ZP0058NMI): occupying the rightmost slot no longer ends a match,
+ * so the policy pursues whole-timeline coverage instead
+ * ({@link TIMELINE_COVERAGE_WEIGHT}). Both weights are exported, documented and
+ * overridable through {@link AdversaryTurnOptions}.
  *
  * **The `instantFaceOff` cost split (RISE-0MW18TL9N000NHS2, spec slice
  * RISE-0MW2RRIWN003F4C6).** One surface, one ladder — but the two immediate
@@ -213,9 +213,8 @@
  * remove a well-placed player card. A new rung between the winning set and the
  * draw/fallback ladder values that removal:
  * `net = SACRIFICE_ENEMY_STRENGTH_WEIGHT × enemy strength` plus the positional
- * value of the freed slot ({@link SACRIFICE_FRONT_SLOT_WEIGHT} at slot 0,
- * {@link SACRIFICE_LAST_SLOT_WEIGHT} at the last slot — denying the opponent's
- * end condition) minus {@link SACRIFICE_COST_WEIGHT} × the sacrificed card's
+ * value of freeing the front slot ({@link SACRIFICE_FRONT_SLOT_WEIGHT} at
+ * slot 0) minus {@link SACRIFICE_COST_WEIGHT} × the sacrificed card's
  * strength, and takes the sacrifice only when the net **exceeds**
  * {@link SACRIFICE_THRESHOLD}. The rung is gated to `instantFaceOff`: the two
  * shipped mechanics keep their documented ladder byte-identical
@@ -248,7 +247,7 @@
  *
  * **Measured cadence and the recorded re-baseline (RISE-0MVWIE76A007SC4K).**
  * The committed 250-seed `progressiveFaceOff` sweep moves on the finished
- * policy: `last-slot` ends 98.8% → 87.2%, deck-exhaustion ends 1.2% → 12.8%,
+ * policy: ends on the then-current rightmost-slot rule 98.8% → 87.2%, deck-exhaustion ends 1.2% → 12.8%,
  * discards 1.58 / 2.67 → 9.36 / 8.56 per side per match, average player turns
  * 38.69 → 68.35, and the lookahead costs ~1.5× per action. The re-baselined
  * bands are pinned in `tests/the-rising/the-rising-match.test.ts` and the
@@ -337,12 +336,6 @@ export interface AdversaryTurnOptions {
    * the other objective sets.
    */
   readonly slotZeroContestWeight?: number;
-  /**
-   * Value of a placement into the **last** slot under both immediate mechanics
-   * (`progressiveFaceOff` and `instantFaceOff`; defaults to
-   * {@link LAST_SLOT_PUSH_WEIGHT}). Ignored on the other objective sets.
-   */
-  readonly lastSlotPushWeight?: number;
   /** Value per point of enemy strength a strategic sacrifice removes under
    * `instantFaceOff` (defaults to {@link SACRIFICE_ENEMY_STRENGTH_WEIGHT}).
    * Ignored under the shipped mechanics. */
@@ -351,11 +344,6 @@ export interface AdversaryTurnOptions {
    * sacrifice under `instantFaceOff` (defaults to
    * {@link SACRIFICE_FRONT_SLOT_WEIGHT}). Ignored under the shipped mechanics. */
   readonly sacrificeFrontSlotWeight?: number;
-  /** Positional value of freeing the **last** slot (denying the opponent's
-   * end condition) via a strategic sacrifice under `instantFaceOff` (defaults
-   * to {@link SACRIFICE_LAST_SLOT_WEIGHT}). Ignored under the shipped
-   * mechanics. */
-  readonly sacrificeLastSlotWeight?: number;
   /** Cost per point of the sacrificed card's strength under `instantFaceOff`
    * (defaults to {@link SACRIFICE_COST_WEIGHT}). Ignored under the shipped
    * mechanics. */
@@ -419,6 +407,14 @@ export interface AdversaryTurnOptions {
    * RISE-0MW18TL9N000NHS2.
    */
   readonly denialThreshold?: number;
+  /**
+   * The price a **held-card follow-up plan** is worth (defaults to
+   * {@link FOLLOW_UP_HELD_CERTAINTY}). The sweep driver's 
+   * `--follow-up-certainty` lever (RISE-0MWCQ6JZ60079KN7 AC4): a candidate
+   * certainty is measured end-to-end without touching the shipped constant,
+   * and an unset option prices the plan exactly as before.
+   */
+  readonly followUpHeldCertainty?: number;
 }
 
 /** The number of timeline bands (one per board slot). */
@@ -482,22 +478,6 @@ export const ORDER_VIOLATION_PENALTY = 2;
 export const SLOT_ZERO_CONTEST_WEIGHT = 3;
 
 /**
- * Default value of a placement into the **last (rightmost) slot** under both
- * immediate mechanics (`progressiveFaceOff` and `instantFaceOff`,
- * RISE-0MVM8CT8O005U24O, RISE-0MVYA85LY0090EBA).
- *
- * Occupying the last slot is one half of the shared end condition (which
- * `instantFaceOff` reuses; the opponent's hand at {@link HAND_CAP} with no
- * legal placement is the other), so the adversary pushes towards it: a
- * placement there scores +{@link LAST_SLOT_PUSH_WEIGHT}. Reaching the last slot
- * also denies the player the condition, so the value is symmetric and
- * deterministic.
- *
- * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
- */
-export const LAST_SLOT_PUSH_WEIGHT = 3;
-
-/**
  * Default value per point of **enemy** strength a strategic sacrifice removes
  * under `instantFaceOff` (RISE-0MVPXOELJ0039KAL, parent AC7).
  *
@@ -505,10 +485,9 @@ export const LAST_SLOT_PUSH_WEIGHT = 3;
  * resolves, so a deliberately **losing** placement is the adversary's only way
  * to get a well-placed player card removed. The sacrifice objective scores
  * that removal: the enemy card's base strength (weighted by this constant)
- * plus the positional value of the slot it frees ({@link SACRIFICE_FRONT_SLOT_WEIGHT}
- * at slot 0, {@link SACRIFICE_LAST_SLOT_WEIGHT} at the last slot — denying the
- * opponent's end condition) minus the sacrificed card's strength weighted by
- * {@link SACRIFICE_COST_WEIGHT}. The policy takes the sacrifice only when the
+ * plus the positional value of freeing the front slot
+ * ({@link SACRIFICE_FRONT_SLOT_WEIGHT} at slot 0) minus the sacrificed card's
+ * strength weighted by {@link SACRIFICE_COST_WEIGHT}. The policy takes the sacrifice only when the
  * net **exceeds** {@link SACRIFICE_THRESHOLD}, so with the default weights it
  * never throws a card away for no net gain.
  *
@@ -528,19 +507,6 @@ export const SACRIFICE_ENEMY_STRENGTH_WEIGHT = 1;
  * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
  */
 export const SACRIFICE_FRONT_SLOT_WEIGHT = 2;
-
-/**
- * Default positional value of freeing the **last** slot via a strategic
- * sacrifice under `instantFaceOff` (RISE-0MVPXOELJ0039KAL, parent AC7).
- *
- * Occupying the last slot is one half of the shared end condition, so a
- * sacrifice that removes the player's last-slot card **denies the opponent's
- * end condition** — the same lever as {@link LAST_SLOT_PUSH_WEIGHT} on the
- * win-first ladder.
- *
- * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
- */
-export const SACRIFICE_LAST_SLOT_WEIGHT = 3;
 
 /**
  * Default cost per point of the **sacrificed** card's strength under
@@ -625,8 +591,9 @@ export const INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT = 1;
  *
  * The timeline-victory ruleset wins a match for the side that holds at least
  * one of its own characters in **every** slot ({@link evaluateTimelineControl}),
- * so breadth of own coverage is progress towards a decisive win. The policy
- * therefore adds `TIMELINE_COVERAGE_WEIGHT × 1` for a play into a slot the
+ * so breadth of own coverage is progress towards a decisive win — and, since
+ * 2026-11-12 (Q2=A, RISE-0MW7V58ZP0058NMI), completing that coverage **ends**
+ * the match as well as deciding it. The policy therefore adds `TIMELINE_COVERAGE_WEIGHT × 1` for a play into a slot the
  * adversary does not yet cover, and a whole-timeline bonus of
  * `TIMELINE_COVERAGE_WEIGHT × BOARD_SLOT_COUNT` when the resulting board gives
  * the adversary full coverage. Stacking onto an own-occupied slot covers no new
@@ -634,9 +601,9 @@ export const INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT = 1;
  *
  * The default `1` prices one coverage step like one band of date fit
  * ({@link DATE_FIT_WEIGHT}): covering ground is worth pursuing, but a single
- * step does not outbid a won front ({@link SLOT_ZERO_CONTEST_WEIGHT}) or the
- * last-slot push ({@link LAST_SLOT_PUSH_WEIGHT}). Completing control is worth a
- * whole timeline of steps (5), which reflects that it wins the match outright.
+ * step does not outbid a won front ({@link SLOT_ZERO_CONTEST_WEIGHT}).
+ * Completing control is worth a whole timeline of steps (5), which reflects
+ * that it wins the match outright.
  * The value is one named, overridable lever, so a balance review can retune it
  * without touching the arithmetic.
  *
@@ -862,8 +829,6 @@ export interface TimelinePlacementScore {
   readonly mechanic: ProgressionMechanic;
   /** The weighted slot-0 contest/claim value — zero outside both immediate mechanics. */
   readonly slotZeroValue: number;
-  /** The weighted last-slot push value — zero outside both immediate mechanics. */
-  readonly lastSlotValue: number;
   /** The effective strength the adversary's resulting stack would lose to the
    * won contest's attrition damage — zero when the attrition flag is off or the
    * placement does not win. A wipe reports the whole own stack strength. */
@@ -989,23 +954,21 @@ export function scoreTimelinePlacement(
  * Score one hypothetical **play** — one card or several laid into one slot —
  * on the adversary's timeline objectives.
  *
- * `score = block value + slot-0 value + last-slot value + timeline-coverage
- * value − DATE_FIT_WEIGHT × |date fit| − ORDER_VIOLATION_PENALTY × order
+ * `score = block value + slot-0 value + timeline-coverage value
+ * − DATE_FIT_WEIGHT × |date fit| − ORDER_VIOLATION_PENALTY × order
  * violations`, with every weight overridable through
  * {@link AdversaryTurnOptions}. The timeline-coverage value is zero while the
  * timeline-victory ruleset is off, so a flag-off score is byte-identical. The
  * objective set is selected by the build-time progression mechanic
  * ({@link getProgressionMechanic}): both **immediate** mechanics
- * ({@link isImmediateFaceOffMechanic}) share the slot-0 and last-slot terms.
+ * ({@link isImmediateFaceOffMechanic}) share the slot-0 term.
  *
  * - **`progressiveFaceOff`** and **`instantFaceOff`** — the immediate
  *   objectives: a slot-0 placement scores {@link SLOT_ZERO_CONTEST_WEIGHT} by
  *   the winning/losing/tying/claiming rule (`+W` for a win or an uncontested
- *   claim, `−W` for a loss and `0` for a neutral tie — decision D4), and a
- *   placement into the last slot scores {@link LAST_SLOT_PUSH_WEIGHT}
- *   (RISE-0MVM8CT8O005U24O, widened to both mechanics by
- *   RISE-0MVYA85LY0090EBA: the slot-0 own-strength award and the shared end
- *   condition are mechanic-independent).
+ *   claim, `−W` for a loss and `0` for a neutral tie — decision D4). The last
+ *   slot carries no special value now (RISE-0MW7V58ZP0058NMI): the policy
+ *   pursues whole-timeline coverage through the timeline-coverage term.
  *
  * The block component is the same on every mechanic: a winning placement that
  * denies an **earlier-dated** player card in the contested slot earns
@@ -1057,7 +1020,10 @@ export function scoreTimelinePlacement(
  * `TIMELINE_COVERAGE_WEIGHT × BOARD_SLOT_COUNT` — progress towards, and
  * completion of, the timeline-control win condition. Completion is decided by
  * the shared {@link evaluateTimelineControl} predicate on the prospective
- * board, so the policy cannot disagree with the rule that settles the match.
+ * board, so the policy cannot disagree with the rule that settles the match —
+ * and since 2026-11-12 (Q2=A, RISE-0MW7V58ZP0058NMI) a single side completing
+ * full coverage **ends the match immediately**, so the whole-timeline bonus is
+ * also a match-winning prize, not merely a decider at the immobility end.
  * Flag off: the term is exactly `0` and every score is byte-identical.
  *
  * Returns `null` for an illegal placement (unknown card, or a contested slot
@@ -1104,14 +1070,14 @@ export function scoreTimelinePlay(
     ? weightOption(options.blockFaceoffWeight, BLOCK_FACEOFF_WEIGHT)
     : 0;
 
-  // Slot-0 contention and the last-slot end-condition push (both immediate
-  // mechanics: `progressiveFaceOff` and `instantFaceOff`). A slot-0 placement
-  // wins the front (both-card bonus + cascade), loses
-  // it (the player takes the both-card bonus), **ties** it (both cards trade and
-  // nobody scores — neutral, decision D4) or claims it uncontested; the last
-  // slot is the end-condition trigger the adversary pushes towards.
+  // Slot-0 contention (both immediate mechanics: `progressiveFaceOff` and
+  // `instantFaceOff`). A slot-0 placement wins the front (both-card bonus +
+  // cascade), loses it (the player takes the both-card bonus), **ties** it
+  // (both cards trade and nobody scores — neutral, decision D4) or claims it
+  // uncontested. The retired push for the rightmost slot is gone
+  // (RISE-0MW7V58ZP0058NMI):
+  // the rightmost slot no longer ends a match, so it carries no special value.
   let slotZeroValue = 0;
-  let lastSlotValue = 0;
   if (immediate) {
     if (slotIndex === 0) {
       const slotZeroWeight = weightOption(
@@ -1129,9 +1095,6 @@ export function scoreTimelinePlay(
       // A tie is neutral (`0`): both cards trade, nobody scores, and the shift
       // is symmetric — decision D4, RISE-0MVRMIF0T008A72W. A non-contestable
       // slot (no coexisting opponent) is not a contest, so it earns nothing.
-    }
-    if (slotIndex === BOARD_SLOT_COUNT - 1) {
-      lastSlotValue = weightOption(options.lastSlotPushWeight, LAST_SLOT_PUSH_WEIGHT);
     }
   }
 
@@ -1218,7 +1181,6 @@ export function scoreTimelinePlay(
   const score =
     blockValue +
     slotZeroValue +
-    lastSlotValue +
     timelineCoverageValue -
     weightOption(options.dateFitWeight, DATE_FIT_WEIGHT) * Math.abs(dateFit) -
     weightOption(options.orderViolationPenalty, ORDER_VIOLATION_PENALTY) * orderViolations -
@@ -1232,7 +1194,6 @@ export function scoreTimelinePlay(
     blockValue,
     mechanic,
     slotZeroValue,
-    lastSlotValue,
     attritionLoss,
     attritionWipe,
     contestLoss,
@@ -1378,8 +1339,10 @@ export interface FollowUpPlan {
   /** The deck expectation of the affected slot ({@link evaluateDeckExpectation}). */
   readonly deckExpectation: number;
   /**
-   * The plan’s value: {@link FOLLOW_UP_HELD_CERTAINTY} for a held card, the
-   * deck expectation for a luck-dependent plan (`0`–`1`, certainty highest).
+   * The plan’s value: {@link FOLLOW_UP_HELD_CERTAINTY} for a held card (or the
+   * overridden {@link AdversaryTurnOptions.followUpHeldCertainty} candidate
+   * value), the deck expectation for a luck-dependent plan (`0`–`1`, certainty
+   * highest).
    */
   readonly value: number;
 }
@@ -1448,8 +1411,9 @@ function stateAfterDenialAttack(
  *   luck-dependent plan ({@link evaluateDeckExpectation}).
  *
  * The two are ranked by value, never merged: a held card is a certainty
- * ({@link FOLLOW_UP_HELD_CERTAINTY}) and the deck plan is its expectation, so
- * held-card certainty > deck expectation > no plan.
+ * ({@link FOLLOW_UP_HELD_CERTAINTY} by default, overridable via
+ * {@link AdversaryTurnOptions.followUpHeldCertainty}) and the deck plan is its
+ * expectation, so held-card certainty > deck expectation > no plan.
  *
  * Pure and deterministic: the same state, play and options always report the
  * same plan, no `Math.random()` is involved, and nothing is mutated. Returns
@@ -1521,7 +1485,7 @@ export function evaluateFollowUpPlan(
       slotIndex,
       heldCardIds,
       deckExpectation,
-      value: FOLLOW_UP_HELD_CERTAINTY,
+      value: weightOption(options.followUpHeldCertainty, FOLLOW_UP_HELD_CERTAINTY),
     };
   }
   if (deckExpectation > 0) {
@@ -1783,14 +1747,10 @@ export interface SacrificePlacementScore {
   /** The positional value of freeing the **front** slot (slot 0), or `0` for
    * any other slot ({@link SACRIFICE_FRONT_SLOT_WEIGHT}). */
   readonly frontSlotValue: number;
-  /** The positional value of freeing the **last** slot — denying the
-   * opponent's end condition (slot {@link BOARD_SLOT_COUNT}−1), or `0` for any
-   * other slot ({@link SACRIFICE_LAST_SLOT_WEIGHT}). */
-  readonly lastSlotValue: number;
   /** The weighted cost of the sacrificed card
    * ({@link SACRIFICE_COST_WEIGHT} × sacrificed strength). */
   readonly costValue: number;
-  /** `enemyStrengthValue + frontSlotValue + lastSlotValue − costValue`. */
+  /** `enemyStrengthValue + frontSlotValue − costValue`. */
   readonly net: number;
   /** The activation threshold the net must **exceed** (defaults to
    * {@link SACRIFICE_THRESHOLD}). */
@@ -1812,8 +1772,6 @@ export interface SacrificePlacementScore {
  *
  * `net = SACRIFICE_ENEMY_STRENGTH_WEIGHT × enemy strength
  *        + SACRIFICE_FRONT_SLOT_WEIGHT (slot 0)
- *        + SACRIFICE_LAST_SLOT_WEIGHT (last slot — denying the opponent's end
- *          condition)
  *        − SACRIFICE_COST_WEIGHT × sacrificed strength`,
  *
  * with every weight and the threshold overridable through
@@ -1867,17 +1825,12 @@ export function scoreSacrificePlacement(
     options.sacrificeFrontSlotWeight,
     SACRIFICE_FRONT_SLOT_WEIGHT,
   );
-  const lastSlotWeight = weightOption(
-    options.sacrificeLastSlotWeight,
-    SACRIFICE_LAST_SLOT_WEIGHT,
-  );
   const costWeight = weightOption(options.sacrificeCostWeight, SACRIFICE_COST_WEIGHT);
   const threshold = weightOption(options.sacrificeThreshold, SACRIFICE_THRESHOLD);
   const enemyStrengthValue = enemyStrengthWeight * enemyStrength;
   const frontSlotValue = slotIndex === 0 ? frontSlotWeight : 0;
-  const lastSlotValue = slotIndex === BOARD_SLOT_COUNT - 1 ? lastSlotWeight : 0;
   const costValue = costWeight * sacrificedStrength;
-  const net = enemyStrengthValue + frontSlotValue + lastSlotValue - costValue;
+  const net = enemyStrengthValue + frontSlotValue - costValue;
   return {
     slotIndex,
     adversaryId,
@@ -1886,7 +1839,6 @@ export function scoreSacrificePlacement(
     sacrificedStrength,
     enemyStrengthValue,
     frontSlotValue,
-    lastSlotValue,
     costValue,
     net,
     threshold,
@@ -2499,13 +2451,18 @@ function isAdversaryCardOnBoard(state: RisingState, adversaryId: string): boolea
  *   ({@link stateBoardToLoopBoard}) in non-decreasing death-year order, checked
  *   **once** on the final stack shape
  *   (RISE-0MVSRU9I8005A4PU), exactly as the player's opening placements do
- *   (RISE-0MVNZXRMZ001EZTC).
+ *   (RISE-0MVNZXRMZ001EZTC);
+ * - a slot the **adversary already occupies** is a **stack target** gated by
+ *   the coexistence rule alone, exactly like the player's own-stack additions
+ *   (RISE-0MW6M3LBD001PDSW): a neighbour's death year never vetoes it.
  *
  * The adversary's own stack in the slot is passed as `ownMembers` so stacking
  * is gated by the same coexistence rule as the player's; a card outside the
  * supplied deck has no known death year and is therefore unconstrained
  * (matching the legacy strongest-into-lowest-free-slot escape — the state
- * machine rejects it later only if the shipped deck knows it).
+ * machine rejects it later only if the shipped deck knows it). The raw
+ * own-side occupancy flag is passed explicitly so an unresolvable own member
+ * still counts as occupying the slot.
  */
 function isPlayGateLegal(
   state: RisingState,
@@ -2540,6 +2497,9 @@ function isPlayGateLegal(
     slotIndex,
     candidate: play[0],
     contested: playerPlacement !== null,
+    // Raw own-side occupancy: a slot the adversary already holds is a stack
+    // target gated by coexistence alone (RISE-0MW6M3LBD001PDSW).
+    ownOccupied: stackDepth(state.board, slotIndex, 'adversary') > 0,
     opposing,
     playmates: play.slice(1),
     ownMembers,
@@ -3120,7 +3080,7 @@ export function adversaryChooseDiscard(
  * **No-op suppression (parent AC4).** The policy stacks only when stacking
  * changes the outcome: a multi-card play is dropped whenever a **proper
  * subset** of it is a legal play with the same outcome tier and an equal or
- * better blocking objective (block, slot-0 contest, last-slot push). So a
+ * better blocking objective (block, slot-0 contest, timeline coverage). So a
  * batch that adds cards to an already-winning, already-uncontested or
  * already-losing slot is never preferred over the smaller play; a batch that
  * flips a losing/tie slot into a win — or earns a strictly better block — is

@@ -270,6 +270,76 @@ export const RISING_SLOT_TARGET_CHEVRON_DEPTH = RISING_FACE_OFF_DEPTH - 1;
  */
 export const RISING_CARD_RAISE_DEPTH = RISING_FACE_OFF_DEPTH - 0.5;
 
+// ── Hand z-layer (RISE-0MW7VDIAG0066NDK) ──────
+//
+// A card in a hand row must always render **above** the timeline/board cards
+// (and their indicators) wherever the row and the board overlap — most visibly
+// when a hand card is selected (lifted out of the row) or dragged towards the
+// board. Board cards paint at the Phaser default depth (`0`), so the shared
+// `HandView` used to leave each hand card at `index` (0…4): the leftmost hand
+// card tied the board's depth `0` and, because `refreshAll` rebuilds the hand
+// **before** the board, lost the tie and was drawn behind a board card.
+//
+// One explicit band fixes that. It sits above **every** board-card layer — the
+// resting card (`0`), the legal-target glow/chevron
+// ({@link RISING_SLOT_TARGET_GLOW_DEPTH}, {@link RISING_SLOT_TARGET_CHEVRON_DEPTH})
+// and the hover raise ({@link RISING_CARD_RAISE_DEPTH}) — and strictly below
+// the transient overlays that must always win over the hand (the face-off
+// panel {@link RISING_FACE_OFF_DEPTH}, the discard flight
+// ({@link RISING_DISCARD_FLIGHT_DEPTH}), the multi-card drag fan
+// (`RISING_DRAG_FAN_DEPTH`), the illegal-move toast
+// (`ILLEGAL_MOVE_TOAST_DEPTH`) and the game-over modal).
+//
+// The band is also the hand rows' half of the **at-rest z-order contract
+// (RISE-0MWBXMJXW0089NDF)**: left → right = back → front. The per-index steps
+// below ascend with the row index, so at rest a card to the right renders
+// above the card to its left — the same rule the board's stack fans and slot
+// order obey (via their paint order, pinned by tests). The one exception is
+// the hover raise (RISE-0MW11SN8O005WV49), a deliberate pop-forward for
+// viewing.
+
+/**
+ * Per-card step of the hand row's own z-order (RISE-0MW7VDIAG0066NDK).
+ *
+ * Both hand rows keep their left-to-right stacking order — a card to the right
+ * still renders above its left neighbour — but the whole row must fit inside
+ * the narrow band above the board's hover raise ({@link RISING_CARD_RAISE_DEPTH})
+ * and below the face-off panel ({@link RISING_FACE_OFF_DEPTH}). The `HAND_CAP`
+ * of five cards therefore steps by this fraction of a depth unit, not by a
+ * whole unit, so `RISING_HAND_DEPTH + 4 × step` stays below the panel.
+ */
+export const RISING_HAND_DEPTH_STEP = 0.05;
+
+/**
+ * Base rendering depth of both hand rows (RISE-0MW7VDIAG0066NDK).
+ *
+ * Applied to every hand sprite in {@link TheRisingRenderer} as
+ * `RISING_HAND_DEPTH + index × RISING_HAND_DEPTH_STEP`, so the whole row sits
+ * above the board cards and their indicators while staying below every
+ * transient overlay (see the band note above). It is re-applied after **every**
+ * `HandView.setCards` rebuild, so a repaint can never drop a hand card back to
+ * the board's depth. The row is presentation only: no rule, state or save
+ * behaviour reads it.
+ */
+export const RISING_HAND_DEPTH = RISING_CARD_RAISE_DEPTH + RISING_HAND_DEPTH_STEP;
+
+/**
+ * Depth of a played card while it is turned over in its hand
+ * (RISE-0MWBX68GF0066W77 AC2).
+ *
+ * A face-down adversary card is flipped **in place at its captured hand
+ * position** before it slides to the timeline, so it must render above every
+ * hand card (the row's band tops out at
+ * `RISING_HAND_DEPTH + (HAND_CAP − 1) × RISING_HAND_DEPTH_STEP`) and above
+ * the board cards — otherwise a neighbouring hand card would hide the
+ * turn-over. It sits a hair below the face-off panel
+ * ({@link RISING_FACE_OFF_DEPTH}) so a turn-over never covers a resolved
+ * slot's indication. The depth is presentation only: the animator restores
+ * the card's captured resting depth once it lands on the slot, and a settled
+ * repaint rebuilds the sprite from the board anyway.
+ */
+export const RISING_HAND_TURN_DEPTH = RISING_FACE_OFF_DEPTH - RISING_HAND_DEPTH_STEP;
+
 /**
  * Depth of the tucked helper's base-strength badge.
  *

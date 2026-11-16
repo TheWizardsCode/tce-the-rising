@@ -4,13 +4,16 @@
  * The copy lives in `src/help-content.json` so it can be authored and reviewed
  * without touching scene code, and is adapted here into the shared
  * {@link HelpSection} shape consumed by the in-game help panel. The copy states
- * the **contested-vs-empty placement split** (RISE-0MVPAAGM3008OJAB): an
+ * the **contested, own-stack and empty-slot placement split**
+ * (RISE-0MVPAAGM3008OJAB; own-stack scope RISE-0MW6M3LBD001PDSW): an
  * **empty** slot is opened in shared-timeline order (non-decreasing death years
  * across the whole board — player *and* adversary cards, so either side's cards
  * constrain an opening placement — with gaps and equal years allowed and
- * illegal slots not highlighted), while a slot the **other side already holds**
- * is a **face-off** gated by the contemporary rule alone, so a legal contest
- * may leave the combined row out of date order. It also states the
+ * illegal slots not highlighted), a slot the **other side already holds** is a
+ * **face-off** gated by the contemporary rule alone, so a legal contest may
+ * leave the combined row out of date order, and a slot the **placing side
+ * already holds** is a **stack target** gated by adult-lifetime overlap alone,
+ * so a neighbour's death year never vetoes a stack addition. It also states the
  * **discard** escape hatch (consumes the turn, face-up discard pile, draw again
  * next turn, and **one card or the whole selection** in a single action — a
  * pile click or a drag carrying the selection, exactly as a play does)
@@ -81,10 +84,11 @@
  * copy states only behaviour the build can actually play.
  *
  * The **Face-off Attrition** section (parent RISE-0MVWWBT8Y009FMZ6, docs slice
- * RISE-0MVXY8LN2001657F) documents the optional attrition aftermath: the
- * build-time `VITE_RISING_FACE_OFF_ATTRITION` flag, the winner absorbing the
- * losing stack's summed base strength, weakest-first absorption with removal at
- * zero, the seeded equal-strength tie-break, the mutual wipe and the two worked
+ * RISE-0MVXY8LN2001657F) documents the attrition aftermath, which is **on by
+ * default**: the build-time `VITE_RISING_FACE_OFF_ATTRITION` flag, the winner
+ * absorbing the losing stack's summed base strength, weakest-first absorption
+ * with removal at zero, the seeded equal-strength tie-break, the mutual wipe,
+ * the slot-0 winner that survives and holds the slot, and the two worked
  * examples. It names whether this build plays the ruleset
  * (`{{faceOffAttrition}}`, interpolated from {@link getFaceOffAttrition}) and
  * states that there is no in-game switch, so the copy never invents a Settings
@@ -95,8 +99,9 @@
  * RISE-0MW2AYXJZ005NT97) documents the second win condition: the build-time
  * `VITE_RISING_TIMELINE_VICTORY` flag (on by default), a side holding at least
  * one of its **own** characters in every slot winning regardless of the
- * victory-point balance, and the interaction with the established last-slot end
- * trigger — control never ends a match early. It names whether this build plays
+ * victory-point balance, and the interaction with the end triggers — the wall
+ * itself ends the match when a single side completes it (Q2=A), and control is
+ * still read at the immobility end. It names whether this build plays
  * the ruleset (`{{timelineVictory}}`, interpolated from
  * {@link getTimelineVictory}), states the both/neither fallback to the
  * canonical victory-point rule (a level standing is a player win, decision D2)
@@ -111,8 +116,7 @@
  * leaves the board — the loser to its owner's face-up discard pile, the winner
  * appended to the bottom of its owner's draw deck so it can be drawn and
  * replayed later, leaving a resolved slot outside slot 0 empty. The copy names
- * the reuse of the `progressiveFaceOff` end condition (one side on the last
- * slot, the opponent at the hand cap with no legal placement) and the
+ * the shared immobility end condition (a side with no legal action) and the
  * adversary's strategic-sacrifice objective, so the player-facing rules never
  * claim more than {@link ./TheRisingRules} and {@link ./TheRisingAdversary}
  * enforce.
@@ -132,6 +136,7 @@ import { FACE_OFF_VP_PER_STRENGTH } from './TheRisingRules';
 import { getFaceOffAttrition } from './TheRisingAttrition';
 import { getTimelineVictory } from './TheRisingTimelineVictory';
 import { getFaceOffSupportSweep } from './TheRisingSupportSweep';
+import { getFaceOffLoserAttenuation } from './TheRisingLoserAttenuation';
 import {
   getProgressionMechanic,
   type ProgressionMechanic,
@@ -185,6 +190,18 @@ export interface RisingHelpValues {
    * the legacy ruleset keeps them.
    */
   readonly faceOffSupportSweep: 'enabled' | 'disabled';
+  /**
+   * Whether this build attenuates a defeated side's participating cards instead
+   * of sweeping them.
+   *
+   * Resolved from {@link getFaceOffLoserAttenuation} so the copy names the
+   * ruleset the build actually plays, exactly as the attrition, timeline-victory
+   * and support-sweep copy name theirs (parent RISE-0MW7VGD1X0024R2X). With it
+   * on (the default) a lost face-off reduces the losing side's participating
+   * cards rather than removing them; with it off the legacy whole-stack removal
+   * and support sweep apply.
+   */
+  readonly faceOffLoserAttenuation: 'enabled' | 'disabled';
 }
 
 /** A value that can be interpolated into the help copy. */
@@ -213,6 +230,7 @@ export function defaultRisingHelpValues(): RisingHelpValues {
     faceOffAttrition: getFaceOffAttrition() ? 'enabled' : 'disabled',
     timelineVictory: getTimelineVictory() ? 'enabled' : 'disabled',
     faceOffSupportSweep: getFaceOffSupportSweep() ? 'enabled' : 'disabled',
+    faceOffLoserAttenuation: getFaceOffLoserAttenuation() ? 'enabled' : 'disabled',
   };
 }
 

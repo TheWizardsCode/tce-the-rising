@@ -30,6 +30,9 @@
  * @module tests/the-rising/TheRisingAttritionIntegration.test
  */
 
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
@@ -54,7 +57,9 @@ import {
   type HarnessFaceOffRecord,
   type HeadlessMatchSummary,
 } from './risingMatchHarness';
+import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
+import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 
 // The support-sweep ruleset (RISE-0MW0VQ6NL0017E5T) defaults **on**, but its
 // immediate-path fold lands in RISE-0MW3FPMTK004KAT5 (state layer), so this
@@ -63,6 +68,8 @@ import { pinLegacySupportSweep } from './supportSweepConditioning';
 // and the cascade is lost, which rewrites the cadence/behaviour this suite
 // encodes. Remove the pin once the fold carries swept supporters.
 pinLegacySupportSweep();
+pinLegacyAttrition();
+pinLegacyLoserAttenuation();
 
 
 afterEach(() => {
@@ -176,6 +183,9 @@ describe('attrition flag on — a headless match survives save/load and reuses d
       let roundTripped = false;
       return runHeadlessMatch(seed, {
         mechanic: MECHANIC,
+        // The attrition figures this suite pins were measured with the
+        // constructive player (re-baselined by RISE-0MW3N3LMI0081XZ7).
+        playerPolicy: 'legacy-single',
         // The harness hands over the settled state at the start of every turn;
         // the first turn whose board carries attrition damage is round-tripped
         // through the production versioned save/load seam (the same serializer
@@ -204,7 +214,13 @@ describe('attrition flag on — a headless match survives save/load and reuses d
       expect(summary.illegalTransitions, String(summary.seed)).toEqual([]);
       expect(summary.maskedStalls, String(summary.seed)).toEqual([]);
       expect(summary.gameOver, String(summary.seed)).toBe(true);
-      expect(['last-slot', 'deck-exhausted'], String(summary.seed)).toContain(summary.endReason);
+      // A clean match ends on either rule-driven end: immobility
+      // (`deck-exhausted`) or a completed whole-timeline wall
+      // (`timeline-control`, Q2=A — the wall is now an end trigger).
+      expect(
+        ['deck-exhausted', 'timeline-control'],
+        String(summary.seed),
+      ).toContain(summary.endReason);
       // Attrition actually fired: at least one contest damaged a surviving stack.
       expect(summary.faceOffs.length, String(summary.seed)).toBeGreaterThan(0);
     }
@@ -241,7 +257,7 @@ describe('attrition flag on — a headless match survives save/load and reuses d
     setFaceOffAttritionOverride(false);
 
     const summaries = INTEGRATION_SEEDS.slice(0, 5).map((seed) =>
-      runHeadlessMatch(seed, { mechanic: MECHANIC }),
+      runHeadlessMatch(seed, { mechanic: MECHANIC, playerPolicy: 'legacy-single' }),
     );
 
     for (const summary of summaries) {
@@ -260,5 +276,66 @@ describe('attrition flag on — a headless match survives save/load and reuses d
       }
       expect(reusedDamagedCards(summary), String(summary.seed)).toEqual([]);
     }
+  });
+});
+
+/**
+ * The committed strategic baselines were measured under **this** suite's
+ * ruleset (RISE-0MW3N3LMI0081XZ7 AC4).
+ *
+ * This suite proves the whole game holds with the attrition aftermath on; the
+ * strategic-opponent baselines are only comparable to its figures if they ran
+ * the same ruleset. The generated payload records the ruleset it measured, so
+ * the two readings cannot drift apart silently — a baseline measured flag-off
+ * would be attrition evidence that does not describe the game this suite
+ * proves.
+ */
+describe('the committed strategic baselines ran the attrition ruleset', () => {
+  const BASELINE_DIRS = [
+    'rising-sweep-250-strategic-player',
+    'rising-sweep-250-strategic-player-instantFaceOff',
+  ] as const;
+
+  it.each(BASELINE_DIRS)('%s records the shipped ruleset and the strategic opponent', (dir) => {
+    const report = JSON.parse(
+      readFileSync(
+        fileURLToPath(
+          new URL(`../../docs/balance/${dir}/confirmed-clock-cadence.json`, import.meta.url),
+        ),
+        'utf8',
+      ),
+    ) as {
+      generation: {
+        ruleset: {
+          attrition: boolean;
+          supportSweep: boolean;
+          timelineVictory: boolean;
+          loserAttenuation: boolean;
+        };
+      };
+      player: {
+        policy: string;
+        deepStackThreshold: number;
+        trigger: {
+          armed: { deepStackThreshold: number };
+          disarmed: { deepStackThreshold: number };
+        };
+      };
+    };
+
+    // The aftermath flag this suite exists to prove was **on** for the baseline.
+    expect(report.generation.ruleset.attrition).toBe(true);
+    expect(report.generation.ruleset.supportSweep).toBe(true);
+    expect(report.generation.ruleset.timelineVictory).toBe(true);
+    // The loser-attenuation ruleset is part of that shipped configuration
+    // (RISE-0MW9NLYJV00113AC): the payload names the flag it measured rather
+    // than leaving it to the reproduce command alone.
+    expect(report.generation.ruleset.loserAttenuation).toBe(true);
+    // The trigger readings the baseline pins are the armed/disarmed pair.
+    expect(report.player.policy).toBe('strategic');
+    expect(report.player.trigger.armed.deepStackThreshold).toBe(report.player.deepStackThreshold);
+    expect(report.player.trigger.disarmed.deepStackThreshold).toBeGreaterThan(
+      report.player.trigger.armed.deepStackThreshold,
+    );
   });
 });

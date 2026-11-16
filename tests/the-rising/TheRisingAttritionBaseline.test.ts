@@ -49,13 +49,17 @@ import {
   type AttritionMember,
   type AttritionStack,
 } from './attritionFixtures';
+import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
+import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 
 // The support-sweep flag is pinned **off** for the whole file: this suite is
 // the characterisation pin for the shipped arithmetic, whose support case
 // deliberately places a helper beside the losing champion — a helper the sweep
 // ruleset would remove and the legacy ruleset must leave in place.
 pinLegacySupportSweep();
+pinLegacyAttrition();
+pinLegacyLoserAttenuation();
 
 // ── Fixture boards ──────────────────────────────────────────
 //

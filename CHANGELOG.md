@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.1.26 (2026-11-16)
+> **Release focus:** This release focuses on making face-offs fairer and more transparent, with losing a duel now weakening cards instead of destroying them, visible duel resolution, and a strategic reference opponent that keeps matches close and balanced. It also improves hand management and readability through card reordering, stackable-card highlighting, and clearer card visibility during selection and dragging.
+### Features
+- Losing a face-off now weakens your cards instead of wiping them out. (RISE-0MW7VGD1X0024R2X)
+- Face-offs now play out as a visible duel, so you can see exactly why you won or lost. (RISE-0MWBX02H2005S77V)
+- The reference opponent now plays strategically, so balance changes are tested against a real opponent. (RISE-0MW3GUJUA000XKGB)
+- Matches against the adversary now stay close, so games aren't decided before the deck runs out. (RISE-0MWC9J1OD001CT26)
+- The adversary now turns its card face-up in hand before playing it, so you see what's coming. (RISE-0MWBX68GF0066W77)
+- Matches are now a fair, tense contest instead of lopsided blowouts. (RISE-0MW3GUBZA009EKRE)
+- Every chapter now stays a fair fight, with both sides kept within one strength point of each other. (RISE-0MW9ATT2A008PH82)
+- Overlapping cards now always stack left-to-right, so the rightmost card stays readable. (RISE-0MWBXMJXW0089NDF)
+- Compatible cards in your hand now glow when you select a card, so you can spot stackable plays at a glance. (RISE-0MWBXAM3N004S0ZJ)
+- Hand cards now stay fully visible when selected or dragged, no longer hidden behind timeline cards. (RISE-0MW7VDIAG0066NDK)
+- Drag cards left or right in your hand to arrange the order you plan to play them. (RISE-0MWCPEVTM005I20B)
+### Bug Fixes
+- Balance data now correctly reflects the strategic opponent under current rules. (RISE-0MWA8SU2D008P94S)
+- You can now add cards to your own stack even if a neighbour's death year is later. (RISE-0MW6M3LBD001PDSW)
+- Face-offs now use attrition by default, and a slot-0 winner that survives stays on the board at reduced strength. (RISE-0MW6MIT3K006ODLN)
+- You can now click or drop onto a card already on a slot to play there. (RISE-0MWBX8G3M004PTKD)
+- Engine updates during development are now clearly documented, so you can review or undo them safely. (RISE-0MWCDC1720047SNQ)
+- Engine updates now stage automatically, so you can commit them without hunting for unstaged changes. (RISE-0MW2JZTTS009FFCT)
+- Card placement sounds now play even with reduced motion enabled. (RISE-0MVTOOUZC006MT9X)
+### Other
+- Balance data now matches the current rules, so opponent difficulty and tuning are accurate again. (RISE-0MWA79PZU0021TG0)
+- Balance reports now reflect the game you actually play, confirming fair matchups with no tuning needed. (RISE-0MWAVDPYP009O77V)
+
 ## v0.1.25 (2026-11-08)
 > **Release focus:** This release focuses on making the AI opponent smarter and more resilient, with it now targeting your strongest cards when it has a follow-up plan and fighting back against stacked cards instead of conceding slots. It also rebalances face-offs so winning costs stack strength and losing or tying removes supporting characters, while adding a new win condition for controlling every timeline slot. Alongside these gameplay changes come timeline and card layout improvements, clearer discard animations, and various quality-of-life and tooling fixes.
 ### Features

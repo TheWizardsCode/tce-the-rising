@@ -28,7 +28,9 @@ names the follow-up path.
 - **Samples:** the committed **250-seed** batch `rising-sweep-0` …
   `rising-sweep-249`, the shipped 66-spirit / 66-adversary roster
   (`src/data/adversaries.json`). Same seeds, same harness, same deck as every
-  committed baseline below — no fresh seed range.
+  committed baseline below — no fresh seed range.  All pre-change sweep figures
+  were measured with the **`legacy-single`** reference player — the constructive
+  pre-seam opponent that never stacked contest cards (RISE-0MW3N3KUR003RUD6).
 - **Measurement base commit:** `fc36b55` (clean, no `-dirty`). The commits that
   landed on `dev` immediately afterwards are display-only (attribution URL
   decoding, card-face/layout/renderer fan changes) and touch neither the rules

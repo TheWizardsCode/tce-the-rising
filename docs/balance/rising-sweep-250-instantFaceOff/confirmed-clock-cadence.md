@@ -2,6 +2,8 @@
 
 Generated 2026-10-28T17:41:06.422Z from base commit `daab826-dirty` by `scripts/rising-cadence-report.ts`.
 
+> This sweep was measured with the **legacy-single** reference player — the constructive pre-seam opponent that never stacked contest cards. Reproduce: `npx vite-node --script scripts/rising-cadence-report.ts --player-policy legacy-single --seeds <count> --write docs/balance/<directory>`.
+
 ## Retune rule measured
 
 - Per-board clock step cap: **300 years** (`CONFIRMED_CLOCK_MAX_STEP_YEARS`, `src/TheRisingClock.ts`)

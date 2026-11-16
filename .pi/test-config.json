@@ -1,5 +1,5 @@
 {
-  "timeoutPerCommand": 1800,
+  "timeoutPerCommand": 5400,
   "suiteCommands": [
     "npm --silent test",
     "npx vitest run --project browser tests/the-rising/the-rising-interaction.browser.test.ts tests/the-rising/the-rising-smoke.browser.test.ts"

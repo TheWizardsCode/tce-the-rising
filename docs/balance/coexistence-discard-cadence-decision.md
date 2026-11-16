@@ -96,6 +96,9 @@ npx tsx scripts/rising-cadence-report.ts --seeds 1000 --compare \
 
 - Sample: **1,000 seeds** (`rising-sweep-0` … `rising-sweep-999`) — the
   documented 1,000-seed batch, and a superset of the committed 250-seed batch.
+  All pre-change sweep figures were measured with the **`legacy-single`** reference
+  player — the constructive pre-seam opponent that never stacked contest cards
+  (RISE-0MW3N3KUR003RUD6).
 - Deck: the shipped 66-spirit roster (`src/data/adversaries.json`).
 - Mechanic: **`progressiveFaceOff`** (the build-resolved shipped default), with
   `instantFaceOff` measured on the same batch for the like-for-like comparison.
@@ -211,6 +214,22 @@ evidence only (it changes no rule, so nothing needs reverting).
   withdraws the "the clock end is retired" clause.
 - Re-opening RISE-0MVR5OPTK006V05H re-opens the win-rate/VP envelope, which this
   cadence acceptance cites.
+
+## Superseded end split (RISE-0MW7V58ZP0058NMI)
+
+The end split this record accepts is **historical**: it was measured while the
+last-slot trigger still ended matches. RISE-0MW7V58ZP0058NMI first retired that
+trigger in favour of an **immobility** end (a side with no legal action — an
+empty hand and an empty deck), then (producer answer 2026-11-12) made the
+whole-timeline **wall** an end trigger as well (Q2=A): a single side completing
+the wall ends the match immediately; the wall is no longer only a decider of a
+finished match. The both/neither-walls fallback to the unchanged VP rule
+(Q3=A) is retained. Re-measured on the committed 250-seed `progressiveFaceOff`
+batch under the reference players, the batch now ends by deck exhaustion
+(immobility) or by a completed wall (`timeline-control`), with the re-baselined
+turn and discard figures recorded in the unit-suite bands of the same change.
+The pre-change figures above remain as the record of how the previous cadence
+was accepted; the pinned unit-suite bands were re-baselined in the same change.
 
 ## Traceability
 

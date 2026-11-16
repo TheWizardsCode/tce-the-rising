@@ -45,6 +45,14 @@ import {
   type RisingImmediateFaceOffEvent,
   type RisingPlacementAttemptedEvent,
 } from '../../src/TheRisingTranscript';
+import { pinLegacyAttrition } from './attritionConditioning';
+import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
+
+// The legacy (pre-attrition-default) ruleset is pinned per spec; the explicit
+// attrition transcript specs pass `attrition: true`, which wins over this
+// default.
+pinLegacyAttrition();
+pinLegacyLoserAttenuation();
 
 /** Ruaidrí Ua Conchobair — strength 3, dies 1198. */
 const STRONG_SPIRIT = 'ruaidri-ua-conchobair';

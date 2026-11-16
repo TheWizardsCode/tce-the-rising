@@ -395,7 +395,9 @@ function drawableState(): RisingState {
     seed: 'event-log-controller',
     drawDeck: DRAW_DECK.map((spirit) => spirit.id),
     startingHand: [],
-    adversaryDeck: [],
+    // A spare keeps the adversary mobile under the immobility end
+    // (RISE-0MW7V58ZP0058NMI); it is never drawn here.
+    adversaryDeck: ['blackshade'],
     adversaryHand: [],
   });
 }
@@ -498,7 +500,7 @@ function playableState(): RisingState {
     seed: 'event-log-player-actions',
     drawDeck: DRAW_DECK.map((spirit) => spirit.id),
     startingHand: [DRAW_DECK[0].id],
-    adversaryDeck: [],
+    adversaryDeck: ['blackshade'],
     adversaryHand: [],
   });
 }
@@ -515,9 +517,11 @@ const BATCH_HAND = DRAW_DECK.slice(0, 3);
 function batchClickState(): RisingState {
   return createInitialState({
     seed: 'event-log-batch-click-discard',
-    drawDeck: [],
+    // The initial deal slices `startingHand.length` (3) off the deck, so three
+    // throw-away pads sit in front of the one real spare that survives.
+    drawDeck: ['pad-a', 'pad-b', 'pad-c', 'diarmait-mac-murchada'],
     startingHand: BATCH_HAND.map((spirit) => spirit.id),
-    adversaryDeck: [],
+    adversaryDeck: ['blackshade'],
     adversaryHand: [],
   });
 }
@@ -974,9 +978,11 @@ describe('one placement event per play (parent AC4)', () => {
   function playableHandState(hand: readonly string[]): RisingState {
     return createInitialState({
       seed: 'one-placement-per-play',
-      drawDeck: [],
+      // The deal slices `hand.length` off the deck; the pads leave one real
+      // spare behind so the player stays mobile after the play.
+      drawDeck: ['pad-a', 'pad-b', 'pad-c', 'diarmait-mac-murchada'],
       startingHand: [...hand],
-      adversaryDeck: [],
+      adversaryDeck: ['blackshade'],
       adversaryHand: [],
     });
   }
@@ -1030,9 +1036,9 @@ describe('one placement event per play (parent AC4)', () => {
   it('records the adversary play through the same one-event-per-play placement schema', () => {
     const state = createInitialState({
       seed: 'adversary-one-placement',
-      drawDeck: [],
+      drawDeck: ['diarmait-mac-murchada'],
       startingHand: [],
-      adversaryDeck: [],
+      adversaryDeck: ['blackshade'],
       adversaryHand: ['strongbow'],
     });
     const recorder = new TheRisingTranscriptRecorder(state);

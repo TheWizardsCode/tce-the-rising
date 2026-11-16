@@ -51,7 +51,14 @@ import {
   resetFaceOffSupportSweepOverride,
   setFaceOffSupportSweepOverride,
 } from '../../src/TheRisingSupportSweep';
+import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
+import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
+
+// The legacy (pre-attrition-default) ruleset is pinned per spec; see
+// `attritionConditioning`.
+pinLegacyAttrition();
+pinLegacyLoserAttenuation();
 
 /** One tuck move as the controller hands it to the animator. */
 interface TuckMove {
@@ -244,6 +251,8 @@ function makeHarness(options: {
     clearBoardSlotHighlights: vi.fn(),
     setHandSelection: vi.fn(),
     clearHandSelection: vi.fn(),
+    setCompatibleHandHighlight: vi.fn(),
+    clearCompatibleHandHighlight: vi.fn(),
   };
   const animator = {
     reducedMotion,

@@ -15,12 +15,13 @@ beat of the gated end-of-round sequence releases (RISE-0MVCRIAP3004RQF8): the
 rules state settles immediately (`risingState.gameOver === true`,
 `phase === 'game-over'`), but the modal waits until the face-off reveal and VP
 flight complete, so the deciding presentation stays readable first. A match
-ends when the shared end condition holds: one side occupies the last
-(rightmost) slot and the opponent can neither draw nor play (the "the
-adversary could neither draw nor play" dead end). The retired death-date
-clock (whose end of the match was "The Rising reaches <year>") was removed
-with the retired clock mechanic (RISE-0MVRZKAKN002SFWM), so no mechanic words
-that clock end anymore.
+ends when the single shared end condition holds: **a side can make no legal
+action at all** — no card to place, no card to draw and no card to discard, so
+its hand and its deck are both empty (RISE-0MW7V58ZP0058NMI). The retired
+last-slot trigger (one side on the rightmost slot, the opponent unable to draw
+or play) no longer ends a match, and the retired death-date clock (whose end of
+the match was "The Rising reaches <year>") was removed with the retired clock
+mechanic (RISE-0MVRZKAKN002SFWM), so no mechanic words that clock end either.
 
 Replay mode shows the same centred dialog when a saved match ends. Replay never
 loads or clears the player's checkpoint, and the dialog does not change that.
@@ -31,21 +32,26 @@ When the build plays the **timeline-victory** ruleset
 (`VITE_RISING_TIMELINE_VICTORY`, on by default — see
 [Build-time gameplay configuration](../README.md#build-time-gameplay-configuration)),
 the summary names the rule that settled the match. If a side holds **at least
-one of its own characters in every slot** when the last-slot trigger fires,
+one of its own characters in every slot** when the match ends — either the
+wall ended it (Q2=A: the match ends the moment a single side completes the
+wall) or immobility ended it while the wall stood —
 `risingEndStateCopy` names that side ("You hold every slot of the timeline —
 the match is yours." / "The adversary holds every slot of the timeline — the
-match is theirs.") instead of the last-slot wording, and the title is a
-decisive **Victory** / **Defeat** even when the victory-point totals are level
-— a timeline-control win is not a VP tie.
+match is theirs."), and the title is a decisive **Victory** / **Defeat** even
+when the victory-point totals are level — a timeline-control ("wall") win is
+not a VP tie. When neither side holds every slot, or both do, the established
+victory-point rule decides and the copy names the immobile side and the VP
+rule (decision Q1=B).
 
-The condition **adds no new end trigger**: the dialog still appears only when
-the established last-slot end fires (one side on the last slot, the opponent at
-the hand cap with no legal placement), and a side that controls the whole
-timeline never ends a match early by doing so. A build with the flag off keeps
-today's copy exactly, because with the ruleset off the composed outcome is
-always `victory-points`. Both the title and the summary read the one composed
-outcome (`evaluateMatchOutcome`), so the dialog can never disagree with the
-`game-end` event or the transcript, which carry the same `decidedBy` reason.
+The wall condition is itself an **end trigger** (decision Q2=A, reversed
+2026-11-12): a single side completing the whole-timeline wall ends the match
+immediately, before the other side acts again. It is no longer read only once
+immobility ends the match. A build with the flag off keeps the
+victory-point-only copy, because with the ruleset off the composed outcome is
+always `victory-points` and the wall is never an end trigger. Both the title
+and the summary read the one composed outcome (`evaluateMatchOutcome`), so the
+dialog can never disagree with the `game-end` event or the transcript, which
+carry the same `decidedBy` reason.
 
 ## Layout
 

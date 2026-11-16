@@ -164,8 +164,9 @@ afterEach(() => {
  *
  * `pinned` adds the `configs/engine-pin.json` file the release process writes;
  * without it the repo is unpinned, which is this repository's current shape
- * (the item explicitly creates no pin). The engine stages the gitlink only
- * when a pin exists, so both shapes are exercised.
+ * (the item explicitly creates no pin). The engine stages the gitlink in both
+ * shapes — an unpinned repo just has no pin file to stage alongside it — so
+ * both shapes are exercised.
  */
 function makeGameRepo({ pinned }: { pinned: boolean } = { pinned: false }): SyncRepo {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rise-engine-sync-'));
@@ -261,10 +262,11 @@ describe('the packaged engine:sync command as npm run dev runs it', () => {
     expect(gitOk(game, ['rev-parse', 'HEAD:core'])).not.toBe(tip);
   });
 
-  it('shows an unpinned repo its advanced gitlink as a pending modification, without inventing a pin', () => {
+  it('stages the advanced gitlink but never invents a pin in an unpinned repo', () => {
     // This repository's own shape: no `configs/engine-pin.json`. The engine
-    // never invents one, so nothing is staged automatically — the developer
-    // sees `M core` and commits the bump deliberately.
+    // never invents one, so no pin is staged — but the advanced gitlink **is**
+    // staged, so the deliberate engine bump is one ready-to-commit change
+    // (RISE-0MW2JZTTS009FFCT).
     const { game, engine } = makeGameRepo();
     const tip = advanceEngine(engine);
 
@@ -273,10 +275,11 @@ describe('the packaged engine:sync command as npm run dev runs it', () => {
     expect(result.status).toBe(0);
     expect(gitOk(path.join(game, 'core'), ['rev-parse', 'HEAD'])).toBe(tip);
     expect(fs.existsSync(path.join(game, 'configs', 'engine-pin.json'))).toBe(false);
-    // The advanced gitlink shows up as an unstaged modification (`M core`),
-    // and nothing is staged automatically — the developer commits the bump.
-    expect(gitOk(game, ['diff', '--name-only'])).toBe('core');
-    expect(gitOk(game, ['diff', '--cached', '--name-only'])).toBe('');
+    // The gitlink is the only staged path: nothing unstaged is left behind.
+    expect(gitOk(game, ['diff', '--cached', '--name-only']).split('\n').sort()).toEqual(['core']);
+    expect(gitOk(game, ['diff', '--name-only'])).toBe('');
+    // Staged, not committed: HEAD still records the previous engine.
+    expect(gitOk(game, ['rev-parse', 'HEAD:core'])).not.toBe(tip);
     expect(syncReport(result.stdout)).toMatchObject({ ok: true, updated: true, pinWritten: false });
   });
 
