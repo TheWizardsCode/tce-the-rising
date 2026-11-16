@@ -121,6 +121,7 @@ import {
   RISING_CARD_W,
   RISING_ARENA_BACKDROP_DEPTH,
   RISING_ARENA_BACKDROP_KEY,
+  RISING_ARENA_REVEAL_FADE_DURATION,
   RISING_ARENA_ROW_DEPTH,
   RISING_CARD_RAISE_DEPTH,
   RISING_DISCARD_FLIGHT_DEPTH,
@@ -1359,6 +1360,51 @@ export class TheRisingRenderer {
       .setDepth(RISING_ARENA_BACKDROP_DEPTH)
       .setVisible(false);
     return container;
+  }
+
+  /**
+   * Reveal the arena stage: fade the backdrop in over the reveal fade
+   * duration while it still starts hidden (RISE-0MWGQKRP9001R7PW, parent
+   * AC1/AC3).
+   *
+   * The backdrop container is created hidden and below the contesting rows
+   * ({@link RISING_ARENA_ROW_DEPTH}), so showing it obscures the whole
+   * tableau — the rest of the board stays behind the screen for the duration
+   * of the stage (AC3), while the lifted cards render above it. The animator's
+   * `stageReveal` sequence starts with this tween and lifts the contesting
+   * cards **in parallel**, so the reveal reads as one motion: the stage
+   * appears while the cards rise into their rows (AC2).
+   *
+   * Under reduced motion the backdrop appears statically (constraint: no
+   * travel; the static-path card placement is the reduced-motion item's job),
+   * replacing the fade with an instant show so the info lands on one tick
+   * (AC5 of the parent epic).
+   *
+   * Presentation only: no rule, balance, transcript, save/load or end-condition
+   * change reads this method.
+   *
+   * @param onComplete Called once the fade-in has finished (or immediately
+   *                   under reduced motion).
+   */
+  revealArenaBackdrop(onComplete?: () => void): void {
+    this.arenaBackdrop.setVisible(true);
+    if (this.reducedMotion) {
+      // Static reveal: show the stage with no travel; the fade is replaced by
+      // an instant show so the arena still presents (parent AC5).
+      this.arenaBackdrop.setAlpha(1);
+      onComplete?.();
+      return;
+    }
+    this.arenaBackdrop.setAlpha(0);
+    this.scene.tweens.add({
+      targets: this.arenaBackdrop,
+      alpha: 1,
+      duration: RISING_ARENA_REVEAL_FADE_DURATION,
+      ease: 'Sine.out',
+      onComplete: () => {
+        onComplete?.();
+      },
+    });
   }
 
   private createHudText(

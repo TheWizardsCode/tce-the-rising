@@ -98,6 +98,12 @@ import {
   RISING_HELPER_TUCK_HOLD_DURATION,
   RISING_HELPER_TUCK_RETURN_DURATION,
   RISING_HELPER_TUCK_SLIDE_DURATION,
+  RISING_ARENA_BACKDROP_DEPTH,
+  RISING_ARENA_CARD_LIFT_DURATION,
+  RISING_ARENA_REVEAL_FADE_DURATION,
+  RISING_ARENA_ROW_DEPTH,
+  RISING_ARENA_STAGE_REVEAL_MS,
+  stageRevealFitsBudget,
 } from '../../src/scenes/TheRisingConstants';
 import type { SoundManager } from '@core-engine/SoundManager';
 
@@ -3023,5 +3029,166 @@ describe('discardToPile (parent AC1–AC4, test slice RISE-0MW3MFGSF004KXK5)', (
     landingCall[1]();
     await flight.landing;
     expect(landed).toBe(true);
+  });
+});
+
+// ── Stage reveal (parent AC1, RISE-0MWGQKRP9001R7PW AC1–AC5) ──
+//
+// When a face-off resolves, the arena stage reveals: the full-screen backdrop
+// fades in while the contesting cards lift into the two opposing rows, and the
+// reveal settles on the longer of the two motions
+// ({@link RISING_ARENA_STAGE_REVEAL_MS}). These are behavioural assertions on
+// the public sequence — the backdrop hook is fired, the lifts are tweened to
+// their row targets at the row depth, reduced motion snaps with no travel, and
+// the completion fires on every path (parent AC1, parent AC5).
+
+describe('stage reveal (parent AC1, RISE-0MWGQKRP9001R7PW)', () => {
+  /** A contesting board card that can be lifted. */
+  function makeArenaCard(x: number, y: number): {
+    x: number;
+    y: number;
+    depth: number;
+    setDepth: ReturnType<typeof vi.fn>;
+  } {
+    const card = {
+      x,
+      y,
+      depth: 0,
+      setDepth: vi.fn((value: number) => {
+        card.depth = value;
+        return card;
+      }),
+    };
+    return card;
+  }
+
+  it('fades the backdrop in and lifts every card to its row target, then settles once both land (AC1/AC2/AC4)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+    const revealBackdrop = vi.fn();
+    const playerCard = makeArenaCard(100, 360);
+    const adversaryCard = makeArenaCard(240, 360);
+
+    animator.stageReveal({
+      revealBackdrop,
+      lifts: [
+        { target: playerCard as never, from: { x: 100, y: 360 }, to: { x: 300, y: 504 } },
+        { target: adversaryCard as never, from: { x: 240, y: 360 }, to: { x: 300, y: 216 } },
+      ],
+      onComplete,
+    });
+
+    // The backdrop reveal hook fires once, so the renderer's fade-in starts
+    // with the lifts (the two run in parallel, parent AC1).
+    expect(revealBackdrop).toHaveBeenCalledTimes(1);
+
+    // Both cards are placed at their board spots and tweened to their row
+    // targets over the named lift duration (AC2).
+    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
+    const tweened = scene.tweens.add.mock.calls.map(
+      ([options]) => options as Record<string, unknown>,
+    );
+    expect(tweened[0]).toMatchObject({
+      targets: playerCard,
+      x: 300,
+      y: 504,
+      duration: RISING_ARENA_CARD_LIFT_DURATION,
+    });
+    expect(tweened[1]).toMatchObject({
+      targets: adversaryCard,
+      x: 300,
+      y: 216,
+      duration: RISING_ARENA_CARD_LIFT_DURATION,
+    });
+
+    // The lifted cards ride above the backdrop at the arena row depth (AC3).
+    expect(playerCard.depth).toBe(RISING_ARENA_ROW_DEPTH);
+    expect(adversaryCard.depth).toBe(RISING_ARENA_ROW_DEPTH);
+
+    // The backdrop fade and both lifts must all land before the reveal settles
+    // (one hook + two tweens = three settlements).
+    expect(onComplete).not.toHaveBeenCalled();
+    (tweened[0].onComplete as () => void)();
+    (tweened[1].onComplete as () => void)();
+    expect(onComplete).not.toHaveBeenCalled();
+    const revealSettled = (revealBackdrop.mock.calls[0][0] as () => void);
+    revealSettled();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends every card to its row target and fires the completion when the fade lands and every tween lands (order-independent)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+    const revealBackdrop = vi.fn();
+    const card = makeArenaCard(120, 400);
+
+    animator.stageReveal({
+      revealBackdrop,
+      lifts: [{ target: card as never, from: { x: 120, y: 400 }, to: { x: 640, y: 216 } }],
+      onComplete,
+    });
+
+    const tweened = scene.tweens.add.mock.calls.map(
+      ([options]) => options as Record<string, unknown>,
+    );
+    expect(tweened).toHaveLength(1);
+
+    // The reveal settles only when **all** settlements have landed, in any
+    // order — the fade and the lift run in parallel, so the last one wins.
+    const fadeSettled = revealBackdrop.mock.calls[0][0] as () => void;
+    const liftSettled = tweened[0].onComplete as () => void;
+    liftSettled();
+    expect(onComplete).not.toHaveBeenCalled();
+    fadeSettled();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('snaps every card to its row target and settles immediately under reduced motion (parent AC5)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const onComplete = vi.fn();
+    const revealBackdrop = vi.fn();
+    const playerCard = makeArenaCard(100, 360);
+    const adversaryCard = makeArenaCard(240, 360);
+
+    animator.stageReveal({
+      revealBackdrop,
+      lifts: [
+        { target: playerCard as never, from: { x: 100, y: 360 }, to: { x: 300, y: 504 } },
+        { target: adversaryCard as never, from: { x: 240, y: 360 }, to: { x: 300, y: 216 } },
+      ],
+      onComplete,
+    });
+
+    // No travel: no tweens are created, the cards snap to their row targets
+    // at the row depth, the backdrop hook still fires (its reduced-motion
+    // branch shows the stage statically), and the beat settles on the same
+    // tick.
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(revealBackdrop).toHaveBeenCalledTimes(1);
+    expect(playerCard).toMatchObject({ x: 300, y: 504, depth: RISING_ARENA_ROW_DEPTH });
+    expect(adversaryCard).toMatchObject({ x: 300, y: 216, depth: RISING_ARENA_ROW_DEPTH });
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the reveal within the recorded stage budget (AC5)', () => {
+    // The revealed total (the longer of fade and lift) stays inside the stage
+    // budget, mirroring the load-time fail-loud gate in the constants module.
+    expect(RISING_ARENA_STAGE_REVEAL_MS).toBeGreaterThanOrEqual(
+      RISING_ARENA_REVEAL_FADE_DURATION,
+    );
+    expect(RISING_ARENA_STAGE_REVEAL_MS).toBeGreaterThanOrEqual(
+      RISING_ARENA_CARD_LIFT_DURATION,
+    );
+    expect(stageRevealFitsBudget(
+      RISING_ARENA_REVEAL_FADE_DURATION,
+      RISING_ARENA_CARD_LIFT_DURATION,
+    )).toBe(true);
+    // And the backdrop sits below the rows so the tableau obeys the depth
+    // contract while the cards ride above (AC3).
+    expect(RISING_ARENA_BACKDROP_DEPTH).toBeLessThan(RISING_ARENA_ROW_DEPTH);
   });
 });

@@ -43,7 +43,7 @@ import { dealCard, discardCard, placeCard, popTextOrIcon, shakeIllegalMove } fro
 import type { DiscardCardOptions } from '@ui';
 import { FONT_FAMILY } from '@ui/constants';
 import { safePlaySound, type SoundManager } from '@core-engine';
-import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_HAND_TURN_DEPTH, RISING_HELPER_TUCK_BADGE_DEPTH, RISING_HELPER_TUCK_BEAT_DURATION, RISING_HELPER_TUCK_DEPTH, RISING_HELPER_TUCK_HOLD_DURATION, RISING_HELPER_TUCK_RETURN_DURATION, RISING_HELPER_TUCK_SLIDE_DURATION } from './TheRisingConstants';
+import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_HAND_TURN_DEPTH, RISING_HELPER_TUCK_BADGE_DEPTH, RISING_HELPER_TUCK_BEAT_DURATION, RISING_HELPER_TUCK_DEPTH, RISING_HELPER_TUCK_HOLD_DURATION, RISING_HELPER_TUCK_RETURN_DURATION, RISING_HELPER_TUCK_SLIDE_DURATION, RISING_ARENA_CARD_LIFT_DURATION, RISING_ARENA_ROW_DEPTH } from './TheRisingConstants';
 import type { BoardSide } from '../TheRisingOrdering';
 import { getProgressionMechanic, isImmediateFaceOffMechanic } from '../TheRisingProgression';
 
@@ -779,6 +779,56 @@ export interface TieRemovalOptions {
    */
   readonly removed?: readonly RisingCardTarget[];
   /** Called once the last stroke/card has faded (or immediately when snapped). */
+  readonly onComplete?: () => void;
+}
+
+/**
+ * One contesting card's lift into an arena row (parent AC1/AC2).
+ *
+ * The caller delivers the card's display object and two captured positions:
+ * its board slot (`from`) and its arena row target (`to`, derived from the
+ * layout anchors via {@link arenaRowCentres}), so the animator re-derives
+ * neither the card nor the geometry (RISE-0MWGQKRP9001R7PW AC2).
+ */
+export interface ArenaRowLift {
+  /** The contesting card's display object (a board card container). */
+  readonly target: RisingCardTarget;
+  /** The card's board position when the reveal starts. */
+  readonly from: { x: number; y: number };
+  /** The card's arena row position (from the layout anchors). */
+  readonly to: { x: number; y: number };
+}
+
+/**
+ * The arena stage reveal (parent AC1, RISE-0MWGQKRP9001R7PW AC1–AC5):
+ * present the full-screen backdrop fading in while the contesting cards lift
+ * into their opposing rows.
+ *
+ * The reveal is the arena's opening beat: the backdrop fades in
+ * ({@link TheRisingRenderer.revealArenaBackdrop}) while every contesting card
+ * lifts from its board slot to its row target, so the two run **in parallel**
+ * and the beat settles on the longer of the two
+ * ({@link RISING_ARENA_STAGE_REVEAL_MS}). The rest of the tableau stays
+ * behind the obscured screen for the duration of the stage (AC3) because the
+ * backdrop container (at {@link RISING_ARENA_BACKDROP_DEPTH}) covers it once
+ * visible, and the lifted cards ride above it at
+ * {@link RISING_ARENA_ROW_DEPTH}.
+ *
+ * Presentation only (parent Q1: A): the rules layer has already resolved the
+ * contest, so nothing here reads or writes state — the reveal lands exactly
+ * on the settled outcome and stays undo/redo-safe like the other presentation
+ * beats (AC4/AC5).
+ */
+export interface StageRevealOptions {
+  /**
+   * Fades the full-screen backdrop in beneath the rows. The renderer owns the
+   * backdrop, so the controller wires this to
+   * {@link TheRisingRenderer.revealArenaBackdrop}'s completion.
+   */
+  readonly revealBackdrop: (onRevealed: () => void) => void;
+  /** One lift per contesting card, from its board slot into its arena row. */
+  readonly lifts: readonly ArenaRowLift[];
+  /** Called once the fade and every lift have settled. */
   readonly onComplete?: () => void;
 }
 
@@ -2225,6 +2275,100 @@ export class TheRisingAnimator {
         },
       });
     }
+  }
+
+  /**
+   * Present the arena stage reveal (parent AC1, RISE-0MWGQKRP9001R7PW
+   * AC1–AC5).
+   *
+   * The reveal runs the backdrop fade-in and every card lift **in parallel**:
+   * the renderer's `revealBackdrop` hook starts the fade, each contesting card
+   * lifts from its board slot to its row target over
+   * {@link RISING_ARENA_CARD_LIFT_DURATION}, and the beat settles once the
+   * last of the two motions lands ({@link RISING_ARENA_STAGE_REVEAL_MS}). The
+   * lifted cards are raised to {@link RISING_ARENA_ROW_DEPTH} for the lift so
+   * they ride above the backdrop — which itself sits above the rest of the
+   * tableau at {@link RISING_ARENA_BACKDROP_DEPTH}, obscuring it for the
+   * duration of the stage (AC3).
+   *
+   * Under reduced motion there is no travel: every card snaps to its row
+   * target, the backdrop hook still fires (its reduced-motion branch shows the
+   * stage statically), and the beat settles on the same tick (parent AC5).
+   *
+   * Presentation only (parent Q1: A): no rules state is read or written, so
+   * the reveal — like the other presentation beats — is undo/redo-safe (AC5).
+   *
+   * Fire-and-forget: nothing waits on this sequence; a caller that needs the
+   * reveal as a gate awaits {@link StageRevealOptions.onComplete} (or the
+   * derived {@link RISING_ARENA_STAGE_REVEAL_MS}).
+   */
+  stageReveal(options: StageRevealOptions): void {
+    const { lifts, onComplete } = options;
+    if (this.reducedMotion) {
+      for (const lift of lifts) {
+        this.raiseToArenaRow(lift.target, lift.to);
+      }
+      options.revealBackdrop(() => undefined);
+      onComplete?.();
+      return;
+    }
+    let remaining = lifts.length + 1;
+    const settled = (): void => {
+      remaining -= 1;
+      if (remaining === 0) {
+        onComplete?.();
+      }
+    };
+    options.revealBackdrop(settled);
+    for (const lift of lifts) {
+      this.liftToArenaRow(lift.target, lift.from, lift.to, settled);
+    }
+  }
+
+  /**
+   * Set a contesting card into its arena row: teleport it to `to` at the row
+   * depth (the reduced-motion reveal, and the card's resting stage pose).
+   */
+  private raiseToArenaRow(
+    target: RisingCardTarget,
+    to: { x: number; y: number },
+  ): void {
+    const card = target as unknown as {
+      x: number;
+      y: number;
+      setDepth?: (depth: number) => void;
+    };
+    card.x = to.x;
+    card.y = to.y;
+    card.setDepth?.(RISING_ARENA_ROW_DEPTH);
+  }
+
+  /**
+   * Lift one contesting card from its board slot into its arena row over the
+   * named lift duration, raising it to the row depth for the travel.
+   */
+  private liftToArenaRow(
+    target: RisingCardTarget,
+    from: { x: number; y: number },
+    to: { x: number; y: number },
+    onComplete?: () => void,
+  ): void {
+    const card = target as unknown as {
+      x: number;
+      y: number;
+      setDepth?: (depth: number) => void;
+    };
+    card.x = from.x;
+    card.y = from.y;
+    card.setDepth?.(RISING_ARENA_ROW_DEPTH);
+    this.scene.tweens.add({
+      targets: card as object,
+      x: to.x,
+      y: to.y,
+      duration: RISING_ARENA_CARD_LIFT_DURATION,
+      ease: 'Sine.inOut',
+      onComplete,
+    });
   }
 
   /**

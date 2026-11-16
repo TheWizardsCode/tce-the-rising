@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest';
 import {
   THE_RISING_LAYOUT,
   THE_RISING_VIEWPORT,
+  arenaRowCentres,
   boardSlotCentres,
   createTheRisingLayout,
   parseTheRisingLayout,
@@ -667,6 +668,33 @@ describe('TheRisingLayoutAdapter — arena stage (AC1/AC2)', () => {
       y: 0.5 * VIEWPORT.height,
     });
     expect(adversary.y).toBeLessThan(player.y);
+  });
+
+  it('derives even-spaced row targets for the contesting cards from the row bands (AC2)', () => {
+    const adversary = arenaRowCentres(layout.arena.adversaryRow, 2);
+    const player = arenaRowCentres(layout.arena.playerRow, 2);
+
+    // Two contesting cards seat one centre per card, left → right, on the
+    // row's centre line; the two rows stand opposite one another (adversary
+    // above, player below).
+    expect(adversary).toHaveLength(2);
+    expect(player).toHaveLength(2);
+    expect(adversary[0]!.x).toBeLessThan(adversary[1]!.x);
+    expect(player[0]!.x).toBeLessThan(player[1]!.x);
+    expect(adversary[0]!.y).toBe(adversary[1]!.y);
+    expect(player[0]!.y).toBe(player[1]!.y);
+    expect(adversary[0]!.y).toBeLessThan(player[0]!.y);
+  });
+
+  it('scales the arena row targets with the viewport (no hard-coded pixels)', () => {
+    const wide = createTheRisingLayout(THE_RISING_LAYOUT, { width: 1920, height: 1080 });
+    const adversary = arenaRowCentres(wide.arena.adversaryRow, 2);
+    // A single row sits on its centre line, so both cards share the row's y
+    // (0.3 × 1080 = 324 at the wide viewport) while their x spreads evenly.
+    expect(adversary[0]!.y).toBeGreaterThan(0);
+    expect(adversary[0]!.y).toBe(adversary[1]!.y);
+    expect(adversary[0]!.y).toBeCloseTo(0.3 * wide.viewport.height, 5);
+    expect(adversary[0]!.x).toBeLessThan(adversary[1]!.x);
   });
 });
 

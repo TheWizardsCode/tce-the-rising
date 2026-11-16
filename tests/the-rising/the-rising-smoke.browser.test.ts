@@ -31,6 +31,7 @@ import {
 } from '../../src/scenes/TheRisingDeckAssets';
 import {
   RISING_ARENA_BACKDROP_KEY,
+  RISING_ARENA_REVEAL_FADE_DURATION,
   RISING_ARENA_ROW_DEPTH,
 } from '../../src/scenes/TheRisingConstants';
 import { resetRevealAdversaryHandToolState } from '../../src/scenes/debug/revealAdversaryTool';
@@ -106,6 +107,28 @@ describe('TheRisingScene smoke', () => {
     expect(image.displayHeight).toBe(scene.risingLayout.viewport.height);
     expect(image.texture.key).toBe(RISING_ARENA_BACKDROP_KEY);
     expect(image.texture.key).not.toBe('__MISSING');
+  });
+
+  /**
+   * Parent AC1 — revealing the arena shows the backdrop and fades it in over
+   * the reveal fade duration, so the stage appears beneath the lifted cards.
+   */
+  it('reveals the arena backdrop on demand, fading it in over the named duration', async () => {
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+    const backdrop = renderer.arenaBackdrop;
+
+    expect(backdrop.visible).toBe(false);
+    renderer.revealArenaBackdrop();
+
+    // The reveal makes the stage visible and starts it at full transparency.
+    expect(backdrop.visible).toBe(true);
+    expect(backdrop.alpha).toBeLessThanOrEqual(0.51);
+
+    // The fade completes once the reveal duration has elapsed (the loop has
+    // already been running, so give the tween a beat beyond the duration).
+    await new Promise((resolve) => setTimeout(resolve, RISING_ARENA_REVEAL_FADE_DURATION + 300));
+    expect(backdrop.alpha).toBeGreaterThanOrEqual(0.99);
   });
 
   it('renders the draw deck as a pile and the hand through the shared HandView', async () => {

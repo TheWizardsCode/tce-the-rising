@@ -503,6 +503,72 @@ if (!arenaFadeFitsBudget(RISING_ARENA_CLEAR_FADE_DURATION)) {
   throw new Error('RISING_ARENA_CLEAR_FADE_DURATION exceeds RISING_ARENA_MAX_FADE_DURATION');
 }
 
+// ── Stage reveal (RISE-0MWGQKRP9001R7PW, parent AC1) ──────
+//
+// The stage reveal is the arena's opening beat: while the backdrop fades in,
+// the contesting cards lift from their board positions into the two opposing
+// rows. The lift is a named duration so reveal and constants cannot drift, and
+// it is budgeted the same way the fades are — a single re-tune that grows a
+// lift past the stage budget fails loudly instead of silently stretching the
+// arena cadence (parent AC3/child AC5).
+
+/**
+ * Duration (ms) of a contesting card's lift from its board slot into its
+ * arena row.
+ *
+ * The lift runs **in parallel** with the backdrop fade-in (the reveal reads as
+ * one motion: the stage appears while the cards rise into their rows), so the
+ * reveal's wall-clock time is the longer of the two
+ * ({@link RISING_ARENA_STAGE_REVEAL_MS}). It must fit the stage budget like
+ * the fades do ({@link stageRevealFitsBudget} asserts it at load time), so a
+ * re-tune cannot silently stretch the arena cadence.
+ */
+export const RISING_ARENA_CARD_LIFT_DURATION = 700;
+
+/**
+ * Total (ms) of the stage reveal: the backdrop fade-in and the card lifts run
+ * in parallel, so the reveal settles once the **longer** of the two has played
+ * (parent AC1). Callers and tests await this one derived constant instead of a
+ * hardcoded window, so re-pacing the reveal is a one-constant change.
+ */
+export const RISING_ARENA_STAGE_REVEAL_MS = Math.max(
+  RISING_ARENA_REVEAL_FADE_DURATION,
+  RISING_ARENA_CARD_LIFT_DURATION,
+);
+
+/**
+ * Whether a stage reveal fits the arena cadence budget (parent AC3, child AC5).
+ *
+ * `fade` is the backdrop fade-in's length and `lift` the card lift's; the
+ * reveal settles at the longer of the two, so that value is what must stay
+ * inside the stage budget ({@link RISING_ARENA_MAX_FADE_DURATION}). An
+ * over-budget reveal is rejected with a message naming the constants, so a
+ * re-tune cannot silently stretch the arena cadence — the same fail-loud
+ * pattern the fades and the duel steps use. Pure and Phaser-free, so unit
+ * tests can pin it.
+ */
+export function stageRevealFitsBudget(fade: number, lift: number): boolean {
+  const total = Math.max(fade, lift);
+  if (total > RISING_ARENA_MAX_FADE_DURATION) {
+    throw new Error(
+      `Stage reveal exceeds budget: ${total}ms > ${RISING_ARENA_MAX_FADE_DURATION}ms ` +
+      `(fade=${fade}ms, lift=${lift}ms, ` +
+      `reveal=${RISING_ARENA_STAGE_REVEAL_MS}ms)`,
+    );
+  }
+  return total <= RISING_ARENA_MAX_FADE_DURATION;
+}
+
+// Fail-loud at load time, mirroring the fade gates above: if a future re-tune
+// grows a lift past the stage budget, this module import throws before any
+// scene can paint a stretched reveal.
+if (!stageRevealFitsBudget(
+  RISING_ARENA_REVEAL_FADE_DURATION,
+  RISING_ARENA_CARD_LIFT_DURATION,
+)) {
+  throw new Error('RISING_ARENA_STAGE_REVEAL_MS exceeds RISING_ARENA_MAX_FADE_DURATION');
+}
+
 /**
  * Fill colour of the arena backdrop — a plain black stage.
  *

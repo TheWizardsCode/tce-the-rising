@@ -448,6 +448,27 @@ export function boardSlotCentres(
 }
 
 /**
+ * The on-screen row targets of one arena row's contesting cards
+ * (RISE-0MWGQKRP9001R7PW, parent AC1/AC2).
+ *
+ * The arena rows mirror the board band's horizontal envelope, so the two
+ * arena rows seat their contesting cards on the same evenly spaced pitch the
+ * board uses — left → right, one centre per card, on the row's centre line.
+ * This is the arena-specific wrapper over {@link boardRowGeometry} the stage
+ * reveal consumes, so the reveal and the shipped layout cannot drift.
+ *
+ * @param band      A resolved arena row band (`arena.adversaryRow` or
+ *                  `arena.playerRow`).
+ * @param cardCount Number of contesting cards in that row (clamped to ≥ 1).
+ */
+export function arenaRowCentres(
+  band: RisingBandLayout,
+  cardCount: number,
+): PixelPoint[] {
+  return boardRowGeometry(band, cardCount).centres.slice();
+}
+
+/**
  * Build the fully-resolved The Rising layout from a validated SLL document.
  *
  * Defaults to the shipped layout and the canonical 1280×720 viewport; callers

@@ -31,12 +31,15 @@ import {
   RISING_ARENA_BORDER_BOTTOM_COLOUR,
   RISING_ARENA_BORDER_TOP_COLOUR,
   RISING_ARENA_BORDER_WIDTH,
+  RISING_ARENA_CARD_LIFT_DURATION,
   RISING_ARENA_CLEAR_FADE_DURATION,
   RISING_ARENA_MAX_FADE_DURATION,
   RISING_ARENA_PLAYER_ROW_Y,
   RISING_ARENA_REVEAL_FADE_DURATION,
   RISING_ARENA_ROW_DEPTH,
+  RISING_ARENA_STAGE_REVEAL_MS,
   arenaFadeFitsBudget,
+  stageRevealFitsBudget,
 } from '../../src/scenes/TheRisingConstants';
 
 const REPO_ROOT = path.resolve(
@@ -148,5 +151,31 @@ describe('Arena cadence constants and budget assertion (parent AC3)', () => {
     expect(() => arenaFadeFitsBudget(RISING_ARENA_MAX_FADE_DURATION + 1)).toThrow(
       /Arena fade exceeds budget/,
     );
+  });
+});
+
+describe('Stage reveal cadence (RISE-0MWGQKRP9001R7PW, parent AC1/AC5)', () => {
+  it('ships a lift duration and a derived reveal total for the stage reveal', () => {
+    expect(RISING_ARENA_CARD_LIFT_DURATION).toBeGreaterThan(0);
+    // The reveal settles on the longer of the fade and the lift (they run in
+    // parallel), so the total is a derived max, never a hardcoded window.
+    expect(RISING_ARENA_STAGE_REVEAL_MS).toBe(
+      Math.max(RISING_ARENA_REVEAL_FADE_DURATION, RISING_ARENA_CARD_LIFT_DURATION),
+    );
+  });
+
+  it('accepts the shipped reveal against the stage budget (parent AC5)', () => {
+    expect(stageRevealFitsBudget(
+      RISING_ARENA_REVEAL_FADE_DURATION,
+      RISING_ARENA_CARD_LIFT_DURATION,
+    )).toBe(true);
+    expect(RISING_ARENA_STAGE_REVEAL_MS).toBeLessThanOrEqual(RISING_ARENA_MAX_FADE_DURATION);
+  });
+
+  it('rejects an over-budget reveal loudly (a re-tune cannot silently stretch the arena)', () => {
+    expect(() => stageRevealFitsBudget(
+      RISING_ARENA_MAX_FADE_DURATION,
+      RISING_ARENA_MAX_FADE_DURATION + 1,
+    )).toThrow(/Stage reveal exceeds budget/);
   });
 });
