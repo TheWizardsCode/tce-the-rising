@@ -990,6 +990,192 @@ export function composeArenaRows(
   };
 }
 
+// ── Weakest-first arena duels (RISE-0MWGQM0BY0029RK1, parent AC3) ──
+//
+// The staged fight walks the two composed rows from the left: the weakest pair
+// (each row's left-most card) duels first, then the next pair, until the rows
+// run out of opponents. Every number the fight paints comes from the resolution
+// record — the victor's truthful reduced strength (never a reduction invented
+// here) and the defender's recorded removal — so the staged arena can never
+// disagree with the outcome the rules layer already settled.
+
+/**
+ * One pair of the weakest-first arena duel (parent AC3, RISE-0MWGQM0BY0029RK1).
+ *
+ * The pair is ordered by **row position**, not by strength: both rows are
+ * composed weakest → strongest, so pairing their left-most unpaired cards pairs
+ * the weakest pair first. The attacking side is the side the record names as the
+ * contest's winner; the defender is a card the record removes, so its truthful
+ * final strength is `0`.
+ */
+export interface ArenaDuelPair {
+  /** The winner-side card that lunges and slashes. */
+  readonly attackerCardId: string;
+  /** The loser-side card that counter-strikes and crumbles. */
+  readonly defenderCardId: string;
+  /** The side that owns {@link attackerCardId} (the contest's recorded winner). */
+  readonly attackerSide: BoardSide;
+  /** The side that owns {@link defenderCardId} (the recorded loser). */
+  readonly defenderSide: BoardSide;
+  /** The attacker's **true** strength after this step's recorded reductions. */
+  readonly attackerFinalStrength: number;
+  /** The defender's recorded final strength (`0` — the step removes it). */
+  readonly defenderFinalStrength: number;
+}
+
+/**
+ * A composed row card with no opponent left to face it (parent AC3).
+ *
+ * When one row is longer than the other, the extra cards still settle: they
+ * keep their truthful final strength and are never given an invented duel.
+ */
+export interface ArenaDuelStraggler {
+  /** The unpaired card. */
+  readonly cardId: string;
+  /** The side whose row the card stands in. */
+  readonly side: BoardSide;
+  /** Its **true** strength after this step's recorded reductions. */
+  readonly finalStrength: number;
+  /** Whether the record removes it (so the arena drops it rather than returning it). */
+  readonly removed: boolean;
+}
+
+/**
+ * The weakest-first duel the composed arena rows imply for one resolution step
+ * (parent AC3, RISE-0MWGQM0BY0029RK1 AC1/AC3/AC5).
+ *
+ * Pure and presentation-only: it pairs the rows left-to-right (weakest first),
+ * reads every strength from the record and reports a **tie** for a tied step so
+ * the caller keeps the existing mutual-destruction beat (AC4) rather than a
+ * lopsided pair sequence.
+ */
+export interface ArenaDuelSequence {
+  /** Whether the record is a tie (no attack beats — both rows crumble together). */
+  readonly tie: boolean;
+  /** The pairs to play, weakest-first. Empty on a tie. */
+  readonly pairs: readonly ArenaDuelPair[];
+  /** Cards with no opponent on their row; they settle without a duel. */
+  readonly stragglers: readonly ArenaDuelStraggler[];
+}
+
+/**
+ * A row card's **true** strength after the step's recorded reductions.
+ *
+ * A member the record lowered (winner-pays attrition or loser attenuation)
+ * reports its recorded `strengthAfter`; every other card reports the strength
+ * the row was composed from. Nothing is recomputed, so no reduction can be
+ * invented (parent AC3).
+ *
+ * @param card The composed row card.
+ * @param step The resolution record the row was composed from.
+ */
+export function arenaRowFinalStrength(
+  card: ArenaRowCard,
+  step: ImmediateFaceOffStep,
+): number {
+  const reduction = step.strengthReductions?.find(
+    (entry) => entry.cardId === card.cardId && entry.side === card.side,
+  );
+  return reduction ? reduction.strengthAfter : card.strength;
+}
+
+/**
+ * Derive the weakest-first duel from the composed rows and the record
+ * (parent AC1/AC3/AC4/AC5, RISE-0MWGQM0BY0029RK1).
+ *
+ * The rows are already ordered weakest → strongest, so pairing their left-most
+ * unpaired cards pairs the weakest pair first and walks stronger as the fight
+ * goes on (AC1). A decided step pairs the **recorded winner's** row against the
+ * loser's (AC5), each attacker carrying its true reduced strength and each
+ * defender its recorded removal to zero (AC3). A tied step reports
+ * `tie: true` and no pairs, so the caller plays the existing mutual-destruction
+ * beat (AC4).
+ *
+ * @param rows The composed arena rows for the step.
+ * @param step The resolution record the rows and every strength derive from.
+ */
+export function arenaDuelSequence(
+  rows: ArenaRows,
+  step: ImmediateFaceOffStep,
+): ArenaDuelSequence {
+  if (step.outcome === 'tie') {
+    return { tie: true, pairs: [], stragglers: [] };
+  }
+  const winnerSide: BoardSide = step.outcome;
+  const loserSide: BoardSide = winnerSide === 'player' ? 'adversary' : 'player';
+  const winnerRow = rows[winnerSide];
+  const loserRow = rows[loserSide];
+  const pairs: ArenaDuelPair[] = [];
+  const pairCount = Math.min(winnerRow.length, loserRow.length);
+  for (let index = 0; index < pairCount; index += 1) {
+    const attacker = winnerRow[index]!;
+    const defender = loserRow[index]!;
+    pairs.push({
+      attackerCardId: attacker.cardId,
+      defenderCardId: defender.cardId,
+      attackerSide: winnerSide,
+      defenderSide: loserSide,
+      attackerFinalStrength: arenaRowFinalStrength(attacker, step),
+      defenderFinalStrength: 0,
+    });
+  }
+  const stragglers: ArenaDuelStraggler[] = [
+    ...winnerRow.slice(pairCount).map((card) => ({
+      cardId: card.cardId,
+      side: card.side,
+      finalStrength: arenaRowFinalStrength(card, step),
+      removed: card.removed,
+    })),
+    ...loserRow.slice(pairCount).map((card) => ({
+      cardId: card.cardId,
+      side: card.side,
+      finalStrength: arenaRowFinalStrength(card, step),
+      removed: card.removed,
+    })),
+  ];
+  return { tie: false, pairs, stragglers };
+}
+
+/**
+ * The weakest-first duel sequence over the live arena (parent AC3,
+ * RISE-0MWGQM0BY0029RK1 AC1–AC5).
+ *
+ * Each pair plays with the existing {@link TheRisingAnimator.duelExchange}
+ * beat — the winner lunges and draws its slash, the loser counter-strikes and
+ * crumbles — one pair at a time, left to right, so the arena fights weakest
+ * first and repeats until the recorded resolution is complete (AC1/AC2/AC5).
+ * Every repaint value is the pair's recorded truth (AC3). A tied step keeps the
+ * existing mutual-destruction beat: {@link TheRisingAnimator.playTieRemoval}
+ * strikes both tied cards together (AC4).
+ *
+ * The caller supplies {@link ArenaDuelPairsOptions.resolvePair} to map a planned
+ * pair onto its live combatants (its own sprite lookup); a pair with no live
+ * sprites is skipped rather than invented, so a card the board no longer holds
+ * cannot produce motion.
+ */
+export interface ArenaDuelPairsOptions {
+  /** The planned sequence (from {@link arenaDuelSequence}). */
+  readonly sequence: ArenaDuelSequence;
+  /**
+   * Resolve one planned pair onto its live combatants, or `undefined` when the
+   * pair cannot be staged (its sprites are gone).
+   */
+  readonly resolvePair: (
+    pair: ArenaDuelPair,
+  ) => { readonly attacker: DuelCombatant; readonly defender: DuelCombatant } | undefined;
+  /**
+   * The tied cards' strike points and sprites for the tie beat (AC4). Derived by
+   * the caller from the row seats, like the board tie beat derives its strikes.
+   */
+  readonly tieRemoval?: Pick<TieRemovalOptions, 'strikes'> & {
+    readonly removed?: TieRemovalOptions['removed'];
+  };
+  /** Repaint hook, forwarded to every pair's {@link DuelExchangeOptions}. */
+  readonly onStrengthChange?: DuelExchangeOptions['onStrengthChange'];
+  /** Called once the last pair has resolved (or the tie beat has faded). */
+  readonly onComplete?: () => void;
+}
+
 /** One surviving card's slide after a slot-0 conveyor shift. */
 export interface TimelineShiftCardMove {
   /** The card display object to slide. */
@@ -2527,6 +2713,58 @@ export class TheRisingAnimator {
       ease: 'Sine.inOut',
       onComplete,
     });
+  }
+
+  /**
+   * Present the weakest-first arena duel (parent AC3, RISE-0MWGQM0BY0029RK1).
+   *
+   * Pairs play one at a time from the weakest (each row's left-most card) using
+   * the existing {@link TheRisingAnimator.duelExchange} beat, each repainting the
+   * winner's badge to its recorded true strength and crumbling the recorded
+   * loser, then handing over to the next pair — so the fight repeats until the
+   * recorded resolution is complete (AC1/AC2/AC3/AC5). A tied step keeps the
+   * existing mutual-destruction beat: {@link TheRisingAnimator.playTieRemoval}
+   * strikes both tied cards together when the caller supplies their strike
+   * points (AC4).
+   *
+   * Presentation only: nothing here reads or writes rules state, so the sequence
+   * is undo/redo-safe like every other presentation beat.
+   */
+  duelPairs(options: ArenaDuelPairsOptions): void {
+    const { sequence } = options;
+    if (sequence.tie) {
+      this.playTieRemoval({
+        stepIndex: 0,
+        strikes: options.tieRemoval?.strikes ?? [],
+        ...(options.tieRemoval?.removed ? { removed: options.tieRemoval.removed } : {}),
+        ...(options.onComplete ? { onComplete: options.onComplete } : {}),
+      });
+      return;
+    }
+    const pairs = sequence.pairs;
+    const playPair = (index: number): void => {
+      if (index >= pairs.length) {
+        options.onComplete?.();
+        return;
+      }
+      const pair = pairs[index]!;
+      const combatants = options.resolvePair(pair);
+      if (!combatants) {
+        // No live foe pair for this planned pair (its sprites are gone): skip
+        // it rather than inventing motion the record does not support.
+        playPair(index + 1);
+        return;
+      }
+      this.duelExchange({
+        attacker: combatants.attacker,
+        defender: combatants.defender,
+        attackerFinalStrength: pair.attackerFinalStrength,
+        defenderFinalStrength: pair.defenderFinalStrength,
+        ...(options.onStrengthChange ? { onStrengthChange: options.onStrengthChange } : {}),
+        onComplete: () => playPair(index + 1),
+      });
+    };
+    playPair(0);
   }
 
   /**

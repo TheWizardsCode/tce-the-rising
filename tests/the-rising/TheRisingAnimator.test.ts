@@ -79,6 +79,8 @@ import {
   duelStepFitsBudget,
   duelExchangePlan,
   composeArenaRows,
+  arenaDuelSequence,
+  arenaRowFinalStrength,
 } from '../../src/scenes/TheRisingAnimator';
 // Namespace import so the Slice-1 discard tests can reach the timing constants
 // Slice 2 adds (`RISING_DISCARD_FLIGHT_DURATION` / `RISING_DISCARD_REVEAL_MS`)
@@ -3459,5 +3461,249 @@ describe('arena row composition (parent AC2, RISE-0MWGQLV5R009KMA3)', () => {
     expect(rows.adversary[0]!.seat.y).toBeCloseTo(bands.adversaryRow.center.y, 5);
     expect(rows.player[0]!.seat.y).toBeCloseTo(bands.playerRow.center.y, 5);
     expect(rows.adversary[0]!.seat.y).toBeLessThan(rows.player[0]!.seat.y);
+  });
+});
+
+describe('weakest-first arena duel sequencing (parent AC3, RISE-0MWGQM0BY0029RK1)', () => {
+  const layout = createTheRisingLayout(THE_RISING_LAYOUT, THE_RISING_VIEWPORT);
+  const bands = {
+    adversaryRow: layout.arena.adversaryRow,
+    playerRow: layout.arena.playerRow,
+  };
+
+  /** A resolution-record member, bottom → top within its stack. */
+  function member(cardId: string, strength: number, stackIndex: number): FaceOffStackMember {
+    return { cardId, strength, deathYear: 1000 + stackIndex, stackIndex };
+  }
+
+  function support(
+    helpers: readonly { cardId: string; slotIndex: number; strength: number }[],
+  ): SupportBonus {
+    return {
+      helpers: helpers.map((helper) => ({ ...helper })),
+      helperIds: helpers.map((helper) => helper.cardId),
+      totalStrength: helpers.reduce((total, helper) => total + helper.strength, 0),
+      bonus: 0,
+    };
+  }
+
+  const emptySupport: SupportBonus = support([]);
+
+  /** A minimal resolution step; every composed field comes from the overrides. */
+  function step(overrides: Partial<ImmediateFaceOffStep> = {}): ImmediateFaceOffStep {
+    return {
+      slotIndex: 2,
+      playerId: 'p-top',
+      adversaryId: 'a-top',
+      playerStrength: 2,
+      adversaryStrength: 2,
+      playerMembers: [],
+      adversaryMembers: [],
+      playerBaseStrength: 2,
+      adversaryBaseStrength: 2,
+      playerSupport: emptySupport,
+      adversarySupport: emptySupport,
+      playerTotal: 2,
+      adversaryTotal: 2,
+      tie: false,
+      outcome: 'player',
+      winner: 'player',
+      loser: 'adversary',
+      loserCardId: null,
+      playerVp: 2,
+      adversaryVp: 0,
+      bothCardVp: false,
+      ownStrengthVp: 0,
+      removedCardIds: [],
+      disposals: [],
+      shifted: false,
+      ...overrides,
+    };
+  }
+
+  /** Two contesting cards per side, with the weakest pair at the left. */
+  const twoEach = step({
+    playerMembers: [member('p-weak', 1, 0), member('p-strong', 3, 1)],
+    adversaryMembers: [member('a-weak', 2, 0), member('a-strong', 4, 1)],
+    playerTotal: 5,
+    adversaryTotal: 7,
+  });
+
+  it('pairs the two rows weakest-first, walking left to right (AC1/AC5)', () => {
+    const rows = composeArenaRows(twoEach, bands);
+    // Each row is ordered weakest → strongest before it is paired.
+    expect(rows.player.map((card) => card.cardId)).toEqual(['p-weak', 'p-strong']);
+    expect(rows.adversary.map((card) => card.cardId)).toEqual(['a-weak', 'a-strong']);
+
+    const sequence = arenaDuelSequence(rows, twoEach);
+
+    expect(sequence.tie).toBe(false);
+    // The weakest pair (each row's left card) duels first; the stronger pair
+    // follows — one pair at a time, never a batch.
+    expect(sequence.pairs.map((pair) => [pair.attackerCardId, pair.defenderCardId])).toEqual([
+      ['p-weak', 'a-weak'],
+      ['p-strong', 'a-strong'],
+    ]);
+    // The attacking side is the side the record names as the winner.
+    expect(sequence.pairs.every((pair) => pair.attackerSide === 'player')).toBe(true);
+    expect(sequence.pairs.every((pair) => pair.defenderSide === 'adversary')).toBe(true);
+    expect(sequence.stragglers).toEqual([]);
+  });
+
+  it('paints the victor at its true reduced strength and the loser at zero (AC3)', () => {
+    const reduced = step({
+      ...twoEach,
+      strengthReductions: [
+        { cardId: 'p-strong', side: 'player', stackIndex: 1, strengthBefore: 3, strengthAfter: 1 },
+      ],
+    });
+    const rows = composeArenaRows(reduced, bands);
+    const sequence = arenaDuelSequence(rows, reduced);
+
+    // The champion's pair carries the record's post-attrition value, not an
+    // invented reduction; an unreduced card keeps its composed strength.
+    expect(sequence.pairs.map((pair) => pair.attackerFinalStrength)).toEqual([1, 1]);
+    // Every defender is a card the record removes, so it ends at zero.
+    expect(sequence.pairs.map((pair) => pair.defenderFinalStrength)).toEqual([0, 0]);
+
+    // The helper reads the recorded value and never derives one.
+    const champion = rows.player.find((card) => card.cardId === 'p-strong')!;
+    expect(arenaRowFinalStrength(champion, reduced)).toBe(1);
+    const unreduced = rows.player.find((card) => card.cardId === 'p-weak')!;
+    expect(arenaRowFinalStrength(unreduced, reduced)).toBe(1);
+  });
+
+  it('reports a tie with no pairs so the caller keeps the mutual-destruction beat (AC4)', () => {
+    const tieStep = step({
+      playerMembers: [member('p1', 2, 0)],
+      adversaryMembers: [member('a1', 2, 0)],
+      tie: true,
+      outcome: 'tie',
+      winner: null,
+      loser: null,
+      loserCardId: null,
+      playerVp: 0,
+      adversaryVp: 0,
+    });
+    const rows = composeArenaRows(tieStep, bands);
+    const sequence = arenaDuelSequence(rows, tieStep);
+
+    expect(sequence.tie).toBe(true);
+    expect(sequence.pairs).toEqual([]);
+    expect(sequence.stragglers).toEqual([]);
+  });
+
+  it('settles cards with no opponent as stragglers, never as an invented duel (AC5)', () => {
+    const lopsided = step({
+      playerMembers: [member('p1', 1, 0), member('p2', 2, 1), member('p3', 3, 2)],
+      adversaryMembers: [member('a1', 2, 0)],
+      playerTotal: 6,
+      adversaryTotal: 2,
+    });
+    const rows = composeArenaRows(lopsided, bands);
+    const sequence = arenaDuelSequence(rows, lopsided);
+
+    expect(sequence.pairs).toHaveLength(1);
+    expect(sequence.pairs[0]).toMatchObject({
+      attackerCardId: 'p1',
+      defenderCardId: 'a1',
+    });
+    // The extra winning cards still settle truthfully — no invented opponent.
+    expect(sequence.stragglers.map((card) => card.cardId)).toEqual(['p2', 'p3']);
+    expect(sequence.stragglers.every((card) => card.side === 'player')).toBe(true);
+    expect(sequence.stragglers.map((card) => card.finalStrength)).toEqual([2, 3]);
+  });
+
+  it('plays the pairs one at a time in the planned order and completes after the last (AC1/AC2/AC5)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const rows = composeArenaRows(twoEach, bands);
+    const sequence = arenaDuelSequence(rows, twoEach);
+    const played: Array<Record<string, unknown>> = [];
+    const onComplete = vi.fn();
+    vi.spyOn(animator, 'duelExchange').mockImplementation((options) => {
+      played.push(options as unknown as Record<string, unknown>);
+    });
+
+    const combatant = (cardId: string) => ({
+      cardId,
+      side: 'player' as const,
+      slotIndex: 2,
+      sprite: { x: 0, y: 0, setScale: vi.fn() },
+      displayedStrength: 1,
+    });
+
+    animator.duelPairs({
+      sequence,
+      resolvePair: (pair) => ({
+        attacker: combatant(pair.attackerCardId) as never,
+        defender: combatant(pair.defenderCardId) as never,
+      }),
+      onComplete,
+    });
+
+    // Only the first pair has struck: the arena fights pair by pair.
+    expect(played).toHaveLength(1);
+    expect(played[0]).toMatchObject({ attackerFinalStrength: 1, defenderFinalStrength: 0 });
+    expect(onComplete).not.toHaveBeenCalled();
+
+    // The first pair completing hands over to the second.
+    (played[0]!.onComplete as () => void)();
+    expect(played).toHaveLength(2);
+    // The second pair completes the recorded resolution.
+    (played[1]!.onComplete as () => void)();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips a pair with no live sprites rather than inventing motion (AC5)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const sequence = arenaDuelSequence(composeArenaRows(twoEach, bands), twoEach);
+    const played: unknown[] = [];
+    vi.spyOn(animator, 'duelExchange').mockImplementation((options) => {
+      played.push(options);
+    });
+    animator.duelPairs({
+      sequence,
+      // The first pair's sprites are gone; the second pair is still staged.
+      resolvePair: (pair) => (pair.defenderCardId === 'a-weak' ? undefined : ({
+        attacker: { cardId: pair.attackerCardId, side: 'player', slotIndex: 2, sprite: { x: 0, y: 0, setScale: vi.fn() }, displayedStrength: 1 } as never,
+        defender: { cardId: pair.defenderCardId, side: 'adversary', slotIndex: 2, sprite: { x: 0, y: 0, setScale: vi.fn() }, displayedStrength: 1 } as never,
+      })),
+    });
+    expect(played).toHaveLength(1);
+  });
+
+  it('keeps the existing mutual-destruction beat on a tie (AC4)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const tieStep = step({
+      playerMembers: [member('p1', 2, 0)],
+      adversaryMembers: [member('a1', 2, 0)],
+      tie: true,
+      outcome: 'tie',
+      winner: null,
+      loser: null,
+      loserCardId: null,
+    });
+    const sequence = arenaDuelSequence(composeArenaRows(tieStep, bands), tieStep);
+    const tieSpy = vi.spyOn(animator, 'playTieRemoval').mockImplementation(() => undefined);
+    const duelSpy = vi.spyOn(animator, 'duelExchange');
+    const onComplete = vi.fn();
+
+    animator.duelPairs({
+      sequence,
+      resolvePair: () => undefined,
+      tieRemoval: { strikes: [{ x: 100, y: 200 }, { x: 100, y: 500 }] },
+      onComplete,
+    });
+
+    // The tied cards crumble together through the existing beat — no duel
+    // exchanges are invented for a tie.
+    expect(duelSpy).not.toHaveBeenCalled();
+    expect(tieSpy).toHaveBeenCalledTimes(1);
+    expect(tieSpy.mock.calls[0]![0]).toMatchObject({
+      strikes: [{ x: 100, y: 200 }, { x: 100, y: 500 }],
+    });
   });
 });
