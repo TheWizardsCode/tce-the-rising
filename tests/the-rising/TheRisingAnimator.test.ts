@@ -78,6 +78,7 @@ import {
   duelStepTotal,
   duelStepFitsBudget,
   duelExchangePlan,
+  composeArenaRows,
 } from '../../src/scenes/TheRisingAnimator';
 // Namespace import so the Slice-1 discard tests can reach the timing constants
 // Slice 2 adds (`RISING_DISCARD_FLIGHT_DURATION` / `RISING_DISCARD_REVEAL_MS`)
@@ -106,6 +107,16 @@ import {
   stageRevealFitsBudget,
 } from '../../src/scenes/TheRisingConstants';
 import type { SoundManager } from '@core-engine/SoundManager';
+import {
+  THE_RISING_LAYOUT,
+  THE_RISING_VIEWPORT,
+  createTheRisingLayout,
+} from '../../src/scenes/TheRisingLayoutAdapter';
+import type {
+  FaceOffStackMember,
+  ImmediateFaceOffStep,
+  SupportBonus,
+} from '../../src/TheRisingRules';
 
 interface FakeScene {
   time: { delayedCall: ReturnType<typeof vi.fn> };
@@ -3209,5 +3220,244 @@ describe('stage reveal (parent AC1, RISE-0MWGQKRP9001R7PW)', () => {
     // And the backdrop sits below the rows so the tableau obeys the depth
     // contract while the cards ride above (AC3).
     expect(RISING_ARENA_BACKDROP_DEPTH).toBeLessThan(RISING_ARENA_ROW_DEPTH);
+  });
+});
+
+// ── Arena row composition (parent AC2, RISE-0MWGQLV5R009KMA3) ──
+//
+// The two arena rows hold each side's entire contesting stack plus the supporting
+// cards that contributed, ordered weakest → strongest with the weakest at the
+// left. Composition is derived from the resolution record (the
+// `ImmediateFaceOffStep`), never from visual state: a supporter the contest
+// removed is not staged, a contesting member the record removes is flagged so the
+// survivor return leaves it behind, and unequal-width rows still centre on the
+// row band. These are pure assertions on `composeArenaRows` — no Phaser scene.
+
+describe('arena row composition (parent AC2, RISE-0MWGQLV5R009KMA3)', () => {
+  const layout = createTheRisingLayout(THE_RISING_LAYOUT, THE_RISING_VIEWPORT);
+  const bands = {
+    adversaryRow: layout.arena.adversaryRow,
+    playerRow: layout.arena.playerRow,
+  };
+
+  /** A resolution-record member, bottom → top within its stack. */
+  function member(
+    cardId: string,
+    strength: number,
+    stackIndex: number,
+  ): FaceOffStackMember {
+    return { cardId, strength, deathYear: 1000 + stackIndex, stackIndex };
+  }
+
+  /** A support read-out from the resolution record's contributing helpers. */
+  function support(
+    helpers: readonly { cardId: string; slotIndex: number; strength: number }[],
+  ): SupportBonus {
+    return {
+      helpers: helpers.map((helper) => ({ ...helper })),
+      helperIds: helpers.map((helper) => helper.cardId),
+      totalStrength: helpers.reduce((total, helper) => total + helper.strength, 0),
+      bonus: 0,
+    };
+  }
+
+  const emptySupport: SupportBonus = support([]);
+
+  /** A minimal resolution step; every composed field comes from the overrides. */
+  function step(overrides: Partial<ImmediateFaceOffStep> = {}): ImmediateFaceOffStep {
+    const playerMembers = overrides.playerMembers ?? [];
+    const adversaryMembers = overrides.adversaryMembers ?? [];
+    return {
+      slotIndex: 2,
+      playerId: playerMembers[playerMembers.length - 1]?.cardId ?? 'player-top',
+      adversaryId: adversaryMembers[adversaryMembers.length - 1]?.cardId ?? 'adversary-top',
+      playerStrength: 2,
+      adversaryStrength: 2,
+      playerMembers,
+      adversaryMembers,
+      playerBaseStrength: 2,
+      adversaryBaseStrength: 2,
+      playerSupport: emptySupport,
+      adversarySupport: emptySupport,
+      playerTotal: 2,
+      adversaryTotal: 2,
+      tie: false,
+      outcome: 'player',
+      winner: 'player',
+      loser: 'adversary',
+      loserCardId: adversaryMembers[adversaryMembers.length - 1]?.cardId ?? null,
+      playerVp: 2,
+      adversaryVp: 0,
+      bothCardVp: false,
+      ownStrengthVp: 0,
+      removedCardIds: [],
+      disposals: [],
+      shifted: false,
+      ...overrides,
+    };
+  }
+
+  it('AC1 — both rows hold each side’s entire contesting stack', () => {
+    const rows = composeArenaRows(
+      step({
+        playerMembers: [member('p1', 1, 0), member('p2', 2, 1), member('p3', 3, 2)],
+        adversaryMembers: [member('a1', 2, 0), member('a2', 3, 1)],
+      }),
+      bands,
+    );
+
+    expect(rows.player).toHaveLength(3);
+    expect(rows.adversary).toHaveLength(2);
+    expect(rows.player.map((card) => card.cardId)).toEqual(['p1', 'p2', 'p3']);
+    expect(rows.adversary.map((card) => card.cardId)).toEqual(['a1', 'a2']);
+    // Every staged card is a contesting stack member.
+    expect(rows.player.every((card) => card.role === 'contesting')).toBe(true);
+    expect(rows.adversary.every((card) => card.side === 'adversary')).toBe(true);
+  });
+
+  it('AC2 — the rows additionally hold the contributing supporting cards', () => {
+    const rows = composeArenaRows(
+      step({
+        playerMembers: [member('p1', 2, 0)],
+        playerSupport: support([
+          { cardId: 'help-left', slotIndex: 1, strength: 1 },
+          { cardId: 'help-right', slotIndex: 3, strength: 3 },
+        ]),
+      }),
+      bands,
+    );
+
+    const supporters = rows.player.filter((card) => card.role === 'supporter');
+    expect(supporters.map((card) => card.cardId).sort()).toEqual(['help-left', 'help-right']);
+    // The supporter keeps its **own** slot so the caller can locate its sprite,
+    // while the contesting member keeps the contested slot.
+    expect(supporters.find((card) => card.cardId === 'help-left')?.slotIndex).toBe(1);
+    expect(supporters.find((card) => card.cardId === 'help-right')?.slotIndex).toBe(3);
+    expect(rows.player.find((card) => card.role === 'contesting')?.slotIndex).toBe(2);
+    expect(rows.player).toHaveLength(3);
+  });
+
+  it('AC3 — orders each row weakest → strongest, weakest at the left', () => {
+    const rows = composeArenaRows(
+      step({
+        // Deliberately unsorted stacks: the composer must order them.
+        playerMembers: [member('strongest', 3, 0), member('weakest', 1, 1), member('middle', 2, 2)],
+        adversaryMembers: [member('a-mid', 2, 0), member('a-low', 1, 1)],
+      }),
+      bands,
+    );
+
+    for (const row of [rows.player, rows.adversary]) {
+      const strengths = row.map((card) => card.strength);
+      expect(strengths).toEqual([...strengths].sort((a, b) => a - b));
+      // The weakest card is the leftmost seat, the strongest the rightmost.
+      expect(row[0]!.seat.x).toBeLessThan(row[row.length - 1]!.seat.x);
+    }
+    expect(rows.player.map((card) => card.cardId)).toEqual(['weakest', 'middle', 'strongest']);
+  });
+
+  it('AC3 — breaks equal-strength ties deterministically, the stack before its supporters', () => {
+    const rows = composeArenaRows(
+      step({
+        playerMembers: [member('m1', 2, 0), member('m2', 1, 1)],
+        playerSupport: support([{ cardId: 'supporter', slotIndex: 3, strength: 2 }]),
+      }),
+      bands,
+    );
+
+    // m2 (1) < m1 (2) = supporter (2); the collected order puts the contesting
+    // stack member before the supporter of equal strength.
+    expect(rows.player.map((card) => card.cardId)).toEqual(['m2', 'm1', 'supporter']);
+    // Stable: composing twice from the same record yields the same row.
+    const again = composeArenaRows(
+      step({
+        playerMembers: [member('m1', 2, 0), member('m2', 1, 1)],
+        playerSupport: support([{ cardId: 'supporter', slotIndex: 3, strength: 2 }]),
+      }),
+      bands,
+    );
+    expect(again.player.map((card) => card.cardId)).toEqual(rows.player.map((card) => card.cardId));
+  });
+
+  it('AC4 — a supporter the contest removed is not staged, a removed member is flagged', () => {
+    const rows = composeArenaRows(
+      step({
+        playerMembers: [member('winner', 3, 0), member('fallen', 1, 1)],
+        adversaryMembers: [member('loser', 2, 0)],
+        playerSupport: support([
+          { cardId: 'kept-helper', slotIndex: 1, strength: 1 },
+          { cardId: 'swept-helper', slotIndex: 3, strength: 2 },
+        ]),
+        // The record removed the losing stack and the swept supporter.
+        removedCardIds: ['loser', 'fallen', 'swept-helper'],
+      }),
+      bands,
+    );
+
+    // The swept supporter does not appear in the row at all.
+    expect(rows.player.map((card) => card.cardId)).not.toContain('swept-helper');
+    expect(rows.player.map((card) => card.cardId)).toContain('kept-helper');
+    // A removed **contesting** member still fights in the row but is flagged so
+    // the survivor return leaves it behind (AC4).
+    expect(rows.player.find((card) => card.cardId === 'fallen')?.removed).toBe(true);
+    expect(rows.player.find((card) => card.cardId === 'winner')?.removed).toBe(false);
+    expect(rows.adversary.find((card) => card.cardId === 'loser')?.removed).toBe(true);
+  });
+
+  it('AC5 — several adjacent slots can contribute supporters to one face-off', () => {
+    const rows = composeArenaRows(
+      step({
+        playerMembers: [member('champion', 2, 0)],
+        playerSupport: support([
+          { cardId: 'left-a', slotIndex: 0, strength: 1 },
+          { cardId: 'right-b', slotIndex: 4, strength: 1 },
+        ]),
+      }),
+      bands,
+    );
+
+    expect(rows.player.filter((card) => card.role === 'supporter')).toHaveLength(2);
+    // All three players' seats are distinct and left → right.
+    const xs = rows.player.map((card) => card.seat.x);
+    expect(new Set(xs).size).toBe(xs.length);
+    expect(xs[0]).toBeLessThan(xs[1]!);
+    expect(xs[1]).toBeLessThan(xs[2]!);
+  });
+
+  it('AC5 — unequal-width rows render centred on their row band', () => {
+    const rows = composeArenaRows(
+      step({
+        playerMembers: [member('p1', 1, 0), member('p2', 2, 1), member('p3', 3, 2)],
+        adversaryMembers: [member('a1', 1, 0), member('a2', 2, 1)],
+      }),
+      bands,
+    );
+
+    // Each row's seats share the row's centre line and its group is centred on
+    // the band's centre, whatever its width.
+    for (const [row, band] of [
+      [rows.player, bands.playerRow] as const,
+      [rows.adversary, bands.adversaryRow] as const,
+    ]) {
+      expect(new Set(row.map((card) => card.seat.y)).size).toBe(1);
+      const rowMidpoint = (row[0]!.seat.x + row[row.length - 1]!.seat.x) / 2;
+      expect(rowMidpoint).toBeCloseTo(band.center.x, 5);
+    }
+    expect(rows.player).toHaveLength(3);
+    expect(rows.adversary).toHaveLength(2);
+  });
+
+  it('places every scene on the layout anchors, the adversary row above the player row', () => {
+    const rows = composeArenaRows(
+      step({
+        playerMembers: [member('p1', 1, 0)],
+        adversaryMembers: [member('a1', 1, 0)],
+      }),
+      bands,
+    );
+
+    expect(rows.adversary[0]!.seat.y).toBeCloseTo(bands.adversaryRow.center.y, 5);
+    expect(rows.player[0]!.seat.y).toBeCloseTo(bands.playerRow.center.y, 5);
+    expect(rows.adversary[0]!.seat.y).toBeLessThan(rows.player[0]!.seat.y);
   });
 });

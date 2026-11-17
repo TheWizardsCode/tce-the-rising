@@ -46,6 +46,9 @@ import { safePlaySound, type SoundManager } from '@core-engine';
 import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_HAND_TURN_DEPTH, RISING_HELPER_TUCK_BADGE_DEPTH, RISING_HELPER_TUCK_BEAT_DURATION, RISING_HELPER_TUCK_DEPTH, RISING_HELPER_TUCK_HOLD_DURATION, RISING_HELPER_TUCK_RETURN_DURATION, RISING_HELPER_TUCK_SLIDE_DURATION, RISING_ARENA_CARD_LIFT_DURATION, RISING_ARENA_ROW_DEPTH } from './TheRisingConstants';
 import type { BoardSide } from '../TheRisingOrdering';
 import { getProgressionMechanic, isImmediateFaceOffMechanic } from '../TheRisingProgression';
+import type { FaceOffStackMember, ImmediateFaceOffStep, SupportBonus } from '../TheRisingRules';
+import { arenaRowCentres } from './TheRisingLayoutAdapter';
+import type { RisingBandLayout } from './TheRisingLayoutAdapter';
 
 /** Duration (ms) of the deal/place animations. */
 export const RISING_ANIM_DURATION = 380;
@@ -830,6 +833,161 @@ export interface StageRevealOptions {
   readonly lifts: readonly ArenaRowLift[];
   /** Called once the fade and every lift have settled. */
   readonly onComplete?: () => void;
+}
+
+// ── Arena row composition (RISE-0MWGQLV5R009KMA3, parent AC2) ──
+//
+// The two rows hold each side's **entire** contesting stack plus the supporting
+// cards that contributed to it, ordered weakest → strongest with the weakest
+// card at the left. Every card is derived from the resolution record (the
+// {@link ImmediateFaceOffStep}) — never from visual state — so a staged row can
+// never disagree with the outcome the rules layer already settled: a supporter
+// the contest removed (swept by the support-sweep ruleset) is not staged, and a
+// contesting member the record removes is flagged so the survivor return leaves
+// it behind.
+
+/** Whether an arena-row card contests the face-off or supports it (parent AC2). */
+export type ArenaRowRole = 'contesting' | 'supporter';
+
+/** One card seated in an arena row, ordered weakest → strongest (parent AC2). */
+export interface ArenaRowCard {
+  /** The card's spirit or adversary id. */
+  readonly cardId: string;
+  /** The card's base strength — the weakest-first ordering key. */
+  readonly strength: number;
+  /** The side whose row the card sits in. */
+  readonly side: BoardSide;
+  /** Whether the card fights in the contest or supports it. */
+  readonly role: ArenaRowRole;
+  /** The board slot the card left (the contested slot for a contesting member,
+   * the supporter's own slot for a supporting card). */
+  readonly slotIndex: number;
+  /** Whether the recorded resolution removes the card, so it never returns. */
+  readonly removed: boolean;
+  /** The arena row seat the card lifts to (from the layout anchors). */
+  readonly seat: { readonly x: number; readonly y: number };
+}
+
+/** The two opposing rows composed for one face-off resolution step (parent AC2). */
+export interface ArenaRows {
+  /** The adversary's row (the upper row), weakest → strongest, left → right. */
+  readonly adversary: readonly ArenaRowCard[];
+  /** The player's row (the lower row), weakest → strongest, left → right. */
+  readonly player: readonly ArenaRowCard[];
+}
+
+/** One candidate card before it is ordered and seated (internal). */
+interface ArenaRowCandidate {
+  readonly cardId: string;
+  readonly strength: number;
+  readonly role: ArenaRowRole;
+  readonly slotIndex: number;
+}
+
+/**
+ * Compose one side's arena row from the resolution record (parent AC1/AC2/AC3/AC4).
+ *
+ * The row holds the side's **entire** contesting stack (both the winning and the
+ * losing stack — the row *is* the contest) plus the supporting cards that
+ * contributed, minus any supporter the contest removed (parent AC4: a swept
+ * supporter does not return, so it is not staged). The cards are ordered
+ * weakest → strongest, weakest at the left; the record's own order (contest
+ * stack bottom → top, then supporters left → right) breaks equal-strength ties,
+ * keeping the row deterministic. Seats come from the row band's anchors
+ * ({@link arenaRowCentres}), so each row is centred on the band and unequal-width
+ * rows still line up on the same centre line (parent AC5).
+ */
+function composeArenaSideRow(
+  side: BoardSide,
+  members: readonly FaceOffStackMember[],
+  support: SupportBonus,
+  contestedSlotIndex: number,
+  removed: ReadonlySet<string>,
+  band: RisingBandLayout,
+): readonly ArenaRowCard[] {
+  const candidates: ArenaRowCandidate[] = [];
+  // The entire contesting stack is staged — both stacks, every member, because
+  // the row is the contest the rules already resolved (parent AC1).
+  for (const member of members) {
+    candidates.push({
+      cardId: member.cardId,
+      strength: member.strength,
+      role: 'contesting',
+      slotIndex: contestedSlotIndex,
+    });
+  }
+  // Supporting cards: only the survivors are staged. A supporter the record
+  // removed (a support-sweep sweep, or a reduction to zero) is already gone, so
+  // it neither appears in the row nor returns (parent AC4).
+  for (const helper of support.helpers) {
+    if (removed.has(helper.cardId)) {
+      continue;
+    }
+    candidates.push({
+      cardId: helper.cardId,
+      strength: helper.strength,
+      role: 'supporter',
+      slotIndex: helper.slotIndex,
+    });
+  }
+  // Weakest → strongest, weakest at the left. The candidate's collected order
+  // breaks equal-strength ties, so the row is deterministic for any record.
+  const ordered = candidates
+    .map((candidate, order) => ({ candidate, order }))
+    .sort(
+      (a, b) =>
+        a.candidate.strength - b.candidate.strength || a.order - b.order,
+    )
+    .map((entry) => entry.candidate);
+  const seats = arenaRowCentres(band, ordered.length);
+  return ordered.map((candidate, index) => ({
+    ...candidate,
+    side,
+    removed: removed.has(candidate.cardId),
+    seat: seats[index]!,
+  }));
+}
+
+/**
+ * Compose the two arena rows for one face-off resolution step (parent AC2,
+ * RISE-0MWGQLV5R009KMA3).
+ *
+ * Pure and presentation-only, so a unit test can pin the composition, the
+ * weakest-first ordering and the supporter filtering without a live scene. The
+ * caller maps each row card's `cardId` to its live display object and lifts it to
+ * its {@link ArenaRowCard.seat}.
+ *
+ * @param step  The resolution record whose stacks, supporters and removals the
+ *              rows are composed from.
+ * @param rows  The two resolved arena row bands (adversary above, player below),
+ *              from the layout anchors the backdrop item ships.
+ */
+export function composeArenaRows(
+  step: ImmediateFaceOffStep,
+  rows: {
+    readonly adversaryRow: RisingBandLayout;
+    readonly playerRow: RisingBandLayout;
+  },
+): ArenaRows {
+  const removed = new Set(step.removedCardIds);
+  return {
+    adversary: composeArenaSideRow(
+      'adversary',
+      step.adversaryMembers,
+      step.adversarySupport,
+      step.slotIndex,
+      removed,
+      rows.adversaryRow,
+    ),
+    player: composeArenaSideRow(
+      'player',
+      step.playerMembers,
+      step.playerSupport,
+      step.slotIndex,
+      removed,
+      rows.playerRow,
+    ),
+  };
 }
 
 /** One surviving card's slide after a slot-0 conveyor shift. */
