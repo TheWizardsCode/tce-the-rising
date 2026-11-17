@@ -78,6 +78,7 @@ const DECLARED_NAMES: Record<TheRisingEventName, true> = {
   'adversary-draw': true,
   'placement-attempted': true,
   discard: true,
+  retire: true,
   'adversary-played': true,
   'face-off': true,
   'vp-awarded': true,
@@ -1546,6 +1547,7 @@ describe('emission/transcript parity (parent AC4)', () => {
         draw: ['turn', 'spiritId', 'spiritName', 'memoryCost'],
         'placement-attempted': ['turn', 'spiritId', 'slotIndex', 'legal', 'reason'],
         discard: ['turn', 'side', 'cardId'],
+        retire: ['turn', 'side', 'cardId', 'slotIndex'],
         'adversary-played': ['turn', 'adversaryId', 'adversaryVpTotal'],
         'face-off': [
           'turn', 'slotIndex', 'spiritId', 'adversaryId', 'playerTotal',
@@ -1626,6 +1628,10 @@ const PAYLOAD_SAMPLES: Record<
   discard: {
     sample: { turn: 0, side: 'adversary', cardId: 'x', cardName: 'X', handSize: 2 },
     required: ['turn', 'side', 'cardId', 'cardName', 'handSize'],
+  },
+  retire: {
+    sample: { turn: 0, side: 'player', cardId: 'a', cardName: 'A', slotIndex: 2 },
+    required: ['turn', 'side', 'cardId', 'slotIndex'],
   },
   'adversary-played': {
     sample: {

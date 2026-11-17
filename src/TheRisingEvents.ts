@@ -25,6 +25,7 @@
  * | `draw`                | {@link TheRisingDrawPayload}                       | The moment the rules commit a player draw (never on animation end)   | Dev "Game Events" overlay, replay |
  * | `placement-attempted` | {@link TheRisingPlacementAttemptedPayload}         | A shared-board play is attempted (legal, or illegal with the reason) | Dev overlay, replay |
  * | `discard`             | {@link TheRisingDiscardPayload}                    | A hand card is discarded to its side's face-up discard pile          | Dev overlay, replay |
+ * | `retire`              | {@link TheRisingRetirePayload}                     | A whole own stack is retired from an uncontested timeline slot       | Dev overlay, replay |
  * | `adversary-played`    | {@link TheRisingAdversaryPlayedPayload}            | The adversary plays its next card under the shared-board policy      | Dev overlay, replay |
  * | `face-off`            | {@link TheRisingFaceOffPayload}                    | One slot of a face-off resolution resolves                           | Dev overlay, replay |
  * | `vp-awarded`          | {@link TheRisingVpAwardedPayload}                  | Victory points are awarded to one side                               | Dev overlay, replay |
@@ -101,6 +102,7 @@ import type {
   RisingGameEndEvent,
   RisingImmediateFaceOffEvent,
   RisingPlacementAttemptedEvent,
+  RisingRetireEvent,
   RisingTimelineShiftEvent,
   RisingVpAwardedEvent,
 } from './TheRisingTranscript';
@@ -177,6 +179,16 @@ export interface TheRisingDiscardPayload
   readonly handSize: number;
 }
 
+/**
+ * A whole own stack was retired from an uncontested timeline slot to its
+ * side's face-up discard pile (RISE-0MWKLL1DN003563D).
+ */
+export interface TheRisingRetirePayload
+  extends Omit<RisingRetireEvent, 'type'> {
+  /** The retired card's display name. */
+  readonly cardName: string;
+}
+
 /** The adversary played its next card to a shared-board slot. */
 export interface TheRisingAdversaryPlayedPayload
   extends Omit<RisingAdversaryPlayedEvent, 'type'> {
@@ -232,6 +244,7 @@ export interface TheRisingEventMap {
   'adversary-draw': TheRisingAdversaryDrawPayload;
   'placement-attempted': TheRisingPlacementAttemptedPayload;
   discard: TheRisingDiscardPayload;
+  retire: TheRisingRetirePayload;
   'adversary-played': TheRisingAdversaryPlayedPayload;
   'face-off': TheRisingFaceOffPayload;
   'vp-awarded': TheRisingVpAwardedPayload;
@@ -301,6 +314,12 @@ export const THERISING_EVENT_CATALOGUE: readonly TheRisingEventCatalogueEntry[] 
     name: 'discard',
     payload: 'turn, side, cardId, cardName, handSize',
     whenEmitted: 'A hand card is discarded to its side face-up discard pile.',
+    consumer: 'Dev "Game Events" overlay, replay',
+  },
+  {
+    name: 'retire',
+    payload: 'turn, side, cardId, cardName, slotIndex',
+    whenEmitted: 'A whole own stack is retired from an uncontested timeline slot to its side face-up discard pile.',
     consumer: 'Dev "Game Events" overlay, replay',
   },
   {
@@ -480,6 +499,39 @@ export class TheRisingEventLog {
       handSize,
     };
     this.emitter?.emit('discard', payload);
+  }
+
+  /**
+   * Record and emit a retired timeline card (either side).
+   *
+   * Call at the **commit point** — after the retire transition, before its
+   * settle/animation — one call per retired card, in stack order, so the
+   * retired stack appears in the feed exactly once each. Mirrors
+   * {@link discard}; the payload names the slot the card left, which a hand
+   * discard never has (RISE-0MWKLL1DN003563D, parent AC5).
+   *
+   * @param turn      - The turn the retire was committed on.
+   * @param side      - The retiring side (`player` or `adversary`).
+   * @param cardId    - The retired spirit/adversary card id.
+   * @param cardName  - The retired card's display name.
+   * @param slotIndex - The shared-board slot the card left.
+   */
+  retire(
+    turn: number,
+    side: 'player' | 'adversary',
+    cardId: string,
+    cardName: string,
+    slotIndex: number,
+  ): void {
+    this.recorder?.recordRetire(turn, side, cardId, slotIndex);
+    const payload: TheRisingRetirePayload = {
+      turn,
+      side,
+      cardId,
+      cardName,
+      slotIndex,
+    };
+    this.emitter?.emit('retire', payload);
   }
 
   /**

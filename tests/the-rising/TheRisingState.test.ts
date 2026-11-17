@@ -22,6 +22,7 @@ import {
   isValidSlotIndex,
   playerAtSlot,
   reorderHand,
+  retireRejection,
   serializeRisingState,
   stackDepth,
   stackMembers,
@@ -1284,15 +1285,11 @@ describe('TheRisingState — discard persistence (AC4)', () => {
 // it up; no new phase, no persisted field and no `RISING_STATE_VERSION` bump
 // are needed because the board and both discard piles already exist in v6.
 //
-// **Red-pinned (test-first, precedent RISE-0MVKU0RPE0072VAT).** The
-// `retire-spirit` / `adversary-retire` events land in the next child
-// (RISE-0MWKLL1DN003563D). Every expectation below is an `it.fails` pin so the
-// shared branch stays green; each one flips to a real pass exactly when the
-// transition lands, and the implementation child flips each `it.fails` to
-// `it`. The event shape (PD2 — a slot index, never card ids) is reached
-// through a typed lookup shim on `transition`, whose exhaustive switch rejects
-// an unknown event today; the pinned reasons are the contract the transition
-// must produce:
+// These specs were red-pinned in RISE-0MWKLL0HS006M2HL (test-first, precedent
+// RISE-0MVKU0RPE0072VAT); the `retire-spirit` / `adversary-retire` events and
+// their transition landed in RISE-0MWKLL1DN003563D, which flipped every pin to
+// a real pass. The event shape is PD2 — a slot index, never card ids — and the
+// reasons the transition refuses with are part of the contract:
 //
 //   - contested slot      → a reason matching /contested/i
 //   - wrong phase         → /Cannot retire while in phase "<phase>"/
@@ -1300,24 +1297,15 @@ describe('TheRisingState — discard persistence (AC4)', () => {
 //   - invalid slot index  → /not a valid board slot/
 //   - empty own stack     → a reason matching /nothing to retire/i
 
-type RetireEvent = {
-  readonly type: 'retire-spirit' | 'adversary-retire';
-  readonly slotIndex: number;
-};
+/** A retire event, either side (PD2 — the whole stack is derived from the slot). */
+type RetireEvent =
+  | { readonly type: 'retire-spirit'; readonly slotIndex: number }
+  | { readonly type: 'adversary-retire'; readonly slotIndex: number };
 
-/**
- * Apply a retire event through the transition.
- *
- * **Red-state shim:** `retire-spirit` / `adversary-retire` are not members of
- * {@link RisingEvent} yet, so the event is typed here and `transition` is cast
- * to accept it. This keeps `tsc --noEmit` green with no production change and
- * is a no-op once the union grows; until then `transition` answers
- * `Unknown event.` and the two events never change the state.
- */
-const applyRetire = transition as unknown as (
-  state: RisingState,
-  event: RetireEvent,
-) => TransitionResult;
+/** Apply a retire event through the transition. */
+function applyRetire(state: RisingState, event: RetireEvent): TransitionResult {
+  return transition(state, event);
+}
 
 /** A state whose board carries the given whole stacks (bottom → top). */
 function boardWithStacks(
@@ -1369,7 +1357,7 @@ function expectAtomicRejection(
 }
 
 describe('TheRisingState — retire a timeline stack (RISE-0MWKLL0HS006M2HL)', () => {
-  it.fails('retires the whole uncontested player stack to the pile in stack order (AC1)', () => {
+  it('retires the whole uncontested player stack to the pile in stack order (AC1)', () => {
     const base = emptyBoardState({ playerDiscard: ['earlier-card'] });
     const state = boardWithStacks(base, [
       { side: 'player', slotIndex: 2, cardIds: [SPIRIT_ID, OTHER_SPIRIT_ID] },
@@ -1398,7 +1386,7 @@ describe('TheRisingState — retire a timeline stack (RISE-0MWKLL0HS006M2HL)', (
     expect(retired.state.adversaryDeck).toEqual(state.adversaryDeck);
   });
 
-  it.fails('retires the whole uncontested adversary stack to the adversary pile in stack order (AC1)', () => {
+  it('retires the whole uncontested adversary stack to the adversary pile in stack order (AC1)', () => {
     const base = emptyBoardState({ adversaryDiscard: ['earlier-adv'] });
     const state = boardWithStacks(base, [
       { side: 'adversary', slotIndex: 4, cardIds: ['henry-ii', 'strongbow'] },
@@ -1418,7 +1406,7 @@ describe('TheRisingState — retire a timeline stack (RISE-0MWKLL0HS006M2HL)', (
     expect(retired.state.adversaryHand).toEqual(state.adversaryHand);
   });
 
-  it.fails('rejects a contested slot with a readable reason and no state change (AC2)', () => {
+  it('rejects a contested slot with a readable reason and no state change (AC2)', () => {
     const state = boardWithStacks(emptyBoardState(), [
       { side: 'player', slotIndex: 1, cardIds: [SPIRIT_ID, OTHER_SPIRIT_ID] },
       { side: 'adversary', slotIndex: 1, cardIds: ['henry-ii'] },
@@ -1437,7 +1425,7 @@ describe('TheRisingState — retire a timeline stack (RISE-0MWKLL0HS006M2HL)', (
     );
   });
 
-  it.fails('rejects a retire from draw, discard and game-over with a readable reason (AC2)', () => {
+  it('rejects a retire from draw, discard and game-over with a readable reason (AC2)', () => {
     const base = boardWithStacks(
       { ...emptyBoardState(), hand: ['hand-card'], adversaryHand: ['strongbow'] },
       [
@@ -1466,7 +1454,7 @@ describe('TheRisingState — retire a timeline stack (RISE-0MWKLL0HS006M2HL)', (
     }
   });
 
-  it.fails('rejects an invalid slot index with a readable reason and no state change (AC2)', () => {
+  it('rejects an invalid slot index with a readable reason and no state change (AC2)', () => {
     const state = boardWithStacks(emptyBoardState(), [
       { side: 'player', slotIndex: 0, cardIds: [SPIRIT_ID] },
       { side: 'adversary', slotIndex: 0, cardIds: ['henry-ii'] },
@@ -1486,7 +1474,7 @@ describe('TheRisingState — retire a timeline stack (RISE-0MWKLL0HS006M2HL)', (
     }
   });
 
-  it.fails('rejects retiring a slot whose own stack is empty (AC2)', () => {
+  it('rejects retiring a slot whose own stack is empty (AC2)', () => {
     // Slot 0 is uncontested but holds only the **opposing** side; slot 1 holds
     // only the player; slot 2 is empty on both sides.
     const state = boardWithStacks(emptyBoardState(), [
@@ -1518,7 +1506,32 @@ describe('TheRisingState — retire a timeline stack (RISE-0MWKLL0HS006M2HL)', (
     expect(RISING_STATE_VERSION).toBe(6);
   });
 
-  it.fails('settles a retired state with one end-turn and round-trips it byte-identically (AC3)', () => {
+  it('exposes the single eligibility seam the interaction layer consumes (AC1)', () => {
+    // `retireRejection` is exported so the drop highlight, the drop acceptance
+    // and the click rejection can never disagree with the transition.
+    const state = boardWithStacks(emptyBoardState(), [
+      { side: 'player', slotIndex: 0, cardIds: [SPIRIT_ID] },
+      { side: 'player', slotIndex: 1, cardIds: [SPIRIT_ID] },
+      { side: 'adversary', slotIndex: 1, cardIds: ['henry-ii'] },
+      { side: 'adversary', slotIndex: 3, cardIds: ['strongbow'] },
+    ]);
+
+    // An uncontested own stack is retirable by its owner, and by neither side
+    // otherwise.
+    expect(retireRejection(state.board, 0, 'player')).toBeNull();
+    expect(retireRejection(state.board, 0, 'adversary')).toMatch(/nothing to retire/i);
+    expect(retireRejection(state.board, 3, 'adversary')).toBeNull();
+    // A contested slot is refused for both sides.
+    expect(retireRejection(state.board, 1, 'player')).toMatch(/contested/i);
+    expect(retireRejection(state.board, 1, 'adversary')).toMatch(/contested/i);
+    // An empty slot and an out-of-range index are refused too.
+    expect(retireRejection(state.board, 2, 'player')).toMatch(/nothing to retire/i);
+    expect(retireRejection(state.board, BOARD_SLOT_COUNT, 'player')).toMatch(
+      /not a valid board slot/,
+    );
+  });
+
+  it('settles a retired state with one end-turn and round-trips it byte-identically (AC3)', () => {
     const state = boardWithStacks(emptyBoardState(), [
       { side: 'player', slotIndex: 1, cardIds: [SPIRIT_ID, OTHER_SPIRIT_ID] },
     ]);

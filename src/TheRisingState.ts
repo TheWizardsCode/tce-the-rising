@@ -17,7 +17,10 @@
  *   may lay **several hand cards together into one slot** as the turn's single
  *   action (RISE-0MVSRUDCV0061WH0); it is atomic — a play that fails any gate
  *   places nothing. A discard may likewise carry the **whole selection** in
- *   one transition (RISE-0MW3UHJLT002YGCX), atomic in the same way. Placement
+ *   one transition (RISE-0MW3UHJLT002YGCX), atomic in the same way. A side may
+ *   instead **retire** a whole stack it owns from an **uncontested** timeline
+ *   slot to that side's face-up discard pile (RISE-0MWKLL1DN003563D), which
+ *   likewise spends the turn. Placement
  *   follows the
  *   **contested-vs-empty split** ({@link ./TheRisingOrdering},
  *   RISE-0MVPAAGM3008OJAB): a slot the opponent already holds is a
@@ -114,6 +117,12 @@ import {
  * ordered `spiritIds` set (the legacy single `spiritId` remains a one-element
  * set), events are not part of the wire format, and the pile stays a plain id
  * list, so no save shape moved.
+ *
+ * Retiring a timeline stack (RISE-0MWKLL1DN003563D) is likewise **additive** —
+ * **no bump (`6` stays)**: it adds the `retire-spirit` / `adversary-retire`
+ * events and reuses the existing `discard` phase, the `board` field and both
+ * face-up discard piles, so no persisted field is added, an older save keeps
+ * loading and the state round-trips byte-identically.
  *
  * The immediate-resolution cadence (under `progressiveFaceOff`,
  * RISE-0MVM8CQ6B002KMAZ) is another **additive** extension — **no bump (`4`
@@ -1532,6 +1541,13 @@ export type DiscardEvent =
  * is never re-sorted or reshuffled. A set naming a card outside the hand,
  * repeating a card, or carrying no card at all is refused **atomically** — the
  * input state is returned untouched and the reason names the offending card.
+ *
+ * Retiring (`retire-spirit` / `adversary-retire`, RISE-0MWKLL1DN003563D)
+ * carries a **slot index, never card ids** (plan decision PD2): the transition
+ * derives the whole stack from `board[slotIndex]`, so every caller agrees on
+ * what "the selection" is, and the whole stack leaves as one action. A retire
+ * is legal only from an uncontested slot in the `idle` or `place` phase, and
+ * is refused **atomically** otherwise ({@link retireRejection}).
  */
 export type RisingEvent =
   | { readonly type: 'draw' }
@@ -1539,6 +1555,8 @@ export type RisingEvent =
   | ({ readonly type: 'discard-spirit' } & DiscardEvent)
   | ({ readonly type: 'adversary-play' } & PlayEvent<AdversaryPlacement>)
   | { readonly type: 'adversary-discard'; readonly adversaryId: string }
+  | { readonly type: 'retire-spirit'; readonly slotIndex: number }
+  | { readonly type: 'adversary-retire'; readonly slotIndex: number }
   | { readonly type: 'end-turn' }
   | { readonly type: 'resolve-slot'; readonly direction: FaceOffDirection; readonly resolution: SlotResolution }
   | { readonly type: 'shift-timeline' }
@@ -1634,6 +1652,45 @@ function isVpAmount(value: unknown): value is number {
 }
 
 /**
+ * The **single legality seam** for retiring a timeline stack
+ * (RISE-0MWKLL1DN003563D, parent AC1/AC2).
+ *
+ * Returns `null` when `side` may retire the stack in `slotIndex`, or a
+ * human-readable reason when it may not. The transition and the interaction
+ * layer (the drop highlight, the drop acceptance and the click rejection) both
+ * call this predicate, so the two can never disagree.
+ *
+ * The rule is the rules layer's existing **uncontested** term: a slot may be
+ * retired from only when it holds the retiring side's own stack and **no**
+ * opposing stack. Selecting a slot selects the **whole** stack, so a contested
+ * slot (both sides present) is refused, and a slot with nothing of the side's
+ * own is refused as nothing to retire. The phase rule is the transition's
+ * alone — it is turn state, not board state — but every board refusal is
+ * reported here.
+ *
+ * @param board     - The shared board to test.
+ * @param slotIndex - The slot whose stack would be retired.
+ * @param side      - The side that would retire it.
+ */
+export function retireRejection(
+  board: readonly BoardSlot[],
+  slotIndex: number,
+  side: StackSide,
+): string | null {
+  if (!isValidSlotIndex(slotIndex)) {
+    return `Board slot ${slotIndex} is not a valid board slot (0…${BOARD_SLOT_COUNT - 1}).`;
+  }
+  if (stackDepth(board, slotIndex, side) === 0) {
+    return `Board slot ${slotIndex} holds nothing to retire for the ${side}.`;
+  }
+  const opposing: StackSide = side === 'player' ? 'adversary' : 'player';
+  if (stackDepth(board, slotIndex, opposing) > 0) {
+    return `Board slot ${slotIndex} is contested: only an uncontested stack may be retired.`;
+  }
+  return null;
+}
+
+/**
  * Apply a game event to the state machine.
  *
  * Pure: never mutates `state`; returns the next state and a structured
@@ -1648,7 +1705,12 @@ function isVpAmount(value: unknown): value is number {
  * — or the **whole carried set** (RISE-0MW3UHJLT002YGCX) — moves to that
  * side's face-up discard pile in the supplied order (never reshuffled, never
  * counted as deck exhaustion) and the phase becomes `discard` until `end-turn`
- * settles it. `end-game` transitions to the terminal `game-over` phase.
+ * settles it. A side may instead **retire** a timeline stack it owns
+ * (`retire-spirit` / `adversary-retire`, RISE-0MWKLL1DN003563D): an
+ * **uncontested** slot's whole stack moves to that side's face-up discard pile
+ * in stack order, the slot empties, and the phase becomes `discard` — the same
+ * turn cost and the same settle as a hand discard, but a distinct action.
+ * `end-game` transitions to the terminal `game-over` phase.
  *
  * Immediate-resolution cadence (`progressiveFaceOff`, RISE-0MVM8CQ6B002KMAZ):
  * `resolve-slot` folds one rules-computed {@link SlotResolution} (removals,
@@ -1805,6 +1867,59 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
         phase: 'discard',
         adversaryHand: state.adversaryHand.filter((id) => id !== event.adversaryId),
         adversaryDiscard: [...state.adversaryDiscard, event.adversaryId],
+      });
+    }
+
+    case 'retire-spirit':
+    case 'adversary-retire': {
+      const side: StackSide = event.type === 'retire-spirit' ? 'player' : 'adversary';
+      if (state.phase === 'game-over') {
+        return reject(state, 'The game is over.');
+      }
+      if (state.phase !== 'idle' && state.phase !== 'place') {
+        return reject(state, `Cannot retire while in phase "${state.phase}".`);
+      }
+      // Board eligibility comes from the one shared predicate, so a direct
+      // caller and the interaction layer can never disagree about what may be
+      // retired (RISE-0MWKLL1DN003563D, parent AC1/AC2).
+      const reason = retireRejection(state.board, event.slotIndex, side);
+      if (reason !== null) {
+        return reject(state, reason);
+      }
+      // The whole stack leaves, bottom to top, in stack order, and the slot's
+      // own side empties. One transition, so the board and the pile can never
+      // disagree about what was retired (plan decision PD2).
+      const cardIds =
+        side === 'player'
+          ? stackMembers(state.board, event.slotIndex, 'player').map(
+              (member) => member.spiritId,
+            )
+          : stackMembers(state.board, event.slotIndex, 'adversary').map(
+              (member) => member.adversaryId,
+            );
+      const board = state.board.map((slot, index) => {
+        if (index !== event.slotIndex) {
+          return slot;
+        }
+        return side === 'player'
+          ? { ...slot, player: [] }
+          : { ...slot, adversary: [] };
+      });
+      // A retire reuses the `discard` phase and its settle (plan decision
+      // PD1) but never emits a `shift-timeline`: a retire leaves a gap, and the
+      // shift is a slot-0 *resolution* mechanic (PD3).
+      return accept({
+        ...state,
+        phase: 'discard',
+        board,
+        playerDiscard:
+          side === 'player'
+            ? [...state.playerDiscard, ...cardIds]
+            : state.playerDiscard,
+        adversaryDiscard:
+          side === 'adversary'
+            ? [...state.adversaryDiscard, ...cardIds]
+            : state.adversaryDiscard,
       });
     }
 

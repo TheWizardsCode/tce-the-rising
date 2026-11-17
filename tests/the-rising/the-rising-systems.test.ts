@@ -49,7 +49,7 @@ import {
   saveTurnCheckpoint,
   serializeRisingStateVersioned,
 } from '../../src/TheRisingSaveLoad';
-import { DiscardSpiritCommand, PlaceSpiritCommand, ReorderHandCommand } from '../../src/scenes/TheRisingCommands';
+import { DiscardSpiritCommand, PlaceSpiritCommand, ReorderHandCommand, RetireSpiritCommand } from '../../src/scenes/TheRisingCommands';
 import {
   BATCH_DISCARD_SELECTION,
   BATCH_HAND,
@@ -1105,6 +1105,108 @@ describe('The Rising — batch DiscardSpiritCommand undo/redo (RISE-0MW3UHJTL009
     expect(redone.hand).toEqual(['anna-parnell']);
     expect(redone.playerDiscard).toEqual(BATCH);
     expect(redone.phase).toBe('idle');
+  });
+});
+
+// ── AC4: RetireSpiritCommand undo/redo (RISE-0MWKLL1DN003563D) ──
+//
+// A retire is **one** reversible undo step that mirrors the discard command's
+// shape (plan decision PD6): undo restores the board, the whole retired stack
+// in the pile and the phase, and the folded settle means a redo reapplies the
+// settled state rather than stranding the game in the transient `discard`
+// phase.
+
+describe('The Rising — RetireSpiritCommand undo/redo (RISE-0MWKLL1DN003563D AC4)', () => {
+  /** A state holding a two-card player stack in slot 1, plus the retire. */
+  function retireFarmer() {
+    const base = sessionState({ hand: [MIDDLE], drawDeck: [] });
+    const board = base.board.map((slot, index) =>
+      index === 1
+        ? {
+            ...slot,
+            player: [
+              { spiritId: EARLIEST, eraId: 'test-era', year: 1110 },
+              { spiritId: LATEST, eraId: 'test-era', year: 1145 },
+            ],
+          }
+        : slot,
+    );
+    const before: RisingState = { ...base, board };
+    const retired = transition(before, { type: 'retire-spirit', slotIndex: 1 });
+    expect(retired.result.legal).toBe(true);
+    const after = transition(retired.state, { type: 'end-turn' }).state;
+    return { before, retired: retired.state, after };
+  }
+
+  function appliedHost() {
+    const applied: RisingState[] = [];
+    const host = {
+      applyState: (state: RisingState) => applied.push(state),
+      animatePlacement: vi.fn(),
+    } as unknown as ConstructorParameters<typeof RetireSpiritCommand>[0];
+    return { host, applied };
+  }
+
+  it('names the whole retired stack and the slot it left', () => {
+    const { before, retired } = retireFarmer();
+    const { host } = appliedHost();
+    const command = new RetireSpiritCommand(host, before, retired, [EARLIEST, LATEST], 1);
+    expect(command.description).toBe(`Retire ${EARLIEST} + ${LATEST} from timeline slot 1`);
+  });
+
+  it('is one undo step that restores board, pile and phase, then redoes the retire', () => {
+    const { before, after } = retireFarmer();
+    expect(after.playerDiscard).toEqual([EARLIEST, LATEST]);
+    expect(after.board[1]?.player).toEqual([]);
+
+    const { host, applied } = appliedHost();
+    const manager = new UndoRedoManager();
+    manager.execute(new RetireSpiritCommand(host, before, after, [EARLIEST, LATEST], 1));
+    expect(manager.undoSize).toBe(1);
+    expect(applied[applied.length - 1]).toEqual(after);
+
+    manager.undo();
+    const undone = applied[applied.length - 1]!;
+    expect(undone).toEqual(before);
+    expect(undone.board[1]?.player.map((member) => member.spiritId)).toEqual([
+      EARLIEST,
+      LATEST,
+    ]);
+    expect(undone.playerDiscard).toEqual([]);
+    expect(undone.phase).toBe(before.phase);
+
+    manager.redo();
+    const redone = applied[applied.length - 1]!;
+    expect(redone).toEqual(after);
+    expect(redone.playerDiscard).toEqual([EARLIEST, LATEST]);
+    expect(redone.board[1]?.player).toEqual([]);
+    expect(redone.phase).toBe('idle');
+  });
+
+  it('folds the deferred settle into the same undo step so redo reapplies the settled state', () => {
+    const { before, retired, after } = retireFarmer();
+    const { host, applied } = appliedHost();
+
+    const manager = new UndoRedoManager();
+    const command = new RetireSpiritCommand(host, before, retired, [EARLIEST, LATEST], 1);
+    manager.execute(command);
+    // The commit tick applies the retire only: the stack has left the board for
+    // the pile, but the round has not settled yet.
+    expect(applied[applied.length - 1]).toEqual(retired);
+    expect(retired.phase).toBe('discard');
+
+    // The presentation lands, the end-check settles the round, and the settle is
+    // folded into the same undo step.
+    command.foldSettle(after);
+    expect(after.phase).toBe('idle');
+    expect(after.turn).toBe(before.turn + 1);
+
+    manager.undo();
+    expect(applied[applied.length - 1]).toEqual(before);
+
+    manager.redo();
+    expect(applied[applied.length - 1]).toEqual(after);
+    expect(applied[applied.length - 1].phase).toBe('idle');
   });
 });
 

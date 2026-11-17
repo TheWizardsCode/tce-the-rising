@@ -692,13 +692,11 @@ describe('game-end decision reason (RISE-0MW2AYWD3002KEV6)', () => {
 // One record per retired card, carrying the turn, the side, the card id and
 // the slot index.
 //
-// **Red-pinned (test-first, precedent RISE-0MVKU0RPE0072VAT).** The `retire`
-// record and the `recordRetire` helper land in the next child
-// (RISE-0MWKLL1DN003563D). Both specs are `it.fails` so the shared branch stays
-// green, and each flips to a real pass exactly when the helper exists **and**
-// `retire` joins the recorder's auto-save event set — the same two facts the
-// existing `discard` record tests pin. `recordRetire` is reached through a
-// typed lookup shim, so `tsc --noEmit` stays green until the export exists.
+// These specs were red-pinned in RISE-0MWKLL0HS006M2HL (test-first, precedent
+// RISE-0MVKU0RPE0072VAT); the `retire` record and the `recordRetire` helper
+// landed in RISE-0MWKLL1DN003563D, which flipped both pins to real passes. They
+// pin the same two facts the existing `discard` record tests pin: the record
+// shape, and the `retire` entry in the recorder's auto-save event set.
 
 interface RetireRecord {
   readonly type: 'retire';
@@ -708,35 +706,14 @@ interface RetireRecord {
   readonly slotIndex: number;
 }
 
-/** Call the not-yet-implemented `recordRetire(turn, side, cardId, slotIndex)` helper. */
-function recordRetire(
-  recorder: TheRisingTranscriptRecorder,
-  turn: number,
-  side: 'player' | 'adversary',
-  cardId: string,
-  slotIndex: number,
-): RetireRecord {
-  const helper = (
-    recorder as unknown as {
-      recordRetire(
-        turn: number,
-        side: 'player' | 'adversary',
-        cardId: string,
-        slotIndex: number,
-      ): RetireRecord;
-    }
-  ).recordRetire;
-  return helper.call(recorder, turn, side, cardId, slotIndex);
-}
-
 describe('retire transcript record (RISE-0MWKLL0HS006M2HL)', () => {
-  it.fails('records one retire event per retired card with the turn, side, card id and slot index (AC4)', () => {
+  it('records one retire event per retired card with the turn, side, card id and slot index (AC4)', () => {
     const recorder = new TheRisingTranscriptRecorder(
       createInitialState({ seed: 'retire-record' }),
     );
 
-    recordRetire(recorder, 2, 'player', WEAK_SPIRIT, 0);
-    recordRetire(recorder, 4, 'adversary', COEXISTING_ADVERSARY, 3);
+    recorder.recordRetire(2, 'player', WEAK_SPIRIT, 0);
+    recorder.recordRetire(4, 'adversary', COEXISTING_ADVERSARY, 3);
 
     const events = recorder.getTranscript().events as unknown as RetireRecord[];
     expect(events).toHaveLength(2);
@@ -756,7 +733,7 @@ describe('retire transcript record (RISE-0MWKLL0HS006M2HL)', () => {
     });
   });
 
-  it.fails('auto-saves a retire, mirroring the discard record (AC4)', () => {
+  it('auto-saves a retire, mirroring the discard record (AC4)', () => {
     const save = vi.fn((_gameType: string, _transcript: unknown) => Promise.resolve(null));
     const store = { save } as unknown as TranscriptStore;
     const recorder = new TheRisingTranscriptRecorder(
@@ -764,7 +741,7 @@ describe('retire transcript record (RISE-0MWKLL0HS006M2HL)', () => {
     );
     recorder.attachAutoSave(store);
 
-    recordRetire(recorder, 1, 'player', WEAK_SPIRIT, 0);
+    recorder.recordRetire(1, 'player', WEAK_SPIRIT, 0);
 
     expect(save).toHaveBeenCalledTimes(1);
     const transcript = save.mock.calls[0][1] as {

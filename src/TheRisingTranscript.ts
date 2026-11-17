@@ -15,6 +15,9 @@
  *     names no winner);
  *   - `discard` — a hand card was discarded to its side's face-up discard
  *     pile (the escape hatch when no legal placement exists);
+ *   - `retire` — a whole own stack was retired from an **uncontested**
+ *     timeline slot to its side's face-up discard pile (the timeline-side
+ *     counterpart of the hand discard, RISE-0MWKLL1DN003563D);
  *   - `adversary-played` — the adversary played its next card under the
  *     deterministic shared-board policy;
  *   - `vp-awarded` — victory points were awarded to the player or adversary;
@@ -146,6 +149,15 @@ export const THERISING_GAME_TYPE = 'the-rising';
  * and simply reports no decision reason. The field is only written when the
  * timeline-control rule decided, so a flag-off transcript keeps the pre-feature
  * event shape (the attrition precedent).
+ *
+ * Retiring (RISE-0MWKLL1DN003563D, plan decision PD1) adds the `retire` event
+ * **additively** — still no bump (`6` stays): the snapshot and result are
+ * unchanged, a transcript recorded before retiring existed simply contains no
+ * `retire` events, and the event is appended only when a retire actually
+ * happens. A distinct record (rather than reusing `discard`) keeps the
+ * transcript honest — a retired card came off the timeline, not out of the
+ * hand — while the phase, the settle and the auto-save machinery are reused
+ * verbatim.
  */
 export const THERISING_TRANSCRIPT_VERSION = 6;
 
@@ -297,6 +309,25 @@ export interface RisingDiscardEvent {
   readonly side: 'player' | 'adversary';
   /** The discarded spirit or adversary card id. */
   readonly cardId: string;
+}
+
+/**
+ * A whole own stack was retired from an uncontested timeline slot to its side's
+ * face-up discard pile (RISE-0MWKLL1DN003563D, parent AC5).
+ *
+ * One record per retired card, in stack order (bottom to top), carrying the
+ * `slotIndex` it left so the transcript never claims a retired card came from
+ * the hand (plan decision PD1).
+ */
+export interface RisingRetireEvent {
+  readonly type: 'retire';
+  readonly turn: number;
+  /** Which side retired: `player` or `adversary`. */
+  readonly side: 'player' | 'adversary';
+  /** The retired spirit or adversary card id. */
+  readonly cardId: string;
+  /** The shared-board slot the card was retired from. */
+  readonly slotIndex: number;
 }
 
 /** The adversary played its next card to a shared-board slot. */
@@ -638,6 +669,7 @@ export type TheRisingTranscriptEvent =
   | RisingPlacementAttemptedEvent
   | RisingFaceOffEvent
   | RisingDiscardEvent
+  | RisingRetireEvent
   | RisingAdversaryPlayedEvent
   | RisingVpAwardedEvent
   | RisingImmediateFaceOffEvent
@@ -700,7 +732,7 @@ export function snapshotRisingState(state: RisingState): RisingTranscriptSnapsho
  * The recorder owns a mutable transcript object (the base class's protected
  * field) and exposes typed `record*` helpers. Attach a {@link TranscriptStore}
  * with {@link attachAutoSave} to persist the transcript on every key event — a
- * discard and the finalized game end.
+ * discard, a retire and the finalized game end.
  *
  * The game end is resolved through the composed match rule
  * ({@link evaluateMatchOutcome}): {@link recordGameEnd} and
@@ -712,7 +744,7 @@ export function snapshotRisingState(state: RisingState): RisingTranscriptSnapsho
 export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisingTranscript> {
   /** Event types that trigger an auto-save (the significant milestones). */
   private static readonly AUTO_SAVE_EVENT_TYPES: ReadonlySet<TheRisingTranscriptEvent['type']> =
-    new Set<TheRisingTranscriptEvent['type']>(['discard']);
+    new Set<TheRisingTranscriptEvent['type']>(['discard', 'retire']);
 
   private store: TranscriptStore | null = null;
   private storeGameType: string = THERISING_GAME_TYPE;
@@ -868,6 +900,29 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       side,
       cardId,
     }) as RisingDiscardEvent;
+  }
+
+  /**
+   * Record the retirement of one timeline card to its side's face-up discard
+   * pile (RISE-0MWKLL1DN003563D, parent AC5).
+   *
+   * One record per retired card, carrying the slot it left: the distinct
+   * record keeps the transcript honest about where the card came from, while
+   * the auto-save set treats it exactly like a `discard`.
+   */
+  recordRetire(
+    turn: number,
+    side: 'player' | 'adversary',
+    cardId: string,
+    slotIndex: number,
+  ): RisingRetireEvent {
+    return this.recordEvent({
+      type: 'retire',
+      turn,
+      side,
+      cardId,
+      slotIndex,
+    }) as RisingRetireEvent;
   }
 
   /** Record that the adversary played its next card to a shared-board slot. */
