@@ -1021,6 +1021,10 @@ export interface ArenaDuelPair {
   readonly attackerFinalStrength: number;
   /** The defender's recorded final strength (`0` — the step removes it). */
   readonly defenderFinalStrength: number;
+  /** The slot the attacker stood in when the contest was recorded. */
+  readonly attackerSlotIndex: number;
+  /** The slot the defender stood in when the contest was recorded. */
+  readonly defenderSlotIndex: number;
 }
 
 /**
@@ -1117,6 +1121,8 @@ export function arenaDuelSequence(
       defenderSide: loserSide,
       attackerFinalStrength: arenaRowFinalStrength(attacker, step),
       defenderFinalStrength: 0,
+      attackerSlotIndex: attacker.slotIndex,
+      defenderSlotIndex: defender.slotIndex,
     });
   }
   const stragglers: ArenaDuelStraggler[] = [
@@ -1172,6 +1178,13 @@ export interface ArenaDuelPairsOptions {
   };
   /** Repaint hook, forwarded to every pair's {@link DuelExchangeOptions}. */
   readonly onStrengthChange?: DuelExchangeOptions['onStrengthChange'];
+  /**
+   * Static-path removal hook: drop a defender's display object **without a
+   * flight** under reduced motion (parent AC5/Q3: B). The live path lets the
+   * defender crumble through {@link DuelExchangeOptions}; the static path has
+   * no crumble, so the caller removes the sprite outright.
+   */
+  readonly onRemove?: (cardId: string, side: BoardSide, slotIndex: number) => void;
   /** Called once the last pair has resolved (or the tie beat has faded). */
   readonly onComplete?: () => void;
 }
@@ -2783,6 +2796,32 @@ export class TheRisingAnimator {
    */
   duelPairs(options: ArenaDuelPairsOptions): void {
     const { sequence } = options;
+    if (this.reducedMotion) {
+      // Static arena (parent AC5, producer Q3: B): no strokes, no lunge, no
+      // counter-strike, no flights. The outcome is painted straight onto the
+      // stage — every winning card repainted to its true recorded strength and
+      // every loser removed outright — so nothing the fight would have shown is
+      // lost, and the audio beats belong to the caller's presentation.
+      if (sequence.tie) {
+        this.playTieRemoval({
+          stepIndex: 0,
+          strikes: [],
+          ...(options.onComplete ? { onComplete: options.onComplete } : {}),
+        });
+        return;
+      }
+      for (const pair of sequence.pairs) {
+        options.onStrengthChange?.(
+          pair.attackerCardId,
+          pair.attackerSide,
+          pair.attackerSlotIndex,
+          pair.attackerFinalStrength,
+        );
+        options.onRemove?.(pair.defenderCardId, pair.defenderSide, pair.defenderSlotIndex);
+      }
+      options.onComplete?.();
+      return;
+    }
     if (sequence.tie) {
       this.playTieRemoval({
         stepIndex: 0,

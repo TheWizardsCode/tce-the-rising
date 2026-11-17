@@ -631,6 +631,17 @@ if (!stageClearFitsBudget(
 }
 
 /**
+ * Travel (ms) the arena's static presentation may animate under reduced motion.
+ *
+ * Zero by contract (parent AC5, producer Q3: B): the arena is still shown — the
+ * stage reveal, every strength value/outcome and the audio beats — but nothing
+ * travels, so there is no fade, no lift, no slash stroke and no flight to
+ * budget. The constant names the guarantee so a test can assert it and so a
+ * future edit cannot quietly reintroduce travel into the reduced-motion path.
+ */
+export const RISING_ARENA_REDUCED_MOTION_TRAVEL_MS = 0;
+
+/**
  * Fill colour of the arena backdrop — a plain black stage.
  *
  * Matches the two-tone border's black field: the border is drawn on top of

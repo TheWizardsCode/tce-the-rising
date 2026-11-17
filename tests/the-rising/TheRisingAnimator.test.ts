@@ -108,6 +108,7 @@ import {
   RISING_ARENA_MAX_FADE_DURATION,
   RISING_ARENA_REVEAL_FADE_DURATION,
   RISING_ARENA_ROW_DEPTH,
+  RISING_ARENA_REDUCED_MOTION_TRAVEL_MS,
   RISING_ARENA_STAGE_CLEAR_MS,
   RISING_ARENA_STAGE_REVEAL_MS,
   stageClearFitsBudget,
@@ -3867,5 +3868,157 @@ describe('weakest-first arena duel sequencing (parent AC3, RISE-0MWGQM0BY0029RK1
     expect(tieSpy.mock.calls[0]![0]).toMatchObject({
       strikes: [{ x: 100, y: 200 }, { x: 100, y: 500 }],
     });
+  });
+});
+
+describe('reduced-motion arena presentation (parent AC5, RISE-0MWGQM9KB008WA6P)', () => {
+  const layout = createTheRisingLayout(THE_RISING_LAYOUT, THE_RISING_VIEWPORT);
+  const bands = {
+    adversaryRow: layout.arena.adversaryRow,
+    playerRow: layout.arena.playerRow,
+  };
+
+  function member(cardId: string, strength: number, stackIndex: number): FaceOffStackMember {
+    return { cardId, strength, deathYear: 1000 + stackIndex, stackIndex };
+  }
+
+  const emptySupport: SupportBonus = {
+    helpers: [],
+    helperIds: [],
+    totalStrength: 0,
+    bonus: 0,
+  };
+
+  function step(overrides: Partial<ImmediateFaceOffStep> = {}): ImmediateFaceOffStep {
+    return {
+      slotIndex: 2,
+      playerId: 'p-weak',
+      adversaryId: 'a-weak',
+      playerStrength: 5,
+      adversaryStrength: 6,
+      playerMembers: [member('p-weak', 1, 0), member('p-strong', 3, 1)],
+      adversaryMembers: [member('a-weak', 2, 0), member('a-strong', 4, 1)],
+      playerBaseStrength: 5,
+      adversaryBaseStrength: 6,
+      playerSupport: emptySupport,
+      adversarySupport: emptySupport,
+      playerTotal: 5,
+      adversaryTotal: 6,
+      tie: false,
+      outcome: 'adversary',
+      winner: 'adversary',
+      loser: 'player',
+      loserCardId: 'p-strong',
+      playerVp: 0,
+      adversaryVp: 3,
+      bothCardVp: false,
+      ownStrengthVp: 0,
+      removedCardIds: ['p-weak', 'p-strong'],
+      disposals: [],
+      shifted: false,
+      ...overrides,
+    };
+  }
+
+  it('presents the outcome statically: every winner repainted to its true strength and every loser removed, with no travel (AC1/AC2/AC3/AC4)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const duelSpy = vi.spyOn(animator, 'duelExchange');
+    const onStrengthChange = vi.fn();
+    const onRemove = vi.fn();
+    const onComplete = vi.fn();
+
+    const record = step();
+    const sequence = arenaDuelSequence(composeArenaRows(record, bands), record);
+    animator.duelPairs({
+      sequence,
+      resolvePair: () => {
+        throw new Error('the static path must not stage a fight');
+      },
+      onStrengthChange,
+      onRemove,
+      onComplete,
+    });
+
+    // No duel beat, no tween, no slash: nothing travels under reduced motion.
+    expect(duelSpy).not.toHaveBeenCalled();
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    // The outcome is painted straight on: the winner's recorded strength for
+    // every pair, and every recorded loser removed outright.
+    expect(onStrengthChange.mock.calls.map((call) => [call[0], call[1], call[3]])).toEqual([
+      ['a-weak', 'adversary', 2],
+      ['a-strong', 'adversary', 4],
+    ]);
+    expect(onRemove.mock.calls.map((call) => [call[0], call[1]])).toEqual([
+      ['p-weak', 'player'],
+      ['p-strong', 'player'],
+    ]);
+    // The stage still completes (the caller's reveal/clear/audio beats follow).
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a tie static — the mutual-destruction beat snaps with no strokes (AC2/AC4)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const tieStep = step({
+      outcome: 'tie',
+      winner: null,
+      loser: null,
+      loserCardId: null,
+      tie: true,
+      playerVp: 0,
+      adversaryVp: 0,
+    });
+    const sequence = arenaDuelSequence(composeArenaRows(tieStep, bands), tieStep);
+    const onComplete = vi.fn();
+    animator.duelPairs({
+      sequence,
+      resolvePair: () => undefined,
+      tieRemoval: { strikes: [{ x: 100, y: 200 }, { x: 100, y: 500 }] },
+      onComplete,
+    });
+    // Reduced motion snaps the tie: no strokes drawn, no travel, still settles.
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(scene.add.graphics).not.toHaveBeenCalled();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the static stage and returns with no travel — reveal and clear snap (AC1/AC3)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const card = {
+      x: 0,
+      y: 0,
+      depth: 0,
+      setDepth: vi.fn((value: number) => {
+        card.depth = value;
+        return card;
+      }),
+    };
+    const revealDone = vi.fn();
+    animator.stageReveal({
+      revealBackdrop: () => undefined,
+      lifts: [{ target: card as never, from: { x: 0, y: 0 }, to: { x: 300, y: 216 } }],
+      onComplete: revealDone,
+    });
+    const clearDone = vi.fn();
+    animator.stageClear({
+      hideBackdrop: () => undefined,
+      returns: [{ target: card as never, from: { x: 300, y: 216 }, to: { x: 120, y: 400 }, depth: 0 }],
+      onComplete: clearDone,
+    });
+    // The stage appears and clears statically: not one tween, both beats settle
+    // on the same tick, so nothing is lost to the absence of travel.
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(revealDone).toHaveBeenCalledTimes(1);
+    expect(clearDone).toHaveBeenCalledTimes(1);
+    expect(card).toMatchObject({ x: 120, y: 400, depth: 0 });
+  });
+
+  it('names the no-travel guarantee so a re-tune cannot reintroduce motion (AC5)', () => {
+    expect(RISING_ARENA_REDUCED_MOTION_TRAVEL_MS).toBe(0);
   });
 });
