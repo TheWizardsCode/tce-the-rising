@@ -59,6 +59,12 @@ import * as risingAnimatorModule from '../../src/scenes/TheRisingAnimator';
 import {
   RISING_CARD_H,
   RISING_CARD_W,
+  RISING_ARENA_BACKDROP_DEPTH,
+  RISING_ARENA_BACKDROP_KEY,
+  RISING_ARENA_CLEAR_FADE_DURATION,
+  RISING_ARENA_REVEAL_FADE_DURATION,
+  RISING_ARENA_ROW_DEPTH,
+  RISING_ARENA_STAGE_REVEAL_MS,
   RISING_DISCARD_FLIGHT_DEPTH,
   RISING_HAND_DEPTH,
   RISING_HAND_DEPTH_STEP,
@@ -131,6 +137,7 @@ import {
   stackMemberRaise,
   targetChevronY,
   tiltedCardHalfWidth,
+  arenaRowCentres,
 } from '../../src/scenes/TheRisingLayoutAdapter';
 import { dismissIllegalMoveToast } from '@ui';
 
@@ -3167,6 +3174,256 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
 // repainting to its truthful reduced value, the defender crumbles at zero, the
 // support helpers that tucked in for the duel return, and the settled board is
 // exactly the rules resolution (nothing the choreography does changes it).
+
+describe('TheRisingScene arena backdrop and stage reveal (parent AC1, RISE-0MWGQIB4L009YKLQ)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    // The scene preloads all 132 portrait assets; allow generous CI headroom.
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** Replace the scene's state and repaint (the controller reads via closure). */
+  function setState(scene: TheRisingScene, state: RisingState): RisingState {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+    return state;
+  }
+
+  /**
+   * A board with one contesting card per side, plus a hand card that is **not**
+   * part of the contest — the tableau card the obscured screen must cover.
+   *
+   * `strongbow` sits in slot 0 (adversary) and `cathal-crobhdearg` in slot 2
+   * (player), the same fixtures the conveyor specs use, so both render as real
+   * board cards.
+   */
+  function arenaState(): RisingState {
+    const empty: BoardSlot = { player: [], adversary: [] };
+    return sessionState({
+      hand: [EARLIEST],
+      board: [
+        { player: [], adversary: [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }] },
+        empty,
+        {
+          player: [{ spiritId: 'cathal-crobhdearg', eraId: 'norman-lordship', year: 1153 }],
+          adversary: [],
+        },
+        empty,
+        empty,
+      ],
+    });
+  }
+
+  /** One contesting card's lift into its arena row (the reveal's input). */
+  function rowLift(
+    scene: TheRisingScene,
+    side: 'player' | 'adversary',
+    slotIndex: number,
+    band: Parameters<typeof arenaRowCentres>[0],
+  ): { target: Phaser.GameObjects.Container; from: { x: number; y: number }; to: { x: number; y: number } } {
+    const sprite = scene.boardRenderer.findBoardCard(side, slotIndex);
+    expect(sprite).toBeTruthy();
+    const [seat] = arenaRowCentres(band, 1);
+    expect(seat).toBeTruthy();
+    return {
+      target: sprite as Phaser.GameObjects.Container,
+      from: { x: sprite!.x, y: sprite!.y },
+      to: { ...seat! },
+    };
+  }
+
+  /** A deep snapshot of the rules-visible state (presentation-only guard). */
+  function stateSnapshot(state: RisingState): Record<string, unknown> {
+    return {
+      board: JSON.parse(JSON.stringify(state.board)),
+      hand: [...state.hand],
+      drawDeck: [...state.drawDeck],
+      adversaryHand: [...state.adversaryHand],
+      adversaryDeck: [...state.adversaryDeck],
+      playerVp: state.playerVp,
+      adversaryVp: state.adversaryVp,
+      phase: state.phase,
+    };
+  }
+
+  /**
+   * Parent AC1 — the committed backdrop is a black stage with a two-tone
+   * border: the top edge (and the upper half of each side edge) is the
+   * Irish-tricolour orange, the bottom half is the tricolour green. Sampling
+   * the loaded texture proves the shipped asset, not just its source text.
+   */
+  it('AC1 — the backdrop texture paints a black stage with an orange-top, green-bottom border', async () => {
+    const scene = await bootScene();
+    const source = scene.textures.get(RISING_ARENA_BACKDROP_KEY).getSourceImage() as CanvasImageSource;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = GAME_W;
+    canvas.height = GAME_H;
+    const context = canvas.getContext('2d')!;
+    context.drawImage(source, 0, 0, GAME_W, GAME_H);
+    const pixel = (x: number, y: number): number[] =>
+      Array.from(context.getImageData(x, y, 1, 1).data).slice(0, 3);
+
+    // The stage itself is plain black.
+    expect(pixel(GAME_W / 2, GAME_H / 2)).toEqual([0, 0, 0]);
+    // The top edge is the adversary orange, the bottom edge the player green.
+    expect(pixel(GAME_W / 2, 8)).toEqual([0xff, 0x88, 0x3e]);
+    expect(pixel(GAME_W / 2, GAME_H - 8)).toEqual([0x16, 0x9b, 0x62]);
+    // The side edges split at the vertical midpoint, so the border reads as a
+    // horizontal two-tone frame (orange above, green below).
+    expect(pixel(8, GAME_H / 4)).toEqual([0xff, 0x88, 0x3e]);
+    expect(pixel(8, (3 * GAME_H) / 4)).toEqual([0x16, 0x9b, 0x62]);
+  });
+
+  /**
+   * Parent AC1/AC2/AC3/AC4 — the stage reveal flow: the backdrop fades in over
+   * the named cadence constant while the contesting cards lift into two
+   * opposing rows above it, the rest of the tableau stays behind the obscured
+   * screen, and the beat is presentation-only (no rules state is touched).
+   */
+  it('AC1/AC2/AC3/AC4 — the backdrop fades in beneath two opposing rows and the tableau stays behind it', async () => {
+    const scene = await bootScene();
+    const state = setState(scene, arenaState());
+    const before = stateSnapshot(state);
+    const renderer = scene.boardRenderer;
+    const backdrop = renderer.arenaBackdrop;
+
+    // A tableau card that is **not** part of the contest — the hand card the
+    // obscure screen must keep behind it.
+    const handCard = renderer.handView.getSprites()[0];
+    expect(handCard).toBeTruthy();
+
+    const adversaryLift = rowLift(scene, 'adversary', 0, scene.risingLayout.arena.adversaryRow);
+    const playerLift = rowLift(scene, 'player', 2, scene.risingLayout.arena.playerRow);
+    // The two rows oppose one another before a single frame is painted.
+    expect(adversaryLift.to.y).toBeLessThan(playerLift.to.y);
+
+    const tweenSpy = vi.spyOn(scene.tweens, 'add');
+    const onComplete = vi.fn();
+    scene.animator.stageReveal({
+      revealBackdrop: (settled) => renderer.revealArenaBackdrop(settled),
+      lifts: [adversaryLift, playerLift],
+      onComplete,
+    });
+
+    // AC1: the stage is revealed immediately, at full transparency, and fades
+    // in over the arena cadence constant (never a hardcoded window).
+    expect(backdrop.visible).toBe(true);
+    expect(backdrop.alpha).toBeLessThanOrEqual(0.5);
+    expect(backdrop.depth).toBe(RISING_ARENA_BACKDROP_DEPTH);
+    const tweens = tweenSpy.mock.calls.map(([config]) => config as Record<string, unknown>);
+    const fade = tweens.find((config) => config.targets === backdrop);
+    expect(fade).toMatchObject({ alpha: 1, duration: RISING_ARENA_REVEAL_FADE_DURATION });
+    // AC5: the fade-in's duration is the arena cadence constant (above, never a
+    // hardcoded window), and the fade-out is its sibling constant — pinned with
+    // the reveal's in the unit suite, and read by the clear beat when the
+    // survivor-return slice lands (RISE-0MWGQM4OP00977W7).
+    expect(RISING_ARENA_CLEAR_FADE_DURATION).toBeGreaterThan(0);
+    expect(RISING_ARENA_REVEAL_FADE_DURATION).toBeGreaterThan(0);
+
+    // AC2: both rows ride above the backdrop while the lift plays, so the cards
+    // read as standing on the stage rather than behind it.
+    expect(adversaryLift.target.depth).toBe(RISING_ARENA_ROW_DEPTH);
+    expect(playerLift.target.depth).toBe(RISING_ARENA_ROW_DEPTH);
+    expect(RISING_ARENA_ROW_DEPTH).toBeGreaterThan(RISING_ARENA_BACKDROP_DEPTH);
+
+    // AC3: the rest of the tableau keeps a depth below the backdrop, so the
+    // obscured screen covers it for the duration of the stage.
+    expect((handCard as unknown as { depth: number }).depth).toBeLessThan(RISING_ARENA_BACKDROP_DEPTH);
+    expect(RISING_ARENA_BACKDROP_DEPTH).toBeGreaterThan(RISING_DISCARD_FLIGHT_DEPTH);
+
+    // The reveal settles on the derived stage-reveal total (the longer of the
+    // fade-in and the card lifts, which run in parallel).
+    expect(
+      await waitForCondition(() => onComplete.mock.calls.length === 1, RISING_ARENA_STAGE_REVEAL_MS + 5_000),
+    ).toBe(true);
+    expect(backdrop.alpha).toBeGreaterThanOrEqual(0.99);
+
+    // AC2: the contesting cards stand in their rows, opposite one another, at
+    // the layout-derived seats.
+    expect(adversaryLift.target.x).toBeCloseTo(adversaryLift.to.x, 1);
+    expect(adversaryLift.target.y).toBeCloseTo(adversaryLift.to.y, 1);
+    expect(playerLift.target.x).toBeCloseTo(playerLift.to.x, 1);
+    expect(playerLift.target.y).toBeCloseTo(playerLift.to.y, 1);
+    expect(adversaryLift.target.y).toBeLessThan(playerLift.target.y);
+
+    // AC4: presentation only — the rules-visible state and the transcript are
+    // exactly what they were before the stage revealed.
+    expect(stateSnapshot(scene.risingState)).toEqual(before);
+    expect(scene.transcriptRecorder.getTranscript().events).toEqual([]);
+  });
+
+  /**
+   * Parent AC5 — reduced motion keeps the arena but presents it statically: the
+   * backdrop appears instantly with no fade tween, the contesting cards are
+   * seated with no travel, and the beat still settles on the same tick.
+   */
+  it('AC5 — under reduced motion the stage appears statically with the cards already seated', async () => {
+    localStorage.setItem('tce-ui-reduced-motion', 'true');
+    const scene = await bootScene();
+    setState(scene, arenaState());
+    const animator = scene.animator as unknown as { reducedMotion: boolean };
+    expect(animator.reducedMotion).toBe(true);
+
+    const renderer = scene.boardRenderer;
+    const backdrop = renderer.arenaBackdrop;
+    const adversaryLift = rowLift(scene, 'adversary', 0, scene.risingLayout.arena.adversaryRow);
+    const playerLift = rowLift(scene, 'player', 2, scene.risingLayout.arena.playerRow);
+
+    const tweenSpy = vi.spyOn(scene.tweens, 'add');
+    const onComplete = vi.fn();
+    scene.animator.stageReveal({
+      revealBackdrop: (settled) => renderer.revealArenaBackdrop(settled),
+      lifts: [adversaryLift, playerLift],
+      onComplete,
+    });
+
+    // No travel at all: no fade tween, no lift tween.
+    expect(tweenSpy).not.toHaveBeenCalled();
+    // The stage is still shown, statically at full opacity and beneath the rows.
+    expect(backdrop.visible).toBe(true);
+    expect(backdrop.alpha).toBe(1);
+    expect(backdrop.depth).toBe(RISING_ARENA_BACKDROP_DEPTH);
+    // The cards are already seated in their opposing rows at the row depth.
+    expect(adversaryLift.target).toMatchObject({ x: adversaryLift.to.x, y: adversaryLift.to.y });
+    expect(playerLift.target).toMatchObject({ x: playerLift.to.x, y: playerLift.to.y });
+    expect(adversaryLift.target.depth).toBe(RISING_ARENA_ROW_DEPTH);
+    expect(playerLift.target.depth).toBe(RISING_ARENA_ROW_DEPTH);
+    expect(adversaryLift.target.y).toBeLessThan(playerLift.target.y);
+    // The beat settled on the same tick — the reveal is still presented.
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('TheRisingScene progressive duel flow (RISE-0MWC4BGC8000KMCG)', () => {
   let game: Phaser.Game | null = null;

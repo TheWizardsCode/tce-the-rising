@@ -3174,6 +3174,25 @@ describe('stage reveal (parent AC1, RISE-0MWGQKRP9001R7PW)', () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
+  it('starts the backdrop fade before the first lift, so the stage is beneath the cards as they rise (AC1)', () => {
+    // The backdrop fades in **beneath** the contesting cards: the renderer's
+    // reveal hook runs first, and only then are the cards lifted, so no card is
+    // ever seen rising over a stage that has not appeared yet.
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const revealBackdrop = vi.fn();
+    const card = makeArenaCard(100, 360);
+
+    animator.stageReveal({
+      revealBackdrop,
+      lifts: [{ target: card as never, from: { x: 100, y: 360 }, to: { x: 640, y: 216 } }],
+    });
+
+    const revealOrder = revealBackdrop.mock.invocationCallOrder[0]!;
+    const firstLiftOrder = scene.tweens.add.mock.invocationCallOrder[0]!;
+    expect(revealOrder).toBeLessThan(firstLiftOrder);
+  });
+
   it('keeps the reveal within the recorded stage budget (AC5)', () => {
     // The revealed total (the longer of fade and lift) stays inside the stage
     // budget, mirroring the load-time fail-loud gate in the constants module.

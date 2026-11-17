@@ -34,6 +34,7 @@ vi.mock('@ui', () => ({
 
 import {
   BOARD_SLOT_COUNT,
+  HAND_CAP,
   createInitialState,
   topOfStack,
   type BoardSlot,
@@ -71,7 +72,33 @@ import {
   cascadeReleaseOffset,
   type DiscardToPileOptions,
 } from '../../src/scenes/TheRisingAnimator';
-import { RISING_DISCARD_FLIGHT_DEPTH } from '../../src/scenes/TheRisingConstants';
+import {
+  RISING_ARENA_ADVERSARY_ROW_Y,
+  RISING_ARENA_BACKDROP_DEPTH,
+  RISING_ARENA_CLEAR_FADE_DURATION,
+  RISING_ARENA_PLAYER_ROW_Y,
+  RISING_ARENA_REVEAL_FADE_DURATION,
+  RISING_ARENA_ROW_DEPTH,
+  RISING_CARD_RAISE_DEPTH,
+  RISING_DISCARD_FLIGHT_DEPTH,
+  RISING_FACE_OFF_DEPTH,
+  RISING_HAND_DEPTH,
+  RISING_HAND_DEPTH_STEP,
+  RISING_HAND_TURN_DEPTH,
+  RISING_HELPER_TUCK_BADGE_DEPTH,
+  RISING_HELPER_TUCK_DEPTH,
+  RISING_SLOT_DEPTH,
+  RISING_SLOT_TARGET_CHEVRON_DEPTH,
+  RISING_SLOT_TARGET_GLOW_DEPTH,
+  arenaFadeFitsBudget,
+} from '../../src/scenes/TheRisingConstants';
+import {
+  THE_RISING_LAYOUT,
+  THE_RISING_VIEWPORT,
+  arenaRowCentres,
+  createTheRisingLayout,
+  resolveZoneBounds,
+} from '../../src/scenes/TheRisingLayoutAdapter';
 import {
   PROGRESSION_MECHANICS,
   resetProgressionMechanicOverride,
@@ -3055,5 +3082,131 @@ describe('repaintStrengthBadgeOn (RISE-0MWBX02H2005S77V AC1/AC3/AC4)', () => {
     };
     expect(repaintStrengthBadgeOn(container, 'card-5', 1, true)).toBe(true);
     expect(numeral.setText).toHaveBeenCalledWith('1');
+  });
+});
+
+// ── Arena backdrop, layout anchors and obscured tableau (parent AC1,
+//    RISE-0MWGQIB4L009YKLQ) ──
+//
+// Every face-off is presented on the full-screen arena: a black backdrop with a
+// two-tone border (top half Irish-tricolour orange — the adversary side; bottom
+// half Irish-tricolour green — the player side) that fades in beneath the
+// contesting cards while the rest of the tableau stays behind the obscured
+// screen. These assertions pin the **layout** half of that contract, restating
+// parent AC1: the two opposing row anchors the reveal consumes, the full-screen
+// backdrop zone, and the depth band the backdrop owns so it obscures the
+// tableau without ever covering the contesting rows.
+
+describe('arena backdrop, layout anchors and obscured tableau (parent AC1)', () => {
+  const layout = createTheRisingLayout(THE_RISING_LAYOUT, THE_RISING_VIEWPORT);
+
+  it('AC2 — the row anchors mirror the arena cadence constants, adversary row above player row', () => {
+    // The shipped document's anchors are the constants' viewport fractions, so
+    // the layout and the constants cannot drift (the adapter's fallback anchors
+    // read the same two values).
+    expect(layout.arena.adversaryRow.center.y).toBeCloseTo(
+      RISING_ARENA_ADVERSARY_ROW_Y * THE_RISING_VIEWPORT.height,
+      5,
+    );
+    expect(layout.arena.playerRow.center.y).toBeCloseTo(
+      RISING_ARENA_PLAYER_ROW_Y * THE_RISING_VIEWPORT.height,
+      5,
+    );
+
+    // The two rows oppose one another: adversary above, player below, split by
+    // the border's own midpoint.
+    expect(layout.arena.adversaryRow.center.y).toBeLessThan(layout.arena.playerRow.center.y);
+    expect(layout.arena.adversaryRow.center.y).toBeLessThan(THE_RISING_VIEWPORT.height / 2);
+    expect(layout.arena.playerRow.center.y).toBeGreaterThan(THE_RISING_VIEWPORT.height / 2);
+  });
+
+  it('AC2 — each row seats its contesting cards on one centre line, left to right', () => {
+    const adversary = arenaRowCentres(layout.arena.adversaryRow, 3);
+    const player = arenaRowCentres(layout.arena.playerRow, 3);
+
+    expect(adversary).toHaveLength(3);
+    expect(player).toHaveLength(3);
+
+    for (const row of [adversary, player]) {
+      // One shared centre line per row (the row's anchor y), with the cards
+      // spread evenly along it left → right.
+      expect(new Set(row.map((seat) => seat.y)).size).toBe(1);
+      expect(row[0]!.x).toBeLessThan(row[1]!.x);
+      expect(row[1]!.x).toBeLessThan(row[2]!.x);
+    }
+
+    // The rows are opposite one another: every adversary seat stands above
+    // every player seat (the two-tone border's orange-above-green reading).
+    expect(Math.max(...adversary.map((seat) => seat.y))).toBeLessThan(
+      Math.min(...player.map((seat) => seat.y)),
+    );
+  });
+
+  it('AC2 — the row anchors scale with the viewport instead of hard-coding pixels', () => {
+    const wide = createTheRisingLayout(THE_RISING_LAYOUT, { width: 1920, height: 1080 });
+    expect(wide.arena.adversaryRow.center.y).toBeCloseTo(0.3 * 1080, 5);
+    expect(wide.arena.playerRow.center.y).toBeCloseTo(0.7 * 1080, 5);
+    const [seat] = arenaRowCentres(wide.arena.adversaryRow, 1);
+    expect(seat!.y).toBeCloseTo(wide.arena.adversaryRow.center.y, 5);
+  });
+
+  it('AC1 — the backdrop zone covers the whole viewport (a full-screen stage)', () => {
+    const backdrop = resolveZoneBounds('arena', THE_RISING_VIEWPORT, THE_RISING_LAYOUT);
+    expect(backdrop).toEqual({
+      x: 0,
+      y: 0,
+      width: THE_RISING_VIEWPORT.width,
+      height: THE_RISING_VIEWPORT.height,
+    });
+    expect(layout.arena.backdrop.center).toEqual({
+      x: THE_RISING_VIEWPORT.width / 2,
+      y: THE_RISING_VIEWPORT.height / 2,
+    });
+  });
+
+  it('AC3 — the backdrop sits above every tableau layer and below the contesting rows', () => {
+    // The whole tableau the backdrop must obscure: the resting board cards
+    // (depth 0), the slot placeholders, the tucked helper and its badge, the
+    // legal-target glow and chevron, the hover raise, the hand band (its top
+    // card) and the in-hand turn-over, the face-off panel and the discard
+    // flight. Every one of them renders **behind** the obscured screen.
+    const handTop = RISING_HAND_DEPTH + (HAND_CAP - 1) * RISING_HAND_DEPTH_STEP;
+    const tableauDepths = [
+      0, // resting board cards (Phaser's default depth)
+      RISING_SLOT_DEPTH,
+      RISING_HELPER_TUCK_DEPTH,
+      RISING_SLOT_TARGET_GLOW_DEPTH,
+      RISING_SLOT_TARGET_CHEVRON_DEPTH,
+      RISING_CARD_RAISE_DEPTH,
+      RISING_HAND_DEPTH,
+      handTop,
+      RISING_HAND_TURN_DEPTH,
+      RISING_HELPER_TUCK_BADGE_DEPTH,
+      RISING_FACE_OFF_DEPTH,
+      RISING_DISCARD_FLIGHT_DEPTH,
+    ];
+    for (const depth of tableauDepths) {
+      expect(RISING_ARENA_BACKDROP_DEPTH).toBeGreaterThan(depth);
+    }
+
+    // The contesting cards stand **on** the stage: above the backdrop, and
+    // below the game-over modal root the arena never replaces
+    // (`TheRisingScene.handleGameOver` paints it at depth 2000).
+    expect(RISING_ARENA_ROW_DEPTH).toBeGreaterThan(RISING_ARENA_BACKDROP_DEPTH);
+    expect(RISING_ARENA_BACKDROP_DEPTH).toBeLessThan(2000);
+    expect(RISING_ARENA_ROW_DEPTH).toBeLessThan(2000);
+  });
+
+  it('AC5 — the fade-in and fade-out durations are the arena cadence constants', () => {
+    // Both fades are the named arena cadence constants and both fit the stage
+    // budget. The reveal beat reads `RISING_ARENA_REVEAL_FADE_DURATION` (the
+    // live tween's duration is asserted in the browser spec) and the clear beat
+    // reads `RISING_ARENA_CLEAR_FADE_DURATION`; the clear beat itself lands with
+    // the survivor-return slice (RISE-0MWGQM4OP00977W7), so this pins the
+    // constant it must read rather than an unbuilt tween.
+    expect(RISING_ARENA_REVEAL_FADE_DURATION).toBeGreaterThan(0);
+    expect(RISING_ARENA_CLEAR_FADE_DURATION).toBeGreaterThan(0);
+    expect(arenaFadeFitsBudget(RISING_ARENA_REVEAL_FADE_DURATION)).toBe(true);
+    expect(arenaFadeFitsBudget(RISING_ARENA_CLEAR_FADE_DURATION)).toBe(true);
   });
 });
