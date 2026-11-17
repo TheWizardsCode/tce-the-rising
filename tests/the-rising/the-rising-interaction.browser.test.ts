@@ -5199,6 +5199,19 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
   }
 
   /**
+   * A painted object's display-list index — the board's z-order at rest.
+   *
+   * Every at-rest board card sits on the Phaser default depth `0`, so a
+   * stack's z-order **is** its display-list (paint) order (the at-rest
+   * contract, RISE-0MWBXMJXW0089NDF). Phaser's depth sort is stable and keyed
+   * only on depth, so the depth **value** cannot distinguish "back of the
+   * stack" from "front of the stack"; the list index can.
+   */
+  function paintOrder(scene: TheRisingScene, card: Phaser.GameObjects.GameObject): number {
+    return scene.children.list.indexOf(card);
+  }
+
+  /**
    * Let the scene run `frames` update ticks.
    *
    * The raise keeps itself reconciled with the live pointer on the scene's
@@ -5636,6 +5649,60 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
     await settleFrames(scene);
     // Closing it does not resurrect the raise from the parked pointer either.
     expectAtRest(raised, rest);
+  });
+
+  it('AC1/AC5 — leaving re-inserts the raised member behind every covering stack-mate (paint order, both sides, depths 2–5)', async () => {
+    // Producer audit (2026-11-17): restoring the depth *value* is not enough.
+    // Board cards all rest on the Phaser default depth 0, so a stack's z-order
+    // is its display-list (paint) order, and Phaser's depth sort is stable and
+    // keyed only on depth — reverting 19.5 → 0 does not undo the reorder the
+    // raise caused, so the card keeps painting in front of its stack-mates
+    // until a repaint ('draw a card'). The coverer must be re-inserted at its
+    // resting list index, not merely re-depthed.
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+
+    for (const depth of [2, 3, 4, 5]) {
+      for (const side of ['player', 'adversary'] as const) {
+        const slot = side === 'player' ? 2 : 3;
+        for (let index = 0; index < depth - 1; index += 1) {
+          setStack(scene, side, slot, depth);
+          await settlePointer();
+
+          const members = renderer.findBoardStack(side, slot);
+          const member = members[index]!;
+          const covering = members.slice(index + 1);
+          const rest = restTransform(member);
+
+          // At rest the covered member paints BEFORE (behind) every mate that
+          // covers it: ascending index is back → front.
+          for (const mate of covering) {
+            expect(
+              paintOrder(scene, member),
+              `at rest, member ${index} of a depth-${depth} ${side} stack paints behind its covering mate`,
+            ).toBeLessThan(paintOrder(scene, mate));
+          }
+
+          const trigger = visibleSliverPoint(member);
+          await movePointerTo(scene, trigger.x, trigger.y);
+          expect(member.depth).toBe(RISING_CARD_RAISE_DEPTH);
+          // Raised: the depth band alone puts it above every stack-mate.
+          for (const mate of covering) {
+            expect(member.depth).toBeGreaterThan(mate.depth);
+          }
+
+          // Leaving restores the exact resting transform AND the paint order.
+          await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
+          expectAtRest(member, rest);
+          for (const mate of covering) {
+            expect(
+              paintOrder(scene, member),
+              `after dismissal, member ${index} of a depth-${depth} ${side} stack paints behind its covering mate again`,
+            ).toBeLessThan(paintOrder(scene, mate));
+          }
+        }
+      }
+    }
   });
 });
 

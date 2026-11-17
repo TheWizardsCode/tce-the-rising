@@ -895,6 +895,15 @@ export class TheRisingRenderer {
     readonly index: number;
     readonly depth: number;
     readonly restDepth: number;
+    /**
+     * The card's display-list index at rest, captured before the raise.
+     *
+     * Board cards all rest on the Phaser default depth `0`, so a stack's
+     * z-order is its display-list (paint) order; the raise reorders the list
+     * and the restore must re-insert the card here (see
+     * {@link restoreDisplayListIndex}).
+     */
+    readonly restListIndex: number;
   };
   /** Whether the scene pointer is already wired to the tooltip router. */
   private cardTooltipPointerWired = false;
@@ -2158,7 +2167,9 @@ export class TheRisingRenderer {
    * Restores the previous owner first so only one card is ever raised. The
    * resting transform is **recomputed** from {@link stackFanSpreads} on
    * restore (never stored per event), so the fan stays the single source of
-   * the resting position, rotation and depth.
+   * the resting position and rotation; the resting **display-list index** is
+   * captured here because only the card itself knows the list position the
+   * raise is about to perturb.
    */
   private raiseCard(
     entry: CardTooltipEntry,
@@ -2177,6 +2188,7 @@ export class TheRisingRenderer {
     const y =
       centre.y + (info.side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET);
     const restDepth = container.depth;
+    const restListIndex = this.scene.children.getIndex(container);
     container.setDepth(RISING_CARD_RAISE_DEPTH);
     container.setPosition(centre.x + raise.raised.offset, y);
     container.setRotation(raise.raised.angle);
@@ -2187,13 +2199,22 @@ export class TheRisingRenderer {
       index: info.index,
       depth: info.depth,
       restDepth,
+      restListIndex,
     };
   }
 
   /**
-   * Restore the raised card to its exact resting fan transform — the offset,
-   * rotation and depth {@link stackFanSpreads} prescribes for its index — and
-   * forget it. A no-op when nothing is raised.
+   * Restore the raised card to its exact resting presentation — the offset,
+   * rotation and depth {@link stackFanSpreads} prescribes for its index, and
+   * the display-list index it occupied at rest — then forget it. A no-op when
+   * nothing is raised.
+   *
+   * The display-list position matters as much as the depth value: every at-rest
+   * board card sits on the Phaser default depth `0`, so a stack's z-order is
+   * its display-list (paint) order (RISE-0MWBXMJXW0089NDF). Phaser's depth
+   * sort is **stable** and keyed only on depth, so reverting the raise's depth
+   * alone leaves the card where the sort moved it — after its stack-mates —
+   * and it keeps painting in front of them (RISE-0MW6M69LE004Z0QG AC1).
    */
   private restoreRaisedCard(): void {
     const raised = this.raisedCard;
@@ -2211,9 +2232,36 @@ export class TheRisingRenderer {
       raised.side === 'player'
         ? centre.y + RISING_BOARD_CARD_OFFSET
         : centre.y - RISING_BOARD_CARD_OFFSET;
+    this.restoreDisplayListIndex(container, raised.restListIndex);
     container.setDepth(raised.restDepth);
     container.setPosition(centre.x + rest.offset, y);
     container.setRotation(rest.angle);
+  }
+
+  /**
+   * Re-insert a restored card at the display-list index it occupied at rest.
+   *
+   * The raise moves the card past its stack-mates (it is given
+   * `RISING_CARD_RAISE_DEPTH`), which permutes the display list; because the
+   * board's at-rest depth is `0` for every card and Phaser's depth sort is
+   * stable and keyed only on depth, reverting the depth value does **not** undo
+   * the permutation — the card would stay painted above its stack-mates. Moving
+   * it back before the next depth sort restores the paint order as well as the
+   * transform (RISE-0MW6M69LE004Z0QG AC1).
+   *
+   * Guarded so a repaint that destroyed or re-ordered the list between raise
+   * and restore can never throw on the hover path.
+   */
+  private restoreDisplayListIndex(
+    container: Phaser.GameObjects.Container,
+    restIndex: number,
+  ): void {
+    const children = this.scene.children;
+    if (!children || restIndex < 0) return;
+    const currentIndex = children.getIndex(container);
+    if (currentIndex === -1 || currentIndex === restIndex) return;
+    if (restIndex >= children.list.length) return;
+    children.moveTo(container, restIndex);
   }
 
   /**

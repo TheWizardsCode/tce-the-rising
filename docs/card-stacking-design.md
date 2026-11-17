@@ -485,9 +485,17 @@ depth fans one card either side of the centre. Every member is **tilted** in
   modal, which block the board behind them); window **blur** / tab hidden; a
   touch release;
   a board repaint, turn resolution, undo or `destroy`; or a drag starting — the
-  member returns to the **exact** resting fan transform, the offset, rotation
+  member returns to the **exact** resting presentation, the offset, rotation
   and depth `stackFanSpreads` prescribes for its index, with no residual lift
-  and no change of stack order. The reset does not depend on a pointer event
+  and no change of stack order. Restoring the depth **value** alone is not
+  enough: every at-rest board card sits on the Phaser default depth `0`, so a
+  stack's z-order **is** its display-list (paint) order, and Phaser's depth
+  sort is stable and keyed only on depth. The raise reorders the display list,
+  so `restoreRaisedCard` also re-inserts the member at the display-list index
+  it occupied at rest (`restoreDisplayListIndex`) before the next depth sort;
+  without that the member keeps painting in front of its stack-mates after the
+  pointer leaves, until a repaint rebuilds the board (RISE-0MW6M69LE004Z0QG).
+  The reset does not depend on a pointer event
   being delivered: the renderer also reconciles the raise with the live pointer
   once per frame (`onCardTooltipTick`), dropping it whenever the pointer is off
   the raised member's ownership zone or a pointer-owning overlay/drag/suppressed
