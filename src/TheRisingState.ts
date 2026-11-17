@@ -88,6 +88,10 @@ import {
   type BoardSide,
   type LoopBoard,
 } from './TheRisingOrdering';
+import {
+  evaluateMoveStackOnTimeline,
+  moveStackOnTimeline,
+} from './TheRisingTimelineMove';
 
 /**
  * Version tag persisted alongside a serialised state.
@@ -1661,6 +1665,14 @@ export type DiscardEvent =
  * outside the hand or on the board, or fails the shared placement gate is
  * refused **atomically** — the input state is returned untouched.
  *
+ * `move-timeline-card` (RISE-0MWJNMYZ4002CK5V) repositions the owning side's
+ * **whole** stack to a directly adjacent, completely empty slot as that turn's
+ * action. It routes through the shared timeline-move legality seam, fails fast
+ * without mutation on an illegal request (non-adjacent, empty source, occupied
+ * or adversary-held target) and, on success, settles the phase to `place`
+ * exactly as a placement does — the action is consumed and no cascade is
+ * triggered (the target is empty, so no face-off can form).
+ *
  * A discard likewise carries an ordered **set** of hand cards
  * ({@link DiscardEvent}, RISE-0MW3UHJLT002YGCX): the cards leave the hand
  * together and append to the face-up pile in the supplied (hand) order, in one
@@ -1687,6 +1699,15 @@ export type RisingEvent =
   | { readonly type: 'end-turn' }
   | { readonly type: 'resolve-slot'; readonly direction: FaceOffDirection; readonly resolution: SlotResolution }
   | { readonly type: 'shift-timeline' }
+  | {
+      readonly type: 'move-timeline-card';
+      /** The slot holding the stack that would move. */
+      readonly sourceSlot: number;
+      /** The adjacent, completely empty slot the stack would move into. */
+      readonly targetSlot: number;
+      /** The side that owns the moving stack (defaults to the player). */
+      readonly side?: BoardSide;
+    }
   | { readonly type: 'end-game' };
 
 /** The outcome of applying a {@link RisingEvent}. */
@@ -2883,6 +2904,46 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
         ...state,
         board: [...state.board.slice(distance), ...emptySlots],
       });
+    }
+
+    case 'move-timeline-card': {
+      if (state.phase === 'game-over') {
+        return reject(state, 'The game is over.');
+      }
+      // The move is an **action**, so it is legal only in the player's action
+      // phases (the same `idle`/`place` window a placement uses
+      // RISE-0MVSRU9I8005A4PU). A draw or discard turn has already spent the
+      // action, and a resolution sequence runs inside the caller's cascade —
+      // neither may be interrupted by a reposition.
+      if (state.phase !== 'idle' && state.phase !== 'place') {
+        return reject(
+          state,
+          `Cannot move a timeline stack while in phase "${state.phase}".`,
+        );
+      }
+      // One legality seam: the same predicate the rules layer and the
+      // interaction layer use (RISE-0MWJNMYZ4002CK5V). An illegal move fails
+      // fast with the rejection reason and never mutates the state.
+      const legality = evaluateMoveStackOnTimeline(
+        state,
+        event.sourceSlot,
+        event.targetSlot,
+        event.side ?? 'player',
+      );
+      if (!legality.legal) {
+        return { state, result: legality };
+      }
+      const moved = moveStackOnTimeline(
+        state,
+        event.sourceSlot,
+        event.targetSlot,
+        event.side ?? 'player',
+      );
+      // Committing the move **consumes the turn action**: the phase settles to
+      // `place` exactly as a placement does, and no cascade/resolution is
+      // triggered — repositioning is a pure board rewrite, so a face-off
+      // cannot form from it (the target is completely empty by definition).
+      return accept({ ...moved.state, phase: 'place' });
     }
 
     case 'end-game': {

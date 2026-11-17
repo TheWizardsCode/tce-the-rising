@@ -5063,3 +5063,121 @@ describe('TheRisingState — inside-hand reorder (RISE-0MWCQ9MFQ00532WH AC1)', (
     expect(reloaded.hand).toEqual(['middle', 'last', 'front']);
   });
 });
+
+// ── Timeline stack repositioning transition (RISE-0MWKKHMQU005J62S) ──
+
+describe('TheRisingState — move-timeline-card transition', () => {
+  /** An idle state whose slot `2` holds a two-card player stack. */
+  function stackedIdle(): RisingState {
+    return boardWithStacks(emptyBoardState(), [
+      { side: 'player', slotIndex: 2, cardIds: [SPIRIT_ID, OTHER_SPIRIT_ID] },
+    ]);
+  }
+
+  it('accepts a valid source/target payload and moves the whole stack', () => {
+    const state = stackedIdle();
+    const before = state.board[2].player;
+    const result = transition(state, { type: 'move-timeline-card', sourceSlot: 2, targetSlot: 3 });
+    expect(result.result.legal).toBe(true);
+    expect(result.state.board[2].player).toEqual([]);
+    expect(result.state.board[3].player).toEqual(before);
+    expect(result.state.board[3].player.map((member) => member.spiritId)).toEqual([
+      SPIRIT_ID,
+      OTHER_SPIRIT_ID,
+    ]);
+  });
+
+  it('consumes the turn action by settling the phase to place', () => {
+    const state = { ...stackedIdle(), phase: 'idle' as const };
+    const result = transition(state, { type: 'move-timeline-card', sourceSlot: 2, targetSlot: 1 });
+    expect(result.result.legal).toBe(true);
+    expect(result.state.phase).toBe('place');
+  });
+
+  it('does not trigger a cascade or resolution — lastFaceOff and scores are untouched', () => {
+    const state = boardWithStacks(
+      { ...emptyBoardState(), playerVp: 3, adversaryVp: 2 },
+      [{ side: 'player', slotIndex: 2, cardIds: [SPIRIT_ID] }],
+    );
+    const result = transition(state, { type: 'move-timeline-card', sourceSlot: 2, targetSlot: 3 });
+    expect(result.result.legal).toBe(true);
+    expect(result.state.lastFaceOff).toBe(state.lastFaceOff);
+    expect(result.state.playerVp).toBe(3);
+    expect(result.state.adversaryVp).toBe(2);
+  });
+
+  it.each(['draw', 'discard', 'game-over'] as const)(
+    'rejects the move in a non-action phase (%s) without mutating state',
+    (phase) => {
+      const state = { ...stackedIdle(), phase };
+      const result = transition(state, { type: 'move-timeline-card', sourceSlot: 2, targetSlot: 3 });
+      expect(result.result.legal).toBe(false);
+      expect(result.state).toBe(state);
+      if (!result.result.legal) {
+        // `game-over` is refused by the terminal guard, the other two by the
+        // action-phase guard.
+        expect(result.result.reason).toMatch(phase === 'game-over' ? /game is over/i : /phase/i);
+      }
+    },
+  );
+
+  it('rejects a non-adjacent target without mutating the board', () => {
+    const state = stackedIdle();
+    const result = transition(state, { type: 'move-timeline-card', sourceSlot: 2, targetSlot: 4 });
+    expect(result.result.legal).toBe(false);
+    expect(result.state).toBe(state);
+    if (!result.result.legal) {
+      expect(result.result.reason).toMatch(/adjacent/i);
+    }
+  });
+
+  it('rejects an empty source slot without mutating the board', () => {
+    const state = emptyBoardState();
+    const result = transition(state, { type: 'move-timeline-card', sourceSlot: 2, targetSlot: 3 });
+    expect(result.result.legal).toBe(false);
+    expect(result.state).toBe(state);
+  });
+
+  it('rejects an occupied target slot without mutating the board', () => {
+    const state = boardWithStacks(emptyBoardState(), [
+      { side: 'player', slotIndex: 2, cardIds: [SPIRIT_ID] },
+      { side: 'player', slotIndex: 3, cardIds: [OTHER_SPIRIT_ID] },
+    ]);
+    const result = transition(state, { type: 'move-timeline-card', sourceSlot: 2, targetSlot: 3 });
+    expect(result.result.legal).toBe(false);
+    expect(result.state).toBe(state);
+    if (!result.result.legal) {
+      expect(result.result.reason).toMatch(/not empty/i);
+    }
+  });
+
+  it('rejects an adversary-held target slot (contested slot) without mutating state', () => {
+    const state = boardWithStacks(emptyBoardState(), [
+      { side: 'player', slotIndex: 2, cardIds: [SPIRIT_ID] },
+      { side: 'adversary', slotIndex: 3, cardIds: [ADVERSARY_ID] },
+    ]);
+    const result = transition(state, { type: 'move-timeline-card', sourceSlot: 2, targetSlot: 3 });
+    expect(result.result.legal).toBe(false);
+    expect(result.state).toBe(state);
+  });
+
+  it('never moves an adversary stack through the player transition', () => {
+    const state = boardWithStacks(emptyBoardState(), [
+      { side: 'adversary', slotIndex: 2, cardIds: [ADVERSARY_ID] },
+    ]);
+    const result = transition(state, { type: 'move-timeline-card', sourceSlot: 2, targetSlot: 3 });
+    expect(result.result.legal).toBe(false);
+    expect(result.state).toBe(state);
+  });
+
+  it('rejects out-of-range slots without mutating state', () => {
+    const state = stackedIdle();
+    expect(
+      transition(state, { type: 'move-timeline-card', sourceSlot: -1, targetSlot: 0 }).result.legal,
+    ).toBe(false);
+    expect(
+      transition(state, { type: 'move-timeline-card', sourceSlot: 2, targetSlot: BOARD_SLOT_COUNT })
+        .result.legal,
+    ).toBe(false);
+  });
+});
