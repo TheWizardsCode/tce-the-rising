@@ -3,6 +3,9 @@ import { ROSTER } from '../../src/TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
   STARTING_HAND_SIZE,
+  createAdversaryDeck,
+  createDecorrelatedAdversaryDeck,
+  createFreshSessionState,
   createInitialState,
   topOfStack,
   transition,
@@ -156,6 +159,32 @@ describe('The Rising — confirmed full-board integration (AC1/AC4)', () => {
     const other = createInitialState({ seed: 'other-deck' });
     expect(first.adversaryDeck).toEqual(second.adversaryDeck);
     expect(first.adversaryDeck).not.toEqual(other.adversaryDeck);
+  });
+
+  it('a fresh session decorrelates the two decks while explicit seeds stay deterministic', () => {
+    // Fixed fresh-session seed (the old constant `0`): no authored spirit /
+    // canonical-counter pair shares a deck position (RISE-0MWJNYT28006UZFK AC2).
+    const session = createFreshSessionState(() => 0);
+    const adversaryOrder = [...session.adversaryHand, ...session.adversaryDeck];
+    const spiritOrder = [...session.hand, ...session.drawDeck];
+    const collisions = ADVERSARIES.flatMap((adversary, index) => {
+      const spiritId = ROSTER.spirits[index]?.id;
+      if (spiritId === undefined || adversary.counterSpiritId !== spiritId) {
+        return [];
+      }
+      return spiritOrder.indexOf(spiritId) === adversaryOrder.indexOf(adversary.id)
+        ? [{ index, spiritId, adversaryId: adversary.id }]
+        : [];
+    });
+    expect(collisions).toEqual([]);
+    expect(session.adversaryDeck).toEqual(
+      createDecorrelatedAdversaryDeck(session.seed).slice(STARTING_HAND_SIZE),
+    );
+
+    // Explicit-seed callers keep the historical deterministic mapping (AC3).
+    expect(createInitialState({ seed: 'adv-deck' }).adversaryDeck).toEqual(
+      createAdversaryDeck('adv-deck').slice(STARTING_HAND_SIZE),
+    );
   });
 });
 

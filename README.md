@@ -600,6 +600,27 @@ checkpoint, so a completed session is never offered for resume. Replay mode
 neither reads nor writes the player's checkpoint. Persistence reuses the shared
 `SaveLoadStore` / `CheckpointManager` over the single `turn-start` run slot.
 
+### Session seeds and deck order
+
+Every **new** session — first boot, **[ Play Again ]** and **New Game** — draws a
+fresh 31-bit session seed from `Math.random` (`newSessionSeed()` in
+`src/TheRisingState.ts`) and deals both decks from it, so no two matches open on
+the same shuffle. The seed is stored in `state.seed` and the match transcript
+snapshots the dealt orders, so a reported match can be replayed exactly.
+**Resume** restores the checkpoint's saved seed and deck orders unchanged — the
+decks are never re-rolled on resume.
+
+An interactive session's spirit and adversary decks are shuffled from
+**different** derived streams: the adversary deck uses
+`createDecorrelatedAdversaryDeck()`, which mixes the session seed with the
+`0x9E3779B9` golden-ratio constant, so a spirit and its canonical counter
+adversary no longer land at the same deck position by construction.
+
+Headless callers stay deterministic and unchanged: `createInitialState()` with
+no seed still defaults to seed `0`, and its explicit/default seed path keeps the
+historical adversary-deck mapping, so the balance and cadence sweeps and the
+replay tooling reproduce from an explicit or defaulted seed.
+
 ## Repository model
 
 This repository follows the TCE multi-repo model: a game lives in its own

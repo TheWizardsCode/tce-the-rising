@@ -32,8 +32,11 @@ import { clearTurnCheckpoint } from '../../src/TheRisingSaveLoad';
 import {
   BOARD_SLOT_COUNT,
   HAND_CAP,
+  MAX_SESSION_SEED,
   STARTING_HAND_SIZE,
+  createDecorrelatedAdversaryDeck,
   createInitialState,
+  createSpiritDrawDeck,
   stackMembers,
   stackStrength,
   topOfStack,
@@ -675,6 +678,27 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
     expect(scene.risingState.hand).toHaveLength(STARTING_HAND_SIZE);
     expect(scene.risingState.drawDeck.length + scene.risingState.hand.length).toBe(
       ROSTER.spirits.length,
+    );
+  });
+
+  it('AC1/AC2 — a fresh session draws a fresh seed and derives both decks from it', async () => {
+    // The scene's first boot must route through the injectable fresh-seed
+    // source, not the constant `0`: the state carries a non-zero seed and both
+    // dealt orders are exactly the decks that seed produces. (A real
+    // `Math.random` draw, so the `!== 0` assertion has a 2⁻³¹ false-failure
+    // chance — the work item's accepted risk.)
+    const scene = await bootScene();
+    const seed = scene.risingState.seed;
+
+    expect(seed).not.toBe(0);
+    expect(Number.isInteger(seed)).toBe(true);
+    expect(seed).toBeGreaterThanOrEqual(0);
+    expect(seed).toBeLessThanOrEqual(MAX_SESSION_SEED);
+    expect(scene.risingState.hand).toEqual(
+      createSpiritDrawDeck(seed).slice(0, STARTING_HAND_SIZE),
+    );
+    expect(scene.risingState.adversaryHand).toEqual(
+      createDecorrelatedAdversaryDeck(seed).slice(0, STARTING_HAND_SIZE),
     );
   });
 

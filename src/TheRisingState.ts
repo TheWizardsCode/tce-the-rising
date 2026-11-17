@@ -813,6 +813,14 @@ export interface CreateInitialStateOptions {
  * board of {@link BOARD_SLOT_COUNT} slots. An explicit
  * `drawDeck`/`startingHand` override the seeded shuffle for deterministic
  * tests.
+ *
+ * The seed **defaults to `0`** on purpose: the headless harness, the balance
+ * and cadence seed sweeps and the transcript/replay tooling all rely on a
+ * defaulted deterministic seed. Interactive callers (the scene's first boot,
+ * `[ Play Again ]` and `New Game`) must supply a fresh seed through
+ * {@link createFreshSessionState} / {@link newSessionSeed} so a new match gets
+ * a genuinely fresh deal; {@link RisingState.seed} records whichever seed was
+ * used, so an explicit seed always reproduces a match.
  */
 export function createInitialState(options: CreateInitialStateOptions = {}): RisingState {
   const roster = options.roster ?? ROSTER;
@@ -862,6 +870,69 @@ export function createInitialState(options: CreateInitialStateOptions = {}): Ris
 }
 
 /**
+ * The largest seed {@link newSessionSeed} may draw (`2^31 − 1`).
+ *
+ * The draw is deliberately confined to the **non-negative** half of the 32-bit
+ * space: {@link createInitialState} normalises a numeric seed through
+ * {@link seedToNumber} (`Math.trunc(seed) | 0`), which turns a value above
+ * `2^31 − 1` negative. Capping at `0x7fffffff` keeps the drawn value
+ * non-negative **and** verbatim in {@link RisingState.seed}, while still leaving
+ * over two billion distinct session seeds.
+ */
+export const MAX_SESSION_SEED = 0x7fffffff;
+
+/**
+ * Draw a fresh session seed for an **interactive** session.
+ *
+ * The scene's first boot, `[ Play Again ]` and `New Game` call this so each new
+ * match opens on a genuinely fresh shuffle instead of the constant `0`
+ * (RISE-0MWJNYT28006UZFK). The result is a non-negative 32-bit integer in the
+ * {@link seedToNumber} domain, so it round-trips through {@link RisingState.seed}
+ * and the transcript exactly.
+ *
+ * `random` is injectable so a test can pin the draw to a deterministic source:
+ * a stub returning `0.5` always yields `1073741824`, and a stub returning `0`
+ * yields `0`. The default is `Math.random`, the **only** source of fresh
+ * randomness the game allows — the rules layer stays seeded and deterministic.
+ *
+ * @param random A `() => number` source returning values in `[0, 1)`.
+ * @returns A non-negative 32-bit integer seed.
+ */
+export function newSessionSeed(random: () => number = Math.random): number {
+  const value = random();
+  // Defensive: a well-behaved source returns `[0, 1)`, but an injected stub (or
+  // a hostile `Math.random` replacement) may return non-finite or out-of-range
+  // values. Clamp rather than propagate `NaN`/overflow into the seed domain.
+  const unit = Number.isFinite(value) ? Math.min(Math.max(value, 0), 1) : 0;
+  return Math.min(Math.floor(unit * (MAX_SESSION_SEED + 1)), MAX_SESSION_SEED) >>> 0;
+}
+
+/**
+ * Create a fresh **interactive** session state with a freshly drawn seed.
+ *
+ * This is the entry point the scene uses for the first boot, `[ Play Again ]`
+ * and `New Game`: it draws a seed through {@link newSessionSeed} and builds the
+ * state with {@link createInitialState}, so the spirit draw deck, starting
+ * hand and adversary deck all derive from that fresh seed. The adversary deck
+ * is built with {@link createDecorrelatedAdversaryDeck}, so a fresh session's
+ * two decks do not share one index permutation (RISE-0MWJNYT28006UZFK).
+ *
+ * `random` is forwarded to {@link newSessionSeed}, so a test can inject a stub
+ * and see its value appear verbatim in `state.seed` and the dealt orders. The
+ * plain {@link createInitialState} default stays deterministic (`seed: 0`) for
+ * the headless harness and the seed sweeps.
+ *
+ * @param random A `() => number` source returning values in `[0, 1)`.
+ */
+export function createFreshSessionState(random: () => number = Math.random): RisingState {
+  const seed = newSessionSeed(random);
+  return createInitialState({
+    seed,
+    adversaryDeck: createDecorrelatedAdversaryDeck(seed),
+  });
+}
+
+/**
  * Build the deterministic spirit draw deck for a session.
  *
  * The roster's spirit ids are shuffled with the session's seeded RNG, so the
@@ -875,11 +946,67 @@ export function createSpiritDrawDeck(seed: Seed = 0, roster: Roster = ROSTER): s
 }
 
 /**
+ * The golden-ratio 32-bit constant mixed into the session seed to derive the
+ * interactive session's adversary-deck shuffle sub-seed.
+ *
+ * Mirrors the seed-mixing precedent in `src/TheRisingAttrition.ts`
+ * (`0x9e3779b9`): XORing a distinct constant gives the adversary deck its own
+ * RNG stream, so a fresh session no longer reuses the spirit deck's index
+ * permutation.
+ */
+const ADVERSARY_DECK_SEED_MIX = 0x9e3779b9;
+
+/**
+ * Derive the adversary deck's shuffle seed from the session seed.
+ *
+ * Both decks are 67 cards, so shuffling them from the **same** seed applies the
+ * same index permutation to each. At the authored indices where an adversary's
+ * `counterSpiritId` is the spirit at the same index, that put each spirit and
+ * its canonical counter at the *same* deck position by construction — and every
+ * fresh session dealt those pairs into the same slots (RISE-0MWJNYT28006UZFK).
+ *
+ * Mixing a distinct constant into the session seed gives an interactive
+ * session's adversary deck its own deterministic stream. The mapping stays a
+ * pure function of the session seed, so the same session seed still reproduces
+ * the same adversary order (and the same match).
+ *
+ * @param seed The session seed (integer or string).
+ * @returns A 32-bit integer sub-seed for the adversary deck's seeded RNG.
+ */
+export function deriveAdversaryDeckSeed(seed: Seed = 0): number {
+  return (seedToNumber(seed) ^ ADVERSARY_DECK_SEED_MIX) >>> 0;
+}
+
+/**
+ * Build an **interactive session's** deterministic adversary order.
+ *
+ * Same contract as {@link createAdversaryDeck} (a seeded permutation of the
+ * source deck), but shuffled from {@link deriveAdversaryDeckSeed} so it does
+ * not reuse the spirit deck's index permutation (RISE-0MWJNYT28006UZFK). This
+ * is the constructor the interactive fresh-session path uses; the shared
+ * {@link createAdversaryDeck} keeps its historical mapping so the headless
+ * harness, the seed sweeps and the replay tooling are unchanged (AC3).
+ */
+export function createDecorrelatedAdversaryDeck(
+  seed: Seed = 0,
+  deck: AdversaryDeck = ADVERSARIES,
+): string[] {
+  const ids = deck.map((adversary) => adversary.id);
+  shuffleArray(ids, createSeededRng(deriveAdversaryDeckSeed(seed)));
+  return ids;
+}
+
+/**
  * Build the deterministic adversary gameplay order for a session.
  *
  * The source deck's ids are copied and shuffled with the session's seeded RNG,
  * so the same seed always yields the same adversary order. The source deck is
  * never mutated.
+ *
+ * This is the historical deterministic mapping the headless harness, the
+ * balance/cadence sweeps and the replay tooling rely on; an **interactive**
+ * session instead uses {@link createDecorrelatedAdversaryDeck} so its two decks
+ * do not share one index permutation.
  */
 export function createAdversaryDeck(
   seed: Seed = 0,

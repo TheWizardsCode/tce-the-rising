@@ -1,16 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ADVERSARIES, ROSTER, deathYear } from '../../src/TheRisingContent';
+import { ADVERSARIES, ROSTER, deathYear, seedToNumber } from '../../src/TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
   HAND_CAP,
   RISING_PHASES,
   RISING_STATE_VERSION,
   STARTING_HAND_SIZE,
+  MAX_SESSION_SEED,
   adversaryAtSlot,
   canDraw,
   createAdversaryDeck,
+  createDecorrelatedAdversaryDeck,
+  createFreshSessionState,
   createInitialState,
   createSpiritDrawDeck,
+  deriveAdversaryDeckSeed,
+  newSessionSeed,
   deserializeRisingState,
   drawCard,
   isAdversarySlotFree,
@@ -314,6 +319,135 @@ describe('TheRisingState — v5 initial state (AC1)', () => {
     const state = createInitialState({ adversaryDeck: ['a', 'b', 'c'], adversaryHand: ['a'] });
     expect(state.adversaryHand).toEqual(['a']);
     expect(state.adversaryDeck).toEqual(['b', 'c']);
+  });
+});
+
+describe('TheRisingState — fresh session seeds and decorrelated decks (RISE-0MWJNYT28006UZFK)', () => {
+  it('AC1 — newSessionSeed draws a non-negative 32-bit integer from an injected source', () => {
+    expect(newSessionSeed(() => 0)).toBe(0);
+    expect(newSessionSeed(() => 0.25)).toBe(536870912);
+    expect(newSessionSeed(() => 0.5)).toBe(1073741824);
+    for (const value of [0, 0.25, 0.5, 0.75, 0.999999999]) {
+      const seed = newSessionSeed(() => value);
+      expect(Number.isInteger(seed)).toBe(true);
+      expect(seed).toBeGreaterThanOrEqual(0);
+      expect(seed).toBeLessThanOrEqual(MAX_SESSION_SEED);
+    }
+  });
+
+  it('AC1 — newSessionSeed is injectable and clamps a misbehaving source', () => {
+    // The same stub always yields the same seed (the seam is deterministic).
+    expect(newSessionSeed(() => 0.5)).toBe(newSessionSeed(() => 0.5));
+    // Out-of-range and non-finite values clamp rather than leaking into the
+    // seed domain (an injected stub, or a replaced `Math.random`).
+    expect(newSessionSeed(() => -1)).toBe(0);
+    expect(newSessionSeed(() => 2)).toBe(MAX_SESSION_SEED);
+    expect(newSessionSeed(() => Number.NaN)).toBe(0);
+    expect(newSessionSeed(() => Number.POSITIVE_INFINITY)).toBe(0);
+  });
+
+  it('AC1 — a stubbed source value appears verbatim in state.seed and the dealt orders', () => {
+    const stub = () => 0.5;
+    const expectedSeed = newSessionSeed(stub);
+    const state = createFreshSessionState(stub);
+
+    expect(state.seed).toBe(expectedSeed);
+    expect(expectedSeed).not.toBe(0);
+    expect(state.hand).toEqual(
+      createSpiritDrawDeck(expectedSeed).slice(0, STARTING_HAND_SIZE),
+    );
+    expect(state.adversaryHand).toEqual(
+      createDecorrelatedAdversaryDeck(expectedSeed).slice(0, STARTING_HAND_SIZE),
+    );
+  });
+
+  it('AC1 — two successive fresh sessions do not reuse one seed', () => {
+    // A two-value stub models two independent draws without rolling real
+    // randomness; a distinct pair proves the path reseeds every session.
+    let calls = 0;
+    const random = () => {
+      calls += 1;
+      return calls === 1 ? 0.25 : 0.75;
+    };
+    const first = createFreshSessionState(random);
+    const second = createFreshSessionState(random);
+
+    expect(first.seed).not.toBe(second.seed);
+    expect(first.seed).toBe(newSessionSeed(() => 0.25));
+    expect(second.seed).toBe(newSessionSeed(() => 0.75));
+  });
+
+  it('AC2 — a fresh session never reuses one shuffle stream for both decks', () => {
+    // A fresh session seeded at 0 (the old constant) is the exact case the bug
+    // report names: eight authored indices pair an adversary with the spirit
+    // at the same index, and the shared stream put every pair at the same
+    // position (`daniel-oconnell` / `duke-of-wellington` at slot 2). The
+    // decorrelated adversary deck removes every systematic collision.
+    const session = createFreshSessionState(() => 0);
+    expect(session.seed).toBe(0);
+    const spiritDeck = createSpiritDrawDeck(session.seed);
+
+    const coincidences = ADVERSARIES.flatMap((adversary, index) => {
+      const spiritId = ROSTER.spirits[index]?.id;
+      if (spiritId === undefined || adversary.counterSpiritId !== spiritId) {
+        return [];
+      }
+      const spiritPosition = spiritDeck.indexOf(spiritId);
+      const adversaryPosition = session.adversaryHand.indexOf(adversary.id) >= 0
+        ? session.adversaryHand.indexOf(adversary.id)
+        : session.adversaryDeck.indexOf(adversary.id) + STARTING_HAND_SIZE;
+      return spiritPosition === adversaryPosition
+        ? [{ index, spiritId, adversaryId: adversary.id }]
+        : [];
+    });
+
+    expect(coincidences).toEqual([]);
+  });
+
+  it('AC2 — the decorrelated adversary deck is a seeded permutation distinct from the shared one', () => {
+    for (const seed of [0, 1, 'adv-deck', 'other-seed'] as const) {
+      const shared = createAdversaryDeck(seed);
+      const decorrelated = createDecorrelatedAdversaryDeck(seed);
+      expect(decorrelated).toHaveLength(ADVERSARIES.length);
+      expect(new Set(decorrelated)).toEqual(new Set(ADVERSARIES.map((card) => card.id)));
+      expect(decorrelated).not.toEqual(shared);
+      // Deterministic: the same session seed always reproduces the same order.
+      expect(decorrelated).toEqual(createDecorrelatedAdversaryDeck(seed));
+    }
+  });
+
+  it('AC2 — deriveAdversaryDeckSeed gives an interactive session its own stream', () => {
+    for (const seed of [0, 1, 'adv-deck', 'other-seed', 1234567] as const) {
+      expect(deriveAdversaryDeckSeed(seed)).not.toBe(seedToNumber(seed));
+    }
+    expect(deriveAdversaryDeckSeed(0)).toBe((0 ^ 0x9e3779b9) >>> 0);
+    // Pure and deterministic: one session seed always reproduces one sub-seed.
+    expect(deriveAdversaryDeckSeed('adv-deck')).toBe(deriveAdversaryDeckSeed('adv-deck'));
+  });
+
+  it('AC3 — explicit-seed callers keep the historical shared mapping', () => {
+    // The deterministic factory is unchanged, so the headless harness, the
+    // seed sweeps and the replay tooling reproduce their committed figures.
+    expect(createInitialState({ seed: 0 }).adversaryDeck).toEqual(
+      createAdversaryDeck(0).slice(STARTING_HAND_SIZE),
+    );
+    expect(createInitialState({ seed: 'adv-deck' }).adversaryDeck).toEqual(
+      createAdversaryDeck('adv-deck').slice(STARTING_HAND_SIZE),
+    );
+  });
+
+  it('AC3 — a save round-trip keeps the saved seed and both deck orders', () => {
+    // Resume rebuilds from the checkpoint's stored arrays (`startSession`); it
+    // must never re-roll the seed or reshuffle the decks.
+    const state = createFreshSessionState(() => 0.5);
+    const restored = deserializeRisingStateVersioned(serializeRisingStateVersioned(state));
+
+    expect(restored.seed).toBe(state.seed);
+    expect(restored.drawDeck).toEqual(state.drawDeck);
+    expect(restored.hand).toEqual(state.hand);
+    expect(restored.adversaryDeck).toEqual(state.adversaryDeck);
+    expect(restored.adversaryHand).toEqual(state.adversaryHand);
+    expect(restored).toEqual(state);
   });
 });
 

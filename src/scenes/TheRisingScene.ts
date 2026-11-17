@@ -75,7 +75,7 @@ import {
   preloadRisingArenaBackdrop,
 } from './TheRisingArenaBackdrop';
 import {
-  createInitialState,
+  createFreshSessionState,
   type RisingState,
 } from '../TheRisingState';
 import { TheRisingTurnController } from './TheRisingTurnController';
@@ -435,9 +435,15 @@ export class TheRisingScene extends CardGameScene {
     }
   }
 
-  /** A fresh initial session. */
+  /** A fresh initial session.
+   *
+   * Draws a fresh session seed so each new match — first boot, `[ Play Again ]`
+   * and `New Game` — opens on a genuinely fresh shuffle (RISE-0MWJNYT28006UZFK).
+   * `Resume` deliberately does not go through here: it restores the checkpoint's
+   * saved state (and therefore its seed and deck orders) unchanged.
+   */
   private createFreshState(): RisingState {
-    return createInitialState({ seed: 0 });
+    return createFreshSessionState();
   }
 
   /**

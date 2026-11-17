@@ -177,7 +177,10 @@ explicitly off the resolution record is unchanged.
   instead pass the session seed (`options.seed`), which derives a stream **per
   step** from `(seed, slotIndex, step)` — the turn controller and the headless
   harness pass `state.seed` — so each step of a slot-0 cascade has its own draw
-  sequence and the same match seed replays the same cascade.
+  sequence and the same match seed replays the same cascade. For an interactive
+  session the seed is drawn fresh per match (`newSessionSeed()`, stored in
+  `state.seed` and the transcript); the deterministic default (`0`) is reserved
+  for headless callers.
 - **A wiped winner leaves; whether the losing side is destroyed depends on the
   loser ruleset.** When the damage is at least the winning stack's whole
   strength the winner cannot survive its own win, so its whole stack leaves,
