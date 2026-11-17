@@ -121,6 +121,7 @@ import {
   RISING_CARD_W,
   RISING_ARENA_BACKDROP_DEPTH,
   RISING_ARENA_BACKDROP_KEY,
+  RISING_ARENA_CLEAR_FADE_DURATION,
   RISING_ARENA_REVEAL_FADE_DURATION,
   RISING_ARENA_ROW_DEPTH,
   RISING_CARD_RAISE_DEPTH,
@@ -1431,6 +1432,46 @@ export class TheRisingRenderer {
       duration: RISING_ARENA_REVEAL_FADE_DURATION,
       ease: 'Sine.out',
       onComplete: () => {
+        onComplete?.();
+      },
+    });
+  }
+
+  /**
+   * Clear the arena stage: fade the backdrop out over the clear fade duration
+   * and hide it, revealing the tableau (RISE-0MWGQM4OP00977W7, parent AC4).
+   *
+   * The animator's `stageClear` sequence starts with this tween while the
+   * surviving cards fly back to their timeline slots **in parallel**, so the
+   * stage leaves as the survivors land. Under reduced motion the backdrop is
+   * hidden instantly (no travel), so the clear still lands on one tick.
+   *
+   * Presentation only: no rule, balance, transcript, save/load or end-condition
+   * change reads this method.
+   *
+   * @param onComplete Called once the fade-out has finished (or immediately
+   *                   under reduced motion).
+   */
+  hideArenaBackdrop(onComplete?: () => void): void {
+    if (!this.arenaBackdrop.visible) {
+      onComplete?.();
+      return;
+    }
+    if (this.reducedMotion) {
+      // Static clear: drop the stage with no travel so the tableau is revealed
+      // on the same tick (parent AC4/AC5 of the reduced-motion sibling).
+      this.arenaBackdrop.setAlpha(1);
+      this.arenaBackdrop.setVisible(false);
+      onComplete?.();
+      return;
+    }
+    this.scene.tweens.add({
+      targets: this.arenaBackdrop,
+      alpha: 0,
+      duration: RISING_ARENA_CLEAR_FADE_DURATION,
+      ease: 'Sine.in',
+      onComplete: () => {
+        this.arenaBackdrop.setVisible(false);
         onComplete?.();
       },
     });

@@ -43,7 +43,7 @@ import { dealCard, discardCard, placeCard, popTextOrIcon, shakeIllegalMove } fro
 import type { DiscardCardOptions } from '@ui';
 import { FONT_FAMILY } from '@ui/constants';
 import { safePlaySound, type SoundManager } from '@core-engine';
-import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_HAND_TURN_DEPTH, RISING_HELPER_TUCK_BADGE_DEPTH, RISING_HELPER_TUCK_BEAT_DURATION, RISING_HELPER_TUCK_DEPTH, RISING_HELPER_TUCK_HOLD_DURATION, RISING_HELPER_TUCK_RETURN_DURATION, RISING_HELPER_TUCK_SLIDE_DURATION, RISING_ARENA_CARD_LIFT_DURATION, RISING_ARENA_ROW_DEPTH } from './TheRisingConstants';
+import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_HAND_TURN_DEPTH, RISING_HELPER_TUCK_BADGE_DEPTH, RISING_HELPER_TUCK_BEAT_DURATION, RISING_HELPER_TUCK_DEPTH, RISING_HELPER_TUCK_HOLD_DURATION, RISING_HELPER_TUCK_RETURN_DURATION, RISING_HELPER_TUCK_SLIDE_DURATION, RISING_ARENA_CARD_LIFT_DURATION, RISING_ARENA_CARD_RETURN_DURATION, RISING_ARENA_ROW_DEPTH } from './TheRisingConstants';
 import type { BoardSide } from '../TheRisingOrdering';
 import { getProgressionMechanic, isImmediateFaceOffMechanic } from '../TheRisingProgression';
 import type { FaceOffStackMember, ImmediateFaceOffStep, SupportBonus } from '../TheRisingRules';
@@ -1173,6 +1173,57 @@ export interface ArenaDuelPairsOptions {
   /** Repaint hook, forwarded to every pair's {@link DuelExchangeOptions}. */
   readonly onStrengthChange?: DuelExchangeOptions['onStrengthChange'];
   /** Called once the last pair has resolved (or the tie beat has faded). */
+  readonly onComplete?: () => void;
+}
+
+/**
+ * One surviving card's flight home from its arena row seat (parent AC4,
+ * RISE-0MWGQM4OP00977W7).
+ *
+ * The caller delivers the card's display object and both positions — the arena
+ * seat it stands on and the timeline slot it returns to — plus the board depth
+ * it regains, so the animator re-derives neither the card nor the geometry.
+ * Cards the resolution removed never get one: they do not return (AC3).
+ */
+export interface ArenaReturnMove {
+  /** The surviving card's display object. */
+  readonly target: RisingCardTarget;
+  /** The arena seat the card stands on when the clear starts. */
+  readonly from: { readonly x: number; readonly y: number };
+  /** The timeline slot the card returns to. */
+  readonly to: { readonly x: number; readonly y: number };
+  /** The board depth the card regains on landing (it rode the row depth). */
+  readonly depth: number;
+}
+
+/**
+ * The arena stage clear (parent AC4, RISE-0MWGQM4OP00977W7 AC1–AC4): fade the
+ * full-screen backdrop out while the surviving cards fly home to their timeline
+ * slots.
+ *
+ * This is the arena's closing beat, played once the weakest-first duels have
+ * repeated until the recorded resolution is complete: the backdrop fades out
+ * (<FileRef file='src/scenes/TheRisingRenderer.ts' />'s `hideArenaBackdrop`)
+ * while every surviving card returns from its row seat to its slot and depth,
+ * so the two run **in parallel** and the beat settles on the longer of the two
+ * ({@link RISING_ARENA_STAGE_CLEAR_MS}). The tableau is revealed as the backdrop
+ * leaves, and only the survivors fly — a card the record removed never gets an
+ * {@link ArenaReturnMove} (AC3).
+ *
+ * Presentation only (AC4): the rules layer has already settled the contest, so
+ * nothing here reads or writes state, and the clear stays undo/redo-safe like
+ * the other presentation beats.
+ */
+export interface StageClearOptions {
+  /**
+   * Fades the full-screen backdrop out and hides it. The renderer owns the
+   * backdrop, so the controller wires this to the renderer's
+   * `hideArenaBackdrop` completion.
+   */
+  readonly hideBackdrop: (onCleared: () => void) => void;
+  /** One flight home per surviving card, from its row seat to its slot. */
+  readonly returns: readonly ArenaReturnMove[];
+  /** Called once the fade and every return have settled. */
   readonly onComplete?: () => void;
 }
 
@@ -2765,6 +2816,88 @@ export class TheRisingAnimator {
       });
     };
     playPair(0);
+  }
+
+  /**
+   * Clear the arena stage (parent AC4, RISE-0MWGQM4OP00977W7 AC1–AC4).
+   *
+   * The clear runs the backdrop fade-out and every survivor's flight home **in
+   * parallel**: the renderer's `hideBackdrop` hook starts the fade, each
+   * surviving card returns from its row seat to its timeline slot over
+   * {@link RISING_ARENA_CARD_RETURN_DURATION} and regains its board depth on
+   * landing, and the beat settles once the last of the two motions lands
+   * ({@link RISING_ARENA_STAGE_CLEAR_MS}) — revealing the tableau (AC1/AC2).
+   *
+   * Only survivors are passed in a `returns` entry, so a card the record
+   * removed never flies home (AC3). Under reduced motion there is no travel:
+   * every card snaps to its slot and depth while the backdrop hook still fires
+   * (its reduced-motion branch hides the stage instantly), so the clear lands on
+   * the same tick.
+   *
+   * Presentation only: no rules state is read or written, so the clear — like
+   * the reveal — is undo/redo-safe (AC4).
+   */
+  stageClear(options: StageClearOptions): void {
+    const { returns, onComplete } = options;
+    if (this.reducedMotion) {
+      for (const move of returns) {
+        this.returnFromArenaRow(move);
+      }
+      options.hideBackdrop(() => undefined);
+      onComplete?.();
+      return;
+    }
+    let remaining = returns.length + 1;
+    const settled = (): void => {
+      remaining -= 1;
+      if (remaining === 0) {
+        onComplete?.();
+      }
+    };
+    options.hideBackdrop(settled);
+    for (const move of returns) {
+      this.flyFromArenaRow(move, settled);
+    }
+  }
+
+  /**
+   * Put a surviving card straight back on its timeline slot: the
+   * reduced-motion clear and the card's resting pose after the stage.
+   */
+  private returnFromArenaRow(move: ArenaReturnMove): void {
+    const card = move.target as unknown as {
+      x: number;
+      y: number;
+      setDepth?: (depth: number) => void;
+    };
+    card.x = move.to.x;
+    card.y = move.to.y;
+    card.setDepth?.(move.depth);
+  }
+
+  /**
+   * Fly one surviving card from its arena seat back to its timeline slot over
+   * the named return duration, restoring its board depth on landing.
+   */
+  private flyFromArenaRow(move: ArenaReturnMove, onComplete?: () => void): void {
+    const card = move.target as unknown as {
+      x: number;
+      y: number;
+      setDepth?: (depth: number) => void;
+    };
+    card.x = move.from.x;
+    card.y = move.from.y;
+    this.scene.tweens.add({
+      targets: card as object,
+      x: move.to.x,
+      y: move.to.y,
+      duration: RISING_ARENA_CARD_RETURN_DURATION,
+      ease: 'Sine.inOut',
+      onComplete: () => {
+        card.setDepth?.(move.depth);
+        onComplete?.();
+      },
+    });
   }
 
   /**

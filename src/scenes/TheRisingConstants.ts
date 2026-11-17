@@ -569,6 +569,67 @@ if (!stageRevealFitsBudget(
   throw new Error('RISING_ARENA_STAGE_REVEAL_MS exceeds RISING_ARENA_MAX_FADE_DURATION');
 }
 
+// ── Stage clear (RISE-0MWGQM4OP00977W7, parent AC4) ──────
+//
+// The stage clear is the arena's closing beat: once the recorded resolution is
+// complete the backdrop fades out while the surviving cards fly back from their
+// row seats to their timeline slots. The return has a named duration (mirroring
+// the lift) and is budgeted the same way, so a re-tune cannot silently stretch
+// the arena cadence (parent AC4/AC5).
+
+/**
+ * Duration (ms) of a surviving card's return from its arena row seat to its
+ * timeline slot.
+ *
+ * The return runs **in parallel** with the backdrop fade-out (the stage clears
+ * while the survivors fly home), so the clear's wall-clock time is the longer
+ * of the two ({@link RISING_ARENA_STAGE_CLEAR_MS}).
+ */
+export const RISING_ARENA_CARD_RETURN_DURATION = 600;
+
+/**
+ * Total (ms) of the stage clear: the backdrop fade-out and the survivor returns
+ * run in parallel, so the clear settles once the **longer** of the two has
+ * played. Callers and tests await this one derived constant instead of a
+ * hardcoded window, so re-pacing the clear is a one-constant change.
+ */
+export const RISING_ARENA_STAGE_CLEAR_MS = Math.max(
+  RISING_ARENA_CLEAR_FADE_DURATION,
+  RISING_ARENA_CARD_RETURN_DURATION,
+);
+
+/**
+ * Whether a stage clear fits the arena cadence budget (parent AC4/AC5).
+ *
+ * `fade` is the backdrop fade-out's length and `returnDuration` the survivor
+ * return's; the clear settles at the longer of the two, so that value is what
+ * must stay inside the stage budget ({@link RISING_ARENA_MAX_FADE_DURATION}). An
+ * over-budget clear is rejected with a message naming the constants — the same
+ * fail-loud pattern the reveal and the duel steps use. Pure and Phaser-free, so
+ * unit tests can pin it.
+ */
+export function stageClearFitsBudget(fade: number, returnDuration: number): boolean {
+  const total = Math.max(fade, returnDuration);
+  if (total > RISING_ARENA_MAX_FADE_DURATION) {
+    throw new Error(
+      `Stage clear exceeds budget: ${total}ms > ${RISING_ARENA_MAX_FADE_DURATION}ms ` +
+      `(fade=${fade}ms, return=${returnDuration}ms, ` +
+      `clear=${RISING_ARENA_STAGE_CLEAR_MS}ms)`,
+    );
+  }
+  return total <= RISING_ARENA_MAX_FADE_DURATION;
+}
+
+// Fail-loud at load time, mirroring the reveal gate above: if a future re-tune
+// grows the clear past the stage budget, this module import throws before any
+// scene can paint a stage that overstays its welcome.
+if (!stageClearFitsBudget(
+  RISING_ARENA_CLEAR_FADE_DURATION,
+  RISING_ARENA_CARD_RETURN_DURATION,
+)) {
+  throw new Error('RISING_ARENA_STAGE_CLEAR_MS exceeds RISING_ARENA_MAX_FADE_DURATION');
+}
+
 /**
  * Fill colour of the arena backdrop — a plain black stage.
  *

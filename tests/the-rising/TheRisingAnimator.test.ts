@@ -103,9 +103,14 @@ import {
   RISING_HELPER_TUCK_SLIDE_DURATION,
   RISING_ARENA_BACKDROP_DEPTH,
   RISING_ARENA_CARD_LIFT_DURATION,
+  RISING_ARENA_CARD_RETURN_DURATION,
+  RISING_ARENA_CLEAR_FADE_DURATION,
+  RISING_ARENA_MAX_FADE_DURATION,
   RISING_ARENA_REVEAL_FADE_DURATION,
   RISING_ARENA_ROW_DEPTH,
+  RISING_ARENA_STAGE_CLEAR_MS,
   RISING_ARENA_STAGE_REVEAL_MS,
+  stageClearFitsBudget,
   stageRevealFitsBudget,
 } from '../../src/scenes/TheRisingConstants';
 import type { SoundManager } from '@core-engine/SoundManager';
@@ -3222,6 +3227,163 @@ describe('stage reveal (parent AC1, RISE-0MWGQKRP9001R7PW)', () => {
     // And the backdrop sits below the rows so the tableau obeys the depth
     // contract while the cards ride above (AC3).
     expect(RISING_ARENA_BACKDROP_DEPTH).toBeLessThan(RISING_ARENA_ROW_DEPTH);
+  });
+});
+
+describe('stage clear (parent AC4, RISE-0MWGQM4OP00977W7)', () => {
+  /** A surviving board card that can fly home. */
+  function makeReturningCard(x: number, y: number): {
+    x: number;
+    y: number;
+    depth: number;
+    setDepth: ReturnType<typeof vi.fn>;
+  } {
+    const card = {
+      x,
+      y,
+      depth: RISING_ARENA_ROW_DEPTH,
+      setDepth: vi.fn((value: number) => {
+        card.depth = value;
+        return card;
+      }),
+    };
+    return card;
+  }
+
+  it('fades the backdrop out and flies every survivor home, settling once both land (AC1/AC2)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+    const hideBackdrop = vi.fn();
+    const survivor = makeReturningCard(300, 216);
+    const other = makeReturningCard(300, 504);
+
+    animator.stageClear({
+      hideBackdrop,
+      returns: [
+        { target: survivor as never, from: { x: 300, y: 216 }, to: { x: 120, y: 400 }, depth: 0 },
+        { target: other as never, from: { x: 300, y: 504 }, to: { x: 640, y: 400 }, depth: 0 },
+      ],
+      onComplete,
+    });
+
+    // The backdrop fade-out starts with the returns (the two run in parallel).
+    expect(hideBackdrop).toHaveBeenCalledTimes(1);
+    // Each survivor is tweened from its row seat to its timeline slot over the
+    // named return duration.
+    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
+    const tweened = scene.tweens.add.mock.calls.map(
+      ([options]) => options as Record<string, unknown>,
+    );
+    expect(tweened[0]).toMatchObject({
+      targets: survivor,
+      x: 120,
+      y: 400,
+      duration: RISING_ARENA_CARD_RETURN_DURATION,
+    });
+    expect(tweened[1]).toMatchObject({
+      targets: other,
+      x: 640,
+      y: 400,
+      duration: RISING_ARENA_CARD_RETURN_DURATION,
+    });
+    // The card rides the row depth for the travel and regains the board depth
+    // only once it lands (AC2).
+    expect(survivor.depth).toBe(RISING_ARENA_ROW_DEPTH);
+    expect(onComplete).not.toHaveBeenCalled();
+    (tweened[0].onComplete as () => void)();
+    expect(survivor.depth).toBe(0);
+    (tweened[1].onComplete as () => void)();
+    expect(onComplete).not.toHaveBeenCalled();
+    (hideBackdrop.mock.calls[0][0] as () => void)();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('flies a lone survivor home and settles when the fade lands, in either order (AC1/AC2)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+    let clearSettled: (() => void) | undefined;
+    const survivor = makeReturningCard(300, 216);
+
+    animator.stageClear({
+      hideBackdrop: (settled) => {
+        clearSettled = settled;
+      },
+      returns: [
+        { target: survivor as never, from: { x: 300, y: 216 }, to: { x: 120, y: 400 }, depth: 0 },
+      ],
+      onComplete,
+    });
+
+    const tweened = scene.tweens.add.mock.calls[0]![0] as Record<string, unknown>;
+    // The fade lands first; the clear is still held by the return.
+    clearSettled!();
+    expect(onComplete).not.toHaveBeenCalled();
+    (tweened.onComplete as () => void)();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears statically under reduced motion — no tweens, cards already home (AC1/AC2)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const onComplete = vi.fn();
+    const hideBackdrop = vi.fn();
+    const survivor = makeReturningCard(300, 216);
+
+    animator.stageClear({
+      hideBackdrop,
+      returns: [
+        { target: survivor as never, from: { x: 300, y: 216 }, to: { x: 120, y: 400 }, depth: 0 },
+      ],
+      onComplete,
+    });
+
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    // The stage still clears (the hook fires) and the survivor is already home.
+    expect(hideBackdrop).toHaveBeenCalledTimes(1);
+    expect(survivor).toMatchObject({ x: 120, y: 400, depth: 0 });
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the clear within the recorded stage budget (AC5)', () => {
+    // The clear's total (the longer of fade and return) stays inside the stage
+    // budget, mirroring the load-time fail-loud gate in the constants module.
+    expect(RISING_ARENA_STAGE_CLEAR_MS).toBeGreaterThanOrEqual(
+      RISING_ARENA_CLEAR_FADE_DURATION,
+    );
+    expect(RISING_ARENA_STAGE_CLEAR_MS).toBeGreaterThanOrEqual(
+      RISING_ARENA_CARD_RETURN_DURATION,
+    );
+    expect(stageClearFitsBudget(
+      RISING_ARENA_CLEAR_FADE_DURATION,
+      RISING_ARENA_CARD_RETURN_DURATION,
+    )).toBe(true);
+    // An over-budget re-tune is rejected rather than silently stretched.
+    expect(() => stageClearFitsBudget(
+      RISING_ARENA_MAX_FADE_DURATION + 1,
+      RISING_ARENA_CARD_RETURN_DURATION,
+    )).toThrow();
+  });
+
+  it('never returns a removed card — only the survivors get a return move (AC3)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    // The record removed the loser, so it is neither staged nor returned: the
+    // caller passes only the surviving cards, and the clear flies exactly them.
+    const survivor = makeReturningCard(300, 216);
+    animator.stageClear({
+      hideBackdrop: () => undefined,
+      returns: [
+        { target: survivor as never, from: { x: 300, y: 216 }, to: { x: 120, y: 400 }, depth: 0 },
+      ],
+    });
+    const tweened = scene.tweens.add.mock.calls.map(
+      ([options]) => options as Record<string, unknown>,
+    );
+    expect(tweened).toHaveLength(1);
+    expect(tweened[0]!.targets).toBe(survivor);
   });
 });
 
