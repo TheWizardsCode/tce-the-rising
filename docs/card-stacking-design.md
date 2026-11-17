@@ -253,6 +253,13 @@ itself, not left for the player to infer (parent RISE-0MVWWBT8Y009FMZ6 AC3/AC5):
 - a surviving victor's board badge paints its **reduced** strength and carries a
   damage-coloured stroke (`BADGE_DAMAGED_STROKE_COLOUR`), so a damaged card is
   tellable from a naturally weak one, and its tooltip states `reduced from N`;
+- a decided face-off's animated **defender ghost** (and any disposal-flight
+  ghost the renderer stages) paints the card's effective strength and damage
+  stroke from the moment it is staged, and its badge counts down through the
+  duel's exchanges in step with the truthful `duelCardStrength` read-out
+  (RISE-0MWJNHO9O000C8C1) — so a damaged loser never advertises its authored
+  strength for the length of the fight, even though it is no longer a tracked
+  board sprite;
 - a wiped victor's panel badge reads `WIPED` rather than `DRAWN`, because the
   contest had a winner even though neither side scored.
 

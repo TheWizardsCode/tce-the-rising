@@ -817,6 +817,22 @@ export class TheRisingRenderer {
    */
   private readonly duelCardStrength = new Map<string, number>();
   /**
+   * The animated sprites a duel has staged that are **not** in
+   * {@link boardSprites}, keyed by `side:cardId` (RISE-0MWJNHO9O000C8C1).
+   *
+   * During a decided face-off the losing card fights as a **detached** board
+   * sprite ({@link detachBoardCardById}) or a fresh
+   * {@link createDisposalFlightGhost} ghost, neither of which is tracked in
+   * {@link boardSprites}. Both are registered here so
+   * {@link repaintCardStrength} can reach them and count their badge down
+   * through the duel exchanges — the same truthful repaint the attacker's
+   * board sprite gets. A one-card-id key is unambiguous (a card occupies one
+   * side at a time) and a fresh staging overwrites any earlier entry, so the
+   * map never advertises a stale sprite. Transient presentation state — never
+   * read by a rule.
+   */
+  private readonly transientDuelSprites = new Map<string, Phaser.GameObjects.Container>();
+  /**
    * Grouped multi-card selection highlights, one per selected hand card
    * (RISE-0MVSRUFHX004YPO6).
    *
@@ -1103,7 +1119,12 @@ export class TheRisingRenderer {
    * **true** reduced strength without rebuilding the whole face: it finds the
    * rendered card's named badge group (`strength-badge-group-<cardId>`) and
    * updates only the badge circle's fill/stroke and the numeral text, so the
-   * face does not flicker (AC3). The displayed value is derived through the one
+   * face does not flicker (AC3). It targets the card's live board sprite when
+   * one is tracked in {@link boardSprites}, and otherwise the transient duel
+   * sprite a decided face-off staged for it — the loser's detached board sprite
+   * or its `createDisposalFlightGhost` ghost (RISE-0MWJNHO9O000C8C1 AC2) — so
+   * the defender's visible badge counts down exactly like the attacker's. The
+   * displayed value is derived through the one
    * shared {@link strengthBadgeRepaint} helper (`cardBadgeStrength` with the
    * implied reduction), so only reductions the rules really applied are shown —
    * the truthful-display constraint (AC2).
@@ -1145,9 +1166,10 @@ export class TheRisingRenderer {
         && candidate.slotIndex === slotIndex
         && candidate.cardId === cardId,
     );
-    if (!entry) return;
+    const sprite = entry?.sprite ?? this.transientDuelSprites.get(`${side}:${cardId}`);
+    if (!sprite) return;
 
-    repaintStrengthBadgeOn(entry.sprite, cardId, repaint.displayed, repaint.damaged);
+    repaintStrengthBadgeOn(sprite, cardId, repaint.displayed, repaint.damaged);
   }
 
   /**
@@ -1314,6 +1336,13 @@ export class TheRisingRenderer {
     );
     if (index < 0) return undefined;
     const [entry] = this.boardSprites.splice(index, 1);
+    // A detached sprite is no longer in `boardSprites`, so track it for the
+    // duel's mid-animation repaint (RISE-0MWJNHO9O000C8C1 AC2). The settled
+    // repaint never destroys it (it is already out of the list), so the entry
+    // stays valid for the beat that animates it.
+    if (entry) {
+      this.transientDuelSprites.set(`${entry.side}:${entry.cardId}`, entry.sprite);
+    }
     return entry?.sprite;
   }
 
@@ -2612,10 +2641,20 @@ export class TheRisingRenderer {
    * motion), so the played card is never painted at the slot the settled
    * repaint then clears. This builds the disposable copy its disposal flight
    * animates instead — the same face the board would have shown, placed at the
-   * slot cell the card fought on, untracked (so a repaint cannot destroy it),
-   * non-interactive (it must never swallow a pointer) and named
-   * `disposal-flight-ghost-<cardId>` for tests and debugging. The caller
-   * destroys it on landing (`destroyAfter`).
+   * slot cell the card fought on, untracked in {@link boardSprites} (so a board
+   * rebuild cannot destroy it — it is tracked only as a transient duel sprite
+   * for the mid-duel repaint), non-interactive (it must never swallow a
+   * pointer) and named `disposal-flight-ghost-<cardId>` for tests and debugging.
+   * The caller destroys it on landing (`destroyAfter`).
+   *
+   * **Truthful strength (RISE-0MWJNHO9O000C8C1 AC1/AC3).** A duel defender
+   * ghost or a disposal-flight ghost must never advertise the card's authored
+   * strength: `displayedStrength` is the card's **effective** strength at the
+   * moment it is staged (authored minus attrition absorbed). When supplied, the
+   * badge is painted with that reduced numeral and the damaged stroke through
+   * the one shared helper the face, tooltip and face-off panel use. Absent for
+   * a caller that has no mid-game strength to state, which keeps the authored
+   * badge (a hand-flight copy, say) byte-identical.
    *
    * @returns the copy, or `undefined` when the content for that card id is not
    * loaded — then there is nothing to present and the settled repaint carries
@@ -2625,16 +2664,18 @@ export class TheRisingRenderer {
     side: BoardSide,
     cardId: string,
     source: { x: number; y: number },
+    displayedStrength?: number,
   ): Phaser.GameObjects.Container | undefined {
+    const surfacing = this.duelSpriteSurfacing(side, cardId, displayedStrength);
     let ghost: Phaser.GameObjects.Container;
     if (side === 'player') {
       const spirit = this.rosterById.get(cardId);
       if (!spirit) return undefined;
-      ghost = this.renderSpiritFace('board', spirit);
+      ghost = this.renderSpiritFace('board', spirit, surfacing);
     } else {
       const adversary = this.adversaryById.get(cardId);
       if (!adversary) return undefined;
-      ghost = this.renderAdversaryFace(adversary);
+      ghost = this.renderAdversaryFace(adversary, surfacing);
     }
     ghost.setData('cardId', cardId);
     ghost.setData('boardSide', side);
@@ -2643,7 +2684,37 @@ export class TheRisingRenderer {
     ghost.setDepth(RISING_DISCARD_FLIGHT_DEPTH);
     ghost.disableInteractive();
     this.scene.add.existing(ghost);
+    // Track it like a detached board sprite so the duel can repaint its badge
+    // in place through the exchanges (AC2).
+    this.transientDuelSprites.set(`${side}:${cardId}`, ghost);
     return ghost;
+  }
+
+  /**
+   * The truthful surfacing for a duel/disposal ghost: the card's **effective**
+   * strength and the attrition damage it stands for, derived through the shared
+   * {@link strengthBadgeRepaint} helper so the ghost can never disagree with
+   * the face, tooltip or face-off panel (RISE-0MWJNHO9O000C8C1 AC1/AC3).
+   *
+   * Returns an empty surfacing when no effective strength was supplied or the
+   * card's authored strength is unknown — the badge then paints its authored
+   * value, exactly as before this fix.
+   */
+  private duelSpriteSurfacing(
+    side: BoardSide,
+    cardId: string,
+    displayedStrength?: number,
+  ): FaceSurfacingOptions {
+    if (displayedStrength === undefined) return {};
+    const authored = side === 'player'
+      ? this.rosterById.get(cardId)?.strength
+      : this.adversaryById.get(cardId)?.strength;
+    if (authored === undefined) return {};
+    const repaint = strengthBadgeRepaint(authored, displayedStrength);
+    return {
+      strength: repaint.displayed,
+      ...(repaint.damaged ? { strengthReduction: repaint.strengthReduction } : {}),
+    };
   }
 
   /**

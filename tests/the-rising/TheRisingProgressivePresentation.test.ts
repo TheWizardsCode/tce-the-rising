@@ -1249,6 +1249,64 @@ describe('progressive cascade duel sequencing (RISE-0MWC4C49S0019AZK)', () => {
     expect(harness.renderer.repaintCardStrength).toHaveBeenCalledWith('king-john', 'adversary', 2, 0);
   });
 
+  it('stages the defender ghost with the loser\'s **effective** strength, never its authored value (RISE-0MWJNHO9O000C8C1 AC1/AC3)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    // king-john is authored at 3 but has absorbed 2 attrition points, so it
+    // fights at an effective 1 — the exact damaged-loser repro.
+    const base = duelSequencingState();
+    const damaged = {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index === 2
+          ? {
+              player: [],
+              adversary: [
+                { adversaryId: 'king-john', eraId: 'norman-lordship', strengthReduction: 2 },
+              ],
+            }
+          : slot,
+      ),
+    };
+    const harness = makeProgressiveHarness(damaged);
+    harness.view.boardSprite = { x: 200, y: 300 };
+    const ghostCalls: unknown[][] = [];
+    (harness.renderer as unknown as { createDisposalFlightGhost: ReturnType<typeof vi.fn> })
+      .createDisposalFlightGhost = vi.fn((...args: unknown[]) => {
+        ghostCalls.push(args);
+        return { x: 200, y: 300, alpha: 1, scaleX: 1, destroy: vi.fn() };
+      });
+    // Deferred tucks must report themselves so the duel starts.
+    const tuck = harness.animator.tuckHelpers as unknown as ReturnType<typeof vi.fn>;
+    tuck.mockImplementation((options: {
+      deferReturn?: boolean;
+      onTucked?: () => void;
+      onComplete?: () => void;
+    }) => {
+      if (options.deferReturn) {
+        options.onTucked?.();
+        return () => options.onComplete?.();
+      }
+      options.onComplete?.();
+      return undefined;
+    });
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(2).legal).toBe(true);
+    const step = harness.controller.lastImmediateResolution?.steps[0];
+    expect(step?.loserCardId).toBe('king-john');
+
+    const stepBeat = harness.beats.find((beat) => beat.offset === 0);
+    expect(stepBeat).toBeTruthy();
+    stepBeat!.fn();
+
+    // The ghost is created with (side, cardId, source, effectiveStrength): the
+    // effective 1 rides along so its badge paints 1, not the authored 3.
+    expect(ghostCalls).toHaveLength(1);
+    expect(ghostCalls[0]![0]).toBe('adversary');
+    expect(ghostCalls[0]![1]).toBe('king-john');
+    expect(ghostCalls[0]![3]).toBe(1);
+  });
+
   it('skips the duel entirely when the winner left the board, keeping the legacy decided beat (AC1 fallback)', () => {
     setProgressionMechanicOverride('progressiveFaceOff');
     const harness = makeProgressiveHarness(duelSequencingState());

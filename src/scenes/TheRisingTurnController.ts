@@ -2307,7 +2307,7 @@ export class TheRisingTurnController {
           }
         : undefined);
     const defenderSprite = captured?.target
-      ?? (fought ? this.renderer.createDisposalFlightGhost(loser, loserCardId, fought) : undefined);
+      ?? (fought ? this.renderer.createDisposalFlightGhost(loser, loserCardId, fought, loserDisplayed) : undefined);
     if (!defenderSprite) return undefined;
 
     // Truthful display: the attacker falls only by the attrition it actually
@@ -2430,7 +2430,20 @@ export class TheRisingTurnController {
         // cascade only advances by shifting): the loser's sprite still sits at
         // its pre-shift slot when the capture runs, so the flight must start
         // from the slot it fought on, never from that original slot (AC9/AC1).
-        const flight = this.captureDisposal(disposal, step.slotIndex, slots, index > 0);
+        // The card's **effective** strength (its step member's strength) rides
+        // along so a ghost the capture has to create paints the truthful badge
+        // (RISE-0MWJNHO9O000C8C1 AC3).
+        const members = disposal.side === 'player' ? step.playerMembers : step.adversaryMembers;
+        const displayedStrength = members.find(
+          (member) => member.cardId === disposal.cardId,
+        )?.strength;
+        const flight = this.captureDisposal(
+          disposal,
+          step.slotIndex,
+          slots,
+          index > 0,
+          displayedStrength,
+        );
         if (!flight) continue;
         flights.push(flight);
         receiving.add(disposal.side);
@@ -2468,6 +2481,7 @@ export class TheRisingTurnController {
     slotIndex: number,
     slots: readonly { x: number; y: number }[],
     foughtAfterShift: boolean,
+    displayedStrength?: number,
   ): CapturedDisposal | undefined {
     const slotCentre = slots[slotIndex];
     if (!slotCentre) return undefined;
@@ -2501,6 +2515,7 @@ export class TheRisingTurnController {
       disposal.side,
       disposal.cardId,
       fought,
+      displayedStrength,
     );
     if (!ghost) return undefined;
     return {

@@ -448,6 +448,27 @@ function flatten(text: string | null | undefined): string {
   return (text ?? '').replace(/\s+/g, ' ').trim();
 }
 
+/**
+ * The numeral a card face (or a duel/disposal ghost) paints on its strength
+ * badge, or `undefined` when it has no badge (a card back).
+ *
+ * Reads the **visible** badge the player sees, so a spec can pin the truthful
+ * display rather than only the internal `duelCardStrength` map
+ * (RISE-0MWJNHO9O000C8C1 AC1/AC2).
+ */
+function visibleBadgeNumeral(
+  face: Phaser.GameObjects.Container,
+  cardId: string,
+): string | undefined {
+  const group = face.getByName(`strength-badge-group-${cardId}`) as
+    | Phaser.GameObjects.Container
+    | undefined;
+  const numeral = group?.getByName(`strength-badge-numeral-${cardId}`) as
+    | Phaser.GameObjects.Text
+    | undefined;
+  return numeral?.text;
+}
+
 /** A scene point that is over no card face at all (the empty left margin). */
 const OFF_CARD_POINT = { x: 8, y: 250 };
 
@@ -3793,6 +3814,32 @@ describe('TheRisingScene progressive duel flow (RISE-0MWC4BGC8000KMCG)', () => {
     });
   }
 
+  /**
+   * A board whose adversary loser (king-john, authored 3) has already absorbed
+   * 2 attrition points, so it fights at an **effective** 1 — the damaged-loser
+   * repro for AC1/AC4 (RISE-0MWJNHO9O000C8C1). The player's john-de-courcy (3)
+   * wins 3:1, so the defender ghost must badge 1, not its authored 3.
+   */
+  function damagedDuelState(): RisingState {
+    const empty: BoardSlot = { player: [], adversary: [] };
+    return sessionState({
+      hand: ['john-de-courcy'],
+      drawDeck: [EARLIEST],
+      adversaryHand: [],
+      adversaryDeck: ['robert-fitzstephen'],
+      board: [
+        empty,
+        empty,
+        {
+          player: [],
+          adversary: [{ adversaryId: 'king-john', eraId: 'norman-lordship', strengthReduction: 2 }],
+        },
+        empty,
+        empty,
+      ],
+    });
+  }
+
   it('plays the visible duel: cards stage, exchanges drain strength, the loser crumbles, supporters return and the settled board matches the resolution (AC6)', async () => {
     const scene = await bootScene();
     const renderer = rendererOf(scene);
@@ -3800,12 +3847,17 @@ describe('TheRisingScene progressive duel flow (RISE-0MWC4BGC8000KMCG)', () => {
     setState(scene, duelState());
 
     // Capture the staged defender's ghost so its crumble can be observed as
-    // the scale collapsing to zero on screen.
+    // the scale collapsing to zero on screen, and record the badge numeral the
+    // ghost is **painted** with at creation (RISE-0MWJNHO9O000C8C1 AC1).
     const createGhost = scene.boardRenderer.createDisposalFlightGhost.bind(scene.boardRenderer);
     const ghosts: Phaser.GameObjects.Container[] = [];
+    const ghostBadgeAtCreation: (string | undefined)[] = [];
     vi.spyOn(scene.boardRenderer, 'createDisposalFlightGhost').mockImplementation((...args) => {
       const ghost = createGhost(...args);
-      if (ghost) ghosts.push(ghost);
+      if (ghost) {
+        ghosts.push(ghost);
+        ghostBadgeAtCreation.push(visibleBadgeNumeral(ghost, ghost.getData('cardId') as string));
+      }
       return ghost;
     });
 
@@ -3828,14 +3880,28 @@ describe('TheRisingScene progressive duel flow (RISE-0MWC4BGC8000KMCG)', () => {
     expect(await waitUntil(() => boardRenderer.getDuelCardStrength('king-john', 'adversary', 2) === 2)).toBe(true);
     expect(boardRenderer.getDuelCardStrength('john-de-courcy', 'player', 2)).toBe(3);
 
-    // Exchanges 2 and 3: the loser falls one point per exchange — 2 → 1 → 0.
+    // AC1/AC2 (RISE-0MWJNHO9O000C8C1): the **visible** defender ghost badge
+    // carries the effective strength at duel start and counts down through the
+    // exchanges — never the authored value for the whole fight.
+    expect(ghosts).toHaveLength(1);
+    const ghost = ghosts[0]!;
+    expect(ghostBadgeAtCreation[0]).toBe('3');
+    expect(visibleBadgeNumeral(ghost, 'king-john')).toBe('2');
+    // The attacker's live board badge stays truthful (3) too.
+    expect(visibleBadgeNumeral(
+      boardRenderer.findBoardCard('player', 2) as Phaser.GameObjects.Container,
+      'john-de-courcy',
+    )).toBe('3');
+
+    // Exchanges 2 and 3: the loser falls one point per exchange — 2 → 1 → 0 —
+    // and the visible badge follows the truthful map at every step.
     expect(await waitUntil(() => boardRenderer.getDuelCardStrength('king-john', 'adversary', 2) === 1)).toBe(true);
+    expect(visibleBadgeNumeral(ghost, 'king-john')).toBe('1');
     expect(await waitUntil(() => boardRenderer.getDuelCardStrength('king-john', 'adversary', 2) === 0)).toBe(true);
+    expect(visibleBadgeNumeral(ghost, 'king-john')).toBe('0');
 
     // The exchange that took it to zero crumbles the defender out: the staged
     // ghost's scale collapses to ~0.
-    expect(ghosts).toHaveLength(1);
-    const ghost = ghosts[0]!;
     expect(await waitUntil(() => (ghost.scaleX ?? 1) < 0.05 && (ghost.scaleY ?? 1) < 0.05)).toBe(true);
 
     // The surviving supporters — both sides' tucked helpers — return to their
@@ -3863,6 +3929,61 @@ describe('TheRisingScene progressive duel flow (RISE-0MWC4BGC8000KMCG)', () => {
     expect(topOfStack(scene.risingState.board, 1, 'adversary')?.adversaryId).toBe('henry-ii');
     expect(scene.risingState.playerVp).toBe(step.playerVp);
     expect(scene.risingState.adversaryVp).toBe(0);
+  });
+
+  it('AC1/AC4 — a damaged loser stages its effective strength in the ghost badge and counts it to zero (authored 3, reduced to 1)', async () => {
+    const scene = await bootScene();
+    const renderer = rendererOf(scene);
+    const boardRenderer = scene.boardRenderer as TheRisingRenderer;
+    setState(scene, damagedDuelState());
+
+    // Record the numeral the defender ghost is **painted** with the instant it
+    // is staged, before any exchange repaints it — the exact symptom the bug
+    // reported (it used to read the authored 3 here).
+    const createGhost = scene.boardRenderer.createDisposalFlightGhost.bind(scene.boardRenderer);
+    const ghosts: Phaser.GameObjects.Container[] = [];
+    const ghostBadgeAtCreation: (string | undefined)[] = [];
+    vi.spyOn(scene.boardRenderer, 'createDisposalFlightGhost').mockImplementation((...args) => {
+      const ghost = createGhost(...args);
+      if (ghost) {
+        ghosts.push(ghost);
+        ghostBadgeAtCreation.push(visibleBadgeNumeral(ghost, ghost.getData('cardId') as string));
+      }
+      return ghost;
+    });
+
+    // The player's john-de-courcy (3) into the contested slot beats the
+    // damaged king-john (authored 3, reduced to 1).
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
+    const [step] = scene.turnController.lastImmediateResolution?.steps ?? [];
+    expect(step).toMatchObject({ slotIndex: 2, winner: 'player', loser: 'adversary' });
+
+    // AC1/AC3: the staged ghost paints the **effective** 1 at duel start, never
+    // the authored 3, and carries the damaged stroke.
+    expect(await waitUntil(() => ghosts.length === 1)).toBe(true);
+    const ghost = ghosts[0]!;
+    expect(ghostBadgeAtCreation[0]).toBe('1');
+    const ghostBadge = ghost
+      .getByName('strength-badge-group-king-john') as Phaser.GameObjects.Container;
+    expect(
+      (ghostBadge.getByName('strength-badge-king-john') as Phaser.GameObjects.Arc).strokeColor,
+    ).toBe(BADGE_DAMAGED_STROKE_COLOUR);
+
+    // AC2: the badge counts down to zero through the decisive exchange, on the
+    // visible numeral — matching the truthful map the resolution produced.
+    expect(
+      await waitUntil(() => boardRenderer.getDuelCardStrength('king-john', 'adversary', 2) === 0),
+    ).toBe(true);
+    expect(visibleBadgeNumeral(ghost, 'king-john')).toBe('0');
+
+    // AC4 — no drift: the resolved board is exactly the rules resolution — the
+    // damaged loser left, the winner holds slot 2, and no ghost leaks onto the
+    // settled board.
+    expect(topOfStack(scene.risingState.board, 2, 'player')?.spiritId).toBe('john-de-courcy');
+    expect(topOfStack(scene.risingState.board, 2, 'adversary')).toBeNull();
+    expect(renderer.findBoardCard('player', 2)).toBeTruthy();
+    expect(renderer.findBoardCard('adversary', 2)).toBeUndefined();
   });
 });
 
