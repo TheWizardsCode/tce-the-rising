@@ -41,7 +41,13 @@ import {
   type RisingState,
 } from '../../src/TheRisingState';
 import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
-import { applyPlay, type SlotFaceOff } from '../../src/TheRisingRules';
+import {
+  applyPlay,
+  type FaceOffStackMember,
+  type ImmediateFaceOffStep,
+  type SlotFaceOff,
+  type SupportBonus,
+} from '../../src/TheRisingRules';
 import {
   RISING_ATTACK_BEAT_DURATION,
   RISING_ANIM_DURATION,
@@ -51,6 +57,7 @@ import {
   RISING_CASCADE_HOLD,
   RISING_CASCADE_STEP_INTERVAL,
   RISING_DRAG_FAN_DEPTH,
+  composeArenaRows,
 } from '../../src/scenes/TheRisingAnimator';
 // Namespace import so the Slice-1 discard-flight specs can reach the timing
 // constant Slice 2 adds (`RISING_DISCARD_FLIGHT_DURATION`) by name without a
@@ -3422,6 +3429,281 @@ describe('TheRisingScene arena backdrop and stage reveal (parent AC1, RISE-0MWGQ
     expect(adversaryLift.target.y).toBeLessThan(playerLift.target.y);
     // The beat settled on the same tick — the reveal is still presented.
     expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('TheRisingScene arena row composition (parent AC2, RISE-0MWGQIML5000BN3Q)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** Replace the scene's state and repaint (the controller reads via closure). */
+  function setState(scene: TheRisingScene, state: RisingState): RisingState {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+    return state;
+  }
+
+  /**
+   * A contested pair with **one supporter on each side**, each supporter sitting
+   * in a slot adjacent to its champion (the layout the support rule reads):
+   *
+   * - adversary: `strongbow` (2) in slot 0, supported by `henry-ii` (1) in slot 1;
+   * - player: `cathal-crobhdearg` (2) in slot 2, supported by
+   *   `aoife-mac-murrough` (1) in slot 3.
+   *
+   * Every stack is a single card, so each fixture renders exactly one board
+   * sprite and a spec can name the card a row seat belongs to.
+   */
+  function supporterBoard(): BoardSlot[] {
+    const empty: BoardSlot = { player: [], adversary: [] };
+    return [
+      { player: [], adversary: [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }] },
+      { player: [], adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }] },
+      { player: [{ spiritId: 'cathal-crobhdearg', eraId: 'norman-lordship', year: 1153 }], adversary: [] },
+      { player: [{ spiritId: 'aoife-mac-murrough', eraId: 'gaelic', year: 1145 }], adversary: [] },
+      empty,
+    ];
+  }
+
+  /** A resolution-record member, bottom → top within its stack. */
+  function member(cardId: string, strength: number, stackIndex: number): FaceOffStackMember {
+    return { cardId, strength, deathYear: 1000 + stackIndex, stackIndex };
+  }
+
+  /** A support read-out from the resolution record's contributing helpers. */
+  function support(
+    helpers: readonly { cardId: string; slotIndex: number; strength: number }[],
+  ): SupportBonus {
+    return {
+      helpers: helpers.map((helper) => ({ ...helper })),
+      helperIds: helpers.map((helper) => helper.cardId),
+      totalStrength: helpers.reduce((total, helper) => total + helper.strength, 0),
+      bonus: Math.min(2, Math.ceil(helpers.reduce((total, helper) => total + helper.strength, 0) / 2)),
+    };
+  }
+
+  /**
+   * The resolution record the arena rows are composed from — the same shape the
+   * rules layer emits for the {@link supporterBoard} contest (adversary 2 + 1
+   * support, player 2 + 1 support, the adversary losing the slot).
+   */
+  function supporterStep(removedCardIds: readonly string[] = []): ImmediateFaceOffStep {
+    return {
+      slotIndex: 0,
+      playerId: 'cathal-crobhdearg',
+      adversaryId: 'strongbow',
+      playerStrength: 2,
+      adversaryStrength: 2,
+      playerMembers: [member('cathal-crobhdearg', 2, 0)],
+      adversaryMembers: [member('strongbow', 2, 0)],
+      playerBaseStrength: 2,
+      adversaryBaseStrength: 2,
+      playerSupport: support([{ cardId: 'aoife-mac-murrough', slotIndex: 3, strength: 1 }]),
+      adversarySupport: support([{ cardId: 'henry-ii', slotIndex: 1, strength: 1 }]),
+      playerTotal: 3,
+      adversaryTotal: 3,
+      tie: false,
+      outcome: 'player',
+      winner: 'player',
+      loser: 'adversary',
+      loserCardId: 'strongbow',
+      playerVp: 2,
+      adversaryVp: 0,
+      bothCardVp: false,
+      ownStrengthVp: 0,
+      removedCardIds: [...removedCardIds],
+      disposals: [],
+      shifted: false,
+    };
+  }
+
+  /**
+   * The live board sprite for one composed row card, resolved by **card id** —
+   * the way the presentation layer reads the resolution record (a cascade can
+   * shift a slot between the record and its presentation, so a slot lookup
+   * would be the wrong handle).
+   */
+  function spriteFor(
+    scene: TheRisingScene,
+    side: 'player' | 'adversary',
+    cardId: string,
+  ): (Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform) | undefined {
+    return scene.boardRenderer.findBoardCardAtSlot(side, cardId)?.sprite;
+  }
+
+  /**
+   * Parent AC2/AC5 — the rows a player actually **sees** hold each side's
+   * contesting card plus its supporting card, weakest → strongest from the
+   * left, on opposite sides of the stage, exactly as the rules-derived rows
+   * compose them.
+   */
+  it('AC2/AC5 — the visible rows hold both contesting cards plus their supporters, weakest first', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({ board: supporterBoard() }));
+    const renderer = scene.boardRenderer;
+
+    const rows = composeArenaRows(supporterStep(), {
+      adversaryRow: scene.risingLayout.arena.adversaryRow,
+      playerRow: scene.risingLayout.arena.playerRow,
+    });
+
+    // The rules-derived rows: one contesting card plus one supporter each way,
+    // ordered weakest → strongest (the strength-1 supporter leads each row).
+    expect(rows.adversary.map((card) => card.cardId)).toEqual(['henry-ii', 'strongbow']);
+    expect(rows.player.map((card) => card.cardId)).toEqual(['aoife-mac-murrough', 'cathal-crobhdearg']);
+    expect(rows.adversary.map((card) => card.role)).toEqual(['supporter', 'contesting']);
+    expect(rows.player.map((card) => card.role)).toEqual(['supporter', 'contesting']);
+
+    // Seat every composed card on the live stage, from its board position.
+    const lifts = (['adversary', 'player'] as const).flatMap((side) =>
+      rows[side].map((card) => {
+        const sprite = spriteFor(scene, side, card.cardId);
+        expect(sprite, `${side}/${card.cardId} should be painted on the board`).toBeTruthy();
+        return {
+          cardId: card.cardId,
+          side,
+          target: sprite as Phaser.GameObjects.Container,
+          from: { x: sprite!.x, y: sprite!.y },
+          to: { x: card.seat.x, y: card.seat.y },
+        };
+      }),
+    );
+    expect(lifts.map((lift) => lift.cardId)).toEqual([
+      'henry-ii',
+      'strongbow',
+      'aoife-mac-murrough',
+      'cathal-crobhdearg',
+    ]);
+
+    const onComplete = vi.fn();
+    scene.animator.stageReveal({
+      revealBackdrop: (settled) => renderer.revealArenaBackdrop(settled),
+      lifts,
+      onComplete,
+    });
+
+    expect(
+      await waitForCondition(
+        () => onComplete.mock.calls.length === 1,
+        RISING_ARENA_STAGE_REVEAL_MS + 5_000,
+      ),
+    ).toBe(true);
+
+    // Every composed card stands on its sanctioned seat — supporters included.
+    for (const lift of lifts) {
+      expect(lift.target.x).toBeCloseTo(lift.to.x, 1);
+      expect(lift.target.y).toBeCloseTo(lift.to.y, 1);
+    }
+
+    // The rows oppose one another: the adversary's row sits above the player's.
+    const adversaryLifts = lifts.filter((lift) => lift.side === 'adversary');
+    const playerLifts = lifts.filter((lift) => lift.side === 'player');
+    for (const above of adversaryLifts) {
+      for (const below of playerLifts) {
+        expect(above.target.y).toBeLessThan(below.target.y);
+      }
+    }
+
+    // Weakest → strongest, left → right: visible x order matches the record's
+    // strength order in both rows (the seat, not the composition, decides x).
+    for (const [side, sideLifts] of [
+      ['adversary', adversaryLifts],
+      ['player', playerLifts],
+    ] as const) {
+      const byX = [...sideLifts].sort((a, b) => a.target.x - b.target.x);
+      const record = rows[side];
+      expect(byX.map((lift) => lift.cardId)).toEqual(record.map((card) => card.cardId));
+      const strengths = byX.map((lift) => {
+        const card = record.find((entry) => entry.cardId === lift.cardId)!;
+        return card.strength;
+      });
+      expect(strengths).toEqual([...strengths].sort((a, b) => a - b));
+    }
+  });
+
+  /**
+   * Parent AC2/AC4 — a supporter the recorded resolution removed never takes a
+   * seat: the staged rows carry the survivors only, so the arena can never show
+   * a card the settled board no longer holds.
+   */
+  it('AC4 — a supporter the resolution removed is not staged in the row', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({ board: supporterBoard() }));
+    const renderer = scene.boardRenderer;
+
+    const rows = composeArenaRows(supporterStep(['henry-ii']), {
+      adversaryRow: scene.risingLayout.arena.adversaryRow,
+      playerRow: scene.risingLayout.arena.playerRow,
+    });
+
+    // The swept supporter is gone from the adversary's row; its champion is not.
+    expect(rows.adversary.map((card) => card.cardId)).toEqual(['strongbow']);
+    expect(rows.player.map((card) => card.cardId)).toEqual(['aoife-mac-murrough', 'cathal-crobhdearg']);
+
+    const sweptSprite = spriteFor(scene, 'adversary', 'henry-ii');
+    expect(sweptSprite, 'the swept supporter is painted before the contest').toBeTruthy();
+    const sweptHome = { x: sweptSprite!.x, y: sweptSprite!.y };
+
+    const lifts = (['adversary', 'player'] as const).flatMap((side) =>
+      rows[side].map((card) => {
+        const sprite = spriteFor(scene, side, card.cardId)!;
+        return {
+          target: sprite as Phaser.GameObjects.Container,
+          from: { x: sprite.x, y: sprite.y },
+          to: { x: card.seat.x, y: card.seat.y },
+        };
+      }),
+    );
+    const onComplete = vi.fn();
+    scene.animator.stageReveal({
+      revealBackdrop: (settled) => renderer.revealArenaBackdrop(settled),
+      lifts,
+      onComplete,
+    });
+    expect(
+      await waitForCondition(
+        () => onComplete.mock.calls.length === 1,
+        RISING_ARENA_STAGE_REVEAL_MS + 5_000,
+      ),
+    ).toBe(true);
+
+    // The swept supporter stayed on its (obscured) board slot — it was never
+    // lifted onto the stage, and it is not a row member.
+    expect(sweptSprite!.x).toBeCloseTo(sweptHome.x, 1);
+    expect(sweptSprite!.y).toBeCloseTo(sweptHome.y, 1);
+    expect(lifts.some((lift) => lift.target === sweptSprite)).toBe(false);
   });
 });
 
