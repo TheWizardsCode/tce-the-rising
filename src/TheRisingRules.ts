@@ -363,6 +363,69 @@ export function canMoveStackOnTimeline(
   return evaluateMoveStackOnTimeline(state, sourceSlot, targetSlot, side).legal;
 }
 
+/**
+ * The outcome of attempting a timeline stack move: the new state (unchanged
+ * when the move is illegal) and the legality verdict carrying the reason.
+ *
+ * Mirrors {@link PlayResult}/{@link TransitionResult}: the rules layer never
+ * throws, so a caller distinguishes a refused move from an applied one by the
+ * `result.legal` flag and reads the next state from `state`.
+ */
+export interface StackMoveResult {
+  /** The state after the move (the input state when the move is illegal). */
+  readonly state: RisingState;
+  /** The legality verdict — legal when the whole stack moved. */
+  readonly result: LegalityResult;
+}
+
+/**
+ * Atomically reposition a side's stack from one slot to an adjacent, completely
+ * empty slot.
+ *
+ * The entire stack moves **as a unit** (no partial-stack moves): the source
+ * slot is emptied and the target receives the same bottom → top member order,
+ * so stack depth, order and every persisted member field are preserved. The
+ * move is validated through {@link evaluateMoveStackOnTimeline} — the one
+ * legality seam — and an illegal request returns the input state **untouched**
+ * with the rejection reason, so a failed move can never half-apply.
+ *
+ * The helper is a pure board rewrite: it does not change the phase, the hand,
+ * the draw deck or the turn state. Whether the move is this turn's action (and
+ * whether the phase permits it at all) is the `move-timeline-card` state
+ * transition's decision; this function performs the atomic repositioning that
+ * transition commits.
+ *
+ * @param state        The state the move would be made in.
+ * @param sourceSlot   The slot holding the stack that would move.
+ * @param targetSlot   The adjacent slot the stack would move into.
+ * @param side         The side that owns the moving stack (defaults to `'player'`).
+ */
+export function moveStackOnTimeline(
+  state: RisingState,
+  sourceSlot: number,
+  targetSlot: number,
+  side: BoardSide = 'player',
+): StackMoveResult {
+  const legality = evaluateMoveStackOnTimeline(state, sourceSlot, targetSlot, side);
+  if (!legality.legal) {
+    return { state, result: legality };
+  }
+  const board = state.board.map((slot, index) => {
+    if (index === sourceSlot) {
+      return side === 'player'
+        ? { ...slot, player: [] }
+        : { ...slot, adversary: [] };
+    }
+    if (index === targetSlot) {
+      return side === 'player'
+        ? { ...slot, player: stackMembers(state.board, sourceSlot, 'player') }
+        : { ...slot, adversary: stackMembers(state.board, sourceSlot, 'adversary') };
+    }
+    return slot;
+  });
+  return { state: { ...state, board }, result: legalAction() };
+}
+
 // ── Face-offs (confirmed board resolution) ────────────────
 
 /** The outcome of a single board-slot face-off. */

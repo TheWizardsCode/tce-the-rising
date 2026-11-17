@@ -35,6 +35,7 @@ import {
   canPlaceFromHand,
   canPlaceInOrder,
   canMoveStackOnTimeline,
+  moveStackOnTimeline,
   enumerateHandPlays,
   evaluateProgressiveEndCondition,
   evaluateSupportBonus,
@@ -4228,5 +4229,98 @@ describe('TheRisingRules — canMoveStackOnTimeline legality', () => {
     const state = timelineState({ 0: [A], 4: [E] });
     expect(canMoveStackOnTimeline(state, -1, 0)).toBe(false);
     expect(canMoveStackOnTimeline(state, 4, 5)).toBe(false);
+  });
+});
+
+// ── Timeline stack repositioning application (RISE-0MWKKHLV0000650J) ──
+
+describe('TheRisingRules — moveStackOnTimeline', () => {
+  function timelineState(
+    player: Partial<Record<number, readonly Spirit[]>> = {},
+    adversary: Partial<Record<number, string>> = {},
+    overrides: Partial<RisingState> = {},
+  ): RisingState {
+    const base = createInitialState({ roster: ROSTER, drawDeck: [], startingHand: [] });
+    const board = base.board.map((_slot, index) => {
+      const members = player[index];
+      const adversaryId = adversary[index];
+      return {
+        player: members
+          ? members.map((spirit) => ({
+              spiritId: spirit.id,
+              eraId: spirit.eraId,
+              year: spirit.dateRange.from,
+            }))
+          : [],
+        adversary: adversaryId ? [{ adversaryId, eraId: 'era-1' }] : [],
+      };
+    });
+    return { ...base, board, ...overrides };
+  }
+
+  it('atomically moves the whole stack to the adjacent empty slot', () => {
+    const state = timelineState({ 2: [A, B] });
+    const moved = moveStackOnTimeline(state, 2, 3);
+    expect(moved.result.legal).toBe(true);
+    expect(moved.state.board[2].player).toEqual([]);
+    expect(moved.state.board[3].player).toEqual(state.board[2].player);
+  });
+
+  it('preserves bottom → top stack order and every member field', () => {
+    const state = timelineState({ 1: [A, B, C] });
+    const moved = moveStackOnTimeline(state, 1, 0);
+    expect(moved.result.legal).toBe(true);
+    expect(moved.state.board[0].player.map((m) => m.spiritId)).toEqual(['a', 'b', 'c']);
+    expect(moved.state.board[0].player).toEqual(state.board[1].player);
+  });
+
+  it('leaves every other slot untouched', () => {
+    const state = timelineState({ 2: [A], 0: [B] }, { 4: 'adv-x' });
+    const moved = moveStackOnTimeline(state, 2, 3);
+    expect(moved.result.legal).toBe(true);
+    expect(moved.state.board[0]).toEqual(state.board[0]);
+    expect(moved.state.board[1]).toEqual(state.board[1]);
+    expect(moved.state.board[4]).toEqual(state.board[4]);
+  });
+
+  it('does not change the phase, hand, decks or turn counter', () => {
+    const state = timelineState({ 2: [A] }, {}, { phase: 'place' });
+    const moved = moveStackOnTimeline(state, 2, 1);
+    expect(moved.result.legal).toBe(true);
+    expect(moved.state.phase).toBe('place');
+    expect(moved.state.hand).toEqual(state.hand);
+    expect(moved.state.drawDeck).toEqual(state.drawDeck);
+    expect(moved.state.playerVp).toBe(state.playerVp);
+    expect(moved.state.adversaryVp).toBe(state.adversaryVp);
+  });
+
+  it('returns the input state untouched and a reason for an illegal move', () => {
+    const state = timelineState({ 2: [A] }, { 3: 'adv-x' });
+    const moved = moveStackOnTimeline(state, 2, 3);
+    expect(moved.result.legal).toBe(false);
+    expect(moved.state).toBe(state);
+    if (!moved.result.legal) {
+      expect(moved.result.reason).toMatch(/not empty/i);
+    }
+  });
+
+  it('rejects a non-adjacent target without mutating the board', () => {
+    const state = timelineState({ 2: [A] });
+    const moved = moveStackOnTimeline(state, 2, 4);
+    expect(moved.result.legal).toBe(false);
+    expect(moved.state).toBe(state);
+  });
+
+  it('rejects a move whose source holds no player stack', () => {
+    const state = timelineState({}, { 2: 'adv-x' });
+    const moved = moveStackOnTimeline(state, 2, 3);
+    expect(moved.result.legal).toBe(false);
+    expect(moved.state).toBe(state);
+  });
+
+  it('never moves an adversary stack when asked to move the player side', () => {
+    const state = timelineState({}, { 2: 'adv-x' });
+    expect(moveStackOnTimeline(state, 2, 3).result.legal).toBe(false);
+    expect(moveStackOnTimeline(state, 2, 1).result.legal).toBe(false);
   });
 });
