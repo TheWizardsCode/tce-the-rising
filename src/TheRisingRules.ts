@@ -278,6 +278,91 @@ export function isSlotFreeForPlayer(
   return isValidSlotIndex(slotIndex) && stackDepth(board, slotIndex, 'player') === 0;
 }
 
+// ── Timeline stack repositioning (RISE-0MWJNMYZ4002CK5V) ────
+//
+// A player may reposition the stack they own from its slot to a
+// **directly adjacent, completely empty** slot as their one action for the
+// turn. "Completely empty" means neither side holds a card there — a
+// contested/face-off slot is never a legal target, and the source must be the
+// mover's own stack (an adversary stack is never movable by the player).
+// Legality is a pure board-shape question; the phase/turn-action gating lives
+// in the `move-timeline-card` state transition.
+
+/**
+ * Explain whether a side's stack may be repositioned to an adjacent slot.
+ *
+ * The single legality seam for the timeline-move mechanic: the boolean
+ * {@link canMoveStackOnTimeline}, the `move-timeline-card` state transition and
+ * the interaction layer all route through it, so the predicate and the applied
+ * move can never disagree.
+ *
+ * A move is legal only when:
+ * - both slots are valid board slots;
+ * - the source and target are **directly adjacent** (`|target − source| = 1`);
+ * - the source holds at least one card of the moving side's stack;
+ * - the target is **completely empty** — no card from either side.
+ *
+ * The predicate never inspects the hand and never re-orders the board: it is a
+ * pure, immutable read of the current slot occupancy.
+ *
+ * @param state        The state the move would be made in.
+ * @param sourceSlot   The slot holding the stack that would move.
+ * @param targetSlot   The adjacent slot the stack would move into.
+ * @param side         The side that owns the moving stack (defaults to `'player'`).
+ */
+export function evaluateMoveStackOnTimeline(
+  state: RisingState,
+  sourceSlot: number,
+  targetSlot: number,
+  side: BoardSide = 'player',
+): LegalityResult {
+  if (!isValidSlotIndex(sourceSlot)) {
+    return illegalAction(`Slot ${sourceSlot} is not a valid board slot.`);
+  }
+  if (!isValidSlotIndex(targetSlot)) {
+    return illegalAction(`Slot ${targetSlot} is not a valid board slot.`);
+  }
+  if (sourceSlot === targetSlot) {
+    return illegalAction('A stack cannot move to the slot it already occupies.');
+  }
+  if (Math.abs(targetSlot - sourceSlot) !== 1) {
+    return illegalAction(
+      `A stack may only move to an adjacent slot; slot ${targetSlot} is not adjacent to slot ${sourceSlot}.`,
+    );
+  }
+  if (stackDepth(state.board, sourceSlot, side) === 0) {
+    const owner = side === 'player' ? 'player' : 'adversary';
+    return illegalAction(`Slot ${sourceSlot} holds no ${owner} stack to move.`);
+  }
+  // Completely empty: neither the mover nor the opponent may hold the target.
+  // An adversary stack in the target is therefore never a legal destination.
+  if (
+    stackDepth(state.board, targetSlot, 'player') > 0 ||
+    stackDepth(state.board, targetSlot, 'adversary') > 0
+  ) {
+    return illegalAction(
+      `Slot ${targetSlot} is not empty; a stack may only move into a completely empty slot.`,
+    );
+  }
+  return legalAction();
+}
+
+/**
+ * Whether a side's stack may be repositioned from {@link sourceSlot} to
+ * {@link targetSlot}.
+ *
+ * Boolean form of {@link evaluateMoveStackOnTimeline} for callers that only
+ * need the verdict (renderer highlight, drag validation, adapter wiring).
+ */
+export function canMoveStackOnTimeline(
+  state: RisingState,
+  sourceSlot: number,
+  targetSlot: number,
+  side: BoardSide = 'player',
+): boolean {
+  return evaluateMoveStackOnTimeline(state, sourceSlot, targetSlot, side).legal;
+}
+
 // ── Face-offs (confirmed board resolution) ────────────────
 
 /** The outcome of a single board-slot face-off. */

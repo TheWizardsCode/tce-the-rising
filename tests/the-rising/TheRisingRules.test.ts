@@ -34,6 +34,7 @@ import {
   boardCardsCoexist,
   canPlaceFromHand,
   canPlaceInOrder,
+  canMoveStackOnTimeline,
   enumerateHandPlays,
   evaluateProgressiveEndCondition,
   evaluateSupportBonus,
@@ -4141,5 +4142,91 @@ describe('TheRisingRules — the widened adult window (RISE-0MVXW2HRT000GO5E)', 
       boardCard('monsell', 'player', 2, 3, 1894, 1812),
     ]);
     expect(evaluateSupportBonus(state, 'player', 1).helperIds).toEqual(['monsell']);
+  });
+});
+
+// ── Timeline stack repositioning legality (RISE-0MWKK3JPC000ZTD9) ──
+
+describe('TheRisingRules — canMoveStackOnTimeline legality', () => {
+  /**
+   * Build a state whose board holds the supplied same-side player stacks and
+   * adversary cards. `player` maps a slot to its stack members (bottom → top);
+   * `adversary` maps a slot to an adversary id.
+   */
+  function timelineState(
+    player: Partial<Record<number, readonly Spirit[]>> = {},
+    adversary: Partial<Record<number, string>> = {},
+  ): RisingState {
+    const base = createInitialState({ roster: ROSTER, drawDeck: [], startingHand: [] });
+    const board = base.board.map((_slot, index) => {
+      const members = player[index];
+      const adversaryId = adversary[index];
+      return {
+        player: members
+          ? members.map((spirit) => ({
+              spiritId: spirit.id,
+              eraId: spirit.eraId,
+              year: spirit.dateRange.from,
+            }))
+          : [],
+        adversary: adversaryId ? [{ adversaryId, eraId: 'era-1' }] : [],
+      };
+    });
+    return { ...base, board };
+  }
+
+  it('is legal when the player owns the stack, the target is adjacent and completely empty', () => {
+    const state = timelineState({ 2: [A] });
+    expect(canMoveStackOnTimeline(state, 2, 1)).toBe(true);
+    expect(canMoveStackOnTimeline(state, 2, 3)).toBe(true);
+  });
+
+  it('is legal from either end slot into the single adjacent empty slot', () => {
+    expect(canMoveStackOnTimeline(timelineState({ 0: [A] }), 0, 1)).toBe(true);
+    expect(canMoveStackOnTimeline(timelineState({ 4: [E] }), 4, 3)).toBe(true);
+  });
+
+  it('moves a multi-card stack as a unit (whole-stack legality)', () => {
+    const state = timelineState({ 1: [A, B] });
+    expect(canMoveStackOnTimeline(state, 1, 2)).toBe(true);
+  });
+
+  it('is illegal when the target is more than one slot away', () => {
+    const state = timelineState({ 2: [A] });
+    expect(canMoveStackOnTimeline(state, 2, 0)).toBe(false);
+    expect(canMoveStackOnTimeline(state, 2, 4)).toBe(false);
+    expect(canMoveStackOnTimeline(state, 0, 4)).toBe(false);
+  });
+
+  it('is illegal when the target slot holds a player card', () => {
+    const state = timelineState({ 2: [A], 3: [B] });
+    expect(canMoveStackOnTimeline(state, 2, 3)).toBe(false);
+  });
+
+  it('is illegal when the target slot holds an adversary card (contested/face-off slot)', () => {
+    const state = timelineState({ 2: [A] }, { 3: 'adv-x' });
+    expect(canMoveStackOnTimeline(state, 2, 3)).toBe(false);
+  });
+
+  it('is illegal when the source slot holds an adversary stack, not the player', () => {
+    const state = timelineState({}, { 2: 'adv-x' });
+    expect(canMoveStackOnTimeline(state, 2, 3)).toBe(false);
+    expect(canMoveStackOnTimeline(state, 2, 1)).toBe(false);
+  });
+
+  it('is illegal when the source slot is empty', () => {
+    const state = timelineState({});
+    expect(canMoveStackOnTimeline(state, 2, 3)).toBe(false);
+  });
+
+  it('is illegal when the source and target slots are the same', () => {
+    const state = timelineState({ 2: [A] });
+    expect(canMoveStackOnTimeline(state, 2, 2)).toBe(false);
+  });
+
+  it('is illegal for out-of-range slots', () => {
+    const state = timelineState({ 0: [A], 4: [E] });
+    expect(canMoveStackOnTimeline(state, -1, 0)).toBe(false);
+    expect(canMoveStackOnTimeline(state, 4, 5)).toBe(false);
   });
 });
