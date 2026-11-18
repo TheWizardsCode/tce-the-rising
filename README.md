@@ -1423,6 +1423,50 @@ enough that each stage can be followed:
   what the rules layer produced — the choreography never mutates them (the
   state-parity contract the unit tests pin).
 
+- **The arena** (RISE-0MWER4KHI0004GF4) — every decided face-off is presented on
+  a **full-screen stage** instead of in place on the board. The contesting cards
+  — each side's entire stack **plus the supporting cards that contributed** —
+  lift into two opposing rows (the adversary's above, the player's below) on a
+  black backdrop framed by a two-tone border: the top half Irish-tricolour
+  orange (`RISING_ARENA_BORDER_TOP_COLOUR`, `#FF883E`, the adversary side) and
+  the bottom half green (`RISING_ARENA_BORDER_BOTTOM_COLOUR`, `#169B62`, the
+  player side). The rest of the tableau stays behind the obscured screen
+  (`RISING_ARENA_BACKDROP_DEPTH` 30, below the rows at
+  `RISING_ARENA_ROW_DEPTH` 40).
+  - **Reveal** — `stageReveal` fades the backdrop in over
+    `RISING_ARENA_REVEAL_FADE_DURATION` (500 ms) while every staged card lifts
+    into its row seat over `RISING_ARENA_CARD_LIFT_DURATION` (700 ms); the two
+    run in parallel and settle on `RISING_ARENA_STAGE_REVEAL_MS` (700 ms), a
+    derived constant asserted against the stage budget
+    (`stageRevealFitsBudget`) at module load.
+  - **Rows** — `composeArenaRows` derives both rows from the resolution record
+    (never from visual state), ordered **weakest → strongest with the weakest at
+    the left**; a supporter the contest removed is not staged, and unequal-width
+    rows centre on the same row band.
+  - **Weakest-first duels** — `arenaDuelSequence` pairs each row's left-most
+    unpaired cards, so the weakest pair fights first and the sequence walks
+    stronger until the recorded resolution is complete; `duelPairs` plays each
+    pair with the existing exchange/crumble beat (no new fight motion) and each
+    victor's badge repaints to its **true** recorded strength
+    (`arenaRowFinalStrength` reads the record's reduction; nothing is invented).
+    Ties keep the existing mutual-destruction beat.
+  - **Clear** — `stageClear` fades the backdrop out over
+    `RISING_ARENA_CLEAR_FADE_DURATION` (500 ms) while the **surviving** cards fly
+    home to their timeline slots and depths over
+    `RISING_ARENA_CARD_RETURN_DURATION` (600 ms), settling on
+    `RISING_ARENA_STAGE_CLEAR_MS` (600 ms). Cards the record removed never
+    return.
+  - **Reduced motion** — the arena is still shown, statically: reveal, outcome,
+    every strength value and the audio beats all present, with **no** fade,
+    lift, slash, crumble or flight (`RISING_ARENA_REDUCED_MOTION_TRAVEL_MS` is 0
+    by contract), so the whole sequence lands on one tick.
+  - **Presentation only** — the sequence is choreography derived from the
+    resolution record; the settled board, VP, transcript and end-condition
+    evaluation are byte-identical to the un-staged resolution, and undo/redo
+    (`ResolveBoardCommand`) still replays deterministically. The backdrop asset
+    is the committed `public/assets/games/the-rising/arena-backdrop.svg`, with a
+    deterministic texture fallback for headless or asset-less runs.
+
 With **reduced motion** enabled the resolution is instantaneous — no lunge and
 no slash stroke: the winner does not move, each loser disappears immediately
 and the beat completes at once, while the slash/impact SFX still plays so the

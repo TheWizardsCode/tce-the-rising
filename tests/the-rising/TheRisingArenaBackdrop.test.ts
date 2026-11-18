@@ -179,3 +179,48 @@ describe('Stage reveal cadence (RISE-0MWGQKRP9001R7PW, parent AC1/AC5)', () => {
     )).toThrow(/Stage reveal exceeds budget/);
   });
 });
+
+describe('Arena presentation documentation (parent AC6, RISE-0MWGQMJT60021H0C)', () => {
+  const readme = require('node:fs').readFileSync(
+    path.join(REPO_ROOT, 'README.md'),
+    'utf8',
+  ) as string;
+
+  it('documents the full-screen arena: backdrop, rows, weakest-first duels and the clear', () => {
+    expect(readme).toContain('**The arena** (RISE-0MWER4KHI0004GF4)');
+    // The stage itself.
+    expect(readme).toContain('full-screen stage');
+    expect(readme).toContain('two-tone border');
+    expect(readme).toContain('weakest → strongest');
+    // The three beats, by their named choreography entry points.
+    expect(readme).toContain('stageReveal');
+    expect(readme).toContain('composeArenaRows');
+    expect(readme).toContain('arenaDuelSequence');
+    expect(readme).toContain('stageClear');
+  });
+
+  it('names the arena cadence constants it ships, so a re-tune is documented', () => {
+    for (const constant of [
+      'RISING_ARENA_REVEAL_FADE_DURATION',
+      'RISING_ARENA_CARD_LIFT_DURATION',
+      'RISING_ARENA_CLEAR_FADE_DURATION',
+      'RISING_ARENA_CARD_RETURN_DURATION',
+      'RISING_ARENA_STAGE_REVEAL_MS',
+      'RISING_ARENA_STAGE_CLEAR_MS',
+      'RISING_ARENA_BACKDROP_DEPTH',
+      'RISING_ARENA_ROW_DEPTH',
+      'RISING_ARENA_REDUCED_MOTION_TRAVEL_MS',
+    ]) {
+      expect(readme, `${constant} is documented`).toContain(constant);
+    }
+  });
+
+  it('documents the reduced-motion static arena and the presentation-only contract', () => {
+    expect(readme).toContain('statically');
+    expect(readme).toContain('Presentation only');
+    expect(readme).toContain('byte-identical to the un-staged resolution');
+    // The committed backdrop asset is named alongside its deterministic fallback.
+    expect(readme).toContain('arena-backdrop.svg');
+    expect(readme).toContain('deterministic texture fallback');
+  });
+});
