@@ -774,6 +774,14 @@ export class TheRisingRenderer {
   private boardTargetChevrons: Phaser.GameObjects.Polygon[] = [];
 
   /**
+   * The outline painted around the **selected** player board stack while it is
+   * awaiting a move target (RISE-0MWKKHOJD006J5JW). Owned and replaced only by
+   * {@link setBoardStackSelection}; never interactive, so it can never
+   * intercept input aimed at a card or a drop zone.
+   */
+  private boardStackSelection: Phaser.GameObjects.Rectangle | null = null;
+
+  /**
    * On-screen centres of the shared board slots, derived once from the layout.
    *
    * The board band's `left`/`right` anchors mark the row envelope; see
@@ -3129,6 +3137,53 @@ export class TheRisingRenderer {
   }
 
   /**
+   * Outline the player board stack at `slotIndex` as the **selected** stack
+   * awaiting a move target, or clear the outline when `null`.
+   *
+   * This is the selection presentation only — the selected slot and its legal
+   * targets live in the turn controller, so the outline can never disagree
+   * with the move the next tap or drop would perform
+   * (RISE-0MWKKHOJD006J5JW). A repaint destroys the outline with the board
+   * placeholders; the controller re-applies it from {@link reapplySelection}.
+   */
+  setBoardStackSelection(slotIndex: number | null): void {
+    this.clearBoardStackSelection();
+    if (slotIndex === null) return;
+    const position = this.boardSlotPosition(slotIndex);
+    const outline = this.scene.add.rectangle(
+      position.x,
+      position.y,
+      RISING_CARD_W + RISING_SLOT_TARGET_GLOW_MARGIN * 2,
+      RISING_CARD_H + RISING_SLOT_TARGET_GLOW_MARGIN * 2,
+      RISING_SLOT_TARGET_GLOW_FILL_COLOR,
+      RISING_SLOT_TARGET_GLOW_FILL_ALPHA,
+    );
+    outline.setStrokeStyle(
+      RISING_SLOT_TARGET_GLOW_STROKE_WIDTH,
+      RISING_SLOT_TARGET_GLOW_STROKE_COLOR,
+      1,
+    );
+    // Above the card faces so the selected stack reads as picked up, below the
+    // drag flight depth so a drag still renders on top.
+    outline.setDepth(RISING_SLOT_TARGET_CHEVRON_DEPTH);
+    outline.setName('board-stack-selection');
+    outline.setData('slotIndex', slotIndex);
+    this.boardStackSelection = outline;
+  }
+
+  /** Withdraw the selected-stack outline. */
+  clearBoardStackSelection(): void {
+    this.boardStackSelection?.destroy();
+    this.boardStackSelection = null;
+  }
+
+  /** The selected-stack outline currently painted, or `null`. */
+  getBoardStackSelection(): Phaser.GameObjects.Rectangle | null {
+    return this.boardStackSelection;
+  }
+
+
+  /**
    * Highlight the board slots that can legally accept the card being dragged
    * and clear every other highlight.
    *
@@ -3830,6 +3885,9 @@ export class TheRisingRenderer {
   private clearBoardSlotRects(): void {
     this.clearBoardTargetGlows();
     this.clearBoardTargetChevrons();
+    // A rebuild destroys the selected-stack outline with the placeholders it
+    // sat above; the controller repaints it from `reapplySelection`.
+    this.clearBoardStackSelection();
     for (const rect of this.boardSlotRects) {
       rect.destroy();
     }

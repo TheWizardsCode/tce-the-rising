@@ -8367,7 +8367,7 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
     expect(scene.risingState.hand).toEqual([]);
   });
 
-  it('AC3 — a bare click on the occupying card shows the same prompt as the exposed slot and changes nothing', async () => {
+  it('AC3 — a bare click on an own occupying card selects the stack for a move, exactly like the exposed slot', async () => {
     localStorage.removeItem('tce-show-tooltips');
     const scene = await bootScene();
     setState(scene, ownOccupiedState(OCCUPIED_SLOT));
@@ -8385,25 +8385,30 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
     expect(node!.style.display).toBe('block');
     await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
 
-    // No hand card selected: a click on the occupying card must behave exactly
-    // like a click on the slot it occupies — same "select a card first" toast,
-    // never a silent no-op and never a move of its own.
+    // Timeline stack repositioning (RISE-0MWJNMYZ4002CK5V): with no hand card
+    // selected, a bare click on the player's own occupying card now **selects
+    // the stack for a move** — it gathers the stack's targets and never moves
+    // it on its own. This supersedes the old "select a card in hand first"
+    // prompt for an own stack; the prompt still covers empty and
+    // adversary-held slots.
     await clickPointerAt(scene, hoverPoint.x, hoverPoint.y);
     await waitMs(40);
-    const cardToast = toastTexts(scene).map(flatten);
-    expect(
-      cardToast.some((text) => flatten(text).includes('Select a card in hand before playing.')),
-    ).toBe(true);
+    expect(scene.turnController.getSelectedBoardStackSlot()).toBe(OCCUPIED_SLOT);
+    expect(scene.turnController.selectedHandIndex).toBeNull();
 
-    // The exposed-slot click today shows the same prompt — the card now speaks
-    // with the slot's voice.
+    // The exposed slot of the same stack speaks with the same voice: clicking
+    // it while the stack is selected is a tap on the selected stack, which
+    // cancels the selection rather than moving anything.
     const zoneCentre = renderer.boardSlots()[OCCUPIED_SLOT];
     await clickPointerAt(scene, zoneCentre.x, zoneCentre.y);
     await waitMs(40);
-    const slotToast = toastTexts(scene).map(flatten);
-    expect(
-      slotToast.some((text) => flatten(text).includes('Select a card in hand before playing.')),
-    ).toBe(true);
+    expect(scene.turnController.getSelectedBoardStackSlot()).toBeNull();
+
+    // And clicking the exposed slot again selects the stack just as the card
+    // did — one gesture, one seam.
+    await clickPointerAt(scene, zoneCentre.x, zoneCentre.y);
+    await waitMs(40);
+    expect(scene.turnController.getSelectedBoardStackSlot()).toBe(OCCUPIED_SLOT);
 
     // Nothing moved: board, hand and adversary state are untouched.
     expect(scene.risingState.board).toEqual(before.board);

@@ -4022,3 +4022,62 @@ describe('reduced-motion arena presentation (parent AC5, RISE-0MWGQM9KB008WA6P)'
     expect(RISING_ARENA_REDUCED_MOTION_TRAVEL_MS).toBe(0);
   });
 });
+
+// ── Timeline stack move slide (RISE-0MWKKHOJD006J5JW) ──
+
+describe('TheRisingAnimator — slideStackMove', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  it('slides the whole stack from source to target as one unit', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+    const bottom = { x: 200, y: 300 };
+    const top = { x: 210, y: 300 };
+
+    animator.slideStackMove(
+      [
+        { target: bottom as never, from: { x: 100, y: 300 }, to: { x: 200, y: 300 } },
+        { target: top as never, from: { x: 110, y: 300 }, to: { x: 210, y: 300 } },
+      ],
+      onComplete,
+    );
+
+    // Both members start at the source slot and tween to the target slot.
+    expect(bottom).toMatchObject({ x: 100, y: 300 });
+    expect(top).toMatchObject({ x: 110, y: 300 });
+    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
+    [...scene.tweens.add.mock.calls].forEach(([options]) => {
+      (options as { onComplete?: () => void }).onComplete?.();
+    });
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('snaps to the destination under reduced motion and still completes', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const onComplete = vi.fn();
+    const card = { x: 0, y: 0 };
+
+    animator.slideStackMove(
+      [{ target: card as never, from: { x: 10, y: 20 }, to: { x: 30, y: 40 } }],
+      onComplete,
+    );
+
+    expect(card).toMatchObject({ x: 30, y: 40 });
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('completes immediately when there is nothing to slide', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+    animator.slideStackMove([], onComplete);
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+});

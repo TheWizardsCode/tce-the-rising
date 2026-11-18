@@ -2647,6 +2647,30 @@ export class TheRisingAnimator {
   }
 
   /**
+   * Slide a player stack from its source slot to its adjacent target slot after
+   * a `move-timeline-card` action (RISE-0MWKKHOJD006J5JW).
+   *
+   * Reuses the conveyor's slot-to-slot slide ({@link slideTimelineCards}) so a
+   * reposition reads exactly like a timeline shift: the caller passes each
+   * member's pre-move and post-move resting positions (captured after the
+   * settled repaint), and the whole fan travels together as one unit. Unlike
+   * {@link shiftTimelineCards} the move is a **player action**, not a
+   * mechanic-gated conveyor shift, so it animates under every progression
+   * mechanic. Under reduced motion the cards snap to their destination; the
+   * completion callback fires on every path.
+   */
+  slideStackMove(
+    moves: readonly TimelineShiftCardMove[],
+    onComplete?: () => void,
+  ): void {
+    if (moves.length === 0) {
+      onComplete?.();
+      return;
+    }
+    this.slideTimelineCards(moves, onComplete);
+  }
+
+  /**
    * Slide the surviving cards, for the mechanic that owns the shift.
    *
    * Split out of {@link TheRisingAnimator.shiftTimelineCards} so the owning

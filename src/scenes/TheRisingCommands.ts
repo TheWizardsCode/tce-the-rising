@@ -263,3 +263,38 @@ export class ReorderHandCommand implements Command {
     this.host.applyState(this.before);
   }
 }
+
+/**
+ * A reversible timeline-stack reposition command (RISE-0MWKKHOJD006J5JW).
+ *
+ * Swaps the whole {@link RisingState} before/after a `move-timeline-card`
+ * action: `execute()` (the original move and a redo) applies the moved board,
+ * `undo()` restores the source slot and the consumed action exactly. The state
+ * swap repaints the board through {@link RisingCommandHost.applyState}, so the
+ * whole stack — every member, in its original order — reappears where it stood;
+ * no bespoke per-card surgery is needed.
+ *
+ * The move is one action and therefore **one** undo step, like a play or a
+ * discard.
+ */
+export class MoveTimelineStackCommand implements Command {
+  readonly description: string;
+
+  constructor(
+    private readonly host: RisingCommandHost,
+    private readonly before: RisingState,
+    private readonly after: RisingState,
+    sourceSlot: number,
+    targetSlot: number,
+  ) {
+    this.description = `Move timeline stack from slot ${sourceSlot} to slot ${targetSlot}`;
+  }
+
+  execute(): void {
+    this.host.applyState(this.after);
+  }
+
+  undo(): void {
+    this.host.applyState(this.before);
+  }
+}
