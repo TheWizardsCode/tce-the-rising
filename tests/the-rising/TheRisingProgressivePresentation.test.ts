@@ -151,6 +151,126 @@ function eventTypes(events: readonly TheRisingTranscriptEvent[]): string[] {
 
 // ── AC3: transcript vocabulary ─────────────────────────────
 
+describe('arena controller orchestration (RISE-0MWGQMF08001EN5V, parent AC1/AC4)', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  /**
+   * A slot-2 contest whose winner keeps its slot: placing john-de-courcy (3)
+   * into slot 2 beats king-john (3) on support, so there is a live foe pair for
+   * the arena to stage, plus a supporting card on each side for the rows.
+   */
+  function arenaState(): RisingState {
+    const base = createInitialState({
+      seed: 'arena-orchestration',
+      drawDeck: ['diarmait-mac-murchada'],
+      startingHand: [],
+      adversaryDeck: [],
+      adversaryHand: [],
+    });
+    const board: BoardSlot[] = base.board.map((_slot, index) => {
+      if (index === 1) {
+        return { player: [], adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }] };
+      }
+      if (index === 2) {
+        return { player: [], adversary: [{ adversaryId: 'king-john', eraId: 'norman-lordship' }] };
+      }
+      if (index === 3) {
+        return {
+          player: [{ spiritId: 'richard-de-clare-strongbow', eraId: 'norman-lordship', year: 1150 }],
+          adversary: [],
+        };
+      }
+      return { player: [], adversary: [] };
+    });
+    return { ...base, board, hand: ['john-de-courcy'], playerVp: 0, adversaryVp: 0 };
+  }
+
+  it('presents a decided step through the arena — reveal, weakest-first duels, then the clear (AC1/AC2)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const harness = makeProgressiveHarness(arenaState(), false, true);
+    harness.view.boardSprite = { x: 200, y: 300, setVisible: vi.fn() } as never;
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(2).legal).toBe(true);
+    const stepBeat = harness.beats.find((beat) => beat.offset === 0);
+    expect(stepBeat).toBeTruthy();
+    stepBeat!.fn();
+
+    // The stage reveals with the composed row lifts — never the in-place duel.
+    expect(harness.animator.stageReveal).toHaveBeenCalledTimes(1);
+    const reveal = (harness.animator.stageReveal as unknown as ReturnType<typeof vi.fn>)
+      .mock.calls[0]![0] as { lifts: Array<{ to: { x: number; y: number } }> };
+    expect(reveal.lifts.length).toBeGreaterThan(0);
+    expect(harness.animator.duelExchange).not.toHaveBeenCalled();
+
+    // The weakest-first sequence is derived from the same record the rules
+    // settled, and it repeats until the recorded resolution is complete.
+    expect(harness.animator.duelPairs).toHaveBeenCalledTimes(1);
+    const duels = (harness.animator.duelPairs as unknown as ReturnType<typeof vi.fn>)
+      .mock.calls[0]![0] as { sequence: { pairs: Array<{ attackerCardId: string; defenderCardId: string }>; tie: boolean } };
+    expect(duels.sequence.tie).toBe(false);
+    expect(duels.sequence.pairs.length).toBeGreaterThan(0);
+
+    // The stage then clears and the survivors return to their slots.
+    expect(harness.animator.stageClear).toHaveBeenCalledTimes(1);
+    const clear = (harness.animator.stageClear as unknown as ReturnType<typeof vi.fn>)
+      .mock.calls[0]![0] as { returns: unknown[] };
+    expect(Array.isArray(clear.returns)).toBe(true);
+  });
+
+  it('still presents the face-off indication and audio around the arena (AC5)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const harness = makeProgressiveHarness(arenaState(), false, true);
+    harness.view.boardSprite = { x: 200, y: 300, setVisible: vi.fn() } as never;
+    harness.controller.handleHandCardClick(0);
+    harness.controller.handleBoardSlotClick(2);
+    harness.beats.find((beat) => beat.offset === 0)!.fn();
+
+    // The face-off indication panel the player already knows still fires around
+    // the arena (the harness paints no panel container, so the reveal hook has
+    // nothing to animate — the panel request itself is the wiring under test).
+    expect(harness.renderer.showFaceOffIndication).toHaveBeenCalled();
+  });
+
+  it('presents the arena statically under reduced motion — no travel, still complete (AC1/AC2)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const harness = makeProgressiveHarness(arenaState(), true, true);
+    harness.view.boardSprite = { x: 200, y: 300, setVisible: vi.fn() } as never;
+    harness.controller.handleHandCardClick(0);
+    harness.controller.handleBoardSlotClick(2);
+    // Under reduced motion the whole sequence lands on the commit tick, so no
+    // beat has to be fired by hand — the arena still presents.
+    for (const beat of harness.beats) beat.fn();
+
+    // The stage still presents (reveal + clear) and the sequence settles on the
+    // same tick; the audio snap the previous contract provided still plays.
+    expect(harness.animator.stageReveal).toHaveBeenCalledTimes(1);
+    expect(harness.animator.duelPairs).toHaveBeenCalledTimes(1);
+    expect(harness.animator.stageClear).toHaveBeenCalledTimes(1);
+    expect(harness.animator.playCascadeStep).toHaveBeenCalledTimes(1);
+    expect(harness.animator.duelExchange).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the in-place beat when the renderer paints no arena', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const harness = makeProgressiveHarness(arenaState());
+    harness.view.boardSprite = { x: 200, y: 300 } as never;
+    harness.controller.handleHandCardClick(0);
+    harness.controller.handleBoardSlotClick(2);
+    harness.beats.find((beat) => beat.offset === 0)!.fn();
+
+    // No arena painted: the legacy in-place beat still presents the step (the
+    // harness renders no duel sprites, so the legacy lunge beat carries it).
+    expect(harness.animator.stageReveal).not.toHaveBeenCalled();
+    expect(
+      (harness.animator.duelExchange as unknown as ReturnType<typeof vi.fn>).mock.calls.length
+      + (harness.animator.playCascadeStep as unknown as ReturnType<typeof vi.fn>).mock.calls.length,
+    ).toBeGreaterThan(0);
+  });
+});
+
 describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
   // The two legacy vocabulary pieces — the `both-card-vp` award and the
   // `timeline-shift` event — only exist when the slot-0 shift flag is on, and
@@ -595,7 +715,7 @@ interface FakeBeat {
  * helpers look up; `facesHidden` mirrors the renderer's adversary-hand mode so
  * a test can drive the revealed-hand branch.
  */
-function makeProgressiveHarness(initial: RisingState, reducedMotion = false) {
+function makeProgressiveHarness(initial: RisingState, reducedMotion = false, arena = false) {
   let current = initial;
   const beats: FakeBeat[] = [];
   const view: {
@@ -624,7 +744,25 @@ function makeProgressiveHarness(initial: RisingState, reducedMotion = false) {
       adversaryDiscard: { center: { x: 0, y: 0 } },
       hand: { center: { x: 0, y: 0 } },
       adversaryHand: { center: { x: 0, y: 0 } },
+      // The arena zones are opt-in: without them the controller degrades to the
+      // in-place beat (which is what every pre-arena spec exercises).
+      ...(arena
+        ? {
+            arena: {
+              backdrop: { center: { x: 640, y: 360 }, bounds: { x: 0, y: 0, width: 1280, height: 720 } },
+              adversaryRow: arenaBands().adversaryRow,
+              playerRow: arenaBands().playerRow,
+            },
+          }
+        : {}),
     }),
+    // The live arena backdrop hooks the orchestrator drives (opt-in).
+    ...(arena
+      ? {
+          revealArenaBackdrop: vi.fn((settled?: () => void) => settled?.()),
+          hideArenaBackdrop: vi.fn((settled?: () => void) => settled?.()),
+        }
+      : {}),
     boardSlots: () =>
       Array.from({ length: BOARD_SLOT_COUNT }, (_slotCentre, index) => ({ x: index * 100, y: 300 })),
     handView: {
@@ -693,8 +831,26 @@ function makeProgressiveHarness(initial: RisingState, reducedMotion = false) {
     setCompatibleHandHighlight: vi.fn(),
     clearCompatibleHandHighlight: vi.fn(),
   };
+  const layoutForArena = createTheRisingLayout(THE_RISING_LAYOUT, THE_RISING_VIEWPORT);
+  const arenaBands = () => ({
+    adversaryRow: layoutForArena.arena.adversaryRow,
+    playerRow: layoutForArena.arena.playerRow,
+  });
   const animator = {
     reducedMotion,
+    // The full-screen arena sequence (opt-in with the renderer's arena zones):
+    // each beat completes immediately unless a spec drives it by hand.
+    stageReveal: vi.fn((options: { lifts?: unknown[]; revealBackdrop?: (settled: () => void) => void; onComplete?: () => void }) => {
+      options.revealBackdrop?.(() => undefined);
+      options.onComplete?.();
+    }),
+    duelPairs: vi.fn((options: { onComplete?: () => void }) => {
+      options.onComplete?.();
+    }),
+    stageClear: vi.fn((options: { returns?: unknown[]; hideBackdrop?: (settled: () => void) => void; onComplete?: () => void }) => {
+      options.hideBackdrop?.(() => undefined);
+      options.onComplete?.();
+    }),
     dealFromMarket: vi.fn(),
     dealAdversaryCard: vi.fn(),
     placeOnBoard: vi.fn(),

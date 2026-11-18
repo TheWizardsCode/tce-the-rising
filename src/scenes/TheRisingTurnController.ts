@@ -118,9 +118,13 @@ import {
   RISING_CASCADE_HOLD,
   RISING_DISCARD_FLIGHT_DURATION,
   RISING_DISCARD_REVEAL_MS,
+  arenaDuelSequence,
   cascadeReleaseOffset,
   cascadeStepOffset,
+  composeArenaRows,
   dragFanOffsets,
+  type ArenaRowCard,
+  type ArenaRows,
   type DragFanMember,
   type DuelCombatant,
   type HelperTuckMove,
@@ -2084,12 +2088,21 @@ export class TheRisingTurnController {
           ...(slotCentre ? { vpAt: { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET } } : {}),
         });
       }
+      // The arena is still **shown** under reduced motion — the stage, every
+      // strength value and every audio beat — but statically (parent AC5,
+      // producer Q3: B). The sequence snaps: no fade, no lift, no strokes, no
+      // flights, and it settles on this same tick.
+      this.presentArenaStep(step, slotCentre, disposalFlights);
       return;
     }
 
     if (step.outcome === 'tie') {
-      // A drawn duel: both tied cards are struck down together. There is no
-      // winner to lunge at the loser, no both-card award and no attack beat.
+      // A drawn duel keeps the existing in-place mutual-destruction beat: both
+      // tied cards are struck down together where they fought, with the panel
+      // already reading `DRAWN` (RISE-0MVRMID1B0098HAY). The arena stages
+      // **decided** contests (below); a tie has no attacker to walk a
+      // weakest-first sequence with, so staging it would only add travel to a
+      // beat whose whole point is the mutual destruction.
       this.animator.playTieRemoval({ stepIndex: 0, strikes });
       this.finishStepPresentation(step, disposalFlights);
       return;
@@ -2175,6 +2188,11 @@ export class TheRisingTurnController {
     slotCentre: { x: number; y: number } | undefined,
     disposalFlights: readonly CapturedDisposal[],
   ): void {
+    // The full-screen arena (RISE-0MWGQMF08001EN5V, parent AC1/AC4): when the
+    // contesting cards and both row bands are stageable, the step presents on
+    // the arena — reveal → weakest-first duels → clear — and the in-place duel
+    // below is the fallback for a step with no live cards to stage.
+    if (this.presentArenaStep(step, slotCentre, disposalFlights)) return;
     const combatants = this.resolveStepDuelCombatants(step, duel, disposalFlights);
     if (!combatants) {
       // No live foe pair: the legacy decided beat (the award pop and, when the
@@ -2248,6 +2266,210 @@ export class TheRisingTurnController {
       });
       if (handle) returnHelpers.push(handle);
     }
+  }
+
+  /**
+   * Present a face-off step on the full-screen arena (RISE-0MWGQMF08001EN5V,
+   * parent AC1/AC4).
+   *
+   * The sequence is derived entirely from the resolved step record — it never
+   * reads or writes rules state, so the settled board, VP, transcript and
+   * end-condition evaluation are exactly what the rules layer produced:
+   *
+   * 1. **Reveal** — the backdrop fades in while each staged card lifts from its
+   *    board slot into its row seat (`composeArenaRows`).
+   * 2. **Duels** — the weakest pair duels first with the existing exchange
+   *    beat, repeating until the recorded resolution is complete (a tie keeps
+   *    the mutual-destruction beat). Under reduced motion the outcome is
+   *    painted straight on with no strokes or flights.
+   * 3. **Clear** — the backdrop fades out and the surviving cards fly home to
+   *    their timeline slots; removed cards never return.
+   *
+   * Returns `false` when no card of the contest can be staged (nothing on the
+   * board to lift), so the caller falls back to the in-place beat.
+   */
+  private presentArenaStep(
+    step: ImmediateFaceOffStep,
+    slotCentre: { readonly x: number; readonly y: number } | undefined,
+    disposalFlights: readonly CapturedDisposal[],
+  ): boolean {
+    const layout = this.renderer.getLayout();
+    const arenaBands = layout?.arena;
+    // Degrade to the in-place beat when the arena is not painted on this
+    // renderer (a headless harness, or a layout without the arena zones): the
+    // arena is an enrichment, never a prerequisite for resolving a face-off.
+    if (
+      !arenaBands?.adversaryRow
+      || !arenaBands?.playerRow
+      || typeof this.renderer.revealArenaBackdrop !== 'function'
+      || typeof this.renderer.hideArenaBackdrop !== 'function'
+    ) {
+      return false;
+    }
+    const rows: ArenaRows = composeArenaRows(step, {
+      adversaryRow: arenaBands.adversaryRow,
+      playerRow: arenaBands.playerRow,
+    });
+
+    // Resolve every composed row card onto its live sprite **by card id** — the
+    // record names cards, and a shift can move a slot between record and
+    // presentation, so the id is the only safe handle.
+    interface StagedCard {
+      readonly card: ArenaRowCard;
+      readonly side: BoardSide;
+      readonly slotIndex: number;
+      readonly sprite: Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform;
+    }
+    const boardSlots = this.renderer.boardSlots();
+    const staged = new Map<string, StagedCard>();
+    /** Stand-in sprites created for cards the settled board no longer holds. */
+    const ghosts: Array<{ destroy?: () => void }> = [];
+    for (const side of ['adversary', 'player'] as const) {
+      for (const card of rows[side]) {
+        const found = this.renderer.findBoardCardAtSlot(side, card.cardId);
+        if (found) {
+          staged.set(`${side}:${card.cardId}`, {
+            card,
+            side,
+            slotIndex: found.slotIndex,
+            sprite: found.sprite,
+          });
+          continue;
+        }
+        // The card has already left the board (the losing stack under
+        // `progressiveFaceOff` leaves with the resolution), but the arena still
+        // stages the whole contest: stand a disposable ghost where the card
+        // fought, exactly as the in-place duel beat does, so the row is the
+        // record's row and never a partial one.
+        const slotCentre = boardSlots[card.slotIndex];
+        const fought = slotCentre
+          ? {
+              x: slotCentre.x,
+              y: slotCentre.y
+                + (side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
+            }
+          : { x: card.seat.x, y: card.seat.y };
+        const ghost = this.renderer.createDisposalFlightGhost(
+          side,
+          card.cardId,
+          fought,
+          card.strength,
+        );
+        if (!ghost) continue;
+        ghosts.push(ghost as unknown as { destroy?: () => void });
+        staged.set(`${side}:${card.cardId}`, {
+          card,
+          side,
+          slotIndex: card.slotIndex,
+          sprite: ghost as unknown as Phaser.GameObjects.GameObject
+            & Phaser.GameObjects.Components.Transform,
+        });
+      }
+    }
+    if (staged.size === 0) return false;
+    const stagedCards = [...staged.values()];
+
+    this.animator.stageReveal({
+      revealBackdrop: (settled) => this.renderer.revealArenaBackdrop(settled),
+      lifts: stagedCards.map((stagedCard) => ({
+        target: stagedCard.sprite as unknown as RisingCardTarget,
+        from: { x: stagedCard.sprite.x, y: stagedCard.sprite.y },
+        to: { x: stagedCard.card.seat.x, y: stagedCard.card.seat.y },
+      })),
+      onComplete: () => {
+        // The both-card award the legacy beat carried still pops on the stage
+        // (AC5): the arena changes the choreography, not the feedback.
+        if (step.outcome !== 'tie' && step.ownStrengthVp > 0 && slotCentre) {
+          this.animator.popVp(step.ownStrengthVp, step.outcome, {
+            x: slotCentre.x,
+            y: slotCentre.y - RISING_BOARD_CARD_OFFSET,
+          });
+        }
+
+        const sequence = arenaDuelSequence(rows, step);
+        const tieStrikes = stagedCards
+          .filter((entry) => entry.card.role === 'contesting')
+          .map((entry) => ({ x: entry.card.seat.x, y: entry.card.seat.y }));
+        const tieSprites = stagedCards
+          .filter((entry) => entry.card.role === 'contesting')
+          .map((entry) => entry.sprite as unknown as RisingCardTarget);
+
+        this.animator.duelPairs({
+          sequence,
+          resolvePair: (pair) => {
+            const attacker = staged.get(`${pair.attackerSide}:${pair.attackerCardId}`);
+            const defender = staged.get(`${pair.defenderSide}:${pair.defenderCardId}`);
+            if (!attacker || !defender) return undefined;
+            return {
+              attacker: {
+                cardId: pair.attackerCardId,
+                side: attacker.side,
+                slotIndex: attacker.slotIndex,
+                sprite: attacker.sprite as unknown as RisingCardTarget,
+                displayedStrength: attacker.card.strength,
+              },
+              defender: {
+                cardId: pair.defenderCardId,
+                side: defender.side,
+                slotIndex: defender.slotIndex,
+                sprite: defender.sprite as unknown as RisingCardTarget,
+                displayedStrength: defender.card.strength,
+              },
+            };
+          },
+          ...(sequence.tie
+            ? { tieRemoval: { strikes: tieStrikes, removed: tieSprites } }
+            : {}),
+          onStrengthChange: (cardId, side, slotIndex, strength) => {
+            this.renderer.repaintCardStrength(cardId, side, slotIndex, strength);
+          },
+          onRemove: (cardId, side) => {
+            // Static path only (reduced motion): the loser leaves without a
+            // crumble, exactly as the settled repaint would show it.
+            const entry = staged.get(`${side}:${cardId}`);
+            (entry?.sprite as unknown as { setVisible?: (value: boolean) => void })
+              ?.setVisible?.(false);
+          },
+          onComplete: () => {
+            // The stage clears: the backdrop fades out while the survivors fly
+            // home to their timeline slots. A card the record removed never
+            // returns (AC4/child AC3).
+            const returns = stagedCards
+              .filter((entry) => !entry.card.removed)
+              .map((entry) => {
+                const slot = boardSlots[entry.card.slotIndex];
+                const to = slot
+                  ? {
+                      x: slot.x,
+                      y: slot.y
+                        + (entry.side === 'player'
+                          ? RISING_BOARD_CARD_OFFSET
+                          : -RISING_BOARD_CARD_OFFSET),
+                    }
+                  : { x: entry.card.seat.x, y: entry.card.seat.y };
+                return {
+                  target: entry.sprite as unknown as RisingCardTarget,
+                  from: { x: entry.card.seat.x, y: entry.card.seat.y },
+                  to,
+                  depth: 0,
+                };
+              });
+            this.animator.stageClear({
+              hideBackdrop: (settled) => this.renderer.hideArenaBackdrop(settled),
+              returns,
+              onComplete: () => {
+                // The tail the in-place beat runs after its duel: the disposed
+                // losers leave for their piles on the arena's last beat, and the
+                // stand-in sprites the arena created leave with the stage.
+                this.flyDisposalFlights(disposalFlights);
+                for (const ghost of ghosts) ghost.destroy?.();
+              },
+            });
+          },
+        });
+      },
+    });
+    return true;
   }
 
   /**

@@ -3055,6 +3055,14 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
       steps.push({ at: performance.now(), gated: scene.turnController.isResolutionSequencePlaying });
       playStep(options);
     });
+    // The full-screen arena presents each **won** step as one fight sequence
+    // (reveal → weakest-first duels → clear), so a staged arena sequence is the
+    // cascade's per-step fight beat (RISE-0MWGQMF08001EN5V).
+    const arenaDuels = scene.animator.duelPairs.bind(scene.animator);
+    vi.spyOn(scene.animator, 'duelPairs').mockImplementation((options) => {
+      steps.push({ at: performance.now(), gated: scene.turnController.isResolutionSequencePlaying });
+      arenaDuels(options);
+    });
     const tieStep = scene.animator.playTieRemoval.bind(scene.animator);
     const ties: Array<{ at: number; gated: boolean }> = [];
     vi.spyOn(scene.animator, 'playTieRemoval').mockImplementation((options) => {
