@@ -1665,11 +1665,13 @@ export type DiscardEvent =
  * outside the hand or on the board, or fails the shared placement gate is
  * refused **atomically** — the input state is returned untouched.
  *
- * `move-timeline-card` (RISE-0MWJNMYZ4002CK5V) repositions the owning side's
- * **whole** stack to a directly adjacent, completely empty slot as that turn's
- * action. It routes through the shared timeline-move legality seam, fails fast
- * without mutation on an illegal request (non-adjacent, empty source, occupied
- * or adversary-held target) and, on success, settles the phase to `place`
+ * `move-timeline-card` (RISE-0MWJNMYZ4002CK5V) repositions the **player's**
+ * own **whole** stack to a directly adjacent, completely empty slot as that
+ * turn's action. The event is deliberately player-only — an adversary stack is
+ * never movable by the player — so it carries no side switch. It routes
+ * through the shared timeline-move legality seam, fails fast without mutation
+ * on an illegal request (non-adjacent, empty source, occupied or
+ * adversary-held target) and, on success, settles the phase to `place`
  * exactly as a placement does — the action is consumed and no cascade is
  * triggered (the target is empty, so no face-off can form).
  *
@@ -1705,8 +1707,6 @@ export type RisingEvent =
       readonly sourceSlot: number;
       /** The adjacent, completely empty slot the stack would move into. */
       readonly targetSlot: number;
-      /** The side that owns the moving stack (defaults to the player). */
-      readonly side?: BoardSide;
     }
   | { readonly type: 'end-game' };
 
@@ -2928,7 +2928,6 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
         state,
         event.sourceSlot,
         event.targetSlot,
-        event.side ?? 'player',
       );
       if (!legality.legal) {
         return { state, result: legality };
@@ -2937,7 +2936,6 @@ export function transition(state: RisingState, event: RisingEvent): TransitionRe
         state,
         event.sourceSlot,
         event.targetSlot,
-        event.side ?? 'player',
       );
       // Committing the move **consumes the turn action**: the phase settles to
       // `place` exactly as a placement does, and no cascade/resolution is

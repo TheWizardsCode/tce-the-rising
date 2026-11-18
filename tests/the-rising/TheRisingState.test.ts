@@ -5181,3 +5181,70 @@ describe('TheRisingState — move-timeline-card transition', () => {
     ).toBe(false);
   });
 });
+
+// ── move-timeline-card state-machine contract (RISE-0MWKKHNQY0061G2A) ──
+
+describe('TheRisingState — move-timeline-card state-machine contract', () => {
+  function stateWithPlayerStack(): RisingState {
+    return boardWithStacks(emptyBoardState(), [
+      { side: 'player', slotIndex: 2, cardIds: [SPIRIT_ID, OTHER_SPIRIT_ID] },
+    ]);
+  }
+
+  it('recognises move-timeline-card as a valid, distinct transition', () => {
+    const state = stateWithPlayerStack();
+    const move = transition(state, { type: 'move-timeline-card', sourceSlot: 2, targetSlot: 3 });
+    expect(move.result.legal).toBe(true);
+    // A genuinely unknown event still hits the reducer's default rejection.
+    const unknown = transition(state, { type: 'not-a-real-event' } as never);
+    expect(unknown.result.legal).toBe(false);
+    expect(unknown.state).toBe(state);
+  });
+
+  it('fails fast without mutating any field when the move is illegal', () => {
+    const state = stateWithPlayerStack();
+    const rejected = transition(state, {
+      type: 'move-timeline-card',
+      sourceSlot: 2,
+      targetSlot: 4,
+    });
+    expect(rejected.result.legal).toBe(false);
+    // The whole input state object is returned: atomic, no partial mutation.
+    expect(rejected.state).toBe(state);
+    expect(rejected.state.board).toBe(state.board);
+    expect(rejected.state.phase).toBe(state.phase);
+  });
+
+  it('does not resolve or cascade a competing contested slot elsewhere', () => {
+    const contested = boardWithStacks(emptyBoardState(), [
+      { side: 'player', slotIndex: 2, cardIds: [SPIRIT_ID] },
+      { side: 'player', slotIndex: 0, cardIds: [OTHER_SPIRIT_ID] },
+      { side: 'adversary', slotIndex: 0, cardIds: [ADVERSARY_ID] },
+    ]);
+    const before = contested.board[0];
+    const result = transition(contested, { type: 'move-timeline-card', sourceSlot: 2, targetSlot: 3 });
+    expect(result.result.legal).toBe(true);
+    // The untouched contested slot keeps both sides — a reposition triggers no
+    // resolution.
+    expect(result.state.board[0]).toEqual(before);
+    expect(result.state.lastFaceOff).toBe(contested.lastFaceOff);
+  });
+
+  it('persists the moved board through a serialize/deserialize round-trip', () => {
+    const state = stateWithPlayerStack();
+    const moved = transition(state, { type: 'move-timeline-card', sourceSlot: 2, targetSlot: 3 });
+    const reloaded = deserializeRisingState(serializeRisingState(moved.state));
+    expect(reloaded.board[2].player).toEqual([]);
+    expect(reloaded.board[3].player).toEqual(moved.state.board[3].player);
+    expect(reloaded.phase).toBe('place');
+  });
+
+  it('never lets the player move an adversary stack through the event', () => {
+    const state = boardWithStacks(emptyBoardState(), [
+      { side: 'adversary', slotIndex: 2, cardIds: [ADVERSARY_ID] },
+    ]);
+    const result = transition(state, { type: 'move-timeline-card', sourceSlot: 2, targetSlot: 3 });
+    expect(result.result.legal).toBe(false);
+    expect(result.state).toBe(state);
+  });
+});
