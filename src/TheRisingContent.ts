@@ -319,6 +319,28 @@ export interface MomentCard {
 export type MomentDeck = readonly MomentCard[];
 
 /**
+ * The id prefix every moment id shares, so a moment id is always
+ * distinguishable from a spirit or adversary id at a glance. The shipped
+ * deck (`src/data/moments.json`) and the fixture moments in the moment
+ * plumbing tests both use this prefix.
+ */
+export const MOMENT_ID_PREFIX = 'moment-';
+
+/**
+ * Whether an id belongs to the moment namespace (never a figure id).
+ *
+ * The moment deck and the figure decks form **separate** namespaces: a moment
+ * id always opens with {@link MOMENT_ID_PREFIX}, while a spirit or adversary
+ * id never does. `validateMomentCards` additionally rejects a moment id that
+ * collides with a figure id (`moment-id-collides-with-figure`), so this
+ * predicate and the collision guard together keep {@link findMomentById} and
+ * {@link findFigureById} from ever resolving across the boundary.
+ */
+export function isMomentId(id: string): boolean {
+  return id.startsWith(MOMENT_ID_PREFIX);
+}
+
+/**
  * An inclusive window of years in which a figure was old enough to contest a
  * timeline slot: `[birthYear + ADULT_AGE_MIN, deathYear]` — from the year the
  * figure turns {@link ADULT_AGE_MIN} until its death year, with no upper age
@@ -425,6 +447,28 @@ export function findFigureById(
   deck: AdversaryDeck = ADVERSARIES,
 ): Spirit | Adversary | undefined {
   return findFigure(figureId, roster, deck);
+}
+
+/**
+ * Resolve a moment id to the moment card itself.
+ *
+ * The moment deck's own lookup — the mirror of {@link findFigureById} for the
+ * moment namespace. A hand/deck/board consumer holding a composed draw stream
+ * (figure ids and moment ids mixed) resolves a moment through this helper and
+ * a figure through {@link findFigureById}; neither ever crosses the boundary,
+ * because a moment id always opens with {@link MOMENT_ID_PREFIX} and
+ * `validateMomentCards` rejects a moment id that collides with a figure id.
+ *
+ * @param momentId The moment id.
+ * @param cards    The moment deck to search (defaults to {@link MOMENT_CARDS}).
+ * @returns The matching moment card, or `undefined` for a figure id or an
+ *          unknown id.
+ */
+export function findMomentById(
+  momentId: string,
+  cards: MomentDeck = MOMENT_CARDS,
+): MomentCard | undefined {
+  return cards.find((card) => card.id === momentId);
 }
 
 /**
@@ -3133,6 +3177,7 @@ export type MomentErrorCode =
   | 'empty-deck'
   | 'missing-id'
   | 'duplicate-id'
+  | 'moment-id-collides-with-figure'
   | 'empty-title'
   | 'empty-text'
   | 'empty-figures'
@@ -3174,7 +3219,9 @@ function pushMomentError(
 /**
  * Validate the moment deck against the content contract.
  *
- * Enforces: a non-empty deck of unique, non-empty ids; non-empty titles and
+ * Enforces: a non-empty deck of unique, non-empty ids that never collide
+ * with a figure id (the moment namespace is separate from the spirit/adversary
+ * namespace); non-empty titles and
  * texts; figure lists sized to the polarity (one figure for a single-person
  * moment, two for a two-person moment); a two-person moment that pairs
  * exactly one spirit with one adversary (so the card's `+N` spirit / `−N`
@@ -3222,6 +3269,20 @@ export function validateMomentCards(
       });
     }
     cardIds.add(card.id);
+
+    // Cross-deck uniqueness: a moment id must never name a figure. A moment
+    // id that collides with a spirit or adversary id would corrupt
+    // `findFigureById` resolution (and every figure-keyed board lookup), so a
+    // collision is a content error rather than something a lookup order has
+    // to paper over — the mirror of `validateAdversaries`' spirit guard.
+    if (spiritIds.has(card.id) || adversaryIds.has(card.id)) {
+      pushMomentError(
+        errors,
+        'moment-id-collides-with-figure',
+        `Moment "${card.id}" re-uses a figure id; every id must name exactly one card (a moment or a figure).`,
+        { momentId: card.id, figureId: card.id },
+      );
+    }
 
     if (!isNonEmpty(card.id)) {
       pushMomentError(errors, 'missing-id', 'A moment card is missing its id.', {

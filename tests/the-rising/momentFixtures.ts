@@ -23,15 +23,12 @@
  * @module tests/the-rising/momentFixtures
  */
 
-import type { MomentCard } from '../../src/TheRisingContent';
+import { MOMENT_ID_PREFIX, isMomentId, type MomentCard } from '../../src/TheRisingContent';
 
-/** The moment id prefix the shipped content and these fixtures share. */
-export const MOMENT_ID_PREFIX = 'moment-';
-
-/** Whether an id belongs to the moment namespace (never a figure id). */
-export function isMomentId(id: string): boolean {
-  return id.startsWith(MOMENT_ID_PREFIX);
-}
+// The canonical moment id namespace (`moment-`) and its predicate live in
+// `src/TheRisingContent.ts`; re-exported here so the moment plumbing specs
+// reach them through this fixture module.
+export { MOMENT_ID_PREFIX, isMomentId };
 
 /**
  * A single-person `+1` spirit-side moment played onto the boosted champion

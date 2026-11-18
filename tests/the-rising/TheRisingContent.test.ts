@@ -14,6 +14,7 @@ import {
   MAX_SPIRIT_STRENGTH,
   MIN_SPIRIT_STRENGTH,
   MOMENT_CARDS,
+  MOMENT_ID_PREFIX,
   REQUIRED_SPIRITS_PER_ERA,
   REQUIRED_TESTIMONIES_PER_SPIRIT,
   ROSTER,
@@ -25,7 +26,9 @@ import {
   adultWindowFromYears,
   adultWindowsOverlap,
   deathYear,
+  findMomentById,
   getSpiritsByEra,
+  isMomentId,
   lifetimesOverlap,
   seedToNumber,
   selectSpirits,
@@ -1739,5 +1742,49 @@ describe('TheRisingContent — moment validation failures (RISE-0MWJ74D7Z001TDJ3
     const result = validateMomentCards(oneSided, SPIRITS, ADVERSARIES, SOURCES);
     expect(result.ok).toBe(false);
     expect(momentErrorCodes(result)).toContain('side-count-out-of-range');
+  });
+});
+
+describe('TheRisingContent — moment id namespace and lookup (RISE-0MWJH81U8008OPED)', () => {
+  it('keeps every shipped moment id in the moment- namespace, never a figure id', () => {
+    for (const card of MOMENT_CARDS) {
+      expect(card.id.startsWith(MOMENT_ID_PREFIX), `moment "${card.id}" must use the moment- namespace`).toBe(
+        true,
+      );
+      expect(isMomentId(card.id)).toBe(true);
+    }
+    for (const spirit of SPIRITS) {
+      expect(isMomentId(spirit.id), `spirit "${spirit.id}" must not read as a moment`).toBe(false);
+    }
+    for (const adversary of ADVERSARIES) {
+      expect(isMomentId(adversary.id), `adversary "${adversary.id}" must not read as a moment`).toBe(
+        false,
+      );
+    }
+  });
+
+  it('rejects a moment id that collides with a spirit id', () => {
+    const deck = mutableMoments();
+    deck[0].id = SPIRITS[0].id;
+    expect(momentErrorCodes(validateMomentCards(deck, SPIRITS, ADVERSARIES, SOURCES))).toContain(
+      'moment-id-collides-with-figure',
+    );
+  });
+
+  it('rejects a moment id that collides with an adversary id', () => {
+    const deck = mutableMoments();
+    deck[0].id = ADVERSARIES[0].id;
+    expect(momentErrorCodes(validateMomentCards(deck, SPIRITS, ADVERSARIES, SOURCES))).toContain(
+      'moment-id-collides-with-figure',
+    );
+  });
+
+  it('resolves a moment id through its own lookup and never a figure id', () => {
+    const card = MOMENT_CARDS[0];
+    expect(findMomentById(card.id)).toBe(card);
+    // Figure ids and unknown ids never resolve as a moment.
+    expect(findMomentById(SPIRITS[0].id)).toBeUndefined();
+    expect(findMomentById(ADVERSARIES[0].id)).toBeUndefined();
+    expect(findMomentById('not-a-moment')).toBeUndefined();
   });
 });
