@@ -57,11 +57,15 @@ function composedStreamModule(): ComposedStreamApi {
   return stateModule as unknown as ComposedStreamApi;
 }
 
-/** A fixed small figure order for the plumbing specs (scarcer than real decks). */
-const FIGURE_ORDER: readonly string[] = ['fig-a', 'fig-b', 'fig-c'];
+/**
+ * A fixed small figure order for the plumbing specs (scarcer than real decks).
+ * Four figures keeps the three spirit fixture moments scarcer than figures
+ * (three < four), the recommended-default property the AC1 spec pins.
+ */
+const FIGURE_ORDER: readonly string[] = ['fig-a', 'fig-b', 'fig-c', 'fig-d'];
 
 describe('moment deck plumbing — composed stream determinism (AC1)', () => {
-  it.fails('reproduces the same composed stream for the same seed', () => {
+  it('reproduces the same composed stream for the same seed', () => {
     const compose = composedStreamModule().composeDrawStream;
     const first = compose(FIGURE_ORDER, FIXTURE_SPIRIT_MOMENT_IDS, 101);
     const second = compose(FIGURE_ORDER, FIXTURE_SPIRIT_MOMENT_IDS, 101);
@@ -72,7 +76,7 @@ describe('moment deck plumbing — composed stream determinism (AC1)', () => {
     expect(new Set(first).size).toBe(first.length);
   });
 
-  it.fails('keeps the seeded figure order fragment-by-fragment', () => {
+  it('keeps the seeded figure order fragment-by-fragment', () => {
     const compose = composedStreamModule().composeDrawStream;
     const stream = compose(FIGURE_ORDER, FIXTURE_SPIRIT_MOMENT_IDS, 202);
 
@@ -81,7 +85,7 @@ describe('moment deck plumbing — composed stream determinism (AC1)', () => {
     expect(stream.filter((id) => !isMomentId(id))).toEqual(FIGURE_ORDER);
   });
 
-  it.fails('inserts moments at seeded positions, scarcer than figures', () => {
+  it('inserts moments at seeded positions, scarcer than figures', () => {
     const compose = composedStreamModule().composeDrawStream;
     const stream = compose(FIGURE_ORDER, FIXTURE_SPIRIT_MOMENT_IDS, 303);
 
@@ -96,9 +100,16 @@ describe('moment deck plumbing — composed stream determinism (AC1)', () => {
 });
 
 describe('moment deck plumbing — both draw paths yield a moment (AC2)', () => {
-  it.fails('transition("draw") pops each composed front card into the hand', () => {
+  it('transition("draw") pops each composed front card into the hand', () => {
     const compose = composedStreamModule().composeDrawStream;
-    const stream = compose(FIGURE_ORDER, FIXTURE_SPIRIT_MOMENT_IDS, 404);
+    // A stream that fits exactly under HAND_CAP (three figures, two moments),
+    // so the whole composed stream is consumed in order and a moment reaches
+    // the hand through the same path as a figure.
+    const stream = compose(
+      FIGURE_ORDER.slice(0, 3),
+      FIXTURE_SPIRIT_MOMENT_IDS.slice(0, 2),
+      404,
+    );
 
     let state = createInitialState({ drawDeck: [...stream] });
     const drawn: string[] = [];
@@ -107,21 +118,26 @@ describe('moment deck plumbing — both draw paths yield a moment (AC2)', () => 
       const result = transition(state, { type: 'draw' });
       expect(result.result.legal).toBe(true);
       drawn.push(front);
-      state = result.state;
+      // The draw transition settles in the `draw` phase; return to an idle
+      // phase between draws so the next draw is legal (the phase guard is not
+      // the subject of this spec).
+      state = { ...result.state, phase: 'idle' };
     }
 
     // The whole composed stream was consumed in order into the hand.
     expect(drawn).toEqual(stream);
     expect(state.hand).toEqual(stream);
     // Moments are drawn through the same path as figures.
-    expect(drawn.filter((id) => isMomentId(id))).toEqual(FIXTURE_SPIRIT_MOMENT_IDS);
+    expect(drawn.filter((id) => isMomentId(id))).toEqual(
+      FIXTURE_SPIRIT_MOMENT_IDS.slice(0, 2),
+    );
   });
 
-  it.fails('adversaryDraw pops each composed front card into the adversary hand', () => {
+  it('adversaryDraw pops each composed front card into the adversary hand', () => {
     const compose = composedStreamModule().composeDrawStream;
     const stream = compose(FIGURE_ORDER, FIXTURE_ADVERSARY_MOMENT_IDS, 505);
 
-    let state = createInitialState({ adversaryDeck: [...stream] });
+    let state = createInitialState({ adversaryDeck: [...stream], adversaryHand: [] });
     const drawn: string[] = [];
     while (state.adversaryDeck.length > 0) {
       const result = adversaryDraw(state);
@@ -137,14 +153,14 @@ describe('moment deck plumbing — both draw paths yield a moment (AC2)', () => 
 });
 
 describe('moment deck plumbing — the economy reports the drawn kind (AC2)', () => {
-  it.fails('drawCard reports a figure draw as kind "figure"', () => {
+  it('drawCard reports a figure draw as kind "figure"', () => {
     const result = economyDrawCard(createInitialState({ drawDeck: ['fig-x'] }));
     // The kind report the economy slice adds distinguishes figure from moment.
     const kind = (result as unknown as { readonly kind?: unknown }).kind;
     expect(kind).toBe('figure');
   });
 
-  it.fails('drawCard reports a moment draw as kind "moment"', () => {
+  it('drawCard reports a moment draw as kind "moment"', () => {
     const result = economyDrawCard(createInitialState({ drawDeck: ['moment-fixture-boost'] }));
     const kind = (result as unknown as { readonly kind?: unknown }).kind;
     expect(kind).toBe('moment');

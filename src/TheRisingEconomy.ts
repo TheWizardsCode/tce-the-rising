@@ -17,7 +17,7 @@
  */
 
 import { illegalAction, legalAction, type LegalityResult } from '@rule-engine';
-import { ROSTER, type Roster, type Spirit, type Testimony } from './TheRisingContent';
+import { ROSTER, isMomentId, type Roster, type Spirit, type Testimony } from './TheRisingContent';
 import {
   canDraw,
   drawCard as freeDrawCard,
@@ -88,6 +88,12 @@ export interface DrawResult {
   readonly cost: number;
   /** The spirit drawn, or `null` when the deck is empty or the draw was rejected. */
   readonly spirit: Spirit | null;
+  /**
+   * Which card kind was drawn: `figure` for a spirit or adversary id, `moment`
+   * for a moment id. A rejected or empty draw reports `figure` (no card
+   * changes hands), so callers can branch on a stable value.
+   */
+  readonly kind: 'figure' | 'moment';
 }
 
 /**
@@ -106,21 +112,24 @@ export function drawCard(
   const [nextSpiritId] = state.drawDeck;
   const spirit =
     nextSpiritId === undefined ? null : resolveSpirit(nextSpiritId, roster) ?? null;
+  const kind: 'figure' | 'moment' =
+    nextSpiritId !== undefined && isMomentId(nextSpiritId) ? 'moment' : 'figure';
 
   const result = canDrawCard(state, _options);
   if (!result.legal) {
-    return { state, result, cost: SPIRIT_DRAW_MEMORY_COST, spirit };
+    return { state, result, cost: SPIRIT_DRAW_MEMORY_COST, spirit, kind };
   }
 
   const drawn = freeDrawCard(state.hand, state.drawDeck);
   if (!drawn.result.legal) {
-    return { state, result: drawn.result, cost: SPIRIT_DRAW_MEMORY_COST, spirit };
+    return { state, result: drawn.result, cost: SPIRIT_DRAW_MEMORY_COST, spirit, kind };
   }
   return {
     state: { ...state, hand: drawn.hand, drawDeck: drawn.deck },
     result: legalAction(),
     cost: SPIRIT_DRAW_MEMORY_COST,
     spirit,
+    kind,
   };
 }
 

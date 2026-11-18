@@ -1021,6 +1021,77 @@ export function createAdversaryDeck(
   return ids;
 }
 
+// ── Composed draw stream (key moments, RISE-0MWJH83S10088RXN) ──
+
+/**
+ * Compose a side's draw stream from its figure ids and moment ids.
+ *
+ * Each side's draw deck is an **ordered stream of figure ids and moment ids**
+ * built deterministically from the session seed: the figure ids keep their
+ * input (seeded) order fragment-by-fragment and the moment ids keep their own
+ * input order, while the moments are inserted at **deterministic seeded
+ * positions**. The same seed therefore always reproduces the same composed
+ * stream, and filtering either namespace restores the input order unchanged —
+ * a moment never reorders a figure and vice versa.
+ *
+ * Moments are expected to be scarcer than figures (see
+ * `docs/key-moments-design.md`): the caller supplies fewer moment ids than
+ * figure ids. This helper only distributes the moments it is given — it never
+ * manufactures new cards or reorders either list.
+ *
+ * Pure: neither input is mutated, and the returned stream is a fresh array.
+ *
+ * @param figureIds The side's figure ids in their seeded draw order.
+ * @param momentIds The side's moment ids in their deck order.
+ * @param seed       The session seed that fixes the insertion positions.
+ * @returns The composed draw stream (figures and moments interleaved).
+ */
+export function composeDrawStream(
+  figureIds: readonly string[],
+  momentIds: readonly string[],
+  seed: Seed = 0,
+): readonly string[] {
+  const figures = [...figureIds];
+  const moments = [...momentIds];
+  const total = figures.length + moments.length;
+  if (total === 0) {
+    return [];
+  }
+  const rng = createSeededRng(seedToNumber(seed));
+  const momentPositions = chooseSeededPositions(moments.length, total, rng);
+  const stream = new Array<string>(total);
+  let figureIndex = 0;
+  let momentIndex = 0;
+  for (let position = 0; position < total; position += 1) {
+    if (momentPositions.has(position)) {
+      stream[position] = moments[momentIndex];
+      momentIndex += 1;
+    } else {
+      stream[position] = figures[figureIndex];
+      figureIndex += 1;
+    }
+  }
+  return stream;
+}
+
+/**
+ * Choose `count` distinct positions from `[0, total)` with a seeded RNG.
+ *
+ * Shuffling the index range and taking the first `count` entries yields a
+ * deterministic, non-repeating set of positions. The composed-stream builder
+ * reads them in **ascending** order, which is what keeps the moment ids in
+ * their input order regardless of which positions were drawn.
+ */
+function chooseSeededPositions(
+  count: number,
+  total: number,
+  rng: () => number,
+): Set<number> {
+  const indices = Array.from({ length: total }, (_unused, index) => index);
+  shuffleArray(indices, rng);
+  return new Set(indices.slice(0, count));
+}
+
 // ── Pure shared-board helpers (RISE-0MV9MDRH00005PUB) ─────
 
 /**
