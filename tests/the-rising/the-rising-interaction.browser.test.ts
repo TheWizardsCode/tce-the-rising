@@ -60,6 +60,7 @@ import {
   RISING_CASCADE_HOLD,
   RISING_CASCADE_STEP_INTERVAL,
   RISING_DRAG_FAN_DEPTH,
+  arenaDuelSequence,
   composeArenaRows,
 } from '../../src/scenes/TheRisingAnimator';
 // Namespace import so the Slice-1 discard-flight specs can reach the timing
@@ -74,6 +75,10 @@ import {
   RISING_ARENA_CLEAR_FADE_DURATION,
   RISING_ARENA_REVEAL_FADE_DURATION,
   RISING_ARENA_ROW_DEPTH,
+  RISING_ARENA_CARD_LIFT_DURATION,
+  RISING_ARENA_CARD_RETURN_DURATION,
+  RISING_ARENA_CLEAR_FADE_DURATION,
+  RISING_ARENA_REVEAL_FADE_DURATION,
   RISING_ARENA_STAGE_CLEAR_MS,
   RISING_ARENA_STAGE_REVEAL_MS,
   RISING_DISCARD_FLIGHT_DEPTH,
@@ -4277,6 +4282,160 @@ describe('TheRisingScene arena badge truthfulness (parent AC3, RISE-0MWGQIYRE002
     ).toBe(true);
     const settledSlot2 = scene.risingState.board[2];
     expect(settledSlot2.adversary).toEqual([]);
+  });
+});
+
+describe('TheRisingScene reduced-motion arena (parent AC5, RISE-0MWGQJA1E003X3FN)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /**
+   * Parent AC5 (producer Q3: B) — the arena presents **statically** under
+   * reduced motion: the stage still appears with every strength value and the
+   * outcome, but no fade, no lift, no return, no slash and no crumble travels.
+   * The whole sequence lands on one tick, so nothing is lost to the missing
+   * motion.
+   */
+  it('AC5 — the arena presents statically with no travel and truthful values', async () => {
+    localStorage.setItem('tce-ui-reduced-motion', 'true');
+    const scene = await bootScene();
+    expect((scene.animator as unknown as { reducedMotion: boolean }).reducedMotion).toBe(true);
+    const renderer = scene.boardRenderer;
+    const layout = scene.risingLayout;
+
+    // A minimal resolution record: the player (3) beats the adversary (2).
+    const member = (cardId: string, strength: number) => ({
+      cardId, strength, deathYear: 1000, stackIndex: 0,
+    });
+    const emptySupport = { helpers: [], helperIds: [], totalStrength: 0, bonus: 0 };
+    const step = {
+      slotIndex: 2,
+      playerId: 'john-de-courcy',
+      adversaryId: 'henry-ii',
+      playerStrength: 3,
+      adversaryStrength: 2,
+      playerMembers: [member('john-de-courcy', 3)],
+      adversaryMembers: [member('henry-ii', 2)],
+      playerBaseStrength: 3,
+      adversaryBaseStrength: 2,
+      playerSupport: emptySupport,
+      adversarySupport: emptySupport,
+      playerTotal: 3,
+      adversaryTotal: 2,
+      tie: false,
+      outcome: 'player' as const,
+      winner: 'player' as const,
+      loser: 'adversary' as const,
+      loserCardId: 'henry-ii',
+      playerVp: 2,
+      adversaryVp: 0,
+      bothCardVp: false,
+      ownStrengthVp: 0,
+      removedCardIds: ['henry-ii'],
+      disposals: [],
+      shifted: false,
+    };
+    const rows = composeArenaRows(step as never, {
+      adversaryRow: layout.arena.adversaryRow,
+      playerRow: layout.arena.playerRow,
+    });
+    const sequence = arenaDuelSequence(rows, step as never);
+
+    const card = (x: number, y: number) => ({
+      x, y,
+      depth: 0,
+      setDepth: vi.fn(),
+      setVisible: vi.fn(),
+    });
+    const playerCard = card(100, 400);
+    const adversaryCard = card(100, 200);
+    const tweenSpy = vi.spyOn(scene.tweens, 'add');
+    const repaints: Array<{ cardId: string; strength: number }> = [];
+
+    // The whole arena sequence, driven exactly as the controller drives it.
+    scene.animator.stageReveal({
+      revealBackdrop: (settled) => renderer.revealArenaBackdrop(settled),
+      lifts: [
+        { target: playerCard as never, from: { x: 100, y: 400 }, to: { x: rows.player[0]!.seat.x, y: rows.player[0]!.seat.y } },
+        { target: adversaryCard as never, from: { x: 100, y: 200 }, to: { x: rows.adversary[0]!.seat.x, y: rows.adversary[0]!.seat.y } },
+      ],
+    });
+    scene.animator.duelPairs({
+      sequence,
+      resolvePair: (pair) => ({
+        attacker: {
+          cardId: pair.attackerCardId, side: pair.attackerSide, slotIndex: 2,
+          sprite: playerCard as never, displayedStrength: 3,
+        },
+        defender: {
+          cardId: pair.defenderCardId, side: pair.defenderSide, slotIndex: 2,
+          sprite: adversaryCard as never, displayedStrength: 2,
+        },
+      }),
+      onStrengthChange: (cardId, _side, _slot, strength) => repaints.push({ cardId, strength }),
+      onRemove: () => undefined,
+    });
+    scene.animator.stageClear({
+      hideBackdrop: (settled) => renderer.hideArenaBackdrop(settled),
+      returns: [
+        { target: playerCard as never, from: { x: rows.player[0]!.seat.x, y: rows.player[0]!.seat.y }, to: { x: 100, y: 400 }, depth: 0 },
+      ],
+    });
+
+    // No arena travel at all: no fade, lift, return or crumble tween.
+    const arenaDurations = new Set<number>([
+      RISING_ARENA_REVEAL_FADE_DURATION,
+      RISING_ARENA_CLEAR_FADE_DURATION,
+      RISING_ARENA_CARD_LIFT_DURATION,
+      RISING_ARENA_CARD_RETURN_DURATION,
+      risingAnimatorModule.RISING_CRUMBLE_DURATION,
+    ]);
+    const tweenConfigs = tweenSpy.mock.calls.map(
+      ([config]) => config as { duration?: number; targets?: unknown },
+    );
+    expect(
+      tweenConfigs.filter((config) => typeof config.duration === 'number' && arenaDurations.has(config.duration)),
+    ).toHaveLength(0);
+    expect(tweenConfigs.some((config) => config.targets === renderer.arenaBackdrop)).toBe(false);
+
+    // The stage still presented — reveal, outcome and clear — and every
+    // strength value was painted truthfully (the winner keeps 3, the loser goes
+    // to 0: never an invented reduction). The backdrop appeared and then
+    // dropped, all on one tick.
+    expect(renderer.arenaBackdrop.visible).toBe(false);
+    expect(repaints).toContainEqual({ cardId: 'john-de-courcy', strength: 3 });
+    // The survivor is already home again (no landing flight to wait for).
+    expect(playerCard).toMatchObject({ x: 100, y: 400, depth: 0 });
   });
 });
 
