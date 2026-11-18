@@ -271,6 +271,127 @@ describe('arena controller orchestration (RISE-0MWGQMF08001EN5V, parent AC1/AC4)
   });
 });
 
+describe('arena parity and truthful repaint (RISE-0MWGQIYRE002VC0W, parent AC3/AC6)', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  /** A slot-2 contest with a live winner and a supported losing stack. */
+  function contestState(): RisingState {
+    const base = createInitialState({
+      seed: 'arena-parity',
+      drawDeck: ['diarmait-mac-murchada'],
+      startingHand: [],
+      adversaryDeck: [],
+      adversaryHand: [],
+    });
+    const board: BoardSlot[] = base.board.map((_slot, index) => {
+      if (index === 1) {
+        return { player: [], adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }] };
+      }
+      if (index === 2) {
+        return { player: [], adversary: [{ adversaryId: 'king-john', eraId: 'norman-lordship' }] };
+      }
+      if (index === 3) {
+        return {
+          player: [{ spiritId: 'richard-de-clare-strongbow', eraId: 'norman-lordship', year: 1150 }],
+          adversary: [],
+        };
+      }
+      return { player: [], adversary: [] };
+    });
+    return { ...base, board, hand: ['john-de-courcy'], playerVp: 0, adversaryVp: 0 };
+  }
+
+  /**
+   * Parent AC6 parity — the staged arena is **presentation only**: the settled
+   * board, both VP totals and the whole transcript are byte-identical to the
+   * un-staged resolution of the same placement.
+   */
+  it('lands exactly on the un-staged outcome — board, VP and transcript unchanged (AC3)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+
+    const play = (arena: boolean) => {
+      const harness = makeProgressiveHarness(contestState(), false, arena);
+      harness.view.boardSprite = { x: 200, y: 300, setVisible: vi.fn() } as never;
+      harness.controller.handleHandCardClick(0);
+      harness.controller.handleBoardSlotClick(2);
+      for (const beat of harness.beats) beat.fn();
+      return harness;
+    };
+
+    const staged = play(true);
+    // The arena really ran for the staged run.
+    expect(staged.animator.stageReveal).toHaveBeenCalledTimes(1);
+    expect(staged.animator.duelPairs).toHaveBeenCalledTimes(1);
+    expect(staged.animator.stageClear).toHaveBeenCalledTimes(1);
+
+    const worldOf = (harness: ReturnType<typeof play>) => {
+      const state = harness.current;
+      return {
+        board: JSON.parse(JSON.stringify(state.board)),
+        playerVp: state.playerVp,
+        adversaryVp: state.adversaryVp,
+        hand: [...state.hand],
+        drawDeck: [...state.drawDeck],
+        adversaryHand: [...state.adversaryHand],
+        adversaryDeck: [...state.adversaryDeck],
+        phase: state.phase,
+        transcript: harness.transcript.getTranscript().events.map((event) => JSON.stringify(event)),
+      };
+    };
+
+    // The non-arena run is the reference: the same placement, the in-place beat.
+    const reference = play(false);
+    expect(reference.animator.stageReveal).not.toHaveBeenCalled();
+
+    expect(worldOf(staged)).toEqual(worldOf(reference));
+  });
+
+  /**
+   * Parent AC3 truthfulness — every pair's attacker is painted at its **true**
+   * recorded strength (never an invented reduction) and every defender at zero,
+   * which is exactly what the duel beat's repaint hook receives.
+   */
+  it('paints each victor at its true recorded strength and each loser at zero (AC1)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const harness = makeProgressiveHarness(contestState(), false, true);
+    harness.view.boardSprite = { x: 200, y: 300, setVisible: vi.fn() } as never;
+    harness.controller.handleHandCardClick(0);
+    harness.controller.handleBoardSlotClick(2);
+    harness.beats.find((beat) => beat.offset === 0)!.fn();
+
+    const duels = (harness.animator.duelPairs as unknown as ReturnType<typeof vi.fn>)
+      .mock.calls[0]![0] as {
+        sequence: {
+          pairs: Array<{
+            attackerCardId: string;
+            defenderCardId: string;
+            attackerFinalStrength: number;
+            defenderFinalStrength: number;
+          }>;
+        };
+      };
+    const step = harness.controller.lastImmediateResolution!.steps[0]!;
+    // The player won the contest, so every pair attacks with the player's cards
+    // and the record's own members carry the displayed strengths the fight
+    // paints, with the recorded losers falling to zero.
+    // Every winning-row card — the contesting stack members **and** the
+    // supporting cards — carries its own truthful strength in the record.
+    const playerStrengths = new Map<string, number>([
+      ...step.playerMembers.map((member) => [member.cardId, member.strength] as const),
+      ...step.playerSupport.helpers.map((helper) => [helper.cardId, helper.strength] as const),
+    ]);
+    for (const pair of duels.sequence.pairs) {
+      expect(pair.attackerFinalStrength).toBe(playerStrengths.get(pair.attackerCardId));
+      expect(pair.defenderFinalStrength).toBe(0);
+    }
+    // Legacy attrition is off in this fixture, so the winner pays nothing and
+    // every repainted value is the composed strength — no invented reduction.
+    expect(duels.sequence.pairs.length).toBeGreaterThan(0);
+  });
+});
+
 describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
   // The two legacy vocabulary pieces — the `both-card-vp` award and the
   // `timeline-shift` event — only exist when the slot-0 shift flag is on, and

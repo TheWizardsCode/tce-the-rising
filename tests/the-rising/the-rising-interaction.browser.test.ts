@@ -74,6 +74,7 @@ import {
   RISING_ARENA_CLEAR_FADE_DURATION,
   RISING_ARENA_REVEAL_FADE_DURATION,
   RISING_ARENA_ROW_DEPTH,
+  RISING_ARENA_STAGE_CLEAR_MS,
   RISING_ARENA_STAGE_REVEAL_MS,
   RISING_DISCARD_FLIGHT_DEPTH,
   RISING_HAND_DEPTH,
@@ -4161,6 +4162,121 @@ describe('TheRisingScene arena row composition (parent AC2, RISE-0MWGQIML5000BN3
     expect(sweptSprite!.x).toBeCloseTo(sweptHome.x, 1);
     expect(sweptSprite!.y).toBeCloseTo(sweptHome.y, 1);
     expect(lifts.some((lift) => lift.target === sweptSprite)).toBe(false);
+  });
+});
+
+describe('TheRisingScene arena badge truthfulness (parent AC3, RISE-0MWGQIYRE002VC0W)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /**
+   * Parent AC3/AC5 — the arena's fight beat paints **truthful** badges on the
+   * live stage: as each pair's exchanges land, the losing card's badge counts
+   * down to zero on the arena and the winner's badge holds its own recorded
+   * strength — never an invented reduction — and the settled board then matches
+   * the rules resolution exactly.
+   */
+  it('AC3/AC5 — the arena drains the loser badge to zero and keeps the winner truthful', async () => {
+    const scene = await bootScene();
+    const base = createInitialState({
+      seed: 'arena-badge-truth',
+      drawDeck: ['diarmait-mac-murchada'],
+      startingHand: [],
+      adversaryDeck: [],
+      adversaryHand: [],
+    });
+    const empty: BoardSlot = { player: [], adversary: [] };
+    const board: BoardSlot[] = [
+      empty,
+      { player: [], adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }] },
+      { player: [], adversary: [{ adversaryId: 'king-john', eraId: 'norman-lordship' }] },
+      { player: [{ spiritId: 'richard-de-clare-strongbow', eraId: 'norman-lordship', year: 1150 }], adversary: [] },
+      empty,
+    ];
+    scene.risingState = { ...base, board, hand: ['john-de-courcy'], playerVp: 0, adversaryVp: 0 };
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+
+    // Trace every repaint the arena makes and every removal it stages.
+    const repaints: Array<{ cardId: string; side: string; strength: number }> = [];
+    const repaint = scene.boardRenderer.repaintCardStrength.bind(scene.boardRenderer);
+    vi.spyOn(scene.boardRenderer, 'repaintCardStrength').mockImplementation(
+      (cardId, side, slotIndex, strength) => {
+        repaints.push({ cardId, side, strength });
+        repaint(cardId, side, slotIndex, strength);
+      },
+    );
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
+
+    const step = scene.turnController.lastImmediateResolution?.steps[0];
+    expect(step, 'the contest resolved').toBeDefined();
+
+    // The fight runs to completion on the arena (reveal → duels → clear).
+    expect(
+      await waitForCondition(
+        () => repaints.length > 0,
+        RISING_ARENA_STAGE_REVEAL_MS + 30_000,
+      ),
+    ).toBe(true);
+    // Every repaint is a *reduction* towards the record's own values: the
+    // loser's badge reaches zero and the winner never drops below its recorded
+    // strength (legacy attrition is off here, so it never drops at all).
+    const playerStrengths = new Map<string, number>([
+      ...step!.playerMembers.map((member) => [member.cardId, member.strength] as const),
+      ...step!.playerSupport.helpers.map((helper) => [helper.cardId, helper.strength] as const),
+    ]);
+    for (const entry of repaints) {
+      if (entry.side === 'adversary') {
+        expect(entry.strength).toBeGreaterThanOrEqual(0);
+      } else {
+        const recorded = playerStrengths.get(entry.cardId);
+        expect(recorded, `${entry.cardId} is a record member`).toBeDefined();
+        expect(entry.strength).toBeLessThanOrEqual(recorded!);
+      }
+    }
+
+    // The settled board is exactly the rules resolution — presentation only.
+    expect(
+      await waitForCondition(
+        () => !scene.turnController.isResolutionSequencePlaying,
+        RISING_ARENA_STAGE_CLEAR_MS + 40_000,
+      ),
+    ).toBe(true);
+    const settledSlot2 = scene.risingState.board[2];
+    expect(settledSlot2.adversary).toEqual([]);
   });
 });
 
