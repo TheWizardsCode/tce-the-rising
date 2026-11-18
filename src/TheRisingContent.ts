@@ -405,6 +405,70 @@ function findFigure(
 }
 
 /**
+ * Resolve a figure id (spirit or adversary) to the figure itself.
+ *
+ * The public form of the shared-namespace lookup: a moment names its
+ * participants as figure ids only (`MomentCard.figures`), so the moment face and
+ * tooltip resolve the figure's side and display name through this one helper
+ * (`RISE-0MWJ74HD700475S1` AC3, AC5). Spirits are searched before adversaries;
+ * that order is only unambiguous because `validateAdversaries` rejects a
+ * cross-deck id collision.
+ *
+ * @param figureId The spirit or adversary id.
+ * @param roster   The roster to search (defaults to {@link ROSTER}).
+ * @param deck     The adversary deck to search (defaults to {@link ADVERSARIES}).
+ * @returns The matching spirit or adversary, or `undefined` for an unknown id.
+ */
+export function findFigureById(
+  figureId: string,
+  roster: Roster = ROSTER,
+  deck: AdversaryDeck = ADVERSARIES,
+): Spirit | Adversary | undefined {
+  return findFigure(figureId, roster, deck);
+}
+
+/**
+ * Which deck a figure id belongs to, for moment polarity and portrait lookup.
+ *
+ * A two-person moment attaches `+N` to its **spirit** participant and `−N` to
+ * its **adversary** participant, so the face must know each participant's side
+ * from the id alone. An unknown id returns `null` (never throws), letting the
+ * face fall back to a placeholder rather than crash.
+ *
+ * @param figureId The spirit or adversary id.
+ * @param roster   The roster to search (defaults to {@link ROSTER}).
+ * @param deck     The adversary deck to search (defaults to {@link ADVERSARIES}).
+ */
+export function figureSideById(
+  figureId: string,
+  roster: Roster = ROSTER,
+  deck: AdversaryDeck = ADVERSARIES,
+): 'spirit' | 'adversary' | null {
+  if (roster.spirits.some((spirit) => spirit.id === figureId)) return 'spirit';
+  if (deck.some((adversary) => adversary.id === figureId)) return 'adversary';
+  return null;
+}
+
+/**
+ * The display name of a figure id, falling back to the raw id.
+ *
+ * Used by the moment tooltip's "figures involved" line. An unknown id renders
+ * as the id itself rather than `undefined`, so a malformed moment is readable
+ * rather than blank.
+ *
+ * @param figureId The spirit or adversary id.
+ * @param roster   The roster to search (defaults to {@link ROSTER}).
+ * @param deck     The adversary deck to search (defaults to {@link ADVERSARIES}).
+ */
+export function figureNameById(
+  figureId: string,
+  roster: Roster = ROSTER,
+  deck: AdversaryDeck = ADVERSARIES,
+): string {
+  return findFigure(figureId, roster, deck)?.name ?? figureId;
+}
+
+/**
  * The adult window of a spirit or adversary, looked up by id.
  *
  * Deterministic and renderer-free: the same id always yields the same window.

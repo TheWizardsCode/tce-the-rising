@@ -1,11 +1,14 @@
 # Key moments (design)
 
-> **Status: data shipped; mechanic not implemented.** This page records the
-> key-moments card type for the GDD. The moment card **data and content** now
-> ship (`src/data/moments.json` + `MOMENT_CARDS` / `validateMomentCards` in
-> `src/TheRisingContent.ts`, RISE-0MWJ74D7Z001TDJ3); the moment deck, moment
-> face, adversary moment policy and the in-game help entry are not yet
-> implemented. The shipped rules are the README's § *The game* (see the
+> **Status: data shipped; face and tooltip shipped; mechanic not implemented.** This
+> page records the key-moments card type for the GDD. The moment card **data and content** now ship (`src/data/moments.json` + `MOMENT_CARDS` /
+> `validateMomentCards` in `src/TheRisingContent.ts`, RISE-0MWJ74D7Z001TDJ3) and
+> the moment **card face and tooltip** ship (the shared metrics in
+> `src/scenes/TheRisingCardFace.ts`, the renderer face in
+> `src/scenes/TheRisingRenderer.ts` and the tooltip composition in
+> `src/TheRisingCardTooltip.ts`, RISE-0MWJ74HD700475S1). The moment deck, the
+> adversary moment policy and the in-game help entry are not yet implemented.
+> The shipped rules are the README's § *The game* (see the
 > [Key moments](#relationship-to-the-shipped-rules) section below); this
 > page is the design intent an implementing work item promotes to shipped
 > rules.
@@ -74,18 +77,39 @@ the strength values are recorded under
 [Open design decisions](#open-design-decisions) and are deliberately **not**
 locked here.
 
-## Card face and tooltip — deferred with the implementation
+## Card face and tooltip (implemented)
 
-The moment card face (layout, art, strength presentation, name/dates bands)
-and its tooltip fields are **deferred with the implementation**: this item
-introduces the mechanic into the GDD, not the shipped face. The implementing
-work item (moment card face layout and art) will define:
-- the face fields (name, moment text, `+N` / `−N` value, and — for a
-  two-person moment — the two participant figures);
-- whether the value reads as a badge like the figure strength badge or as part
-  of the moment text;
-- the tooltip fields (full historical text, the figures involved, and the
-  polarity rule).
+The moment card face and its tooltip are **implemented** (RISE-0MWJ74HD700475S1);
+the layout, art, value presentation and tooltip fields below are the shipped
+ones, produced by the three design forks the producer resolved:
+
+- **Face fields.** The moment card reuses the figure card's 132×163 face and
+  family anatomy — a top-left value badge, a portrait art region, a name band
+  and a text band — but has **no dates band** (a moment is an event, not a
+  lifespan). The name band carries the moment title; the moment text occupies
+  the band a figure spends on its dates. The metrics live in
+  `src/scenes/TheRisingCardFace.ts` and are renderer-free and unit-tested
+  (containment, non-overlap, portrait aspect).
+- **Value presentation (producer Q1: both).** The `+N` / `−N` value reads as a
+  **badge** like the figure strength badge *and* as part of the moment text. One
+  shared formatter (`formatSignedMomentValue`, `+N` / `−N` with U+2212) feeds
+  the badge, the moment text and the tooltip, so they can never disagree. A
+  single-person moment badges `+N`; a two-person moment badges `±N` and writes
+  `+N spirit / −N adversary` into its text.
+- **Art (producer Q2: reuse manifest).** The art region shows the involved
+  figure's portrait from the existing portrait manifest
+  (`src/TheRisingPortraits.ts`, `src/data/portraits.json`) — a sourced portrait
+  or its emblem fallback. A single-person moment shows one portrait; a
+  two-person moment shows **both participants side by side** (producer Q3), the
+  spirit participant on the left with `+N` and the adversary on the right with
+  `−N`, so the polarity fork reads on the face. Each side-by-side region keeps
+  the canonical 140:190 portrait aspect ratio.
+- **Tooltip fields.** The tooltip composes the **full historical text**, the
+  **figures involved** and the **polarity rule** (single-person: positive-only;
+  two-person: play on either participant, `+N` on the spirit, `−N` on the
+  adversary), width-wrapped inside the shared `CARD_TOOLTIP_MAX_WIDTH_PX`
+  budget. The composition lives in `src/TheRisingCardTooltip.ts`
+  (`momentTooltipContent` / `momentPolarityRule`).
 
 ## Deck sourcing
 
@@ -196,7 +220,7 @@ attenuation/attrition on the same terms.
 | Moment strength values | **1–2** on the existing 1–3 figure scale | Open |
 | Card counts per side's moments deck | To be sized so moments are scarcer than figures | Open |
 | Per-figure moment cap | **One moment per figure** | Open |
-| Card face layout and tooltip fields | Deferred with implementation | Open |
+| Card face layout and tooltip fields | Implemented (see [Card face and tooltip](#card-face-and-tooltip-implemented)) | Implemented |
 | Adversary moment policy detail | Win-first, deterministic; moment-aware judgement design intent | Open |
 
 ## Relationship to the shipped rules

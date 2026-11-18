@@ -186,6 +186,116 @@ export const CARD_DATES_REGION: CardFaceRegion = scaleRegion({
   height: 27,
 });
 
+// ── Moment-card face geometry ───────────────────────────────────────────────
+//
+// A moment card is the second card type (see `docs/key-moments-design.md`). It
+// shares the 132×163 face and the figure face's family anatomy — a top-left
+// value badge, a portrait art region, a name band and a text band — but it
+// carries **no dates band**: a moment is an event, not a lifespan, so the
+// moment text occupies exactly the band the figure dates use. A two-person
+// moment splits the art region into two side-by-side participant portraits, each
+// still on the canonical 140:190 standard.
+
+/**
+ * The single-participant moment art region.
+ *
+ * Identical to the figure {@link CARD_ART_REGION}: a one-person moment shows its
+ * one participant's portrait exactly where a figure face shows its figure, so
+ * the two card types read as one family.
+ */
+export const CARD_MOMENT_SINGLE_ART_REGION: CardFaceRegion = CARD_ART_REGION;
+
+/** Height (card-local px) of each portrait in a two-person moment's split. */
+const MOMENT_DUAL_ART_HEIGHT = 58;
+
+/** Horizontal gap (card-local px) between the two participant portraits. */
+const MOMENT_DUAL_ART_GAP = 6;
+
+/**
+ * Width of one portrait in a two-person split.
+ *
+ * Derived from the height so the region keeps the canonical 140:190 portrait
+ * aspect ratio exactly; the split never stretches or crops a participant.
+ */
+const MOMENT_DUAL_ART_WIDTH = MOMENT_DUAL_ART_HEIGHT * PORTRAIT_ASPECT_RATIO;
+
+/**
+ * Top edge of the two-person portraits.
+ *
+ * Sits just below the top-left value badge (which ends at
+ * `BADGE_CENTRE.y + BADGE_RADIUS` ≈ 24.9 px) so the badge never covers either
+ * portrait, and high enough that the portraits finish clear of the name band
+ * (which starts at ≈92.8 px).
+ */
+const MOMENT_DUAL_ART_Y = 25.5;
+
+/** Left edge that centres the two portraits (plus their gap) on the card. */
+const MOMENT_DUAL_ART_LEFT_X =
+  (CARD_FACE_WIDTH - (2 * MOMENT_DUAL_ART_WIDTH + MOMENT_DUAL_ART_GAP)) / 2;
+
+/**
+ * The two participant portraits of a two-person moment, spirit side first.
+ *
+ * Both regions lie inside the card, never overlap each other or the badge, and
+ * each preserves the 140:190 portrait aspect ratio. The **spirit** participant
+ * is painted left (carrying the `+N` polarity) and the **adversary** participant
+ * right (carrying the `−N` polarity), so the fork reads on the face
+ * (`RISE-0MWJ74HD700475S1` AC4).
+ */
+export const CARD_MOMENT_DUAL_ART_REGIONS: readonly [CardFaceRegion, CardFaceRegion] = [
+  {
+    x: MOMENT_DUAL_ART_LEFT_X,
+    y: MOMENT_DUAL_ART_Y,
+    width: MOMENT_DUAL_ART_WIDTH,
+    height: MOMENT_DUAL_ART_HEIGHT,
+  },
+  {
+    x: MOMENT_DUAL_ART_LEFT_X + MOMENT_DUAL_ART_WIDTH + MOMENT_DUAL_ART_GAP,
+    y: MOMENT_DUAL_ART_Y,
+    width: MOMENT_DUAL_ART_WIDTH,
+    height: MOMENT_DUAL_ART_HEIGHT,
+  },
+];
+
+/**
+ * The participant art region(s) for a moment with `participantCount` figures.
+ *
+ * One participant resolves to {@link CARD_MOMENT_SINGLE_ART_REGION}; two or more
+ * resolve to the side-by-side {@link CARD_MOMENT_DUAL_ART_REGIONS}. Every region
+ * preserves the canonical portrait aspect ratio.
+ *
+ * @param participantCount The number of figures involved in the moment.
+ */
+export function momentParticipantArtRegions(
+  participantCount: number,
+): readonly CardFaceRegion[] {
+  return participantCount >= 2
+    ? CARD_MOMENT_DUAL_ART_REGIONS
+    : [CARD_MOMENT_SINGLE_ART_REGION];
+}
+
+/**
+ * The moment-text band.
+ *
+ * A moment has no dates, so the band the figure face spends on its (enlarged)
+ * dates carries the moment's historical text and its signed value. It uses the
+ * figure dates region's exact geometry, keeping the text bands of both card
+ * types aligned.
+ */
+export const CARD_MOMENT_TEXT_REGION: CardFaceRegion = CARD_DATES_REGION;
+
+/**
+ * Font size (px) of the moment text on the face (7 px at the base size).
+ *
+ * Smaller than the figure name (12 px) and the figure dates (19 px) because the
+ * moment text is prose, wrapped to three lines; the **full** historical text
+ * lives in the tooltip (`RISE-0MWJ74HD700475S1` AC5).
+ */
+export const CARD_MOMENT_TEXT_FONT_SIZE = Math.round(7 * CARD_FACE_SCALE_X);
+
+/** Maximum rendered lines for the moment text (the full text is in the tooltip). */
+export const CARD_MOMENT_TEXT_MAX_LINES = 3;
+
 /** Radius of the circular strength badge, in card-local pixels (base: 9). */
 export const BADGE_RADIUS = 9 * CARD_FACE_SCALE_X;
 
@@ -203,6 +313,22 @@ export const BADGE_CENTRE = {
   x: 12 * CARD_FACE_SCALE_X,
   y: 10 * CARD_FACE_SCALE_Y,
 } as const;
+
+/**
+ * Bounding box of the top-left value badge on a moment face.
+ *
+ * The moment value badge reuses the figure strength badge's exact centre and
+ * radius ({@link BADGE_CENTRE}, {@link BADGE_RADIUS}) so the two card types
+ * share one top-left stamp idiom. Exposed as a region so the metrics tests can
+ * assert containment and non-overlap without a renderer
+ * (`RISE-0MWJ74HD700475S1` AC1).
+ */
+export const MOMENT_VALUE_BADGE_REGION: CardFaceRegion = {
+  x: BADGE_CENTRE.x - BADGE_RADIUS,
+  y: BADGE_CENTRE.y - BADGE_RADIUS,
+  width: BADGE_RADIUS * 2,
+  height: BADGE_RADIUS * 2,
+};
 
 /**
  * Vertical offset of each board card from its slot centre, as a fraction of
@@ -304,6 +430,136 @@ export const BADGE_NUMERAL_FONT_SIZE = Math.round(11 * CARD_FACE_SCALE_X);
  */
 export function formatStackCountLabel(depth: number): string {
   return `×${Math.max(0, Math.round(depth))}`;
+}
+
+/**
+ * The typographic minus sign (U+2212) used in a moment's signed value.
+ *
+ * A hyphen-minus is the wrong glyph for arithmetic: at card size `−1` reads as a
+ * negative value, while `-1` reads as a dash. The one shared formatter below
+ * uses this sign so the badge, the moment text and the tooltip always agree
+ * (`RISE-0MWJ74HD700475S1` AC2).
+ */
+export const MOMENT_MINUS_SIGN = '\u2212';
+
+/**
+ * Format a moment value with an explicit sign.
+ *
+ * This is the **single** signed-value formatter the moment face, its text and
+ * its tooltip all consume, so they can never disagree (`RISE-0MWJ74HD700475S1`
+ * AC2): a magnitude is rendered as `+N` by default, or `−N` (U+2212) for the
+ * adversary participant of a two-person moment. A non-positive value still
+ * renders a well-formed `+0`/`−0` rather than `NaN`.
+ *
+ * @param value The moment's strength magnitude.
+ * @param negative Whether the value is written on the adversary participant.
+ */
+export function formatSignedMomentValue(value: number, negative = false): string {
+  const magnitude = momentMagnitude(value);
+  return `${negative ? MOMENT_MINUS_SIGN : '+'}${magnitude}`;
+}
+
+/**
+ * The whole-number magnitude of a moment value.
+ *
+ * Non-finite input (a malformed value) reads as `0` rather than leaking `NaN`
+ * into a badge or a tooltip, and a negative value is floored at `0` — the sign
+ * is conveyed separately by {@link formatSignedMomentValue}.
+ */
+function momentMagnitude(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.round(value));
+}
+
+/** The structural subset of a moment the value formatters need. */
+export interface MomentValueFace {
+  /** The moment's strength magnitude (the shipped range is 1–2). */
+  readonly value: number;
+  /** Whether the moment is single-person (positive-only) or two-person. */
+  readonly polarity: 'single' | 'two-person';
+}
+
+/**
+ * The label painted in a moment card's top-left value badge.
+ *
+ * A single-person moment is positive-only, so its badge is `+N` (e.g. `+1`). A
+ * two-person moment strengthens one participant and weakens the other, so its
+ * badge is `±N` (`±1`) — the compact at-a-glance read — while the per-participant
+ * `+N` / `−N` labels attach to the two portrait sides
+ * ({@link momentParticipantValueLabel}). Both forms derive from
+ * {@link formatSignedMomentValue}'s magnitude, so the badge can never contradict
+ * the text.
+ *
+ * @param moment The moment whose value is badged.
+ */
+export function momentBadgeLabel(moment: MomentValueFace): string {
+  if (moment.polarity === 'single') return formatSignedMomentValue(moment.value, false);
+  return `±${momentMagnitude(moment.value)}`;
+}
+
+/**
+ * The signed value label attached to one participant's portrait side.
+ *
+ * A two-person moment's `+N` attaches to the **spirit** participant and its `−N`
+ * to the **adversary** participant (`RISE-0MWJ74HD700475S1` AC4).
+ *
+ * @param value The moment's strength magnitude.
+ * @param side Which participant the label sits beside.
+ */
+export function momentParticipantValueLabel(
+  value: number,
+  side: 'spirit' | 'adversary',
+): string {
+  return formatSignedMomentValue(value, side === 'adversary');
+}
+
+/**
+ * The signed value as a phrase, for the face text and the tooltip.
+ *
+ * A single-person moment reads `+N strength`; a two-person moment reads
+ * `+N spirit / −N adversary`. Every number comes from
+ * {@link formatSignedMomentValue}, the same helper the badge consumes.
+ *
+ * @param moment The moment whose value is described.
+ */
+export function momentValuePhrase(moment: MomentValueFace): string {
+  if (moment.polarity === 'single') {
+    return `${formatSignedMomentValue(moment.value)} strength`;
+  }
+  return `${formatSignedMomentValue(moment.value)} spirit / ${formatSignedMomentValue(
+    moment.value,
+    true,
+  )} adversary`;
+}
+
+/**
+ * The moment's face text: its signed value followed by the historical moment
+ * text.
+ *
+ * The value is written **into** the moment text (producer Q1: badge *and* text),
+ * so a player reads the value even when the prose wraps or clamps on the face.
+ * The tooltip carries the **unmodified** historical text alongside a separate
+ * value line (`RISE-0MWJ74HD700475S1` AC2, AC5).
+ *
+ * @param moment The moment whose face text is composed.
+ */
+export function momentFaceText(moment: MomentValueFace & { readonly text: string }): string {
+  return `${momentValuePhrase(moment)} — ${moment.text}`;
+}
+
+/** Font size (px) of the per-participant signed value labels on a two-person face. */
+export const MOMENT_SIDE_VALUE_FONT_SIZE = BADGE_NUMERAL_FONT_SIZE;
+
+/**
+ * The card-local anchor for a two-person moment's per-participant value label.
+ *
+ * Sits centred at the foot of the participant's portrait region so the signed
+ * value reads against its own portrait.
+ *
+ * @param region The participant's art region.
+ */
+export function momentSideValueAnchor(region: CardFaceRegion): { x: number; y: number } {
+  return { x: region.x + region.width / 2, y: region.y + region.height - 2 };
 }
 
 /**
@@ -475,6 +731,28 @@ export function preservesPortraitAspect(width: number, height: number, tolerance
 }
 
 /**
+ * The fit-inside scale for a source image placed in an arbitrary region.
+ *
+ * Never crops or stretches: the returned scale is `min(region.width/sourceWidth,
+ * region.height/sourceHeight)`, so a portrait larger than the region shrinks to
+ * fit and a smaller one is not enlarged beyond the region. This is the generic
+ * form {@link artFitScale} uses for the figure art region and the moment face
+ * uses for each side-by-side participant region.
+ *
+ * @param region The destination region.
+ * @param sourceWidth The source image width, in pixels.
+ * @param sourceHeight The source image height, in pixels.
+ */
+export function fitScaleWithinRegion(
+  region: CardFaceRegion,
+  sourceWidth: number,
+  sourceHeight: number,
+): number {
+  if (sourceWidth <= 0 || sourceHeight <= 0) return 1;
+  return Math.min(region.width / sourceWidth, region.height / sourceHeight);
+}
+
+/**
  * The fit-inside scale for a source image placed in the art region.
  *
  * Never crops or stretches: the returned scale is `min(region.width/sourceWidth,
@@ -486,11 +764,7 @@ export function preservesPortraitAspect(width: number, height: number, tolerance
  * @returns The uniform scale factor to apply to the image.
  */
 export function artFitScale(sourceWidth: number, sourceHeight: number): number {
-  if (sourceWidth <= 0 || sourceHeight <= 0) return 1;
-  return Math.min(
-    CARD_ART_REGION.width / sourceWidth,
-    CARD_ART_REGION.height / sourceHeight,
-  );
+  return fitScaleWithinRegion(CARD_ART_REGION, sourceWidth, sourceHeight);
 }
 
 /**

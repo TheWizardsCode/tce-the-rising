@@ -46,7 +46,7 @@ import {
   RISING_PLAYER_BACK_KEY,
   deckBackKey,
 } from './TheRisingDeckAssets';
-import { ADVERSARIES, ROSTER, type Adversary, type Spirit } from '../TheRisingContent';
+import { ADVERSARIES, ROSTER, type Adversary, type MomentCard, type Spirit, figureNameById, figureSideById } from '../TheRisingContent';
 import {
   ERA_BAND_DIVIDER_WIDTH,
   ERA_BAND_SEGMENT_COUNT,
@@ -95,22 +95,38 @@ import {
   CARD_NAME_FONT_SIZE,
   CARD_NAME_MAX_LINES,
   CARD_NAME_REGION,
+  CARD_MOMENT_TEXT_FONT_SIZE,
+  CARD_MOMENT_TEXT_MAX_LINES,
+  CARD_MOMENT_TEXT_REGION,
+  MOMENT_SIDE_VALUE_FONT_SIZE,
   artFitScale,
   badgeStrengthValue,
   cardBadgeStrength,
+  fitScaleWithinRegion,
   formatStackCountLabel,
   formatStrengthLabel,
+  momentBadgeLabel,
+  momentFaceText,
+  momentParticipantArtRegions,
+  momentParticipantValueLabel,
+  momentSideValueAnchor,
   regionCentre,
   strengthBadgeRepaint,
   toCardRelative,
 } from './TheRisingCardFace';
-import { portraitTextureKey, type PortraitSide } from '../TheRisingPortraits';
+import {
+  momentParticipantPortraits,
+  portraitTextureKey,
+  type PortraitSide,
+} from '../TheRisingPortraits';
 import { ensureRisingArenaBackdrop } from './TheRisingArenaBackdrop';
 import { portraitAttribution } from '../TheRisingAttribution';
 import { formatAttritionReadout, formatAttritionVictoryStrength } from '../TheRisingAttrition';
 import {
   adversaryTooltipSource,
   cardTooltipContent,
+  momentTooltipContent,
+  momentTooltipSource,
   spiritTooltipSource,
   stackSummaryLines,
   type CardStackSummary,
@@ -323,6 +339,32 @@ export const RISING_SPIRIT_BG = 0x1b2130;
 
 /** Background colour of an adversary card face. */
 export const RISING_ADVERSARY_BG = 0x2a1b1b;
+
+/**
+ * Background colour of a moment card face.
+ *
+ * A distinct violet-brown marks the moment card type apart from the blue spirit
+ * and crimson adversary faces while keeping the same card family
+ * (`RISE-0MWJ74HD700475S1` AC6).
+ */
+export const RISING_MOMENT_BG = 0x241d2e;
+
+/** Border colour of a moment card face. */
+export const RISING_MOMENT_BORDER = 0x5a4470;
+
+/**
+ * Order moment participants spirit-first so the `+N` side paints on the left.
+ *
+ * A two-person moment is `+N` on its spirit participant and `−N` on its
+ * adversary participant, so the split is ordered by side rather than by the
+ * moment's authored figure order. An unknown side sorts last, so a malformed
+ * moment still paints without reordering the known participants.
+ */
+function sideRank(side: 'spirit' | 'adversary' | null): number {
+  if (side === 'spirit') return 0;
+  if (side === 'adversary') return 1;
+  return 2;
+}
 
 /** Border colour of an adversary card face. */
 export const RISING_ADVERSARY_BORDER = 0x5c3b3b;
@@ -1706,6 +1748,209 @@ export class TheRisingRenderer {
     );
 
     return container;
+  }
+
+  /**
+   * Paint a moment card face as a self-contained container
+   * (`RISE-0MWJ74HD700475S1`).
+   *
+   * A moment is the second card type (see `docs/key-moments-design.md`). Its
+   * face mirrors {@link renderSpiritFace} through the shared
+   * {@link TheRisingCardFace} metrics, but it has **no dates band**: a moment is
+   * an event, not a lifespan, so the moment text (with its signed value written
+   * into it) occupies the band a figure spends on dates. The participant art
+   * region shows one portrait for a single-person moment and two side-by-side
+   * portraits for a two-person moment — spirit left with `+N`, adversary right
+   * with `−N` — and the top-left badge carries the moment's signed value, all
+   * from the one formatting helper so badge, text and tooltip can never
+   * disagree.
+   *
+   * The container is interactive across the whole face and carries the moment
+   * tooltip ({@link momentTooltipText}). Public so the deck-plumbing slice
+   * (RISE-0MWJ74HWP002J54C) can draw the moments it deals; until then the
+   * render path is exercised by the renderer-free unit suites.
+   */
+  renderMomentFace(
+    zone: 'hand' | 'board',
+    moment: MomentCard,
+    surfacing: FaceSurfacingOptions = {},
+  ): Phaser.GameObjects.Container {
+    const container = this.scene.add.container(0, 0);
+    container.setName(`${zone === 'hand' ? 'hand' : 'board'}-moment-${moment.id}`);
+
+    container.setInteractive(
+      new Phaser.Geom.Rectangle(-RISING_CARD_W / 2, -RISING_CARD_H / 2, RISING_CARD_W, RISING_CARD_H),
+      Phaser.Geom.Rectangle.Contains,
+    );
+
+    const bg = this.scene.add.rectangle(0, 0, RISING_CARD_W, RISING_CARD_H, RISING_MOMENT_BG);
+    bg.setStrokeStyle(2, RISING_MOMENT_BORDER);
+    bg.setName(`card-face-bg-${moment.id}`);
+    container.add(bg);
+
+    for (const object of this.createMomentParticipantArt(moment)) {
+      container.add(object);
+    }
+
+    container.add(
+      this.createFaceText(
+        `card-name-${moment.id}`,
+        CARD_NAME_REGION,
+        moment.title,
+        CARD_NAME_FONT_SIZE,
+        '#efe6f7',
+        true,
+        CARD_NAME_MAX_LINES,
+      ),
+    );
+    container.add(
+      this.createFaceText(
+        `moment-text-${moment.id}`,
+        CARD_MOMENT_TEXT_REGION,
+        momentFaceText(moment),
+        CARD_MOMENT_TEXT_FONT_SIZE,
+        '#c4b6d6',
+        false,
+        CARD_MOMENT_TEXT_MAX_LINES,
+      ),
+    );
+    container.add(this.createMomentValueBadge(moment, surfacing));
+
+    this.attachCardTooltip(container, () => this.momentTooltipText(moment));
+
+    return container;
+  }
+
+  /**
+   * Paint a moment's participant portrait(s) in the shared art region(s).
+   *
+   * One participant fills {@link CARD_MOMENT_SINGLE_ART_REGION}; a two-person
+   * moment paints both participants side by side in
+   * {@link CARD_MOMENT_DUAL_ART_REGIONS}, ordered spirit-left (the `+N` side)
+   * and adversary-right (the `−N` side) so the polarity fork reads on the face
+   * (`RISE-0MWJ74HD700475S1` AC4). Every participant resolves through the
+   * portrait manifest by figure id ({@link momentParticipantPortraits}); an
+   * unmapped id paints the neutral placeholder rather than a missing texture.
+   */
+  private createMomentParticipantArt(moment: MomentCard): Phaser.GameObjects.GameObject[] {
+    const portraits = momentParticipantPortraits(moment.figures);
+    const ordered = portraits
+      .map((portrait) => ({ portrait, side: figureSideById(portrait.cardId) }))
+      .sort((a, b) => sideRank(a.side) - sideRank(b.side));
+
+    const regions = momentParticipantArtRegions(ordered.length);
+    const objects: Phaser.GameObjects.GameObject[] = [];
+    ordered.forEach((participant, index) => {
+      const region = regions[Math.min(index, regions.length - 1)];
+      objects.push(this.createMomentPortrait(region, participant.portrait));
+      if (ordered.length >= 2 && participant.side) {
+        const anchor = toCardRelative(momentSideValueAnchor(region));
+        const label = this.scene.add
+          .text(
+            anchor.x,
+            anchor.y,
+            momentParticipantValueLabel(moment.value, participant.side),
+            {
+              fontSize: `${MOMENT_SIDE_VALUE_FONT_SIZE}px`,
+              fontStyle: 'bold',
+              color: participant.side === 'spirit' ? '#bfe8c6' : '#f0b8b8',
+              fontFamily: FONT_FAMILY,
+            },
+          )
+          .setOrigin(0.5, 1);
+        label.setName(`moment-side-value-${moment.id}-${participant.side}`);
+        objects.push(label);
+      }
+    });
+    return objects;
+  }
+
+  /**
+   * Paint one moment participant's portrait fit-inside a region.
+   *
+   * Mirrors {@link createPortrait} but takes the region explicitly, because the
+   * two-person split uses a smaller region than the figure art region. A
+   * resolved portrait or emblem loads under its per-card texture key; before the
+   * loading slice preloads it (or in an asset-less run) a neutral placeholder
+   * fills the same region.
+   */
+  private createMomentPortrait(
+    region: { x: number; y: number; width: number; height: number },
+    portrait: { cardId: string; textureKey: string | undefined },
+  ): Phaser.GameObjects.GameObject {
+    const centre = toCardRelative(regionCentre(region));
+    if (portrait.textureKey && this.scene.textures.exists(portrait.textureKey)) {
+      const image = this.scene.add.image(centre.x, centre.y, portrait.textureKey);
+      const frame = this.scene.textures.get(portrait.textureKey).get();
+      image.setScale(fitScaleWithinRegion(region, frame.width, frame.height));
+      image.setName(`moment-portrait-${portrait.cardId}`);
+      return image;
+    }
+
+    const placeholder = this.scene.add.rectangle(
+      centre.x,
+      centre.y,
+      region.width,
+      region.height,
+      0x2a3242,
+    );
+    placeholder.setStrokeStyle(1, 0x4a5570);
+    placeholder.setName(`moment-portrait-${portrait.cardId}`);
+    return placeholder;
+  }
+
+  /**
+   * Paint a moment's top-left value badge.
+   *
+   * Reuses the figure strength badge's exact centre, radius, palette and numeral
+   * font so the two card types share one top-left stamp idiom. The label comes
+   * from {@link momentBadgeLabel}: `+N` for a positive-only single-person moment
+   * and `±N` for a two-person moment whose fork reads on the two portrait sides.
+   * Named `moment-value-badge-<id>` / `moment-value-numeral-<id>` so tests can
+   * locate them.
+   */
+  private createMomentValueBadge(
+    moment: MomentCard,
+    surfacing: FaceSurfacingOptions = {},
+  ): Phaser.GameObjects.Container {
+    const group = this.scene.add.container(0, 0, []);
+    group.setName(`moment-value-badge-group-${moment.id}`);
+    if (surfacing.hideStrength) return group;
+
+    const colour = BADGE_COLOURS[badgeStrengthValue(moment.value)];
+    const numeralColour = BADGE_NUMERAL_COLOURS[badgeStrengthValue(moment.value)];
+    const centre = toCardRelative(BADGE_CENTRE);
+
+    const badge = this.scene.add.circle(centre.x, centre.y, BADGE_RADIUS, colour);
+    badge.setStrokeStyle(1.5, 0xf2ecd9, 0.85);
+    badge.setName(`moment-value-badge-${moment.id}`);
+
+    const numeral = this.scene.add
+      .text(centre.x, centre.y, momentBadgeLabel(moment), {
+        fontSize: `${BADGE_NUMERAL_FONT_SIZE}px`,
+        fontStyle: 'bold',
+        color: numeralColour,
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5);
+    numeral.setName(`moment-value-numeral-${moment.id}`);
+
+    group.add([badge, numeral]);
+    return group;
+  }
+
+  /**
+   * Compose the moment card tooltip text.
+   *
+   * The renderer-free {@link momentTooltipContent} composes the three fields the
+   * key-moments design deferred — the full historical text, the figures involved
+   * and the polarity rule — width-wrapped inside the shared tooltip budget. This
+   * method only resolves the participant display names from the shared figure
+   * namespace.
+   */
+  private momentTooltipText(moment: MomentCard): string {
+    const names = moment.figures.map((figureId) => figureNameById(figureId));
+    return momentTooltipContent(momentTooltipSource(moment, names));
   }
 
   /**

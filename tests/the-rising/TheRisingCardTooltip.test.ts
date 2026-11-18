@@ -30,13 +30,26 @@ import {
   describeStrength,
   spiritTooltipSource,
   stackSummaryLines,
+  momentPolarityRule,
+  momentTooltipContent,
+  momentTooltipLines,
+  momentTooltipSource,
   type CardStackSummary,
   tooltipCharsPerLine,
   wrapTooltipText,
   type CardTooltipSource,
   type TooltipWidthBudget,
 } from '../../src/TheRisingCardTooltip';
-import { ADVERSARIES, ROSTER, type Adversary, type Spirit } from '../../src/TheRisingContent';
+import {
+  ADVERSARIES,
+  MOMENT_CARDS,
+  ROSTER,
+  figureNameById,
+  type Adversary,
+  type MomentCard,
+  type Spirit,
+} from '../../src/TheRisingContent';
+import { MOMENT_MINUS_SIGN } from '../../src/scenes/TheRisingCardFace';
 
 /** Every spirit in the shipped roster. */
 const SPIRITS: readonly Spirit[] = ROSTER.spirits;
@@ -383,5 +396,75 @@ describe('card tooltip — damaged strength (RISE-0MVXY8JUX004RBAK)', () => {
       'Diarmait Mac Murchada (strength 2)',
       'Ruaidrí Ua Conchobair (strength 3)',
     ]);
+  });
+});
+
+/**
+ * Moment-card tooltip composition (RISE-0MWJ74HD700475S1 AC5).
+ *
+ * The key-moments design deferred the tooltip fields to the implementation:
+ * the **full historical text**, the **figures involved** and the **polarity
+ * rule**. These tests pin all three against the shipped moment deck, and assert
+ * the composed text stays inside the shared tooltip width budget.
+ */
+describe('moment card tooltip composition (RISE-0MWJ74HD700475S1)', () => {
+  function momentSource(moment: MomentCard) {
+    return momentTooltipSource(
+      moment,
+      moment.figures.map((figureId) => figureNameById(figureId)),
+    );
+  }
+
+  it('carries the full historical text, the figures involved and the polarity rule', () => {
+    for (const moment of MOMENT_CARDS) {
+      const lines = momentTooltipLines(momentSource(moment));
+      const content = momentTooltipContent(momentSource(moment));
+
+      // The full historical text is present unmodified.
+      expect(flatten(content)).toContain(flatten(moment.text));
+      // Every participating figure is named (wrapping may split a name
+      // across lines, so compare flattened text).
+      for (const figureId of moment.figures) {
+        expect(flatten(content)).toContain(flatten(figureNameById(figureId)));
+      }
+      // The polarity rule is present.
+      expect(content).toContain(
+        moment.polarity === 'single' ? 'Single-person' : 'Two-person',
+      );
+      // The value line uses the shared signed formatter.
+      expect(lines).toContain(
+        moment.polarity === 'single'
+          ? `Value: +${moment.value} strength`
+          : `Value: +${moment.value} spirit / ${MOMENT_MINUS_SIGN}${moment.value} adversary`,
+      );
+    }
+  });
+
+  it('states the single-person rule as positive-only', () => {
+    expect(momentPolarityRule('single', 1)).toBe(
+      'Single-person: adds +1 strength to the figure it is played on (positive only).',
+    );
+  });
+
+  it('states the two-person rule with +N on the spirit and −N on the adversary', () => {
+    expect(momentPolarityRule('two-person', 2)).toBe(
+      `Two-person: play on either participant — +2 strength on the spirit participant, ${MOMENT_MINUS_SIGN}2 on the adversary participant.`,
+    );
+  });
+
+  it('wraps every shipped moment tooltip inside the width budget', () => {
+    for (const moment of MOMENT_CARDS) {
+      expectLinesFitBudget(momentTooltipContent(momentSource(moment)));
+    }
+  });
+
+  it('ends with a blank separator before the polarity rule', () => {
+    const moment = MOMENT_CARDS[0];
+    const lines = momentTooltipLines(momentSource(moment));
+    const blankIndex = lines.indexOf('');
+    expect(blankIndex).toBeGreaterThan(0);
+    expect(lines[blankIndex + 1]).toBe(
+      momentPolarityRule(moment.polarity, moment.value),
+    );
   });
 });

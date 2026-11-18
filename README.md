@@ -493,6 +493,18 @@ the 67 figures per side: mostly single-person `+1` boosts, with a minority of
 `+2` and a few two-person `+N`/`−N` cards, and no figure appears on more than
 one card.
 
+**The card face and tooltip.** A moment card reuses the figure card's 132×163
+face and badge/portrait/text-band anatomy, but has **no dates band** — a moment
+is an event, not a lifespan. Its top-left badge shows the signed value (`+N`,
+or `±N` for a two-person moment); its art region shows the participant
+portrait(s), with a single participant filling the region and a two-person
+moment splitting it into side-by-side portraits — spirit left with `+N`,
+adversary right with `−N`. The text band carries the moment text with the value
+written into it. Hovering (or press-and-hold on touch) shows the card tooltip:
+the full historical text, the figures involved and the polarity rule. The
+shared metrics live in `src/scenes/TheRisingCardFace.ts` and the tooltip
+composition in `src/TheRisingCardTooltip.ts`.
+
 ### Victory and defeat
 
 How a match ends is the same under both shipped mechanics —

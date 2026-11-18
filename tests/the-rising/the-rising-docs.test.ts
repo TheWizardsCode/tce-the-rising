@@ -2705,14 +2705,18 @@ describe('README key-moments copy (RISE-0MWEZ0CMM0077MKM)', () => {
 describe('key-moments design doc (RISE-0MWEZ0CMM0077MKM)', () => {
   const doc = collapse(KEY_MOMENTS_DESIGN_DOC);
 
-  it('marks the moment card data shipped and the mechanic not implemented', () => {
+  it('marks the moment card data, face and tooltip shipped and the mechanic not implemented', () => {
     expect(KEY_MOMENTS_DESIGN_DOC.length).toBeGreaterThan(0);
-    // The moment card data now ships (RISE-0MWJ74D7Z001TDJ3); the deck, face,
-    // adversary policy and help copy do not, so the page says so explicitly
-    // rather than claiming the mechanic is design-only.
+    // The moment card data (RISE-0MWJ74D7Z001TDJ3) and the moment face and
+    // tooltip (RISE-0MWJ74HD700475S1) now ship; the deck, adversary policy and
+    // help copy do not, so the page says so explicitly rather than claiming the
+    // mechanic is design-only.
     expect(KEY_MOMENTS_DESIGN_DOC).toMatch(/data shipped/);
+    expect(KEY_MOMENTS_DESIGN_DOC).toMatch(/face and tooltip shipped/);
     expect(KEY_MOMENTS_DESIGN_DOC).toMatch(/mechanic not implemented/i);
     expect(doc).toMatch(/moment card \*\*data and content\*\* now/);
+    // The face/tooltip design forks are recorded as implemented, not deferred.
+    expect(doc).toMatch(/card face and tooltip \(implemented\)/);
   });
 
   it('states the agreed invariants', () => {
