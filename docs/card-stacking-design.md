@@ -272,6 +272,53 @@ reduced badge is never visible on the board. With the flag off no read-out, no
 damage stroke and no `WIPED` label is painted — the shipped panel, badge and
 tooltip are unchanged.
 
+## Repositioning a stack on the timeline
+
+A stack on the shared board is not fixed: the player may **reposition the whole
+stack** to an adjacent, completely-empty slot as the turn's action
+(RISE-0MWJNMYZ4002CK5V). The mechanic lives in
+`src/TheRisingTimelineMove.ts`, its own pure module (mirroring
+`TheRisingOrdering`) so the state machine can share the exact implementation the
+rules layer and the renderer use without an import cycle.
+
+**Legality.** `evaluateMoveStackOnTimeline(state, sourceSlot, targetSlot, side)`
+is the one seam. A move is legal only when both slots are valid, the target is
+**directly adjacent** (`|target − source| = 1`), the source holds the moving
+side's stack, and the target is **completely empty** — no player card and no
+adversary card. `canMoveStackOnTimeline` is the boolean form used by the
+renderer's highlights, the drag validation and the tap path;
+`moveStackOnTimeline` performs the atomic rewrite and returns
+`{ state, result }`, leaving the input untouched on an illegal request.
+
+**State transition.** `move-timeline-card` carries
+`{ sourceSlot, targetSlot }` and is **player-only** (an adversary stack is never
+movable by the player, so the event has no side switch). It is gated to the
+player's action phases (`idle`/`place`, the same window a placement uses),
+fails fast with the rules reason and no mutation on an illegal request, and on
+success settles the phase to `place` — the action is consumed — without
+triggering any cascade (the target is empty, so no face-off can form). The
+event is additive like `shift-timeline`: no new persisted field, phase or save
+version bump.
+
+**Interaction.** The turn controller keeps a `selectedBoardStack` slot that is
+mutually exclusive with the hand selection. A tap on the player's stack selects
+it (or cancels when it is already selected); a tap on a highlighted target
+completes the move. The top card of each player stack is registered with the
+shared drag-drop manager as a `board-stack` draggable, so a drag carries the
+whole stack's source slot and a drop on a highlighted target commits the same
+transition. Both paths share `getBoardStackMoveTargets`, so the highlight and
+the acceptance can never disagree. The renderer paints the selected-stack
+outline and reuses the empty-slot full-cell highlight for the targets; the
+animator's `slideStackMove` reuses the conveyor's slot-to-slot tween so every
+member slides as one unit. The move is one `MoveTimelineStackCommand` undo step.
+
+**Tap vs. occupancy clicks.** A pending hand selection always owns the board
+gesture, so a hand card can still be played onto an occupied own stack; the move
+selection only takes a bare click (no hand card selected). This deliberately
+supersedes the old "select a card in hand first" prompt for the player's own
+stack — selecting it is now a meaningful gesture — while empty and
+adversary-held slots keep that prompt.
+
 ## Balance considerations
 
 - **Summed VP inflation (high).** With the five-card hand cap and a 1–3
@@ -623,6 +670,7 @@ sweep batch size (`RISE-0MW3N3LMI0081XZ7`).
 | Adult-window overlap helper | `src/TheRisingContent.ts` |
 | Placement gate, ordering and void guard | `src/TheRisingOrdering.ts` |
 | Stack-aware state, atomic play, save normalisation | `src/TheRisingState.ts` |
+| Timeline stack-move legality and atomic move | `src/TheRisingTimelineMove.ts` |
 | Summed resolution, support, sweep, immediate cascade | `src/TheRisingRules.ts` |
 | Attrition flag, seeded tie-break RNG | `src/TheRisingAttrition.ts` |
 | Adversary stacking policy | `src/TheRisingAdversary.ts` |

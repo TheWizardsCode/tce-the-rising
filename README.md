@@ -307,6 +307,27 @@ deliberately popped forward by hover to view it (RISE-0MWBXMJXW0089NDF).
 Presentation only: the straight hand and the fanned stack never change the
 rules, the hand cap, the deck column or the board.
 
+### Moving a stack on the timeline
+
+A stack already on the shared board can be **repositioned** as the turn's
+action. Tap or click your own stack to select it: a gold outline marks the
+selected stack and every **adjacent completely-empty slot** — one slot earlier
+or one slot later, with no card from either side — is highlighted as a move
+target. Then **tap a highlighted slot** or **drag the stack onto it** to slide
+the whole stack there. Both gestures route through one `move-timeline-card`
+legality seam (`canMoveStackOnTimeline` / `moveStackOnTimeline`), so a tap and a
+drop can never disagree.
+
+The move **replaces** your play or discard for that turn — it is your one
+action. Only a **directly adjacent, completely empty** slot is legal: a slot
+holding any card, yours or the adversary's, is rejected with the reason, and an
+adversary stack is never yours to move. A **multi-card stack moves as a unit**
+(no partial-stack moves) and the slide animates every member together; tapping
+the selected stack again (or pressing **Escape**) cancels. Like a play, the move
+is refused while an end-of-round resolution is still playing. It is one undo
+step, the transition triggers no cascade (the target is empty by definition),
+and it is recorded in the same turn history as a placement.
+
 ### Progression mechanics
 
 The progression mechanic is chosen when the game is built, so it is identical

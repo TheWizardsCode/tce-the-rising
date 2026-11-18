@@ -85,10 +85,11 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
     resetProgressionMechanicOverride();
   });
 
-  it('documents a Progression Mechanics section between Stacking and Attrition', () => {
+  it('documents a Progression Mechanics section between Repositioning a Stack and Attrition', () => {
     expect(THERISING_HELP_HEADINGS).toContain('Progression Mechanics');
     const index = THERISING_HELP_HEADINGS.indexOf('Progression Mechanics');
-    expect(THERISING_HELP_HEADINGS[index - 1]).toBe('Stacking');
+    // The timeline stack-move section sits between Stacking and Progression.
+    expect(THERISING_HELP_HEADINGS[index - 1]).toBe('Repositioning a Stack');
     expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Face-off Attrition');
   });
 
@@ -219,11 +220,12 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
  * interpolated from the live constants, never hard-coded.
  */
 describe('The Rising — stacking help copy (RISE-0MVSRUGLB001KNO4)', () => {
-  it('places a Stacking section between Supporting Actors and Progression Mechanics', () => {
+  it('places a Stacking section between Supporting Actors and Repositioning a Stack', () => {
     expect(THERISING_HELP_HEADINGS).toContain('Stacking');
     const index = THERISING_HELP_HEADINGS.indexOf('Stacking');
     expect(THERISING_HELP_HEADINGS[index - 1]).toBe('Supporting Actors');
-    expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Progression Mechanics');
+    // The stack-move section follows Stacking (RISE-0MWJNMYZ4002CK5V).
+    expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Repositioning a Stack');
   });
 
   it('states the stacking rule, the eligibility window and no depth cap', () => {

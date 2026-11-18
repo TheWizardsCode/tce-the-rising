@@ -8462,6 +8462,223 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
 // gesture, each driven by **real DOM pointer events at a deliberately
 // non-portrait point** of the card — the old hot spot must not be needed, and
 // each spec also records the tooltip state it leaves behind.
+describe('TheRisingScene timeline stack repositioning (RISE-0MWJNMYZ4002CK5V)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    localStorage.removeItem('tce-ui-reduced-motion');
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  function placementOf(spiritId: string): { spiritId: string; eraId: string; year: number } {
+    const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+    if (!spirit) throw new Error(`roster is missing spirit ${spiritId}`);
+    return { spiritId, eraId: spirit.eraId, year: spirit.dateRange.from };
+  }
+
+  const SOURCE_SLOT = 2;
+  const DECK_ONLY = 'robert-fitzstephen';
+
+  /** A board whose `slot` holds the supplied player stack, everything else empty. */
+  function stackState(options: {
+    slot?: number;
+    ids?: readonly string[];
+    occupied?: number;
+    adversaryAt?: number;
+  } = {}): RisingState {
+    const slot = options.slot ?? SOURCE_SLOT;
+    const ids = options.ids ?? [MIDDLE];
+    const board: BoardSlot[] = Array.from(
+      { length: BOARD_SLOT_COUNT },
+      (): BoardSlot => ({ player: [], adversary: [] }),
+    );
+    board[slot] = { player: ids.map(placementOf), adversary: [] };
+    if (options.occupied !== undefined) {
+      board[options.occupied] = { player: [placementOf(EARLIEST)], adversary: [] };
+    }
+    if (options.adversaryAt !== undefined) {
+      board[options.adversaryAt] = {
+        player: [],
+        adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }],
+      };
+    }
+    return sessionState({
+      board,
+      hand: [],
+      adversaryHand: [],
+      adversaryDeck: [DECK_ONLY],
+    });
+  }
+
+  function cardEdgeAim(side: 'player' | 'adversary', card: Phaser.GameObjects.Container) {
+    const y = (side === 'player' ? 1 : -1) * RISING_CARD_H * 0.35;
+    return cardFacePoint(card, { x: 0, y });
+  }
+
+  function playerStack(scene: TheRisingScene, slot: number): readonly string[] {
+    return (scene.risingState.board[slot]?.player ?? []).map((member) => member.spiritId);
+  }
+
+  function toastTexts(scene: TheRisingScene): string[] {
+    return scene.children.list
+      .filter(
+        (child): child is Phaser.GameObjects.Text =>
+          child instanceof Phaser.GameObjects.Text
+          && child.depth === ILLEGAL_MOVE_TOAST_DEPTH,
+      )
+      .map((toast) => toast.text);
+  }
+
+  /** Tap an own stack's card face (outside every drop zone) to select it. */
+  async function selectStack(scene: TheRisingScene, slot: number): Promise<void> {
+    const card = scene.boardRenderer.findBoardCard('player', slot) as Phaser.GameObjects.Container;
+    expect(card).toBeTruthy();
+    const aim = cardEdgeAim('player', card);
+    await clickPointerAt(scene, aim.x, aim.y);
+    await waitMs(40);
+  }
+
+  it('tapping an own stack selects it and highlights the adjacent empty slots', async () => {
+    const scene = await bootScene();
+    setState(scene, stackState());
+
+    await selectStack(scene, SOURCE_SLOT);
+
+    expect(scene.turnController.getSelectedBoardStackSlot()).toBe(SOURCE_SLOT);
+    expect(scene.turnController.getBoardStackMoveTargets(SOURCE_SLOT)).toEqual([1, 3]);
+    expect(highlightedSlots(scene).sort()).toEqual([1, 3]);
+    // Selecting never moves the stack on its own.
+    expect(playerStack(scene, SOURCE_SLOT)).toEqual([MIDDLE]);
+  });
+
+  it('completes the move by tapping a highlighted target slot', async () => {
+    const scene = await bootScene();
+    setState(scene, stackState());
+    await selectStack(scene, SOURCE_SLOT);
+
+    const target = scene.boardRenderer.boardSlots()[3];
+    await clickPointerAt(scene, target.x, target.y);
+    await waitMs(80);
+
+    expect(playerStack(scene, SOURCE_SLOT)).toEqual([]);
+    expect(playerStack(scene, 3)).toEqual([MIDDLE]);
+    expect(scene.turnController.getSelectedBoardStackSlot()).toBeNull();
+
+    // Let the slide and the auto adversary turn settle, then one undo
+    // restores the source.
+    await waitMs(900);
+    expect(scene.turnController.undo()).toBe(true);
+    expect(playerStack(scene, SOURCE_SLOT)).toEqual([MIDDLE]);
+    expect(playerStack(scene, 3)).toEqual([]);
+  });
+
+  it('completes the move by dragging the stack onto a highlighted target (real pointer)', async () => {
+    const scene = await bootScene();
+    setState(scene, stackState());
+    const card = scene.boardRenderer.findBoardCard('player', SOURCE_SLOT) as Phaser.GameObjects.Container;
+    const from = cardFacePoint(card, { x: 0, y: 0 });
+    const target = scene.boardRenderer.boardSlots()[1];
+
+    await dragPointerBetween(scene, from, { x: target.x, y: target.y });
+    await waitMs(80);
+
+    expect(playerStack(scene, SOURCE_SLOT)).toEqual([]);
+    expect(playerStack(scene, 1)).toEqual([MIDDLE]);
+  });
+
+  it('moves a multi-card stack as a unit, preserving its member order', async () => {
+    const scene = await bootScene();
+    setState(scene, stackState({ ids: [EARLIEST, MIDDLE] }));
+    await selectStack(scene, SOURCE_SLOT);
+
+    const target = scene.boardRenderer.boardSlots()[3];
+    await clickPointerAt(scene, target.x, target.y);
+    await waitMs(80);
+
+    expect(playerStack(scene, SOURCE_SLOT)).toEqual([]);
+    expect(playerStack(scene, 3)).toEqual([EARLIEST, MIDDLE]);
+  });
+
+  it('rejects a non-adjacent target with the explanation and changes nothing', async () => {
+    const scene = await bootScene();
+    setState(scene, stackState());
+    const before = structuredClone(scene.risingState.board);
+    await selectStack(scene, SOURCE_SLOT);
+
+    const target = scene.boardRenderer.boardSlots()[4];
+    await clickPointerAt(scene, target.x, target.y);
+    await waitMs(40);
+
+    expect(toastTexts(scene).some((text) => flatten(text).includes('adjacent'))).toBe(true);
+    expect(scene.risingState.board).toEqual(before);
+  });
+
+  it('rejects a target that holds any card, with the explanation', async () => {
+    const scene = await bootScene();
+    setState(scene, stackState({ occupied: 3 }));
+    const before = structuredClone(scene.risingState.board);
+    await selectStack(scene, SOURCE_SLOT);
+
+    const target = scene.boardRenderer.boardSlots()[3];
+    await clickPointerAt(scene, target.x, target.y);
+    await waitMs(40);
+
+    expect(toastTexts(scene).some((text) => flatten(text).includes('not empty'))).toBe(true);
+    expect(scene.risingState.board).toEqual(before);
+  });
+
+  it('never selects an adversary stack', async () => {
+    const scene = await bootScene();
+    setState(scene, stackState({ adversaryAt: SOURCE_SLOT }));
+    const before = structuredClone(scene.risingState.board);
+    const adversary = scene.boardRenderer.findBoardCard(
+      'adversary',
+      SOURCE_SLOT,
+    ) as Phaser.GameObjects.Container;
+    expect(adversary).toBeTruthy();
+
+    const aim = cardEdgeAim('adversary', adversary);
+    await clickPointerAt(scene, aim.x, aim.y);
+    await waitMs(40);
+
+    expect(scene.turnController.getSelectedBoardStackSlot()).toBeNull();
+    expect(scene.risingState.board).toEqual(before);
+  });
+});
+
 describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007RLI2)', () => {
   let game: Phaser.Game | null = null;
 
