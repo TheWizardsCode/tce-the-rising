@@ -1,0 +1,303 @@
+/**
+ * 1916: The Rising — play-moment contract
+ * (RISE-0MWJH7ZT00007RLY, parent RISE-0MWJ74HWP002J54C).
+ *
+ * These specs pin the model-level `play-moment` transition and the base-strength
+ * arithmetic the play-moment slice (RISE-0MWJH85S0002N6J3) implements, **before**
+ * the implementation exists — the repo's test-first convention (every spec is
+ * marked `it.fails` and flips to `it` when the slice lands,
+ * RISE-0MV5QQZDD00112QN).
+ *
+ * The contract pinned here, from the parent ACs and `docs/key-moments-design.md`:
+ *
+ * - `transition(state, { type: 'play-moment', momentId, targetFigureId })` plays
+ *   a moment from hand onto a figure **already on the board**, on **either
+ *   side**, as the turn's single action. The target figure must be one of the
+ *   moment's own participants (a single-person moment names one figure, a
+ *   two-person moment names a spirit and an adversary participant).
+ * - Polarity: a single-person moment is positive-only (`+N`); a two-person
+ *   moment adds `+N` on the spirit participant or `−N` on the adversary
+ *   participant at the player's choice (the choice is the `targetFigureId`).
+ * - A figure carries **at most one** moment (the recommended one-per-figure cap);
+ *   a second moment on the same figure is rejected with a structured reason.
+ * - The moment's value joins the figure's **base strength** (so
+ *   `stateBoardToLoopBoard` and every face-off total / VP award read the folded
+ *   value), never the support bonus or its `+2` per-side-per-slot cap.
+ * - The three worked arithmetic examples in `docs/key-moments-design.md` are
+ *   pinned end-to-end through the transition and the shared resolver.
+ *
+ * @module tests/the-rising/TheRisingPlayMoment.test
+ */
+
+import { describe, expect, it } from 'vitest';
+
+import { transition, type RisingEvent, type RisingState } from '../../src/TheRisingState';
+import { resolveBoardFaceOffs, stateBoardToLoopBoard } from '../../src/TheRisingRules';
+import { buildAttritionState } from './attritionFixtures';
+import {
+  ADVERSARY_CHAMPION_ID,
+  ADVERSARY_HELPER_ID,
+  BOOST_MOMENT,
+  CHAMPION_ID,
+  HELPER_ID,
+  REDUCE_MOMENT,
+  REDUCED_ADVERSARY_ID,
+  SECOND_BOOST_MOMENT,
+} from './momentFixtures';
+
+/** The `play-moment` event the slice adds to {@link RisingEvent}. */
+interface PlayMomentEvent {
+  readonly type: 'play-moment';
+  /** The moment card id, currently in the player's hand. */
+  readonly momentId: string;
+  /** The figure the moment is played onto (one of the moment's figures), already on the board. */
+  readonly targetFigureId: string;
+}
+
+/** Build a `play-moment` event; cast so the not-yet-existing event compiles. */
+function playMoment(momentId: string, targetFigureId: string): RisingEvent {
+  const event: PlayMomentEvent = { type: 'play-moment', momentId, targetFigureId };
+  return event as unknown as RisingEvent;
+}
+
+/** Resolve a board with every aftermath ruleset off, so the pure arithmetic shows. */
+const PURE_ARITHMETIC = { attrition: false, supportSweep: false, loserAttenuation: false } as const;
+
+/** The folded base strength `stateBoardToLoopBoard` reads for a card, or `undefined`. */
+function foldedStrength(state: RisingState, cardId: string): number | undefined {
+  return stateBoardToLoopBoard(state).cards.find((card) => card.cardId === cardId)?.strength;
+}
+
+/** The persisted `momentId` a board placement carries, or `undefined`. */
+function attachedMoment(state: RisingState, side: 'player' | 'adversary', slotIndex: number, cardId: string): string | undefined {
+  const members = state.board[slotIndex]?.[side] ?? [];
+  const member = members.find((candidate) =>
+    'spiritId' in candidate ? candidate.spiritId === cardId : candidate.adversaryId === cardId,
+  );
+  return (member as unknown as { readonly momentId?: string } | undefined)?.momentId;
+}
+
+/** A strength-2 spirit champion (`cathal-crobhdearg`) on the board alone. */
+function championOnly(): RisingState {
+  return buildAttritionState([
+    { side: 'player', slotIndex: 2, members: [{ cardId: CHAMPION_ID, strength: 2, birthYear: 1153, deathYear: 1224 }] },
+  ]);
+}
+
+/** A strength-2 adversary (`william-marshal`) on the board alone. */
+function reducedAdversaryOnly(): RisingState {
+  return buildAttritionState([
+    { side: 'adversary', slotIndex: 2, members: [{ cardId: REDUCED_ADVERSARY_ID, strength: 2, birthYear: 1146, deathYear: 1219 }] },
+  ]);
+}
+
+/** Champion (strength 2) facing an adversary champion (strength 3) at slot 2. */
+function championVersusAdversary(): RisingState {
+  return buildAttritionState([
+    { side: 'player', slotIndex: 2, members: [{ cardId: CHAMPION_ID, strength: 2, birthYear: 1153, deathYear: 1224 }] },
+    { side: 'adversary', slotIndex: 2, members: [{ cardId: ADVERSARY_CHAMPION_ID, strength: 3, birthYear: 1166, deathYear: 1216 }] },
+  ]);
+}
+
+/** Champion (strength 2) facing a reduced-able adversary (strength 2) at slot 2. */
+function championVersusReducedAdversary(): RisingState {
+  return buildAttritionState([
+    { side: 'player', slotIndex: 2, members: [{ cardId: CHAMPION_ID, strength: 2, birthYear: 1153, deathYear: 1224 }] },
+    { side: 'adversary', slotIndex: 2, members: [{ cardId: REDUCED_ADVERSARY_ID, strength: 2, birthYear: 1146, deathYear: 1219 }] },
+  ]);
+}
+
+/** Champion with a strength-3 helper adjacent, facing a strength-3 adversary. */
+function championWithHelperVersusAdversary(): RisingState {
+  return buildAttritionState([
+    { side: 'player', slotIndex: 1, members: [{ cardId: HELPER_ID, strength: 3, birthYear: 1150, deathYear: 1219 }] },
+    { side: 'player', slotIndex: 2, members: [{ cardId: CHAMPION_ID, strength: 2, birthYear: 1153, deathYear: 1224 }] },
+    { side: 'adversary', slotIndex: 2, members: [{ cardId: ADVERSARY_CHAMPION_ID, strength: 3, birthYear: 1166, deathYear: 1216 }] },
+  ]);
+}
+
+/** Champion facing a strength-3 adversary backed by a strength-3 helper. */
+function boostedChampionVersusSupportedAdversary(): RisingState {
+  return buildAttritionState([
+    { side: 'player', slotIndex: 2, members: [{ cardId: CHAMPION_ID, strength: 2, birthYear: 1153, deathYear: 1224 }] },
+    { side: 'adversary', slotIndex: 1, members: [{ cardId: ADVERSARY_HELPER_ID, strength: 3, birthYear: 1160, deathYear: 1206 }] },
+    { side: 'adversary', slotIndex: 2, members: [{ cardId: ADVERSARY_CHAMPION_ID, strength: 3, birthYear: 1166, deathYear: 1216 }] },
+  ]);
+}
+
+describe('play-moment — legality and structured rejections (AC3)', () => {
+  it.fails('plays a moment in hand as the turn\'s single action onto a board figure', () => {
+    const state = { ...championOnly(), hand: [BOOST_MOMENT.id] };
+    const result = transition(state, playMoment(BOOST_MOMENT.id, CHAMPION_ID));
+
+    expect(result.result.legal).toBe(true);
+    // The action consumes the moment from hand and attaches it to the figure.
+    expect(result.state.hand).not.toContain(BOOST_MOMENT.id);
+    expect(attachedMoment(result.state, 'player', 2, CHAMPION_ID)).toBe(BOOST_MOMENT.id);
+  });
+
+  it.fails('rejects a moment not held in hand', () => {
+    const state = championOnly();
+    const result = transition(state, playMoment(BOOST_MOMENT.id, CHAMPION_ID));
+
+    expect(result.result.legal).toBe(false);
+    if (!result.result.legal) {
+      expect(result.result.reason).toMatch(/hand/i);
+    }
+    expect(result.state).toBe(state);
+  });
+
+  it.fails('rejects a target figure that is not on the board', () => {
+    const state = { ...championOnly(), hand: [BOOST_MOMENT.id] };
+    const result = transition(state, playMoment(BOOST_MOMENT.id, 'ruaidri-ua-conchobair'));
+
+    expect(result.result.legal).toBe(false);
+    if (!result.result.legal) {
+      expect(result.result.reason).toMatch(/board/i);
+    }
+    expect(result.state).toBe(state);
+  });
+
+  it.fails('rejects a target figure that is not one of the moment\'s participants', () => {
+    // The boost moment only names `cathal-crobhdearg`; targeting another on-board
+    // figure is refused with a structured reason.
+    const state = {
+      ...buildAttritionState([
+        { side: 'player', slotIndex: 2, members: [{ cardId: CHAMPION_ID, strength: 2, birthYear: 1153, deathYear: 1224 }] },
+        { side: 'player', slotIndex: 1, members: [{ cardId: HELPER_ID, strength: 3, birthYear: 1150, deathYear: 1219 }] },
+      ]),
+      hand: [BOOST_MOMENT.id],
+    };
+    const result = transition(state, playMoment(BOOST_MOMENT.id, HELPER_ID));
+
+    expect(result.result.legal).toBe(false);
+    if (!result.result.legal) {
+      expect(result.result.reason).toMatch(/moment|participant|figure/i);
+    }
+    expect(result.state).toBe(state);
+  });
+
+  it.fails('rejects a moment played outside the actionable phases', () => {
+    const state = { ...championOnly(), phase: 'draw' as const, hand: [BOOST_MOMENT.id] };
+    const result = transition(state, playMoment(BOOST_MOMENT.id, CHAMPION_ID));
+
+    expect(result.result.legal).toBe(false);
+    if (!result.result.legal) {
+      expect(result.result.reason).toMatch(/phase/i);
+    }
+    expect(result.state).toBe(state);
+  });
+});
+
+describe('play-moment — polarity (AC3)', () => {
+  it.fails('folds a single-person +1 moment into the target\'s base strength (positive-only)', () => {
+    const state = { ...championOnly(), hand: [BOOST_MOMENT.id] };
+    const result = transition(state, playMoment(BOOST_MOMENT.id, CHAMPION_ID));
+
+    expect(result.result.legal).toBe(true);
+    // 2 + 1 = 3: the moment is a base-strength change, read back by the rules layer.
+    expect(foldedStrength(result.state, CHAMPION_ID)).toBe(3);
+  });
+
+  it.fails('plays a two-person moment +N on the spirit participant', () => {
+    const state = { ...championOnly(), hand: [REDUCE_MOMENT.id] };
+    const result = transition(state, playMoment(REDUCE_MOMENT.id, CHAMPION_ID));
+
+    expect(result.result.legal).toBe(true);
+    expect(foldedStrength(result.state, CHAMPION_ID)).toBe(3); // 2 + 1
+  });
+
+  it.fails('plays a two-person moment −N on the adversary participant', () => {
+    const state = { ...reducedAdversaryOnly(), hand: [REDUCE_MOMENT.id] };
+    const result = transition(state, playMoment(REDUCE_MOMENT.id, REDUCED_ADVERSARY_ID));
+
+    expect(result.result.legal).toBe(true);
+    expect(foldedStrength(result.state, REDUCED_ADVERSARY_ID)).toBe(1); // 2 − 1
+  });
+});
+
+describe('play-moment — one-moment-per-figure cap (AC3)', () => {
+  it.fails('refuses a second moment on a figure that already carries one', () => {
+    const state = { ...championOnly(), hand: [BOOST_MOMENT.id, SECOND_BOOST_MOMENT.id] };
+    const first = transition(state, playMoment(BOOST_MOMENT.id, CHAMPION_ID));
+    expect(first.result.legal).toBe(true);
+
+    const second = transition(first.state, playMoment(SECOND_BOOST_MOMENT.id, CHAMPION_ID));
+    expect(second.result.legal).toBe(false);
+    if (!second.result.legal) {
+      expect(second.result.reason).toMatch(/moment/i);
+    }
+    // The first moment stays attached; nothing was overwritten.
+    expect(attachedMoment(second.state, 'player', 2, CHAMPION_ID)).toBe(BOOST_MOMENT.id);
+    expect(foldedStrength(second.state, CHAMPION_ID)).toBe(3);
+  });
+});
+
+describe('play-moment — the three worked arithmetic examples (AC4)', () => {
+  it.fails('worked example 1 — a +1 champion boost turns a loss into an exact tie', () => {
+    const state = { ...championVersusAdversary(), hand: [BOOST_MOMENT.id] };
+    const folded = transition(state, playMoment(BOOST_MOMENT.id, CHAMPION_ID));
+    expect(folded.result.legal).toBe(true);
+
+    const resolution = resolveBoardFaceOffs(stateBoardToLoopBoard(folded.state), PURE_ARITHMETIC);
+    expect(resolution.voidedSlots).toEqual([]);
+    const faceOff = resolution.faceOffs[0]!;
+    // 2 + 1 = 3 vs 3: an exact tie, mutual destruction, no VP either side.
+    expect(faceOff.playerStrength).toBe(3);
+    expect(faceOff.adversaryStrength).toBe(3);
+    expect(faceOff.playerTotal).toBe(3);
+    expect(faceOff.adversaryTotal).toBe(3);
+    expect(faceOff.outcome).toBe('tie');
+    expect(resolution.playerVpGained).toBe(0);
+    expect(resolution.adversaryVpGained).toBe(0);
+  });
+
+  it.fails('worked example 2 — a two-person −1 reduction scores the reduced base strength', () => {
+    const state = { ...championVersusReducedAdversary(), hand: [REDUCE_MOMENT.id] };
+    const folded = transition(state, playMoment(REDUCE_MOMENT.id, REDUCED_ADVERSARY_ID));
+    expect(folded.result.legal).toBe(true);
+
+    const resolution = resolveBoardFaceOffs(stateBoardToLoopBoard(folded.state), PURE_ARITHMETIC);
+    const faceOff = resolution.faceOffs[0]!;
+    // 2 − 1 = 1: the spirit wins and scores the **reduced** base strength (1 VP).
+    expect(faceOff.adversaryStrength).toBe(1);
+    expect(faceOff.playerStrength).toBe(2);
+    expect(faceOff.outcome).toBe('player');
+    expect(resolution.playerVpGained).toBe(1);
+    expect(resolution.adversaryVpGained).toBe(0);
+  });
+
+  it.fails('worked example 3a — a +1 boost never enters the +2 support cap', () => {
+    const state = { ...championWithHelperVersusAdversary(), hand: [BOOST_MOMENT.id] };
+    const folded = transition(state, playMoment(BOOST_MOMENT.id, CHAMPION_ID));
+    expect(folded.result.legal).toBe(true);
+
+    const resolution = resolveBoardFaceOffs(stateBoardToLoopBoard(folded.state), PURE_ARITHMETIC);
+    const faceOff = resolution.faceOffs[0]!;
+    // 2 + 1 = 3 boosted base; support stays ceil(3/2) = 2 (the cap, unchanged by
+    // the moment); totals 3 + 2 = 5 vs 3, so the player wins and scores 3 VP.
+    expect(faceOff.playerStrength).toBe(3);
+    expect(faceOff.playerSupport.bonus).toBe(2);
+    expect(faceOff.playerTotal).toBe(5);
+    expect(faceOff.adversaryTotal).toBe(3);
+    expect(faceOff.outcome).toBe('player');
+    expect(resolution.playerVpGained).toBe(3);
+  });
+
+  it.fails('worked example 3b — a boosted champion that loses concedes its boosted base strength', () => {
+    const state = { ...boostedChampionVersusSupportedAdversary(), hand: [BOOST_MOMENT.id] };
+    const folded = transition(state, playMoment(BOOST_MOMENT.id, CHAMPION_ID));
+    expect(folded.result.legal).toBe(true);
+
+    const resolution = resolveBoardFaceOffs(stateBoardToLoopBoard(folded.state), PURE_ARITHMETIC);
+    const faceOff = resolution.faceOffs[0]!;
+    // The boosted champion (3) loses to the supported adversary (3 + 2 = 5) and
+    // concedes its **moment-boosted** base strength (3 VP), not the authored 2.
+    expect(faceOff.playerStrength).toBe(3);
+    expect(faceOff.playerTotal).toBe(3);
+    expect(faceOff.adversaryTotal).toBe(5);
+    expect(faceOff.outcome).toBe('adversary');
+    expect(resolution.adversaryVpGained).toBe(3);
+    expect(resolution.playerVpGained).toBe(0);
+  });
+});
