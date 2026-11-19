@@ -354,6 +354,16 @@ Worked example (from the seed): adversary champion strength 3 with two
 strength-1 helpers → `3 + ceil(2 / 2) = 4`; player champion strength 2 with one
 strength-3 helper → `2 + ceil(3 / 2) = 4`.
 
+**How the read-out names a helper.** The face-off panel's support line and the
+events log name a stacked helper card by card — `+2 (3+3+1)` for a 3/3/1
+helper — matching the single **representative card** the helper-tuck beat
+animates in, while the bonus still reads the stack's summed base strength once
+and a one-member helper still reads exactly its own figure. The read-out is
+presentation only: the totals, the VP basis and the removal rules are
+unchanged, and support does not settle the aftermath — a supported 4 beating an
+unsupported 3 can still end in a **wipe** under the default attrition ruleset
+(RISE-0MWJPCUQY001WV1G, documented RISE-0MWJP9I3F002SR5B).
+
 **Balance impact.** Support adds up to **+2 per side per slot**, so the totals
 a face-off compares can each stand up to 2 points higher than base strength —
 up to **4 points of total strength across both

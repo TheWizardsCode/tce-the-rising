@@ -330,7 +330,8 @@ export const THERISING_EVENT_CATALOGUE: readonly TheRisingEventCatalogueEntry[] 
   },
   {
     name: 'face-off',
-    payload: 'slotIndex, both card ids, both totals, playerWon, loserRemoved, both VP totals, direction',
+    payload:
+      'slotIndex, both card ids, both totals, both supports (totalStrength, bonus, per-member memberStrengths), playerWon, loserRemoved, both VP totals, direction',
     whenEmitted: 'One contested slot resolves (immediately, on the placement that forms it).',
     consumer: 'Dev "Game Events" overlay, replay',
   },
@@ -342,7 +343,8 @@ export const THERISING_EVENT_CATALOGUE: readonly TheRisingEventCatalogueEntry[] 
   },
   {
     name: 'immediate-face-off',
-    payload: 'slot, both card ids, both strengths/supports/totals, winner, loser, both VP totals, cascadeStep',
+    payload:
+      'slot, both card ids, both strengths/supports/totals, per-member support detail (memberStrengths beside totalStrength and bonus), winner, loser, both VP totals, cascadeStep',
     whenEmitted: 'One progressiveFaceOff cascade step resolves on placement.',
     consumer: 'Dev "Game Events" overlay, replay',
   },
@@ -694,6 +696,13 @@ export class TheRisingEventLog {
    * `vp-awarded` and `both-card-vp` per step, and a `timeline-shift` when the
    * step shifted — in the same order the transcript records them, from the one
    * commit-time call site (never from the per-step presentation beats).
+   *
+   * Each step forwards its `playerSupport` / `adversarySupport` record
+   * unchanged, so the emitted payload carries the **per-member** support detail
+   * (`helpers[].memberStrengths`) alongside the summed `totalStrength` and the
+   * capped `bonus` — the same detail the face-off panel's read-out paints, so
+   * the log and the panel cannot explain one duel differently
+   * (RISE-0MWJPCUQY001WV1G, documented RISE-0MWJP9I3F002SR5B).
    *
    * The recording is the transcript recorder's own single implementation; the
    * emission walks the same steps with the same running-total rules, so the two

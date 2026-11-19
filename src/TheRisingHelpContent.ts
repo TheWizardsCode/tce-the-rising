@@ -51,6 +51,16 @@
  * not play
  * (RISE-0MW0VQ6NL0017E5T, docs slice RISE-0MW3FPNK60006WMY).
  *
+ * The same section documents the **per-member support read-out**
+ * (RISE-0MWJPCUQY001WV1G, documented by RISE-0MWJP9I3F002SR5B): a stacked
+ * helper is named card by card (`+2 (3+3+1)` for a 3/3/1 neighbour) in the
+ * panel line and the events log, matching the single representative card the
+ * helper-tuck beat animates, while the bonus still reads the stack's summed
+ * strength once and a one-member helper still reads its own figure. It also
+ * states that support never decides the aftermath — a supported 4 beating an
+ * unsupported 3 can still end in a **wipe** under the default attrition
+ * ruleset — so the copy never implies the support bonus rescues the champion.
+ *
  * The **Stacking** section (RISE-0MVSRUGLB001KNO4, the documentation slice of
  * the card-stacking epic RISE-0MVOHRK1Z008MEN2) documents the shipped stacking
  * rule: same-side cards share a slot when every pair's adult lifetime overlaps

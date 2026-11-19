@@ -51,6 +51,7 @@ import {
   figureToBoardCard,
   findOrderingViolations,
 } from '../../src/TheRisingOrdering';
+import { THERISING_EVENT_CATALOGUE } from '../../src/TheRisingEvents';
 import {
   SUPPORT_BONUS_PER_SLOT_CAP,
   evaluateSupportBonus,
@@ -2944,5 +2945,148 @@ describe('key-moments design doc (RISE-0MWEZ0CMM0077MKM)', () => {
     expect(doc).toMatch(/relationship to the shipped rules/);
     expect(doc).toMatch(/shipped and delivered/);
     expect(doc).toMatch(/design intent only/);
+  });
+});
+
+// ── Per-member support read-out documentation (RISE-0MWJP9I3F002SR5B) ──
+//
+// RISE-0MWJPCUQY001WV1G changed the face-off presentation: the read-out and
+// the events-log support record now name each member of a contributing
+// neighbour stack (`+2 (3+3+1)` for a 3/3/1 stack) while the helper-tuck beat
+// still animates the stack's one representative card. This slice documents
+// that on every maintained surface — code comments, README, design docs, the
+// in-game help and the event catalogue — and states plainly that the
+// arithmetic was already correct, the observed end state being the shipped
+// attrition wipe.
+
+/**
+ * The reporter's repro board, expressed on the pure layer.
+ *
+ * Slot 0 holds a player **three-member neighbour stack** (`3 + 3 + 1 = 7`)
+ * beside a base-2 player champion in slot 1; both stacks' adult windows
+ * overlap, so the whole neighbour is one eligible helper. This is the board
+ * whose read-out the documentation must quote.
+ */
+function supportReadOutBoard(): LoopBoard {
+  return {
+    cards: [
+      boardCard('support-a', 'player', 0, 3, 1180, 1110, 0),
+      boardCard('support-b', 'player', 0, 3, 1190, 1120, 1),
+      boardCard('support-c', 'player', 0, 1, 1150, 1080, 2),
+      // A base-2 player champion against a strength-3 adversary champion.
+      boardCard('player-spirit', 'player', 1, 2, 1200, 1100, 0),
+      boardCard('adversary-champion', 'adversary', 1, 3, 1190, 1110, 0),
+    ],
+  };
+}
+
+/** The support read-out the documentation must quote, from the shipped record. */
+function supportReadOutPhrase(): string {
+  const support = evaluateSupportBonus(supportReadOutBoard(), 'player', 1);
+  const helper = support.helpers[0];
+  if (!helper?.memberStrengths) {
+    throw new Error('the repro helper must carry per-member strengths');
+  }
+  return `+${support.bonus} (${helper.memberStrengths.join('+')})`;
+}
+
+describe('face-off support read-out documentation (RISE-0MWJP9I3F002SR5B)', () => {
+  it('derives the documented read-out from the shipped support record', () => {
+    const support = evaluateSupportBonus(supportReadOutBoard(), 'player', 1);
+    // The stack contributes once with its summed base strength...
+    expect(support.totalStrength).toBe(7);
+    expect(support.helpers).toHaveLength(1);
+    expect(support.helpers[0]?.strength).toBe(7);
+    // ...while the record also carries the per-member detail.
+    expect(support.helpers[0]?.memberStrengths).toEqual([3, 3, 1]);
+    expect(support.bonus).toBe(2);
+    expect(supportReadOutPhrase()).toBe('+2 (3+3+1)');
+  });
+
+  it('states the read-out, the representative-card tuck and the once-per-stack rule in the README', () => {
+    const actors = section('Supporting actors');
+    expect(actors).toContain(supportReadOutPhrase().toLowerCase());
+    // A stacked neighbour still contributes **once** with its summed strength.
+    expect(actors).toMatch(/once/);
+    expect(actors).toMatch(/summed base strength/);
+    // The helper tuck animates the stack's one representative card, which is
+    // why naming every member matters.
+    expect(actors).toMatch(/representative card/);
+  });
+
+  it('carries the per-member read-out in the README face-off panel copy', () => {
+    // The "How the surfaces read" paragraph sits in the stacking section and
+    // describes the face-off panel beside the `×N` member count.
+    expect(section('Stacking and combined plays')).toContain(
+      supportReadOutPhrase().toLowerCase(),
+    );
+  });
+
+  it('documents the per-member support detail in the README event-log contract', () => {
+    const eventLog = sectionOf(README, 'Event log (debug feed)', 2);
+    expect(eventLog).toMatch(/per-member/);
+    // The detail rides alongside the summed basis the resolver already had.
+    expect(eventLog).toMatch(/totalstrength/);
+    expect(eventLog).toMatch(/bonus/);
+  });
+
+  it('states the format and the attrition wipe in the Supporting Actors help copy', () => {
+    const help = helpSection('Supporting Actors');
+    expect(help).toContain(supportReadOutPhrase().toLowerCase());
+    expect(help).toMatch(/representative card/);
+    // The arithmetic was already correct: a supported 4 beating an unsupported
+    // 3 can still end in a wipe under the default attrition ruleset.
+    expect(help).toMatch(/supported 4 beating an unsupported 3/);
+    expect(help).toMatch(/wipe/);
+  });
+
+  it('records the format in the card-stacking design doc, presentation included', () => {
+    const doc = collapse(STACKING_DESIGN_DOC);
+    expect(doc).toContain(supportReadOutPhrase().toLowerCase());
+    expect(doc).toMatch(/representative card/);
+    // The bonus still reads the summed strength once per stack...
+    expect(doc).toMatch(/once per adjacent stack|once per stack/);
+    // ...and the events log carries the same per-member detail as the panel.
+    expect(doc).toMatch(/events log/);
+  });
+
+  it('records the format in the spirit-strength design doc', () => {
+    const actors = sectionOf(
+      DESIGN_DOC,
+      'Supporting actors at face-offs (RISE-0MVLHZW7B003XEHV)',
+      2,
+    );
+    expect(actors).toContain(supportReadOutPhrase().toLowerCase());
+    expect(actors).toMatch(/representative card/);
+  });
+
+  it('documents the per-member support detail in the event catalogue', () => {
+    const byName = new Map(
+      THERISING_EVENT_CATALOGUE.map((entry) => [entry.name, entry] as const),
+    );
+    for (const name of ['face-off', 'immediate-face-off'] as const) {
+      const row = byName.get(name);
+      expect(row).toBeDefined();
+      expect(collapse(row!.payload)).toMatch(/per-member/);
+      // The summed basis the record already carried must stay named.
+      expect(collapse(row!.payload)).toMatch(/totalstrength/);
+      expect(collapse(row!.payload)).toMatch(/bonus/);
+    }
+  });
+
+  it('supports the documented wipe claim with the shipped default ruleset', () => {
+    // The copy says a supported 4 > 3 win can still end in a wipe; resolve the
+    // documented board under the shipped defaults so the claim is not prose.
+    const resolution = resolveBoardFaceOffs(supportReadOutBoard(), {
+      attrition: true,
+      loserAttenuation: true,
+      supportSweep: true,
+    });
+    const faceOff = resolution.faceOffs.find((entry) => entry.slotIndex === 1);
+    expect(faceOff).toBeDefined();
+    expect(faceOff!.playerSupport.bonus).toBe(2);
+    expect(faceOff!.playerTotal).toBe(4);
+    expect(faceOff!.adversaryTotal).toBe(3);
+    expect(faceOff!.attrition?.wiped).toBe(true);
   });
 });

@@ -310,8 +310,11 @@ strength** in its top-left badge, and no card face carries a count pill, so each
 card reads as its own contributor instead of part of a summed blob. The stack's
 **summed strength** and its depth stay discoverable in the card **tooltip**
 (hover any member: every member's strength, the total and the representative
-year) and in the **face-off panel**, which states each side's total and its
-`×N` member count — so dropping the face total loses no face-off information.
+year) and in the **face-off panel**, which states each side's total, its `×N`
+member count and its **support read-out** — the per-member form `+2 (3+3+1)`
+when a 3/3/1 neighbour stack lends +2, naming each contributing card exactly
+as the single representative card the helper tuck animates — so dropping the
+face total loses no face-off information.
 At rest every overlapping grouping follows one pinned **z-order contract**:
 **left → right = back → front** — a hand row (either side) steps its depth by
 index, a stack fan's members ascend left → right with the top member painted
@@ -493,6 +496,23 @@ Worked example (from the seed): an adversary champion of strength 3 with two
 strength-1 helpers totals `3 + ceil(2 / 2) = 4`, while a player champion of
 strength 2 with one strength-3 helper totals `2 + ceil(3 / 2) = 4` — a pair of
 weak allies and a single strong one lend the same support.
+
+**How the read-out names a helper.** The face-off panel's support line and the
+events log name each contributing helper's **per-member** strengths in stack
+order — `+2 (3+3+1)` for a 3/3/1 neighbour stack — rather than one summed
+figure, so the help shown matches the single **representative card** the
+helper-tuck beat animates in (RISE-0MWJPCUQY001WV1G). A stacked neighbour
+still contributes **once** with its **summed base strength**: the
+`ceil(sum / 2)` bonus and the `+2` cap read the sum and never each member
+separately, and a one-member helper still reads exactly its own strength. The
+read-out is presentation only — the totals, the victory points and every
+removal rule are unchanged. Support does not settle the aftermath either: a
+supported 4 beating an unsupported 3 can still end in a **wipe** under the
+default attrition ruleset, because the winning strength-2 champion must absorb
+the loser's base strength and is destroyed by its own win (see
+[Build-time gameplay configuration](#build-time-gameplay-configuration)). That
+wipe plus loser attenuation is exactly the end state the face-off report
+observed — the arithmetic was already correct, not a dropped bonus.
 
 **Tuned magnitude.** The cap was chosen after the end-to-end balance
 observation and is measured on the tuned tree: the accepted 250-seed sweep
@@ -1531,6 +1551,16 @@ discard, adversary play, per-slot face-off with both totals, VP award, the
 `undo` / `redo` reusing the engine's names), so the live feed and the durable
 record cannot drift: each action is recorded **and** emitted from one shared
 helper call (`TheRisingEventLog`), never from an animation callback.
+
+**Support records carry per-member detail.** The `playerSupport` and
+`adversarySupport` fields of every `face-off` and `immediate-face-off` event
+are the resolver's own `SupportBonus` record, so beside the helper ids, the
+summed `totalStrength` and the capped `bonus` they also carry the per-member
+`helpers[].memberStrengths` in stack order. That is the same detail the
+panel's read-out paints (and the transcript's `playerSupport` /
+`adversarySupport` inherit the identical shape), so replay and transcript
+readers are documented alongside the panel instead of re-deriving the sum
+(RISE-0MWJP9I3F002SR5B).
 
 **Where to see it.** In a development build open the Settings panel → Debug
 Tools → **Game Events**. The overlay reads the engine's `GlobalEventBuffer`,

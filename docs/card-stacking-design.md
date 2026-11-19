@@ -413,7 +413,10 @@ adversary-held slots keep that prompt.
   The **presentation** names the stack's cards individually — `+2 (3+3+1)` for
   a 3/3/1 helper — in both the panel read-out and the events log, while the
   bonus still reads the summed strength once per stack and the helper-tuck beat
-  animates the stack's representative card (RISE-0MWJPCUQY001WV1G).
+  animates the stack's representative card. Naming the members is what keeps the
+  read-out honest: the tuck shows one card, so a summed figure alone read to the
+  player as one card's worth of help (RISE-0MWJPCUQY001WV1G, documented
+  RISE-0MWJP9I3F002SR5B).
 - **Mechanic parity.** Both shipped mechanics (`progressiveFaceOff` and
   `instantFaceOff`) use the same summed arithmetic and whole-stack removal.
   Under `instantFaceOff` every member of both stacks is disposed of per card —
@@ -592,6 +595,16 @@ depth fans one card either side of the centre. Every member is **tilted** in
   the representative year) and by the **face-off panel**, which paints each
   side's total plus its `×N` member count (`formatStackCountLabel`) — so
   removing the face total loses no face-off information.
+- **The support read-out names a helper's members (RISE-0MWJP9I3F002SR5B).**
+  When a contributing neighbour is a **stack**, the face-off panel's support
+  line and the events log name its cards individually in stack order —
+  `+2 (3+3+1)` for a 3/3/1 helper — matching the single **representative card**
+  the helper-tuck beat animates in. The bonus still reads the stack's summed
+  base strength **once**, and the summed `strength` remains the fallback for a
+  record without per-member detail, so a one-member helper still reads exactly
+  its own figure. The panel and the log derive their text from the same
+  `SupportBonus` record (`formatSupportReadOut`), so they cannot explain one
+  duel differently (RISE-0MWJPCUQY001WV1G).
 - **The strength badge sits top-left.** Every card face (player hand, board,
   adversary hand and adversary board) paints the circular strength badge in the
   **top-left** corner — the one an overlapping stack neighbour never covers —
