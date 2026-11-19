@@ -85,11 +85,11 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
     resetProgressionMechanicOverride();
   });
 
-  it('documents a Progression Mechanics section between Repositioning a Stack and Attrition', () => {
+  it('documents a Progression Mechanics section between Moving or Retiring a Stack and Attrition', () => {
     expect(THERISING_HELP_HEADINGS).toContain('Progression Mechanics');
     const index = THERISING_HELP_HEADINGS.indexOf('Progression Mechanics');
-    // The timeline stack-move section sits between Stacking and Progression.
-    expect(THERISING_HELP_HEADINGS[index - 1]).toBe('Repositioning a Stack');
+    // The timeline stack-gesture section sits between Stacking and Progression.
+    expect(THERISING_HELP_HEADINGS[index - 1]).toBe('Moving or Retiring a Stack');
     expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Face-off Attrition');
   });
 
@@ -220,12 +220,13 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
  * interpolated from the live constants, never hard-coded.
  */
 describe('The Rising — stacking help copy (RISE-0MVSRUGLB001KNO4)', () => {
-  it('places a Stacking section between Supporting Actors and Repositioning a Stack', () => {
+  it('places a Stacking section between Supporting Actors and Moving or Retiring a Stack', () => {
     expect(THERISING_HELP_HEADINGS).toContain('Stacking');
     const index = THERISING_HELP_HEADINGS.indexOf('Stacking');
     expect(THERISING_HELP_HEADINGS[index - 1]).toBe('Supporting Actors');
-    // The stack-move section follows Stacking (RISE-0MWJNMYZ4002CK5V).
-    expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Repositioning a Stack');
+    // The stack-gesture section follows Stacking (RISE-0MWJNMYZ4002CK5V,
+    // RISE-0MWKLL30H008RCHX).
+    expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Moving or Retiring a Stack');
   });
 
   it('states the stacking rule, the eligibility window and no depth cap', () => {
@@ -244,6 +245,26 @@ describe('The Rising — stacking help copy (RISE-0MVSRUGLB001KNO4)', () => {
     expect(text).toMatch(/same\*\* slot/);
     expect(text).toMatch(/one action per card/);
     expect(text).toMatch(/atomic/);
+  });
+
+  it('describes both timeline stack gestures without ambiguity', () => {
+    // RISE-0MWMBS11V007QUB4: the move and the retire share one selection, and
+    // the in-game copy must say so plainly — which destination means which
+    // action, and that the same legality decides the highlight, the drop and
+    // the click.
+    const body = helpSectionBody('Moving or Retiring a Stack');
+
+    expect(body).toMatch(/move it to an adjacent empty slot/);
+    expect(body).toMatch(/retire the whole stack to your discard pile/);
+    expect(body).toMatch(/destination then decides the action/);
+    expect(body).toMatch(/adjacent completely-empty slot/);
+    expect(body).toMatch(/click your discard pile/);
+    expect(body).toMatch(/highlight, the drop acceptance and the click rejection all read the same legality/);
+    // The retire's gate and its disposal, and the shared single-action rule.
+    expect(body).toMatch(/uncontested/);
+    expect(body).toMatch(/face-up onto your discard pile/);
+    expect(body).toMatch(/never reshuffled/);
+    expect(body).toMatch(/one action/);
   });
 
   it('states the summed strength and summed VP of a stack', () => {

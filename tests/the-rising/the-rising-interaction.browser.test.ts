@@ -2081,6 +2081,11 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
     // `#game-container` canvas is always the fresh scene's) and a settled
     // adversary round can never bleed into the next selection.
     for (const batchSize of [1, 2, 3] as const) {
+      // A previous iteration's discard settles (and autosaves) once its flight
+      // lands, so a later iteration must start from a **clean checkpoint**:
+      // otherwise its scene boots into the resume overlay, whose full-screen
+      // input blocker swallows the synthetic click. Clear **before** booting.
+      await clearTurnCheckpoint(new SaveLoadStore());
       const scene = await bootScene();
       try {
         setState(scene, discardableState({ hand: [EARLIEST, MIDDLE, LATEST] }));
@@ -2119,6 +2124,7 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
         game?.destroy(true, false);
         game = null;
         document.getElementById('game-container')?.remove();
+        await clearTurnCheckpoint(new SaveLoadStore());
       }
     }
   });
@@ -2150,17 +2156,11 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
 // `RetireSpiritCommand`) has landed; the **gesture** lands in
 // RISE-0MWKLL30H008RCHX.
 //
-// The gesture's surface does not exist yet, so each spec below is red-pinned
-// with `it.fails` (the repo's test-first convention, RISE-0MV5QQZDD00112QN) and
-// reaches the missing members through the typed lookup shims declared above the
-// describe — `turnController.selectedTimelineSlot` and
-// `boardRenderer.getTimelineSelectionSlot()` — so `tsc --noEmit` and the
-// changed-scope test gate stay green while the feature is missing. Every spec
-// therefore fails for that missing-wiring reason, never for a broken fixture;
-// the gesture child flips every `it.fails` to `it` as it lands. The shims also
-// name the API that child must provide: a getter for the selected slot on the
-// controller and an accessor for the painted selection on the renderer (see the
-// work item's `it.fails` inventory comment).
+// The gesture's surface exists now: the controller exposes
+// `selectedTimelineSlot` and the renderer exposes `getTimelineSelectionSlot()`,
+// so every spec below is a **real pass** driven by the same real DOM pointer
+// events the `discard interaction` block above established (never a synthetic
+// `gameObject.emit`).
 //
 // The gestures are driven with real DOM pointer events, exactly the template the
 // `discard interaction` block above established — never a synthetic
@@ -2180,11 +2180,8 @@ interface RetirePaintProbe {
 
 /**
  * Reach the retire gesture's controller surface through a typed lookup.
- *
- * Today the member is absent, so the property reads `undefined` at runtime —
- * which is exactly what makes each `it.fails` spec fail for the missing-gesture
- * reason — while the declared type keeps `tsc --noEmit` (and therefore the
- * changed-scope gate) happy.
+ * The property is the controller's public `selectedTimelineSlot` getter; the
+ * typed probe keeps the spec readable without widening the scene type.
  */
 function retireGesture(scene: TheRisingScene): RetireGestureProbe {
   return scene.turnController as unknown as RetireGestureProbe;
@@ -2350,7 +2347,7 @@ describe('TheRisingScene retire interaction (RISE-0MWKLL251002V7K8)', () => {
     await new Promise((resolve) => setTimeout(resolve, 320));
   }
 
-  it.fails('AC1 (parent AC2) — a card-face click selects the whole uncontested stack and a discard-pile click retires it', async () => {
+  it('AC1 (parent AC2) — a card-face click selects the whole uncontested stack and a discard-pile click retires it', async () => {
     const scene = await bootScene();
     setState(scene, retireableState());
     const layout = scene.boardRenderer.getLayout();
@@ -2391,7 +2388,7 @@ describe('TheRisingScene retire interaction (RISE-0MWKLL251002V7K8)', () => {
     expect(adversaryRound).toHaveBeenCalledTimes(1);
   });
 
-  it.fails('AC2 (parent AC2) — a drag from the timeline card onto the discard pile retires the whole stack', async () => {
+  it('AC2 (parent AC2) — a drag from the timeline card onto the discard pile retires the whole stack', async () => {
     const scene = await bootScene();
     setState(scene, retireableState());
     const layout = scene.boardRenderer.getLayout();
@@ -2405,9 +2402,11 @@ describe('TheRisingScene retire interaction (RISE-0MWKLL251002V7K8)', () => {
       { x: stackTop.x, y: stackTop.y },
       layout.discard.center,
       () => {
-        // Mid-drag the discard pile is the only drop target that advertises
-        // acceptance: no timeline slot marks a legal drop for a board card.
-        expect(highlightedSlots(scene)).toEqual([]);
+        // Mid-drag the stack advertises **both** of its destinations: the
+        // discard pile accepts it (the retire) and its adjacent empty slots
+        // highlight (the move) — one payload, one drop, the destination decides
+        // the action (RISE-0MWMBS11V007QUB4).
+        expect(highlightedSlots(scene)).toEqual([1]);
         expect(targetIndicatorSlots(scene)).toEqual([]);
       },
     );
@@ -2420,7 +2419,7 @@ describe('TheRisingScene retire interaction (RISE-0MWKLL251002V7K8)', () => {
     expect(adversaryRound).toHaveBeenCalledTimes(1);
   });
 
-  it.fails('AC3 (parent AC2) — an empty-slot click with a hand card selected still plays it and creates no retire selection', async () => {
+  it('AC3 (parent AC2) — an empty-slot click with a hand card selected still plays it and creates no retire selection', async () => {
     const scene = await bootScene();
     setState(scene, retireableState());
     const slot = scene.boardRenderer.boardSlots()[3];
@@ -2435,7 +2434,7 @@ describe('TheRisingScene retire interaction (RISE-0MWKLL251002V7K8)', () => {
     expect(retireGesture(scene).selectedTimelineSlot).toBeNull();
   });
 
-  it.fails('AC3 (parent AC2) — an adversary card-face click with a hand card selected still contests the slot', async () => {
+  it('AC3 (parent AC2) — an adversary card-face click with a hand card selected still contests the slot', async () => {
     const scene = await bootScene();
     // Slot 2 holds only the adversary's Strongbow (d. 1176), so the hand's
     // Strongbow counter-spirit (strength 3, d. 1176) has a contemporary slot to
@@ -2461,21 +2460,25 @@ describe('TheRisingScene retire interaction (RISE-0MWKLL251002V7K8)', () => {
     expect(retireGesture(scene).selectedTimelineSlot).toBeNull();
   });
 
-  it.fails('AC4 (parent AC1/AC4) — clicking a contested slot\'s card face creates no retire selection', async () => {
+  it('AC4 (parent AC1/AC4) — clicking a contested slot\'s card face creates no retire selection', async () => {
     const scene = await bootScene();
     const state = setState(scene, retireableState());
     const contested = scene.boardRenderer.findBoardCard('player', 2)!;
 
     await clickPointerAt(scene, contested.x, contested.y);
 
-    // A contested slot cannot be retired, so no retire selection is created
-    // and nothing left the board or reached the pile.
-    expect(retireGesture(scene).selectedTimelineSlot).toBeNull();
+    // A contested slot cannot be retired, so no retire affordance is painted
+    // and nothing left the board or reached the pile. The click does select the
+    // stack for the **move** gesture (a contested stack may still be
+    // repositioned), which is why the retire rings stay withdrawn
+    // (RISE-0MWMBS11V007QUB4 AC2/AC3).
+    expect(retirePaint(scene).getTimelineSelectionSlot()).toBeNull();
+    expect(scene.turnController.handleDiscardZoneClick().legal).toBe(false);
     expect(scene.risingState.board).toEqual(state.board);
     expect(scene.risingState.playerDiscard).toEqual([]);
   });
 
-  it.fails('AC4 (parent AC1/AC4) — a discard-zone click with nothing selected is rejected with the rules reason and changes nothing', async () => {
+  it('AC4 (parent AC1/AC4) — a discard-zone click with nothing selected is rejected with the rules reason and changes nothing', async () => {
     const scene = await bootScene();
     const state = setState(scene, retireableState());
 
@@ -2492,7 +2495,7 @@ describe('TheRisingScene retire interaction (RISE-0MWKLL251002V7K8)', () => {
     expect(scene.risingState.phase).toBe(state.phase);
   });
 
-  it.fails('AC4 (parent AC1/AC4) — dropping a timeline card on a slot instead of the pile is refused and changes nothing', async () => {
+  it('AC4 (parent AC1/AC4) — dropping a timeline card on a slot instead of the pile is refused and changes nothing', async () => {
     const scene = await bootScene();
     const state = setState(scene, retireableState());
     const stackTop = scene.boardRenderer.findBoardCard('player', 0)!;
@@ -2513,7 +2516,7 @@ describe('TheRisingScene retire interaction (RISE-0MWKLL251002V7K8)', () => {
     expect(scene.risingState.phase).toBe(state.phase);
   });
 
-  it.fails('AC5 (parent AC3/AC5) — one undo restores the whole stack and the transcript records each retired card', async () => {
+  it('AC5 (parent AC3/AC5) — one undo restores the whole stack and the transcript records each retired card', async () => {
     const scene = await bootScene();
     setState(scene, retireableState());
     const layout = scene.boardRenderer.getLayout();
@@ -8346,6 +8349,21 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
     return (scene.risingState.board[slot]?.player ?? []).map((member) => member.spiritId);
   }
 
+  /**
+   * A point inside the slot drop zone but **above** the player's occupying card.
+   *
+   * A player's board card is offset below the slot centre, so the zone's upper
+   * band is the part no card covers — the "exposed slot" whose click keeps the
+   * slot's own meaning (PD5 leaves only the card face with the retire meaning).
+   */
+  function exposedSlotPoint(
+    renderer: TheRisingScene['boardRenderer'],
+    slot: number,
+  ): { x: number; y: number } {
+    const centre = renderer.boardSlots()[slot];
+    return { x: centre.x, y: centre.y - RISING_CARD_H / 2 + 6 };
+  }
+
   function toastTexts(scene: TheRisingScene): string[] {
     return scene.children.list
       .filter(
@@ -8366,15 +8384,15 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
     throw new Error('The face-off presentation never released the resolution gate.');
   }
 
-  it('AC1 — clicking the player card standing on an own-occupied slot commits the identical play the slot commits', async () => {
+  it('AC1 — the card face and the slot zone agree: a pending hand play is committed either way', async () => {
     const scene = await bootScene();
     setState(scene, ownOccupiedState(OCCUPIED_SLOT));
     const renderer = scene.boardRenderer;
     const occupying = renderer.findBoardCard('player', OCCUPIED_SLOT) as Phaser.GameObjects.Container;
     expect(occupying).toBeTruthy();
 
-    // The slot-path play this card click must be identical to (the one
-    // legality source: the rules, through the slot-zone handler).
+    // The slot-path play the card's **zone** still commits (the one legality
+    // source: the rules, through the slot-zone handler).
     const expected = applyPlay(scene.risingState, [EARLIEST], OCCUPIED_SLOT);
     expect(expected.result.legal).toBe(true);
 
@@ -8386,14 +8404,15 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
     await clickPointerAt(scene, aim.x, aim.y);
     await waitMs(60);
 
-    // The click resolved to the slot the card stands on and committed the
-    // identical play the zone commits: same landed stack, same hand, and the
-    // selection is cleared only on a successful play.
+    // One routing, one legality seam (RISE-0MWMBS11V007QUB4): a pending hand
+    // play is committed by the card face exactly as by the slot zone, and no
+    // timeline selection is created behind it.
     expect(playerStack(scene, OCCUPIED_SLOT)).toEqual(
       (expected.state.board[OCCUPIED_SLOT]?.player ?? []).map((member) => member.spiritId),
     );
     expect(scene.risingState.hand).toEqual(expected.state.hand);
     expect(scene.turnController.selectedHandIndex).toBeNull();
+    expect(retireGesture(scene).selectedTimelineSlot).toBeNull();
 
     // Let the auto adversary turn (a draw only in this fixture) settle.
     await waitMs(80);
@@ -8402,6 +8421,32 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
     expect(scene.turnController.undo()).toBe(true);
     expect(playerStack(scene, OCCUPIED_SLOT)).toEqual([MIDDLE]);
     expect(scene.risingState.hand).toEqual([EARLIEST]);
+  });
+
+  it('AC1 (PD5) — with no hand card selected the same card face arms the whole stack, for both destinations', async () => {
+    const scene = await bootScene();
+    setState(scene, ownOccupiedState(OCCUPIED_SLOT));
+    const renderer = scene.boardRenderer;
+    const occupying = renderer.findBoardCard('player', OCCUPIED_SLOT) as Phaser.GameObjects.Container;
+    expect(occupying).toBeTruthy();
+
+    const aim = cardEdgeAim('player', occupying);
+    await clickPointerAt(scene, aim.x, aim.y);
+    await waitMs(60);
+
+    // One selection, two destinations (RISE-0MWMBS11V007QUB4): the stack is
+    // armed for a move **and** — being uncontested — carries the retire rings,
+    // so a click on the discard pile retires exactly what is selected.
+    expect(retireGesture(scene).selectedTimelineSlot).toBe(OCCUPIED_SLOT);
+    expect(retirePaint(scene).getTimelineSelectionSlot()).toBe(OCCUPIED_SLOT);
+    expect(playerStack(scene, OCCUPIED_SLOT)).toEqual([MIDDLE]);
+    expect(scene.risingState.hand).toEqual([EARLIEST]);
+
+    // A second click on the same card face releases it, rings and all.
+    await clickPointerAt(scene, aim.x, aim.y);
+    await waitMs(60);
+    expect(retireGesture(scene).selectedTimelineSlot).toBeNull();
+    expect(retirePaint(scene).getTimelineSelectionSlot()).toBeNull();
   });
 
   it('AC1 — clicking the adversary card standing on a contested slot starts the face-off', async () => {
@@ -8439,7 +8484,7 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
     expect(scene.risingState.hand).toEqual([EARLIEST]);
   });
 
-  it('AC1 — a pending multi-card selection clicked onto an occupied card lands as one action with one undo step', async () => {
+  it('AC1 — a pending multi-card selection clicked onto the exposed slot still lands as one action with one undo step (PD5)', async () => {
     const scene = await bootScene();
     setState(scene, ownOccupiedState(OCCUPIED_SLOT));
     const renderer = scene.boardRenderer;
@@ -8457,10 +8502,12 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
     scene.turnController.handleHandCardClick(1);
     expect(scene.turnController.selectedHandIndexes).toEqual([0, 1]);
 
-    const occupying = renderer.findBoardCard('player', OCCUPIED_SLOT) as Phaser.GameObjects.Container;
-    expect(occupying).toBeTruthy();
-    const aim = cardEdgeAim('player', occupying);
-    await clickPointerAt(scene, aim.x, aim.y);
+    // PD5 leaves the **exposed slot zone** with the slot's own meaning: the
+    // whole pending selection is laid as one action there. (The card face now
+    // selects the retire stack; dragging remains the alternative stacking
+    // gesture, covered by the multi-card drag suite.)
+    const exposed = exposedSlotPoint(renderer, OCCUPIED_SLOT);
+    await clickPointerAt(scene, exposed.x, exposed.y);
     await waitMs(60);
 
     // The whole pending selection landed as one stack, in hand-order spirit
@@ -8576,39 +8623,41 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
     expect(scene.turnController.selectedHandIndex).toBeNull();
   });
 
-  it('AC5 — the card click wiring survives a repaint and keeps resolving the same slot', async () => {
+  it('AC5 — the card click wiring survives a repaint and keeps selecting the same stack (PD5)', async () => {
     const scene = await bootScene();
     setState(scene, ownOccupiedState(OCCUPIED_SLOT));
     const renderer = scene.boardRenderer;
 
     // A repaint re-installs the wiring from the fresh renderer model.
-    scene.turnController.uiPhase = 'idle';
-    scene.turnController.selectedHandIndex = null;
-    scene.turnController.refresh();
+    const repaint = (): void => {
+      scene.turnController.uiPhase = 'idle';
+      scene.turnController.selectedHandIndex = null;
+      scene.turnController.refresh();
+    };
+    repaint();
 
-    const commitFromCard = async (): Promise<void> => {
-      scene.turnController.handleHandCardClick(0);
+    const toggleFromCard = async (): Promise<void> => {
       const occupying = renderer.findBoardCard('player', OCCUPIED_SLOT) as Phaser.GameObjects.Container;
       expect(occupying).toBeTruthy();
       const aim = cardEdgeAim('player', occupying);
       await clickPointerAt(scene, aim.x, aim.y);
       await waitMs(60);
-      expect(playerStack(scene, OCCUPIED_SLOT)).toEqual([MIDDLE, EARLIEST]);
-      expect(scene.turnController.selectedHandIndex).toBeNull();
+      // The first click selects the stack; a second toggles it off so the next
+      // wiring pass starts clean.
+      expect(scene.turnController.selectedTimelineSlot).toBe(OCCUPIED_SLOT);
+      await clickPointerAt(scene, aim.x, aim.y);
+      await waitMs(60);
+      expect(scene.turnController.selectedTimelineSlot).toBeNull();
+      expect(playerStack(scene, OCCUPIED_SLOT)).toEqual([MIDDLE]);
     };
 
-    // First wiring: the click commits to the slot the card stands on.
-    await commitFromCard();
+    // First wiring: the card face selects the stack it stands in.
+    await toggleFromCard();
 
-    // Undo, repaint again, and the re-installed wiring commits to the same
-    // slot — no stale handler and no captured slot from before the repaint.
-    await waitMs(80);
-    expect(scene.turnController.undo()).toBe(true);
-    expect(playerStack(scene, OCCUPIED_SLOT)).toEqual([MIDDLE]);
-    scene.turnController.uiPhase = 'idle';
-    scene.turnController.selectedHandIndex = null;
-    scene.turnController.refresh();
-    await commitFromCard();
+    // Repaint again, and the re-installed wiring still selects the same slot —
+    // no stale handler and no captured slot from before the repaint.
+    repaint();
+    await toggleFromCard();
   });
 });
 

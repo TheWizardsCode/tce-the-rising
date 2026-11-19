@@ -141,12 +141,12 @@ import {
 import type { TheRisingTranscriptRecorder } from '../TheRisingTranscript';
 import { TheRisingEventLog } from '../TheRisingEvents';
 import type { GameEventEmitter } from '@core-engine/GameEventEmitter';
-import { DiscardSpiritCommand, MoveTimelineStackCommand, PlaceSpiritCommand, ReorderHandCommand } from './TheRisingCommands';
+import { DiscardSpiritCommand, MoveTimelineStackCommand, PlaceSpiritCommand, ReorderHandCommand, RetireSpiritCommand } from './TheRisingCommands';
 
 // The turn's undo/redo commands live in a Phaser-free module
 // (`TheRisingCommands.ts`) so they can be unit-tested in Node; they are
 // re-exported here for callers that referenced them on the controller.
-export { DiscardSpiritCommand, MoveTimelineStackCommand, PlaceSpiritCommand, ReorderHandCommand } from './TheRisingCommands';
+export { DiscardSpiritCommand, MoveTimelineStackCommand, PlaceSpiritCommand, ReorderHandCommand, RetireSpiritCommand } from './TheRisingCommands';
 
 /** The UI interaction mode (separate from the pure state-machine phase). */
 export type RisingUiPhase = 'idle' | 'placing';
@@ -173,6 +173,18 @@ const HAND_REORDER_BAND_PADDING = 24;
  */
 export const MULTI_CARD_ONE_SLOT_REASON =
   'A multi-card play must land in one slot — move the whole selection over a single timeline slot.';
+
+/**
+ * The toast naming **both** destinations of a dragged timeline stack
+ * (RISE-0MWJNMYZ4002CK5V, RISE-0MWKLL30H008RCHX).
+ *
+ * A stack has exactly two drop destinations — an adjacent completely-empty slot,
+ * which moves it, and the player's face-up discard pile, which retires it.
+ * Naming both keeps a refused release from looking like a broken drag, and stops
+ * either gesture reading as the only thing a stack can do.
+ */
+export const TIMELINE_STACK_DESTINATION_REASON =
+  'A timeline stack moves to an adjacent empty slot or retires to your discard pile.';
 
 /**
  * One `discard`-destination disposal captured before the settled repaint
@@ -222,18 +234,27 @@ export interface HandDragData {
 
 /**
  * Data attached to a draggable **board stack** — the player's stack in a
- * timeline slot, which may be repositioned to an adjacent completely-empty
- * slot as the turn's action (RISE-0MWJNMYZ4002CK5V).
+ * timeline slot (RISE-0MWJNMYZ4002CK5V, RISE-0MWKLL30H008RCHX).
  *
- * The stack moves as a unit, so the drag data names only its **source slot**;
- * every member is carried by the same `move-timeline-card` transition.
+ * One payload carries **both** timeline gestures: the stack moves as a unit
+ * when it is released on an adjacent, completely-empty slot, and retires as a
+ * whole when it is released on the player's discard pile. The **drop zone** —
+ * never the payload — decides which action a release means, so there is one
+ * drag shape, one narrowing helper and one legality seam per destination, and
+ * the drop highlight, the drop acceptance and the click rejection cannot
+ * disagree about which gesture a position offers.
+ *
+ * The payload names the **source slot** (the stack moves as a unit, so every
+ * member is carried by the one transition) and the picked-up card, so a pickup
+ * can notice a sprite whose card has left the timeline.
  */
 export interface BoardStackDragData {
   readonly kind: 'board-stack';
   readonly slotIndex: number;
+  readonly spiritId: string;
 }
 
-/** Any draggable card in the scene. */
+/** Any draggable card in the scene (a hand card or a timeline stack). */
 export type RisingDragData = HandDragData | BoardStackDragData;
 
 /** Narrow a drag payload to a hand card. */
@@ -243,7 +264,7 @@ export function isHandDragData(
   return data?.kind === 'hand';
 }
 
-/** Narrow a drag payload to a board stack. */
+/** Narrow a drag payload to a timeline stack. */
 export function isBoardStackDragData(
   data: RisingDragData | undefined,
 ): data is BoardStackDragData {
@@ -425,6 +446,20 @@ export class TheRisingTurnController {
   }
 
   /**
+   * The timeline slot whose **whole** stack is selected, or `null` when none is
+   * selected (RISE-0MWKLL30H008RCHX).
+   *
+   * This is the retire gesture's name for the one timeline selection
+   * ({@link getSelectedBoardStackSlot}): a stack is selected once and its
+   * **destination** then decides the action — a highlighted adjacent empty slot
+   * moves it, the discard pile retires it. There is no second, competing
+   * selection, so the two gestures can never contradict each other.
+   */
+  public get selectedTimelineSlot(): number | null {
+    return this.selectedBoardStack;
+  }
+
+  /**
    * The multi-card drag fan currently held by the pointer, or `null`.
    *
    * Present only while a drag that started on a selected card is in flight;
@@ -524,6 +559,19 @@ export class TheRisingTurnController {
   private discardPresentationActive = false;
 
   /**
+   * True while a retired stack's flight to the player's discard pile is
+   * playing (RISE-0MWKLL30H008RCHX).
+   *
+   * The retire commits the board/pile change immediately but defers the settle
+   * (`end-turn`) to the last flight's landing — the `commitDiscard` cadence
+   * with this gate replacing {@link discardPresentationActive}. While true, a
+   * second retire and undo/redo are refused, so a settle can never be applied
+   * over an in-flight presentation. Presentation only: no rules state is
+   * touched.
+   */
+  private retirePresentationActive = false;
+
+  /**
    * Disposal flights still in the air, per owning discard pile
    * (RISE-0MW3MIV5U0031FK9 AC7).
    *
@@ -583,8 +631,10 @@ export class TheRisingTurnController {
   private readonly handDragData = new Map<Phaser.GameObjects.Container, HandDragData>();
   /**
    * The drag data registered for each **board stack** sprite
-   * (RISE-0MWKKHOJD006J5JW). The top card of a player stack is the drag handle,
-   * so a drag carries the whole stack's source slot. Re-registered with every
+   * (RISE-0MWKKHOJD006J5JW, RISE-0MWKLL30H008RCHX). **Every** member of a
+   * player stack is a drag handle for **both** timeline gestures — a move to an
+   * adjacent empty slot and a retire to the discard pile — so a drag of any
+   * member carries the whole stack's source slot. Re-registered with every
    * repaint like the hand cards, so a captured slot never outlives a refresh.
    */
   private readonly boardStackDragData = new Map<
@@ -754,13 +804,16 @@ export class TheRisingTurnController {
           if (slots.length === 0) {
             this.explainNoLegalSlot(data.spiritId);
           }
-        } else if (isBoardStackDragData(data) && slots.length === 0) {
-          // A stack with no adjacent empty slot cannot move; say so rather
-          // than let the release look broken (RISE-0MWJNMYZ4002CK5V).
-          this.animator.rejectPlacement(
-            null,
-            'There is no adjacent empty slot to move this stack into.',
-          );
+        } else if (isBoardStackDragData(data)) {
+          // A stack is one unit, never a fan, so no selection drag follows it.
+          this.endSelectionDrag();
+          // A stack has **two** destinations — an adjacent empty slot (a move)
+          // and the discard pile (a retire) — so it is only explained as having
+          // nowhere to go when both seams refuse it (RISE-0MWKLL30H008RCHX).
+          if (slots.length === 0) {
+            const nowhere = this.boardStackDestinationRejection(data.slotIndex);
+            if (nowhere !== null) this.animator.rejectPlacement(null, nowhere);
+          }
         }
       },
       onDragEnd: () => {
@@ -800,9 +853,13 @@ export class TheRisingTurnController {
           // (RISE-0MWCQA5VB003H029 AC1/AC2). Delivered pile drops still
           // explain — the discard pile shares the bottom band.
           const returnedToHandRow = payload.zoneData === 'hand-row';
+          // A timeline stack released on the hand row is a **deliberate** drop
+          // attempt, not the hand's silent "put it back" cancel: both of its
+          // real destinations must be named (RISE-0MWKLL30H008RCHX).
           if (
-            !vetoedAtPickup &&
-            (returnedToHandRow || (!deliveredToZone && this.isReturnToHandRelease(payload.pointer)))
+            !isBoardStackDragData(data)
+            && !vetoedAtPickup
+            && (returnedToHandRow || (!deliveredToZone && this.isReturnToHandRelease(payload.pointer)))
           ) {
             return;
           }
@@ -810,6 +867,16 @@ export class TheRisingTurnController {
           // the draggable's) via the core drag-drop payload; without one the
           // rejection falls back to the historical shake-only feedback.
           this.rejectSpirit(data.spiritId, payload.reason);
+        } else if (isBoardStackDragData(data)) {
+          // A refused stack gesture speaks through the same single rejection
+          // seam the hand uses: a pickup veto carries its own rules reason, and
+          // a release with no accepting zone names both destinations rather
+          // than shaking silently (RISE-0MWJNMYZ4002CK5V,
+          // RISE-0MWKLL30H008RCHX).
+          this.animator.rejectPlacement(
+            null,
+            payload.reason ?? TIMELINE_STACK_DESTINATION_REASON,
+          );
         }
       },
     });
@@ -1240,7 +1307,8 @@ export class TheRisingTurnController {
     return this.commitPlay(play, slotIndex, this.sourcesAt(playIndexes));
   }
 
-  // ── Timeline stack move interaction (RISE-0MWJNMYZ4002CK5V) ──
+  // ── Timeline stack interaction: move or retire (RISE-0MWJNMYZ4002CK5V,
+  //    RISE-0MWKLL30H008RCHX) ──
 
   /**
    * The player board-stack slot currently selected for a move, or `null`.
@@ -1271,11 +1339,16 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Handle a **tap/click** on a board slot as a timeline-move gesture.
+   * Handle a **tap/click** on a board slot as a timeline-stack gesture.
    *
-   * Three outcomes, all through the one legality seam:
-   * - no stack selected and the slot holds the player's stack → select it and
-   *   highlight its adjacent empty targets;
+   * The click **arms** a stack; like a drop, the position that completes the
+   * gesture decides which action it is — a highlighted adjacent empty slot moves
+   * the stack, and the discard pile retires it
+   * ({@link handleDiscardZoneClick}). All through the per-destination legality
+   * seams:
+   * - no stack selected and the slot holds the player's stack → select it,
+   *   highlight its adjacent empty targets and (while it is uncontested) paint
+   *   the retire rings;
    * - a stack is selected and the slot is a valid target → complete the move
    *   (the tap counterpart of a drop);
    * - a stack is selected and the slot is not a valid target → reject with the
@@ -1311,18 +1384,34 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Complete a timeline-stack move dropped on `targetSlot` from `sourceSlot`.
+   * Complete a timeline-stack gesture dropped from `sourceSlot` on `target`.
    *
-   * The drag counterpart of a tap on a highlighted target: the same
-   * `move-timeline-card` transition, the same slide animation, the same
-   * consumed action and the same undo step, so both gestures produce identical
-   * results (RISE-0MWJNMYZ4002CK5V).
+   * **The one legality seam that decides which action a release means**
+   * (RISE-0MWKLL30H008RCHX AC4): a **slot** is the `move-timeline-card`
+   * gesture — the drag counterpart of a tap on a highlighted target, with the
+   * same transition, slide, consumed action and undo step
+   * (RISE-0MWJNMYZ4002CK5V) — while the **discard pile** is the retire
+   * gesture. The drop-zone acceptance, the drag highlight and the click path
+   * all reach this method through the same per-destination seams
+   * ({@link getBoardStackMoveTargets}, {@link retireResult}), so no two surfaces
+   * can disagree.
+   *
+   * A release anywhere else names both destinations instead of guessing.
    */
-  handleBoardStackDrop(sourceSlot: number, targetSlot: number): LegalityResult {
+  handleBoardStackDrop(
+    sourceSlot: number,
+    target: RisingDropZoneData | undefined,
+  ): LegalityResult {
     if (this.resolutionSequenceActive) {
       return illegalAction('The end-of-round resolution is still playing.');
     }
-    return this.commitStackMove(sourceSlot, targetSlot);
+    if (target === 'discard') {
+      return this.handleRetireDrop(sourceSlot);
+    }
+    if (typeof target !== 'number') {
+      return illegalAction(TIMELINE_STACK_DESTINATION_REASON);
+    }
+    return this.commitStackMove(sourceSlot, target);
   }
 
   /** The legality of a stack move, with the rules layer's explanation. */
@@ -1344,13 +1433,18 @@ export class TheRisingTurnController {
     this.selectedBoardStack = slotIndex;
     this.uiPhase = 'idle';
     this.renderer.setBoardStackSelection(slotIndex);
+    this.paintTimelineSelection(this.canSelectRetire(slotIndex) ? slotIndex : null);
     this.renderer.setBoardSlotHighlights(this.getBoardStackMoveTargets(slotIndex));
   }
 
-  /** Withdraw the board-stack selection and its target highlights. */
+  /**
+   * Withdraw the board-stack selection, the retire rings and the target
+   * highlights.
+   */
   private clearBoardStackSelection(): void {
     this.selectedBoardStack = null;
     this.renderer.setBoardStackSelection(null);
+    this.paintTimelineSelection(null);
     if (this.selection.length === 0) {
       this.renderer.clearBoardSlotHighlights();
     }
@@ -1394,28 +1488,32 @@ export class TheRisingTurnController {
     return legalAction();
   }
 
-  // ── Discard interaction (RISE-0MVLJDY46000S9I7, AC3) ──────
+  // ── Discard / retire interaction (RISE-0MVLJDY46000S9I7, AC3) ──────
 
   /**
-   * Handle a click on the player's discard zone: discard the **whole pending
-   * selection** to the face-up discard pile (the escape hatch when ordered
-   * placement leaves no legal slot).
+   * Handle a click on the player's discard zone: retire the selected timeline
+   * stack, or discard the **whole pending hand selection** to the face-up
+   * discard pile (the escape hatch when ordered placement leaves no legal
+   * slot).
    *
-   * The click path teaches the gesture to carry the selection the way the
-   * play path already does (RISE-0MW3UHO4M004BMET AC1): the selection resolves
-   * to spirits once, in hand order, and the whole set is committed through
-   * {@link commitDiscard} — one action, one undo step, one settle (AC2/AC3).
-   * A one-card selection is the one-element case, exactly as before. With no
-   * selection the click is rejected with today's copy.
+   * One timeline selection and the hand selection are mutually exclusive, so a
+   * click always names exactly one group: a selected timeline stack is retired
+   * through {@link commitRetire}, otherwise the hand batch is discarded through
+   * {@link commitDiscard}. Each path is one action, one undo step and one
+   * settle. With nothing selected the click is rejected with today's copy.
    *
    * A batch any of whose cards cannot be discarded (wrong phase, card no
    * longer in hand) is refused **atomically** (AC5): nothing leaves the hand,
    * the pile is unchanged and the selection survives so the player can adjust
-   * it — the rules reason is surfaced as today.
+   * it — the rules reason is surfaced as today. A retire that is illegal for
+   * any reason leaves the board and pile unchanged and keeps the selection.
    */
   handleDiscardZoneClick(): LegalityResult {
     if (this.resolutionSequenceActive) {
       return illegalAction('The end-of-round resolution is still playing.');
+    }
+    if (this.selectedBoardStack !== null) {
+      return this.commitRetire(this.selectedBoardStack);
     }
     if (this.selection.length === 0) {
       return illegalAction('Select a card in hand before discarding.');
@@ -1429,6 +1527,23 @@ export class TheRisingTurnController {
       return illegalAction('The selected hand card is no longer available.');
     }
     return this.commitDiscard(spirits);
+  }
+
+  /**
+   * Retire a timeline stack dragged onto the discard zone
+   * (RISE-0MWKLL30H008RCHX).
+   *
+   * The drop mirrors {@link handleDiscardDrop}: the zone accepted the drop from
+   * the same retire legality seam the click path and the pickup veto use, and
+   * the whole stack leaves as one action. The slot is the one the drag carried;
+   * the transition re-derives the stack from the board, so the gesture can never
+   * disagree with the rules about what was retired.
+   */
+  handleRetireDrop(slotIndex: number): LegalityResult {
+    if (this.resolutionSequenceActive) {
+      return illegalAction('The end-of-round resolution is still playing.');
+    }
+    return this.commitRetire(slotIndex);
   }
 
   /**
@@ -1807,6 +1922,188 @@ export class TheRisingTurnController {
         this.scene.time.delayedCall(RISING_DISCARD_FLIGHT_DURATION, settleOne);
       }
     }
+  }
+
+  /**
+   * The legality of retiring the player's stack at `slotIndex`, through the one
+   * shared eligibility seam (RISE-0MWKLL1DN003563D's `retireRejection`, reached
+   * via the `retire-spirit` transition).
+   *
+   * Every retire decision — the click rejection, the drop-zone `canAccept`, its
+   * `illegalReason` and the pickup veto — routes through this method, so the
+   * surfaces can never disagree about whether a stack may be retired
+   * (RISE-0MWKLL30H008RCHX AC4). The gate also refuses a retire while the
+   * end-of-round resolution plays or a retired stack is still in flight.
+   */
+  private retireResult(slotIndex: number): LegalityResult {
+    if (this.resolutionSequenceActive) {
+      return illegalAction('The end-of-round resolution is still playing.');
+    }
+    if (this.retirePresentationActive) {
+      return illegalAction('The retired cards are still settling.');
+    }
+    return transition(this.getState(), { type: 'retire-spirit', slotIndex }).result;
+  }
+
+  /** Whether the selected stack may be retired (the drop-zone acceptance). */
+  private canAcceptRetireDrop(slotIndex: number): boolean {
+    return this.retireResult(slotIndex).legal;
+  }
+
+  /** The player-facing reason a retire drop was refused, or `undefined`. */
+  private retireRejectionReason(slotIndex: number): string | undefined {
+    const result = this.retireResult(slotIndex);
+    return result.legal ? undefined : result.reason;
+  }
+
+  /**
+   * Whether a card-face click on `slotIndex` should select the stack for
+   * retiring rather than fall through to the historical slot click.
+   *
+   * Only an **uncontested** player stack in a phase that can retire qualifies;
+   * every other card face — a contested slot, the wrong phase — keeps today's
+   * play/contest meaning (RISE-0MWKLL30H008RCHX AC1/AC4).
+   */
+  private canSelectRetire(slotIndex: number): boolean {
+    return this.retireResult(slotIndex).legal;
+  }
+
+  /**
+   * Capture where a timeline card sits **before** the retire repaint, so its
+   * flight starts where the player saw it.
+   *
+   * The board sprite is resolved by card id (the live model), with the slot
+   * cell as the fallback so an unavailable sprite still starts the flight at
+   * the timeline rather than at the pile.
+   */
+  private captureRetireSource(
+    slotIndex: number,
+    cardId: string,
+  ): { x: number; y: number } {
+    const located = typeof this.renderer.findBoardCardAtSlot === 'function'
+      ? this.renderer.findBoardCardAtSlot('player', cardId)
+      : undefined;
+    if (located) return { x: located.sprite.x, y: located.sprite.y };
+    const top = this.renderer.findBoardCard('player', slotIndex);
+    if (top) return { x: top.x, y: top.y };
+    const slot = this.renderer.boardSlots()[slotIndex];
+    return slot ? { x: slot.x, y: slot.y + RISING_BOARD_CARD_OFFSET } : { x: 0, y: 0 };
+  }
+
+  /**
+   * Validate and commit a **retire** — the whole player stack at `slotIndex` —
+   * then present its flights and settle the player action when the last card
+   * lands (RISE-0MWKLL30H008RCHX).
+   *
+   * This is the `commitDiscard` cadence with {@link retirePresentationActive}
+   * replacing {@link discardPresentationActive}: one `retire-spirit` transition
+   * applies the whole stack atomically (plan decision PD2 — the transition
+   * derives the stack from the board, so click and drag can never disagree),
+   * one `RetireSpiritCommand` records the whole retire as **one** undo step
+   * (AC5), and the `retire` transcript records one event per card in stack
+   * order at the commit point.
+   *
+   * Illegal for any reason — wrong phase, contested slot, a card no longer on
+   * the board, an empty selection, an in-flight presentation — retires
+   * **nothing**: the board and pile are untouched, the rules reason surfaces
+   * through the existing rejection seam and the selection survives so the
+   * player can adjust it (AC2).
+   *
+   * A legal retire captures each card's board position **before** the repaint,
+   * holds the pile, applies the retire, then flies every card to the pile
+   * centre behind the presentation gate. The end-check and the `end-turn`
+   * settle are deferred to the **last** landing (AC3 — one settle, one adversary
+   * offer, one autosave), and the settled state is folded into the same undo
+   * step.
+   */
+  private commitRetire(slotIndex: number): LegalityResult {
+    const state = this.getState();
+    const result = this.retireResult(slotIndex);
+    if (!result.legal) {
+      const members = stackMembers(state.board, slotIndex, 'player');
+      this.rejectSpirit(members[members.length - 1]?.spiritId, result.reason);
+      return result;
+    }
+
+    const retired = transition(state, { type: 'retire-spirit', slotIndex });
+    const cardIds = stackMembers(state.board, slotIndex, 'player').map(
+      (member) => member.spiritId,
+    );
+
+    // Capture every flight's start **before** the repaint destroys the board
+    // sprites: each card's own board position, never the pile.
+    const sources = new Map<string, { x: number; y: number }>();
+    for (const cardId of cardIds) {
+      sources.set(cardId, this.captureRetireSource(slotIndex, cardId));
+    }
+
+    // The selection has named exactly one stack; it is consumed by the commit
+    // (an illegal retire returns above and keeps it).
+    this.clearBoardStackSelection();
+    // One record-and-emit call **per card**, at the commit point, in stack
+    // order (bottom → top), so the feed names each retired card and the slot it
+    // left (parent AC5).
+    for (const cardId of cardIds) {
+      this.eventLog.retire(
+        state.turn,
+        'player',
+        cardId,
+        this.rosterById.get(cardId)?.name ?? cardId,
+        slotIndex,
+      );
+    }
+
+    // Hold the pile's pre-retire top and count until the cards land (the
+    // discard's idiom), so the pile reads as receiving the stack rather than
+    // showing it before the flight.
+    this.renderer.holdDiscardPile('player');
+    const command = new RetireSpiritCommand(
+      this,
+      state,
+      retired.state,
+      cardIds,
+      slotIndex,
+    );
+    // The commit application is transient (the round has not settled yet), so
+    // its settle notification is deferred to the landing — one autosave/one
+    // `state-settled` per retire.
+    this.deferSettleNotification = true;
+    try {
+      this.undoRedo.execute(command);
+    } finally {
+      this.deferSettleNotification = false;
+    }
+
+    this.retirePresentationActive = true;
+    let pending = cardIds.length;
+    const settle = (): void => {
+      pending -= 1;
+      if (pending > 0) return;
+      this.renderer.releaseDiscardPile('player');
+      this.retirePresentationActive = false;
+      // A retire cannot resolve a contest, so the action simply settles and the
+      // end condition is re-evaluated — now that every card has landed.
+      const checked = this.applyProgressiveEndCheck(retired.state);
+      command.foldSettle(checked.state);
+      this.applyState(checked.state);
+      if (checked.over) {
+        this.finishProgressiveGame(checked.state);
+        return;
+      }
+      this.notifyTurnSettled(checked.state, checked.state.phase);
+    };
+    for (const cardId of cardIds) {
+      const spirit = this.rosterById.get(cardId);
+      if (!spirit) {
+        // Unknown content: settle this card's beat immediately rather than
+        // hold the gate for a flight that can never present the card.
+        settle();
+        continue;
+      }
+      this.animateDiscard(spirit, sources.get(cardId) ?? { x: 0, y: 0 }, settle);
+    }
+    return legalAction();
+
   }
 
   /**
@@ -3542,6 +3839,7 @@ export class TheRisingTurnController {
   undo(): boolean {
     if (this.resolutionSequenceActive) return false;
     if (this.discardPresentationActive) return false;
+    if (this.retirePresentationActive) return false;
     if (!this.undoRedo.canUndo()) return false;
     this.historyReplay = true;
     let command: { description?: string } | undefined;
@@ -3559,6 +3857,7 @@ export class TheRisingTurnController {
   redo(): boolean {
     if (this.resolutionSequenceActive) return false;
     if (this.discardPresentationActive) return false;
+    if (this.retirePresentationActive) return false;
     if (!this.undoRedo.canRedo()) return false;
     this.historyReplay = true;
     let command: { description?: string } | undefined;
@@ -3603,21 +3902,18 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Wire every rendered board card (each stacked member and each adversary
-   * card at every occupied slot) with the slot-consistent click
-   * (RISE-0MWBX8G3M004PTKD AC1/AC3).
+   * Wire every rendered board card with the retire gesture or the
+   * slot-consistent click, and register the player's timeline cards as
+   * draggables (RISE-0MWKLL30H008RCHX, RISE-0MWBX8G3M004PTKD AC1/AC3).
    *
-   * A board slot's drop zone (`board-slot-<n>`) only tiles the **middle band**
-   * of the cell, but an occupying card's face reaches ~50 px beyond it (the
-   * player's card below the zone, the adversary's above), and with
-   * `InputPlugin.topOnly` (the default) a `pointerdown` on that bare-card band
-   * is consumed by the card and never reaches the zone underneath — a click on
-   * the card did nothing while the same click on the exposed slot committed.
-   * The card *is* the slot's face, so its click is routed through the same
-   * legality seam the tiled zone invokes: resolve the slot from the live board
-   * model and call {@link handleBoardSlotClick}, keeping acceptance, toasts and
-   * batch semantics identical (AC1) and surfacing the same no-selection
-   * feedback on a bare click (AC3).
+   * The card face routes to exactly the click the slot zone underneath it
+   * routes to ({@link surfaceBoardSlotClick}), so the two surfaces can never
+   * disagree: a pending hand play is committed either way, and with no hand
+   * card selected a click on the player's own stack **selects** it — from where
+   * an adjacent empty slot moves it and the discard pile retires it
+   * (RISE-0MWJNMYZ4002CK5V, RISE-0MWKLL30H008RCHX). The stack's **drag handle**
+   * is registered separately, once per repaint, by
+   * {@link registerBoardStackDraggables}.
    *
    * The wiring follows the `refresh()` repaint lifecycle like
    * {@link wireCardInteractivity}: board containers are destroyed and rebuilt
@@ -3737,9 +4033,7 @@ export class TheRisingTurnController {
       data,
       canPickUp: (payload) => {
         const dragged = payload.data as HandDragData | undefined;
-        const pickupable = dragged
-          ? this.getState().hand.includes(dragged.spiritId)
-          : false;
+        const pickupable = dragged ? this.canPickUpHandCard(dragged.spiritId) : false;
         this.pickupVetoed = !pickupable;
         if (!pickupable && dragged) {
           // Inline reason: `resolveReason` only fills one when the callback
@@ -3777,19 +4071,106 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Register the **top card of every player board stack** as a draggable move
-   * handle (RISE-0MWJNMYZ4002CK5V).
+   * The slot a board-stack sprite currently occupies, resolved from the live
+   * renderer model at event time so a card that shifted without a repaint still
+   * moves from its real slot; falls back to the slot captured at registration.
+   */
+  private liveBoardStackSlot(
+    gameObject: Phaser.GameObjects.Container,
+    fallback: number,
+  ): number {
+    const live = this.renderer.boardCardSlotIndex(gameObject);
+    return live ?? fallback;
+  }
+
+  /**
+   * Whether a hand card may be picked up — the **hand pickup veto**.
    *
-   * The top card is the visible handle; a drag of it carries the whole stack's
-   * source slot, so the drop moves every member as one unit. Registration
+   * A card that is no longer in the hand cannot be dragged; the veto is
+   * surfaced through the illegal-feedback seam, so a stale sprite never
+   * becomes a silent, broken drag. Public so a controller-level unit test can
+   * pin the veto without a live scene (RISE-0MWKLL30H008RCHX AC6).
+   */
+  canPickUpHandCard(spiritId: string): boolean {
+    return this.getState().hand.includes(spiritId);
+  }
+
+  /**
+   * Whether a timeline stack may be picked up — the **board pickup veto**
+   * (RISE-0MWKLL30H008RCHX AC6).
+   *
+   * A stack is picked up only while its card is still on the timeline and at
+   * least one of its **two** destinations is legal: an adjacent completely-empty
+   * slot ({@link getBoardStackMoveTargets}) for a move, or the player's discard
+   * pile ({@link retireResult}) for a retire. Public so a controller-level unit
+   * test can pin the veto without a live drag manager.
+   */
+  canPickUpBoardStack(slotIndex: number, spiritId: string): boolean {
+    return this.boardStackPickupRejection(slotIndex, spiritId) === null;
+  }
+
+  /**
+   * The player-facing reason a timeline stack may not be picked up, or `null`
+   * when it may.
+   *
+   * One seam with the drop acceptance, the drag highlight and the click
+   * rejection, so the pickup veto can never disagree with where the stack may
+   * actually go: a pending hand play owns the board gestures, a card that has
+   * left the timeline has nowhere to go, and a stack with no legal destination
+   * at all is refused with the rules reason the retire seam gives.
+   */
+  boardStackPickupRejection(slotIndex: number, spiritId: string): string | null {
+    if (this.resolutionSequenceActive) {
+      return 'The end-of-round resolution is still playing.';
+    }
+    const onBoard = stackMembers(this.getState().board, slotIndex, 'player').some(
+      (member) => member.spiritId === spiritId,
+    );
+    if (!onBoard) {
+      return 'That card is no longer on the timeline.';
+    }
+    if (this.selection.length > 0) {
+      // A pending hand play owns the board gestures; dragging a stack would
+      // hijack it (RISE-0MWBX8G3M004PTKD interaction risk).
+      return 'Finish or clear your hand selection before moving a stack.';
+    }
+    return this.boardStackDestinationRejection(slotIndex);
+  }
+
+  /**
+   * The reason the stack at `slotIndex` has **no destination at all**, or
+   * `null` when at least one of its two gestures is legal
+   * (RISE-0MWKLL30H008RCHX AC4).
+   *
+   * This is the one place that decides whether a stack "cannot move": a move to
+   * an adjacent empty slot and a retire to the discard pile are asked in turn,
+   * and only when both refuse does the player get told — naming both
+   * destinations and the rules reason the retire seam gives.
+   */
+  private boardStackDestinationRejection(slotIndex: number): string | null {
+    if (this.getBoardStackMoveTargets(slotIndex).length > 0) return null;
+    const retire = this.retireResult(slotIndex);
+    if (retire.legal) return null;
+    const reason = retire.reason ?? '';
+    return `${TIMELINE_STACK_DESTINATION_REASON} ${reason}`.trim();
+  }
+
+  /**
+   * Register the **top card of every player board stack** as a draggable
+   * (RISE-0MWJNMYZ4002CK5V, RISE-0MWKLL30H008RCHX).
+   *
+   * **Every** member of a player stack is a handle, so a drag of the top card or
+   * of any card fanned behind it carries the whole stack's source slot — a
+   * fanned member that is visibly picked up must never look dead. **One**
+   * registration shape serves both timeline gestures: the drop zone decides
+   * whether the release means a move or a retire. Registration
    * follows the `refresh()` repaint lifecycle: the sprites are destroyed and
    * rebuilt on every repaint, so the handlers die with them and are re-installed
    * here from the fresh renderer model — no stale handler or captured slot can
    * outlive a repaint.
    *
-   * A pickup is vetoed while the end-of-round resolution plays, while a hand
-   * card is selected (the hand play owns the gesture), and when the stack has no
-   * adjacent completely-empty target.
+   * A pickup is vetoed through {@link boardStackPickupRejection}, which also
+   * carries the "no adjacent empty slot" and "hand play pending" rules.
    */
   private registerBoardStackDraggables(): void {
     if (!this.dragManager) return;
@@ -3805,59 +4186,59 @@ export class TheRisingTurnController {
     for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
       const members = stackMembers(state.board, slot, 'player');
       if (members.length === 0) continue;
-      const top = members[members.length - 1]!;
-      const located = this.renderer.findBoardCardAtSlot('player', top.spiritId);
-      if (!located) continue;
-      const gameObject = located.sprite as Phaser.GameObjects.Container;
-      const data: BoardStackDragData = { kind: 'board-stack', slotIndex: slot };
-      this.dragManager.registerDraggable({
-        gameObject,
-        data,
-        canPickUp: (payload) => {
-          if (this.resolutionSequenceActive) {
-            payload.reason = 'The end-of-round resolution is still playing.';
-            return false;
-          }
-          if (this.selection.length > 0) {
-            // A pending hand play owns the board gestures; dragging a stack
-            // would hijack it (RISE-0MWBX8G3M004PTKD interaction risk).
-            payload.reason = 'Finish or clear your hand selection before moving a stack.';
-            return false;
-          }
-          const live = this.liveBoardStackSlot(gameObject, slot);
-          if (this.getBoardStackMoveTargets(live).length === 0) {
-            payload.reason = 'There is no adjacent empty slot to move this stack into.';
-            return false;
-          }
-          return true;
-        },
-        illegalReason: () =>
-          this.resolutionSequenceActive
-            ? 'The end-of-round resolution is still playing.'
-            : 'Release the stack on a highlighted adjacent slot.',
-        onDrop: (payload) => {
-          const zone = payload.zoneData as RisingDropZoneData | undefined;
-          if (typeof zone !== 'number') return;
-          const live = this.liveBoardStackSlot(gameObject, slot);
-          this.handleBoardStackDrop(live, zone);
-        },
-      });
-      this.registeredDraggables.push(gameObject);
-      this.boardStackDragData.set(gameObject, data);
+      for (const member of members) {
+        const located = this.renderer.findBoardCardAtSlot('player', member.spiritId);
+        if (!located) continue;
+        this.registerStackDragHandle(located.sprite as Phaser.GameObjects.Container, slot, member.spiritId);
+      }
     }
   }
 
   /**
-   * The slot a board-stack sprite currently occupies, resolved from the live
-   * renderer model at event time so a card that shifted without a repaint still
-   * moves from its real slot; falls back to the slot captured at registration.
+   * Register one member of the player stack at `slotIndex` as a drag handle.
+   *
+   * Split out of {@link registerBoardStackDraggables} so every member of a fanned
+   * stack gets its own registration from one code path: the payload is the same
+   * shape for all of them and only the picked-up card differs, which is what the
+   * pickup veto re-checks for staleness.
    */
-  private liveBoardStackSlot(
+  private registerStackDragHandle(
     gameObject: Phaser.GameObjects.Container,
-    fallback: number,
-  ): number {
-    const live = this.renderer.boardCardSlotIndex(gameObject);
-    return live ?? fallback;
+    slot: number,
+    spiritId: string,
+  ): void {
+    if (!this.dragManager) return;
+    const data: BoardStackDragData = {
+      kind: 'board-stack',
+      slotIndex: slot,
+      spiritId,
+    };
+    this.dragManager.registerDraggable({
+      gameObject,
+      data,
+      canPickUp: (payload) => {
+        const dragged = payload.data as BoardStackDragData | undefined;
+        if (!dragged) return false;
+        const live = this.liveBoardStackSlot(gameObject, slot);
+        const reason = this.boardStackPickupRejection(live, dragged.spiritId);
+        this.pickupVetoed = reason !== null;
+        if (reason !== null) payload.reason = reason;
+        return reason === null;
+      },
+      illegalReason: () =>
+        this.resolutionSequenceActive
+          ? 'The end-of-round resolution is still playing.'
+          : TIMELINE_STACK_DESTINATION_REASON,
+      onDrop: (payload) => {
+        // The slot is resolved from the live model at drop time, so a card that
+        // shifted between pickup and release still acts from its real slot; the
+        // zone — never the payload — names the action.
+        const live = this.liveBoardStackSlot(gameObject, slot);
+        this.handleBoardStackDrop(live, payload.zoneData as RisingDropZoneData | undefined);
+      },
+    });
+    this.registeredDraggables.push(gameObject);
+    this.boardStackDragData.set(gameObject, data);
   }
 
   /** Rebuild the draw-deck hit zone (a click draws the front card). */
@@ -3906,7 +4287,16 @@ export class TheRisingTurnController {
       data: 'discard' as const,
       canAccept: (payload) => {
         const dragged = payload.data as RisingDragData | undefined;
-        if (!isHandDragData(dragged)) return false;
+        if (!dragged) return false;
+        // A timeline stack carries its **slot**, not a hand set: the same retire
+        // legality seam decides the retire drop and the click rejection, so the
+        // highlight can never advertise a retire the rules would refuse
+        // (RISE-0MWKLL30H008RCHX AC4).
+        if (isBoardStackDragData(dragged)) {
+          const ok = this.canAcceptRetireDrop(dragged.slotIndex);
+          return ok;
+        }
+
         // The drag carries the whole selection when the pressed card belongs
         // to it, so the highlight accepts or refuses the **carried set** —
         // never just the pressed card — from the same set-level legality the
@@ -3917,7 +4307,11 @@ export class TheRisingTurnController {
       // draggable's for dropped cards, see DragDropManager).
       illegalReason: (payload) => {
         const dragged = payload.data as RisingDragData | undefined;
-        if (!isHandDragData(dragged)) return undefined;
+        if (!dragged) return undefined;
+        if (isBoardStackDragData(dragged)) {
+          return this.retireRejectionReason(dragged.slotIndex);
+        }
+
         return this.discardRejectionReason(this.playSpiritIdsFor(dragged.spiritId));
       },
     });
@@ -3964,9 +4358,16 @@ export class TheRisingTurnController {
       data: 'hand-row' as const,
       canAccept: (payload) => {
         const dragged = payload.data as RisingDragData | undefined;
-        // Only a hand card can reorder; a dragged board stack is never a
-        // hand-row drop (RISE-0MWJNMYZ4002CK5V).
-        if (!isHandDragData(dragged)) return false;
+        if (!dragged) return false;
+        // A timeline stack never reorders into the hand row; a release there is
+        // a deliberate miss, explained rather than swallowed as the hand's
+        // silent "put it back" cancel (RISE-0MWKLL30H008RCHX). The reason names
+        // both of a stack's real destinations.
+        if (isBoardStackDragData(dragged)) {
+          payload.reason = TIMELINE_STACK_DESTINATION_REASON;
+          return false;
+        }
+
         // Only a **single** hand card reorders: the multi-card fan is a play,
         // and releasing it back on the hand row stays the silent cancel it
         // always was (AC2/AC5).
@@ -3978,8 +4379,12 @@ export class TheRisingTurnController {
       },
       // A release on the card's own slot (or with no real move) is a silent
       // "put it back": `onIllegal` recognises the hand-row zone and never
-      // raises a toast for it.
-      illegalReason: () => undefined,
+      // raises a toast for it. A refused timeline card is the exception — it
+      // names its own destination.
+      illegalReason: (payload) =>
+        isBoardStackDragData(payload.data as RisingDragData | undefined)
+          ? TIMELINE_STACK_DESTINATION_REASON
+          : undefined,
     });
     this.handRowZone = zone;
   }
@@ -4164,9 +4569,12 @@ export class TheRisingTurnController {
           const dragged = payload.data as RisingDragData | undefined;
           if (!dragged) return false;
           if (isBoardStackDragData(dragged)) {
-            // A stack may drop only on one of its adjacent, completely-empty
-            // slots — the same seam the tap path validates.
+            // A stack counts a slot as a destination only when it is an
+            // adjacent, completely-empty target — the same seam the tap path
+            // and the drag highlight use (a retire destination, the discard
+            // pile, is a different zone).
             return this.getBoardStackMoveTargets(dragged.slotIndex).includes(slot);
+
           }
           // A multi-card drag whose fan straddles two slot cells is refused
           // before the rules are asked: one action lands in **one** slot, so
@@ -4192,7 +4600,12 @@ export class TheRisingTurnController {
               dragged.slotIndex,
               slot,
             );
-            return reason.legal ? undefined : reason.reason;
+            if (reason.legal) return undefined;
+            // The slot refused the move; name the stack's other destination so
+            // a refused release never reads as a broken drag
+            // (RISE-0MWKLL30H008RCHX AC1/AC4).
+            return `${reason.reason ?? ''} ${TIMELINE_STACK_DESTINATION_REASON}`.trim();
+
           }
           if (this.selectionDragSpansSlots(slot)) {
             return MULTI_CARD_ONE_SLOT_REASON;
@@ -4317,8 +4730,12 @@ export class TheRisingTurnController {
    */
   getValidDropSlots(data: RisingDragData): number[] {
     if (isBoardStackDragData(data)) {
+      // A stack's **slot** destinations are its adjacent empty targets; the
+      // retire destination (the discard pile) is a separate zone, so it is
+      // never advertised as a slot (RISE-0MWKLL30H008RCHX AC1/AC2).
       return this.getBoardStackMoveTargets(data.slotIndex);
     }
+
     const slots: number[] = [];
     for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
       if (this.canAcceptHandDrop(data.spiritId, slot)) slots.push(slot);
@@ -4457,29 +4874,42 @@ export class TheRisingTurnController {
     this.registeredDraggables = [];
     this.handDragData.clear();
     this.boardStackDragData.clear();
+
   }
 
-  /** Re-apply the current hand selection after a repaint. */
+  /** Re-apply the current hand and timeline selections after a repaint. */
   private reapplySelection(): void {
-    // A board-stack move selection is re-applied from its own model after a
-    // repaint — the outline and its adjacent-target highlights are rebuilt from
-    // the same legality seam, never left stale (RISE-0MWJNMYZ4002CK5V). If the
-    // stack has left the board (a cascade, an undo), the selection is dropped.
+    // A board-stack selection is re-applied from its own model after a repaint —
+    // the slot outline, the retire rings and the adjacent-target highlights are
+    // rebuilt from the same legality seams, never left stale
+    // (RISE-0MWJNMYZ4002CK5V, RISE-0MWKLL30H008RCHX). If the stack has left the
+    // board (a cascade, an undo) or has **no** destination left, the selection
+    // is dropped rather than advertising a gesture the rules would refuse.
     if (this.selectedBoardStack !== null) {
-      if (stackDepth(this.getState().board, this.selectedBoardStack, 'player') === 0) {
+      const slot = this.selectedBoardStack;
+      const retirable = this.canSelectRetire(slot);
+      const stillSelected =
+        stackDepth(this.getState().board, slot, 'player') > 0
+        && (this.getBoardStackMoveTargets(slot).length > 0 || retirable);
+      if (!stillSelected) {
         this.clearBoardStackSelection();
       } else {
-        this.renderer.setBoardStackSelection(this.selectedBoardStack);
-        this.renderer.setBoardSlotHighlights(
-          this.getBoardStackMoveTargets(this.selectedBoardStack),
-        );
+        this.renderer.setBoardStackSelection(slot);
+        this.paintTimelineSelection(retirable ? slot : null);
+        this.renderer.setBoardSlotHighlights(this.getBoardStackMoveTargets(slot));
       }
     }
     const handSize = this.getState().hand.length;
     const stillValid = this.selection.filter((index) => index < handSize);
     if (stillValid.length !== this.selection.length) {
       this.setSelection(stillValid);
-      return;
+    } else {
+      this.renderer.setHandSelection(this.selection, HAND_SELECTION_LIFT);
+      // A repaint recreates the slot placeholders, so the selection's highlights
+      // are re-applied from the same legality source rather than left stale or
+      // cleared (RISE-0MVN2GP71001C6M5 AC2).
+      this.highlightDropSlotsForSelection();
+      this.repaintCompatibleHandHighlight();
     }
     this.renderer.setHandSelection(this.selection, HAND_SELECTION_LIFT);
     // A repaint recreates the slot placeholders, so the selection's highlights
@@ -4493,11 +4923,19 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Replace the pending selection, repainting the grouped highlight, the
+   * Replace the pending hand selection, repainting the grouped highlight, the
    * compatible-hand highlight and the legal-slot highlights from the one
    * selection model (parent AC5).
+   *
+   * Selecting a hand card clears the timeline stack selection, so the two
+   * gestures stay mutually exclusive: a pending hand play always owns the board
+   * and a selected stack always owns the discard pile
+   * (RISE-0MWBX8G3M004PTKD, RISE-0MWKLL30H008RCHX).
    */
   private setSelection(indexes: readonly number[]): void {
+    if (indexes.length > 0 && this.selectedBoardStack !== null) {
+      this.clearBoardStackSelection();
+    }
     this.selection = [...indexes];
     this.uiPhase = this.selection.length > 0 ? 'placing' : 'idle';
     this.renderer.setHandSelection(this.selection, HAND_SELECTION_LIFT);
@@ -4506,7 +4944,7 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Clear the pending selection (a successful play, Escape, or the hand
+   * Clear the pending hand selection (a successful play, Escape, or the hand
    * repainting under a shorter hand).
    */
   private clearSelection(): void {
@@ -4519,6 +4957,22 @@ export class TheRisingTurnController {
     if (this.selectedBoardStack === null) {
       this.renderer.clearBoardSlotHighlights();
     }
+  }
+
+  /**
+   * Paint (or withdraw) the retire affordance through the renderer.
+   *
+   * Tolerant of a lightweight renderer double that does not implement the
+   * retire affordance, exactly like the other optional presentation hooks — the
+   * controller's selection stays correct either way. The rings mark the whole
+   * stack a retire would remove, so the controller paints them only while the
+   * selected stack is retirable (RISE-0MWKLL30H008RCHX).
+   */
+  private paintTimelineSelection(slotIndex: number | null): void {
+    const renderer = this.renderer as unknown as {
+      setTimelineSelection?: (slot: number | null) => void;
+    };
+    renderer.setTimelineSelection?.(slotIndex);
   }
 
   /**
@@ -4665,10 +5119,11 @@ export class TheRisingTurnController {
   }
 
   /** Play container-safe illegal-move feedback on a spirit card. */
-  private rejectSpirit(spiritId: string, reason?: string): void {
-    const sprite =
-      this.renderer.findSpiritSprite('hand', spiritId) ??
-      this.renderer.findSpiritSprite('board', spiritId);
+  private rejectSpirit(spiritId: string | undefined, reason?: string): void {
+    const sprite = spiritId
+      ? (this.renderer.findSpiritSprite('hand', spiritId)
+        ?? this.renderer.findSpiritSprite('board', spiritId))
+      : undefined;
     this.animator.rejectPlacement(
       sprite as unknown as Phaser.GameObjects.Container,
       reason,

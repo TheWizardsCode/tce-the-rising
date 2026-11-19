@@ -307,26 +307,43 @@ deliberately popped forward by hover to view it (RISE-0MWBXMJXW0089NDF).
 Presentation only: the straight hand and the fanned stack never change the
 rules, the hand cap, the deck column or the board.
 
-### Moving a stack on the timeline
+### Moving or retiring a stack on the timeline
 
-A stack already on the shared board can be **repositioned** as the turn's
-action. Tap or click your own stack to select it: a gold outline marks the
-selected stack and every **adjacent completely-empty slot** — one slot earlier
-or one slot later, with no card from either side — is highlighted as a move
-target. Then **tap a highlighted slot** or **drag the stack onto it** to slide
-the whole stack there. Both gestures route through one `move-timeline-card`
-legality seam (`canMoveStackOnTimeline` / `moveStackOnTimeline`), so a tap and a
-drop can never disagree.
+A stack already on the shared board can be **moved to an adjacent slot** or
+**retired to your discard pile** as the turn's action. Tap or click your own
+stack to select it: the selected stack is outlined, every **adjacent
+completely-empty slot** — one slot earlier or one slot later, with no card from
+either side — is highlighted as a move target, and, while the stack is
+**uncontested**, cyan rings mark every member a retire would remove. The
+**destination** then decides the action:
 
-The move **replaces** your play or discard for that turn — it is your one
-action. Only a **directly adjacent, completely empty** slot is legal: a slot
-holding any card, yours or the adversary's, is rejected with the reason, and an
-adversary stack is never yours to move. A **multi-card stack moves as a unit**
-(no partial-stack moves) and the slide animates every member together; tapping
-the selected stack again (or pressing **Escape**) cancels. Like a play, the move
-is refused while an end-of-round resolution is still playing. It is one undo
-step, the transition triggers no cascade (the target is empty by definition),
-and it is recorded in the same turn history as a placement.
+- **Move** — tap a highlighted slot, or drag the stack onto it. Both gestures
+  route through the same `move-timeline-card` legality seam
+  (`canMoveStackOnTimeline` / `moveStackOnTimeline`), so a tap and a drop can
+  never disagree.
+- **Retire** — click your **discard pile**, or drag the stack onto it. Both
+  gestures route through the same `retire-spirit` transition and its shared
+  eligibility predicate, so the drop acceptance, the ring affordance and the
+  click rejection cannot disagree either.
+
+Both destinations are read from the same legality seam, so the highlight, the
+drop acceptance and the click rejection always agree about which gesture a
+position offers, and a release anywhere else explains both destinations rather
+than guessing.
+
+Either gesture **replaces** your play or discard for that turn — it is your one
+action. A move is legal only into a **directly adjacent, completely empty** slot:
+a slot holding any card, yours or the adversary's, is rejected with the reason,
+and an adversary stack is never yours to move. A **multi-card stack moves as a
+unit** (no partial-stack moves) and the slide animates every member together. A
+retire needs an **uncontested** stack — a contested slot is settled by its
+face-off, so a retire there is refused with that reason — and the **whole stack**
+flies, in stack order, face-up to your discard pile, where it stays: never
+reshuffled into the deck and never counted towards deck exhaustion. Tapping the
+selected stack again (or pressing **Escape**) cancels. Like a play, both gestures
+are refused while an end-of-round resolution is still playing. Each is one undo
+step, neither triggers a cascade, and each is recorded in the same turn history
+as a placement.
 
 ### Progression mechanics
 

@@ -303,14 +303,32 @@ version bump.
 **Interaction.** The turn controller keeps a `selectedBoardStack` slot that is
 mutually exclusive with the hand selection. A tap on the player's stack selects
 it (or cancels when it is already selected); a tap on a highlighted target
-completes the move. The top card of each player stack is registered with the
-shared drag-drop manager as a `board-stack` draggable, so a drag carries the
-whole stack's source slot and a drop on a highlighted target commits the same
-transition. Both paths share `getBoardStackMoveTargets`, so the highlight and
-the acceptance can never disagree. The renderer paints the selected-stack
-outline and reuses the empty-slot full-cell highlight for the targets; the
-animator's `slideStackMove` reuses the conveyor's slot-to-slot tween so every
-member slides as one unit. The move is one `MoveTimelineStackCommand` undo step.
+completes the move. **Every** member of each player stack is registered with the
+shared drag-drop manager as a `board-stack` draggable, so a drag of the top card
+or of any card fanned behind it carries the whole stack's source slot and a drop
+on a highlighted target commits the same transition. Both paths share
+`getBoardStackMoveTargets`, so the highlight and the acceptance can never
+disagree. The renderer paints the selected-stack outline and reuses the
+empty-slot full-cell highlight for the targets; the animator's `slideStackMove`
+reuses the conveyor's slot-to-slot tween so every member slides as one unit. The
+move is one `MoveTimelineStackCommand` undo step.
+
+**One selection, two destinations (RISE-0MWMBS11V007QUB4).** The same selected
+slot is also the **retire** selection (`RISE-0MWKLL30H008RCHX`): there is one
+`BoardStackDragData` payload (`kind: 'board-stack'`, the source slot and the
+picked-up card) and no second, competing selection. The **drop zone** — never the
+payload — names the action: a board slot commits `move-timeline-card`, the
+player's discard pile commits `retire-spirit`, and anything else is refused with
+a reason naming both destinations (`handleBoardStackDrop` is the one seam). Each
+destination keeps its own pure legality predicate, so the drop highlight
+(`getBoardStackMoveTargets` for slots, `canAcceptRetireDrop` for the pile), the
+acceptance and the click rejection read the same source. The click path mirrors
+it: a bare tap on the player's stack arms it, a tap on a highlighted slot moves
+it and a click on the discard pile retires it; a pending hand selection always
+owns the board gesture, so clicking a card face with cards selected still plays
+them. The retired paint is the renderer's cyan per-member ring
+(`setTimelineSelection`), painted only while the selected stack is retirable, on
+top of the slot outline the move gesture already draws.
 
 **Tap vs. occupancy clicks.** A pending hand selection always owns the board
 gesture, so a hand card can still be played onto an occupied own stack; the move

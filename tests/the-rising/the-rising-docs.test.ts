@@ -299,6 +299,28 @@ describe('README rules copy (RISE-0MVLJE04R001BR4G)', () => {
     expect(coreLoop).toMatch(/single-card discard is the one-card case/);
   });
 
+  it('states both timeline stack gestures and that the destination names the action', () => {
+    // RISE-0MWMBS11V007QUB4: one selection, two destinations — a move to an
+    // adjacent empty slot and a retire to the discard pile — and the copy must
+    // state that the same legality seam decides each.
+    const gestures = section('Moving or retiring a stack on the timeline');
+
+    expect(gestures).toMatch(/adjacent\s+completely-empty slot/);
+    expect(gestures).toMatch(/discard pile/);
+    expect(gestures).toMatch(/destination\*\* then decides the action/);
+    expect(gestures).toMatch(/move-timeline-card/);
+    expect(gestures).toMatch(/retire-spirit/);
+    // The disagreements the integration removes are called out explicitly.
+    expect(gestures).toMatch(/drop acceptance, the ring affordance and the\s+click rejection cannot disagree/);
+    expect(gestures).toMatch(/highlight, the drop acceptance and the click rejection always agree/);
+    // One selection, one action, one undo step: no double-turn claim survives.
+    expect(gestures).toMatch(/replaces\*\* your play or discard/);
+    expect(gestures).toMatch(/one undo\s+step/);
+    // The retire's gate and disposal, so neither is left ambiguous.
+    expect(gestures).toMatch(/uncontested/);
+    expect(gestures).toMatch(/never reshuffled/);
+  });
+
   it('states the adversary obeys the same placement gate and discards on the finished policy', () => {
     const adversary = section('The adversary');
 

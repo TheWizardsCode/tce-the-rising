@@ -231,6 +231,26 @@ export const RISING_HAND_SELECTION_ALPHA = 0.35;
  */
 export const RISING_HAND_COMPATIBLE_ALPHA = 0.18;
 
+/**
+ * Stroke colour of the retire (timeline) selection affordance
+ * (RISE-0MWKLL30H008RCHX).
+ *
+ * A cool cyan, deliberately distinct from the hand selection's warm gold
+ * ({@link RISING_HAND_SELECTION_COLOUR}) and from the green legal-drop
+ * highlight (`RISING_SLOT_HIGHLIGHT_STROKE_COLOR`), so a selected timeline
+ * stack, a selected hand card and a drop target never read as the same thing.
+ */
+export const RISING_TIMELINE_SELECTION_COLOUR = 0x7ad7f0;
+
+/**
+ * Fill alpha of the retire selection outline. Transparent: the affordance is a
+ * **ring** around each selected stack member, never a wash over its face.
+ */
+export const RISING_TIMELINE_SELECTION_ALPHA = 0;
+
+/** Stroke width of the retire selection ring, in logical pixels. */
+export const RISING_TIMELINE_SELECTION_STROKE_WIDTH = 3;
+
 /** Vertical offset of a card from its board slot centre. */
 export const RISING_BOARD_CARD_OFFSET = RISING_CARD_H * CARD_BOARD_STACK_OFFSET_RATIO;
 
@@ -751,7 +771,7 @@ export class TheRisingRenderer {
    */
   private readonly discardPileHolds = new Map<
     BoardSide,
-    { textureKey: string; alpha: number }
+    { textureKey: string; alpha: number; countText: string }
   >();
   /**
    * Whether the adversary's hand renders face-down (its own orange deck back).
@@ -902,6 +922,27 @@ export class TheRisingRenderer {
    * is untouched.
    */
   private compatibleHandHighlights: Phaser.GameObjects.Rectangle[] = [];
+
+  /**
+   * Retire-selection rings, one per member of the selected timeline stack
+   * (RISE-0MWKLL30H008RCHX).
+   *
+   * The rings are a cool cyan (distinct from the hand selection and the legal
+   * drop highlight) and mark the whole stack the player selected for retiring,
+   * including the members hidden behind the top card. They are painted above
+   * each card, are never interactive, and are cleared and rebuilt whenever the
+   * selection changes or the board is repainted.
+   */
+  private timelineSelectionHighlights: Phaser.GameObjects.Rectangle[] = [];
+
+  /**
+   * The slot index currently painted as the retire selection, or `null`.
+   *
+   * Mirrors the controller's selection so a repaint can restore the rings and
+   * a selection change can withdraw them. Presentation only: the controller
+   * owns the selection and its legality.
+   */
+  private timelineSelectionSlot: number | null = null;
 
   /**
    * The `N selected` read-out above the hand row, or `null` while fewer than
@@ -2910,6 +2951,11 @@ export class TheRisingRenderer {
     if (hold) {
       sprite.setTexture(hold.textureKey);
       sprite.setAlpha(hold.alpha);
+      // Hold the count with the top face: the player sees the pile exactly as
+      // it was until the last flight lands, then both the new top and the new
+      // count appear together (RISE-0MWKLL30H008RCHX). The model is already the
+      // post-discard one; only the painted count is deferred.
+      pile.getCountText().setText(hold.countText);
     }
   }
 
@@ -2918,10 +2964,10 @@ export class TheRisingRenderer {
    * (RISE-0MW18M9NJ0094BUY AC1/AC5).
    *
    * Call **before** the state change that moves the card into the pile: the
-   * current texture/alpha are captured (the empty-state back and its ghosted
-   * alpha included) and re-applied by every repaint until
-   * {@link releaseDiscardPile}. The pile's resting position, size and count are
-   * untouched — only the pending top face is held back.
+   * current texture/alpha and count are captured (the empty-state back and its
+   * ghosted alpha included) and re-applied by every repaint until
+   * {@link releaseDiscardPile}. The pile's resting position and size are
+   * untouched — only the pending top face and count are held back.
    *
    * Holding an already-held side is a no-op, so a second call can never
    * overwrite the true pre-flight look.
@@ -2932,6 +2978,7 @@ export class TheRisingRenderer {
     this.discardPileHolds.set(side, {
       textureKey: sprite.texture.key,
       alpha: sprite.alpha,
+      countText: this.discardPileFor(side).getCountText().text,
     });
   }
 
@@ -3559,6 +3606,73 @@ export class TheRisingRenderer {
   }
 
   /**
+   * Paint the retire-selection affordance around a whole timeline stack
+   * (RISE-0MWKLL30H008RCHX).
+   *
+   * One cyan ring per member of the player's stack at `slotIndex`, drawn above
+   * each card so the whole selected stack — including the members covered by
+   * the top card — reads as one group. The ring is deliberately distinct from
+   * the hand selection's warm gold and from the green legal-drop highlight, so
+   * the player can tell a selected timeline stack from a selected hand card and
+   * from a drop target at a glance. Passing `null` withdraws the rings.
+   *
+   * Presentation only: the selection and its legality live in the turn
+   * controller, so the affordance can never disagree with the retire the rules
+   * validate.
+   *
+   * @param slotIndex The selected slot, or `null` to clear the selection.
+   */
+  setTimelineSelection(slotIndex: number | null): void {
+    this.clearTimelineSelectionPaint();
+    this.timelineSelectionSlot = slotIndex;
+    if (slotIndex === null) return;
+
+    for (const card of this.findBoardStack('player', slotIndex)) {
+      const ring = this.scene.add.rectangle(
+        card.x,
+        card.y,
+        RISING_CARD_W + 8,
+        RISING_CARD_H + 8,
+        RISING_TIMELINE_SELECTION_COLOUR,
+        RISING_TIMELINE_SELECTION_ALPHA,
+      );
+      ring.setStrokeStyle(
+        RISING_TIMELINE_SELECTION_STROKE_WIDTH,
+        RISING_TIMELINE_SELECTION_COLOUR,
+        1,
+      );
+      const rounded = ring as unknown as { setRounded?: (radius: number) => void };
+      if (typeof rounded.setRounded === 'function') {
+        rounded.setRounded(10);
+      }
+      ring.setName(`timeline-selection-highlight-${card.name}`);
+      ring.setData('slotIndex', slotIndex);
+      // Above the card so the ring is not clipped by a fanned member's face,
+      // but still well below the hand band and every transient overlay.
+      ring.setDepth(card.depth + 0.4);
+      this.timelineSelectionHighlights.push(ring);
+    }
+  }
+
+  /** The slot index painted as the retire selection, or `null` when none is. */
+  getTimelineSelectionSlot(): number | null {
+    return this.timelineSelectionSlot;
+  }
+
+  /** The retire-selection rings currently painted, in stack order. */
+  getTimelineSelectionHighlights(): readonly Phaser.GameObjects.Rectangle[] {
+    return [...this.timelineSelectionHighlights];
+  }
+
+  /** Destroy the painted retire-selection rings without touching the slot. */
+  private clearTimelineSelectionPaint(): void {
+    for (const ring of this.timelineSelectionHighlights) {
+      ring.destroy();
+    }
+    this.timelineSelectionHighlights = [];
+  }
+
+  /**
    * Paint the compatibility highlight behind every hand card compatible with
    * the whole current selection (RISE-0MWBXAM3N004S0ZJ AC1–AC4).
    *
@@ -4120,6 +4234,11 @@ export class TheRisingRenderer {
     // the pointer path re-derives it on the next move (AC2).
     this.raisedCard = undefined;
     this.clearFaceOffIndications();
+    // A repaint rebuilds every board sprite, so the retire rings must be
+    // withdrawn with them; the controller re-applies a still-valid selection
+    // through `reapplySelection` after the repaint (RISE-0MWKLL30H008RCHX).
+    this.clearTimelineSelectionPaint();
+    this.timelineSelectionSlot = null;
     this.clearBoardSlotRects();
     for (const entry of this.boardSprites) {
       entry.sprite.destroy();
@@ -4336,6 +4455,7 @@ export class TheRisingRenderer {
     this.cardTooltipCards = [];
     this.clearFaceOffIndications();
     this.clearHandSelection();
+    this.clearTimelineSelectionPaint();
     this.arenaBackdrop.destroy();
     this.clearCompatibleHandHighlight();
     this.clearBoard();
