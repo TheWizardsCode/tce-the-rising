@@ -2,16 +2,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ROSTER } from '../../src/TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
+  RISING_STATE_VERSION,
   STARTING_HAND_SIZE,
   createAdversaryDeck,
   createDecorrelatedAdversaryDeck,
   createFreshSessionState,
   createInitialState,
+  deserializeRisingState,
+  serializeRisingState,
   topOfStack,
   transition,
   type BoardSlot,
   type RisingState,
+  type SpiritPlacement,
 } from '../../src/TheRisingState';
+import { deserializeRisingStateVersioned } from '../../src/TheRisingSaveLoad';
 import { drawCard } from '../../src/TheRisingEconomy';
 import { playAdversaryRound } from '../../src/TheRisingAdversary';
 import {
@@ -593,6 +598,121 @@ describe('The Rising — drawn-duel tie end-to-end (RISE-0MVRMIISC009TXYX AC3)',
     for (const year of tiedDeathYears) {
       expect(view.winningDeathYears).not.toContain(year);
     }
+  });
+});
+
+// ── Retire end-to-end verification (RISE-0MWKLL7J30008KO6) ──────────
+//
+// Parent RISE-0MWJNKOGN006RSS0, the final gate. These specs prove the two
+// end-to-end claims the earlier slices cannot prove in isolation: a save
+// written **before** the retire feature loads and plays a retire, and each
+// side's retire costs exactly one turn. The seeded both-sides match proof lives
+// in `the-rising-match.test.ts` ('retire parity in the headless harness'), so
+// this file pairs the persistence claim with the turn-cost claim on the same
+// state the match settles.
+describe('The Rising — retire end-to-end verification (RISE-0MWKLL7J30008KO6)', () => {
+  /**
+   * A pre-feature v6 save: the state shape the retire feature inherited.
+   *
+   * The retire adds **no** persisted field and no schema bump (parent AC5), so
+   * a v6 payload is structurally the current shape re-stamped; the save layer's
+   * total `migrate` hook re-stamps it as v7 without a data transform.
+   */
+  function prefeatureV6Save(state: RisingState): string {
+    return JSON.stringify({ ...state, version: 6 });
+  }
+
+  it('loads a pre-feature v6 save and plays a retire on it (AC3)', () => {
+    // A v6 save carrying a two-card own stack in slot 2 and a prior discard.
+    const stack: SpiritPlacement[] = [
+      { spiritId: EARLIEST, eraId: 'norman-lordship', year: 1110 },
+      { spiritId: MIDDLE, eraId: 'norman-lordship', year: 1110 },
+    ];
+    const base = sessionState({ playerDiscard: ['aoife-mac-murrough'] });
+    const saved: RisingState = {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index === 2 ? { player: stack, adversary: [] } : slot,
+      ),
+    };
+
+    // Load through the versioned seam exactly as the save layer does: the v6
+    // payload is migrated to the shipped schema with no data loss.
+    const loaded = deserializeRisingStateVersioned({
+      schemaVersion: 6,
+      data: prefeatureV6Save(saved),
+    });
+    expect(loaded.version).toBe(RISING_STATE_VERSION);
+    expect(loaded.board[2]?.player.map((member) => member.spiritId)).toEqual([
+      EARLIEST,
+      MIDDLE,
+    ]);
+
+    // The loaded save **plays**: retire the whole uncontested stack.
+    const retired = transition(loaded, { type: 'retire-spirit', slotIndex: 2 });
+    expect(retired.result.legal).toBe(true);
+    expect(retired.state.phase).toBe('discard');
+    expect(retired.state.board[2]?.player).toEqual([]);
+    expect(retired.state.playerDiscard).toEqual([
+      'aoife-mac-murrough',
+      EARLIEST,
+      MIDDLE,
+    ]);
+
+    // …and the post-retire state round-trips byte-identically through the save
+    // helpers, so a save written after a retire reloads to the same state.
+    const serialised = serializeRisingState(retired.state);
+    expect(deserializeRisingState(serialised)).toEqual(retired.state);
+    expect(serializeRisingState(deserializeRisingState(serialised))).toBe(serialised);
+  });
+
+  it('charges each side exactly one turn for a retire (AC4)', () => {
+    // Both sides own an uncontested stack; neither is contested, so each is a
+    // legal retire target for its owner.
+    const base = sessionState();
+    const withStacks: RisingState = {
+      ...base,
+      board: base.board.map((slot, index) => {
+        if (index === 1) {
+          return {
+            player: [
+              { spiritId: EARLIEST, eraId: 'norman-lordship', year: 1110 },
+              { spiritId: MIDDLE, eraId: 'norman-lordship', year: 1110 },
+            ],
+            adversary: [],
+          };
+        }
+        if (index === 3) {
+          return {
+            player: [],
+            adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }],
+          };
+        }
+        return slot;
+      }),
+    };
+
+    // A retire is **one action**: it lands in `discard`, and exactly one
+    // `end-turn` settles the round and advances the turn by one. Anything that
+    // needed a second settle, or skipped the phase, would break this.
+    const playerRetire = transition(withStacks, { type: 'retire-spirit', slotIndex: 1 });
+    expect(playerRetire.result.legal).toBe(true);
+    expect(playerRetire.state.phase).toBe('discard');
+    const playerSettled = transition(playerRetire.state, { type: 'end-turn' });
+    expect(playerSettled.result.legal).toBe(true);
+    expect(playerSettled.state.phase).toBe('idle');
+    expect(playerSettled.state.turn).toBe(withStacks.turn + 1);
+
+    const adversaryRetire = transition(withStacks, {
+      type: 'adversary-retire',
+      slotIndex: 3,
+    });
+    expect(adversaryRetire.result.legal).toBe(true);
+    expect(adversaryRetire.state.phase).toBe('discard');
+    const adversarySettled = transition(adversaryRetire.state, { type: 'end-turn' });
+    expect(adversarySettled.result.legal).toBe(true);
+    expect(adversarySettled.state.phase).toBe('idle');
+    expect(adversarySettled.state.turn).toBe(withStacks.turn + 1);
   });
 });
 
