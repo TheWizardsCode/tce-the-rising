@@ -88,6 +88,23 @@ export const ADVERSARY_BOOST_MOMENT: MomentCard = {
   primaryReference: { id: 'dib' },
 };
 
+/**
+ * A two-person `+2 spirit / −2 adversary` spirit-side moment. Played on the
+ * adversary participant (`william-marshal`, strength 2) it reduces that figure
+ * to zero, which leaves the board — the "reduced to zero" rule the play-moment
+ * slice mirrors from loser attenuation (RISE-0MWJH85S0002N6J3).
+ */
+export const REDUCE_TO_ZERO_MOMENT: MomentCard = {
+  id: 'moment-fixture-reduce-to-zero',
+  title: 'Fixture Reduce to Zero',
+  text: 'A fixture two-person moment that reduces the adversary participant by 2.',
+  figures: ['cathal-crobhdearg', 'william-marshal'],
+  value: 2,
+  polarity: 'two-person',
+  side: 'spirit',
+  primaryReference: { id: 'dib' },
+};
+
 /** The spirit side's fixture moments (scarcer than its figures). */
 export const FIXTURE_SPIRIT_MOMENTS: readonly MomentCard[] = [
   BOOST_MOMENT,

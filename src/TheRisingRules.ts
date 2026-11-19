@@ -63,10 +63,14 @@
 import { illegalAction, legalAction, type LegalityResult } from '@rule-engine';
 import {
   ADVERSARIES,
+  MOMENT_CARDS,
   ROSTER,
   deathYear,
+  findMomentById,
+  momentSignedValue,
   type Adversary,
   type AdversaryDeck,
+  type MomentDeck,
   type Roster,
   type Spirit,
 } from './TheRisingContent';
@@ -729,6 +733,7 @@ export function stateBoardToLoopBoard(
   state: RisingState,
   roster: Roster = ROSTER,
   adversaryDeck: AdversaryDeck = ADVERSARIES,
+  momentDeck: MomentDeck = MOMENT_CARDS,
 ): LoopBoard {
   const cards: BoardCard[] = [];
   for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
@@ -740,9 +745,14 @@ export function stateBoardToLoopBoard(
       );
       if (spirit) {
         cards.push(
-          withPersistedReduction(
-            figureToBoardCard(spirit, 'player', slot, stackIndex),
-            member.strengthReduction,
+          withMoment(
+            withPersistedReduction(
+              figureToBoardCard(spirit, 'player', slot, stackIndex),
+              member.strengthReduction,
+            ),
+            member.momentId,
+            'player',
+            momentDeck,
           ),
         );
       }
@@ -753,15 +763,55 @@ export function stateBoardToLoopBoard(
       );
       if (adversary) {
         cards.push(
-          withPersistedReduction(
-            figureToBoardCard(adversary, 'adversary', slot, stackIndex),
-            member.strengthReduction,
+          withMoment(
+            withPersistedReduction(
+              figureToBoardCard(adversary, 'adversary', slot, stackIndex),
+              member.strengthReduction,
+            ),
+            member.momentId,
+            'adversary',
+            momentDeck,
           ),
         );
       }
     });
   }
   return { cards };
+}
+
+/**
+ * Attach a played moment's signed value to a `BoardCard`
+ * (RISE-0MWJH85S0002N6J3).
+ *
+ * The placement's `momentId` is resolved through {@link findMomentById}; the
+ * card's {@link BoardCard.strength} becomes the **moment-inclusive** base
+ * strength the face-off/VP/attrition/attenuation arithmetic reads, while
+ * {@link BoardCard.momentStrength} carries the signed change alone so the
+ * support bonus — which never reads a moment — can recover the authored
+ * effective value (`strength − momentStrength`). An absent or unknown moment
+ * id contributes nothing, the same tolerance `stateBoardToLoopBoard` applies
+ * to unknown figures.
+ */
+function withMoment(
+  card: BoardCard,
+  momentId: string | undefined,
+  side: BoardSide,
+  momentDeck: MomentDeck,
+): BoardCard {
+  if (momentId === undefined) {
+    return card;
+  }
+  const moment = findMomentById(momentId, momentDeck);
+  if (moment === undefined) {
+    return card;
+  }
+  const signed = momentSignedValue(moment, side === 'player' ? 'spirit' : 'adversary');
+  return {
+    ...card,
+    momentId,
+    momentStrength: signed,
+    strength: card.strength + signed,
+  };
 }
 
 /**
@@ -833,7 +883,10 @@ export function loopBoardToStateBoard(
       const spirit = ROSTER.spirits.find((candidate) => candidate.id === card.cardId);
       if (!spirit) continue;
       const members = playerMembers.get(card.slotIndex) ?? [];
-      const strengthReduction = persistedReduction(spirit.strength, card.strength);
+      const strengthReduction = persistedReduction(
+        spirit.strength,
+        card.strength - (card.momentStrength ?? 0),
+      );
       members.push({
         stackIndex: card.stackIndex,
         placement: {
@@ -843,6 +896,9 @@ export function loopBoardToStateBoard(
           // Only a damaged card carries the field, so an undamaged board keeps
           // the exact persisted shape it had before the field existed.
           ...(strengthReduction === undefined ? {} : { strengthReduction }),
+          // A surviving figure keeps its played moment (a moment leaves the
+          // board only with the figure it was played on).
+          ...(card.momentId === undefined ? {} : { momentId: card.momentId }),
         },
       });
       playerMembers.set(card.slotIndex, members);
@@ -850,13 +906,17 @@ export function loopBoardToStateBoard(
       const adversary = ADVERSARIES.find((candidate) => candidate.id === card.cardId);
       if (!adversary) continue;
       const members = adversaryMembers.get(card.slotIndex) ?? [];
-      const strengthReduction = persistedReduction(adversary.strength, card.strength);
+      const strengthReduction = persistedReduction(
+        adversary.strength,
+        card.strength - (card.momentStrength ?? 0),
+      );
       members.push({
         stackIndex: card.stackIndex,
         placement: {
           adversaryId: adversary.id,
           eraId: adversary.eraId,
           ...(strengthReduction === undefined ? {} : { strengthReduction }),
+          ...(card.momentId === undefined ? {} : { momentId: card.momentId }),
         },
       });
       adversaryMembers.set(card.slotIndex, members);
@@ -929,6 +989,13 @@ export interface FaceOffStackMember {
 /**
  * The members of a side's stack at a slot, bottom to top, as
  * {@link FaceOffStackMember} records; `[]` when the side is empty.
+ *
+ * A member's `strength` is its **moment-inclusive** base strength: the
+ * {@link BoardCard.strength} already folds in the attached moment's signed
+ * value (`stateBoardToLoopBoard` applies it), so the face-off total, VP award,
+ * attrition and loser attenuation all read a moment exactly like authored base
+ * strength (RISE-0MWJH85S0002N6J3). The support bonus reads the
+ * moment-exclusive strength separately, never through this record.
  */
 function faceOffStackMembers(
   board: LoopBoard,
@@ -946,6 +1013,22 @@ function faceOffStackMembers(
 /** `Σ member base strengths` — the stack's base strength at a face-off. */
 function stackedBaseStrength(members: readonly FaceOffStackMember[]): number {
   return members.reduce((total, member) => total + member.strength, 0);
+}
+
+/**
+ * `Σ card.strength − card.momentStrength` — a stack's **moment-exclusive**
+ * summed strength.
+ *
+ * The support bonus reads a helper stack through this helper (never through
+ * {@link faceOffStackMembers}), so a moment played onto a helper never enters
+ * the support bonus or its `+2` per-side-per-slot cap
+ * (RISE-0MWJH85S0002N6J3).
+ */
+function stackedMomentExclusiveStrength(members: readonly BoardCard[]): number {
+  return members.reduce(
+    (total, member) => total + member.strength - (member.momentStrength ?? 0),
+    0,
+  );
 }
 
 /**
@@ -1101,11 +1184,15 @@ export function evaluateSupportBonus(
       continue; // adult windows disjoint: the two could never have met
     }
     // A neighbouring **stack** is one helper contributing its summed base
-    // strength (a one-member stack contributes exactly its own strength).
+    // strength (a one-member stack contributes exactly its own strength). The
+    // read is **moment-exclusive**: a moment never enters the support bonus or
+    // its `+2` cap (RISE-0MWJH85S0002N6J3, invariant RISE-0MVTU0HG7002DZWM),
+    // so it sums the authored effective `strength` alone, never through
+    // {@link faceOffStackMembers}.
     helpers.push({
       cardId: neighbour.cardId,
       slotIndex: neighbourIndex,
-      strength: stackedBaseStrength(faceOffStackMembers(board, side, neighbourIndex)),
+      strength: stackedMomentExclusiveStrength(boardCardsAt(board, side, neighbourIndex)),
     });
   }
   const totalStrength = helpers.reduce((sum, helper) => sum + helper.strength, 0);

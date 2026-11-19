@@ -494,6 +494,29 @@ export function figureSideById(
 }
 
 /**
+ * The signed base-strength change a moment applies when played onto a figure
+ * on the given side (see `docs/key-moments-design.md`).
+ *
+ * A **single-person** moment is positive-only: it always adds `+value`, never
+ * reduces. A **two-person** moment is played on either participant with the
+ * polarity as written on the card — `+value` on the spirit participant,
+ * `−value` on the adversary participant — so the sign is fixed by the target's
+ * side, not the player's choice.
+ *
+ * @param moment     The moment card being played.
+ * @param targetSide Which side the target figure sits on (`spirit` for the
+ *   player's side, `adversary` for the adversary's).
+ * @returns `+moment.value` for a single-person moment or a spirit-side target,
+ *   `−moment.value` for an adversary-side target of a two-person moment.
+ */
+export function momentSignedValue(moment: MomentCard, targetSide: MomentSide): number {
+  if (moment.polarity === 'single') {
+    return moment.value;
+  }
+  return targetSide === 'adversary' ? -moment.value : moment.value;
+}
+
+/**
  * The display name of a figure id, falling back to the raw id.
  *
  * Used by the moment tooltip's "figures involved" line. An unknown id renders
