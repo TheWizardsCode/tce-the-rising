@@ -1072,6 +1072,21 @@ export interface SupportHelper {
    * unchanged (`1`–`3`); a deeper stack reports its sum.
    */
   readonly strength: number;
+  /**
+   * The per-member **moment-exclusive** strengths of the helper stack, in stack
+   * order (bottom → top), which summed equal {@link strength}.
+   *
+   * This is the read-out detail the presentation layer names (`+2 (3+3+1)` for
+   * a 3/3/1 stack) so a multi-card neighbour visibly explains its summed
+   * contribution (parent RISE-0MWJNF5L10009M29, producer decision Q5/Q6). It is
+   * **optional** for backwards compatibility: a record without it (or a
+   * hand-built fixture) falls back to {@link strength} as the single figure, so
+   * a one-member stack still reads exactly its own strength.
+   *
+   * Contract pinned test-first by RISE-0MWNDXM4E004XS3G; populated by
+   * {@link evaluateSupportBonus} in RISE-0MWJPCUQY001WV1G.
+   */
+  readonly memberStrengths?: readonly number[];
 }
 
 /**
