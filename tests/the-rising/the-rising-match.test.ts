@@ -21,21 +21,25 @@
  */
 import { describe, expect, it } from 'vitest';
 import { stackMembers, transition } from '../../src/TheRisingState';
-import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
+import { ADVERSARIES, ROSTER, deathYear } from '../../src/TheRisingContent';
 import { FACE_OFF_VP_PER_STRENGTH, mayContestFigures } from '../../src/TheRisingRules';
 import { playAdversaryRound } from '../../src/TheRisingAdversary';
 import {
   createAdversaryDeck,
   createInitialState,
   createSpiritDrawDeck,
+  type RisingState,
+  type SpiritPlacement,
 } from '../../src/TheRisingState';
 import {
   TheRisingTranscriptRecorder,
   type RisingImmediateFaceOffEvent,
+  type RisingRetireEvent,
 } from '../../src/TheRisingTranscript';
 import {
   lostCards,
   playHandCards,
+  playerChooseRetire,
   runHeadlessMatch,
   runHeadlessSweep,
   seededCardUniverse,
@@ -1034,5 +1038,254 @@ describe('The Rising — the retired clock surface is gone from the harness (RIS
     expect(endReasonKeys).not.toContain('clock-1916');
     expect(endReasonKeys).not.toContain('last-slot');
     expect(endReasonKeys).toContain('deck-exhausted');
+  });
+});
+
+// ── Retire parity for both sides (RISE-0MWKLL5IN007W3M1) ────
+//
+// Parent RISE-0MWJNKOGN006RSS0 requires the headless harness to model the
+// **retire** action for both sides so its statistics stay honest. The adversary
+// half arrives through `playAdversaryRound`; the player proxy takes the retire
+// only in the branch where it previously discarded (no legal ordered placement
+// and no legal draw) and only when doing so **unblocks** a hand card — the same
+// unblocking rule the adversary's retire rung uses. `'legacy-single'` is exempt:
+// its committed batches were measured before the action existed and stay
+// byte-for-byte reproducible, while `retire: false` is the explicit pin for any
+// other pre-retire payload.
+
+describe('The Rising — retire parity in the headless harness (RISE-0MWKLL5IN007W3M1)', () => {
+  /**
+   * A card whose death year is the **latest** in the roster, so a slot holding
+   * it blocks an earlier-dated hand card placed after it, and the earliest one,
+   * which such a board blocks.
+   */
+  const lateCard = ROSTER.spirits.reduce((latest, spirit) =>
+    deathYear(spirit) > deathYear(latest) ? spirit : latest,
+  );
+  const earlyCard = ROSTER.spirits.reduce((earliest, spirit) =>
+    deathYear(spirit) < deathYear(earliest) ? spirit : earliest,
+  );
+
+  function playerPlacementOf(spiritId: string): SpiritPlacement {
+    const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+    return { spiritId, eraId: spirit?.eraId ?? 'unknown', year: 1110 };
+  }
+
+  /** A resource-free `idle` state carrying exactly `hand`, on `board`. */
+  function fixtureState(
+    hand: readonly string[],
+    board: (state: RisingState) => RisingState,
+  ): RisingState {
+    const base: RisingState = {
+      ...createInitialState({
+        seed: 'retire-parity-fixture',
+        startingHand: [...hand],
+        adversaryHand: [],
+        drawDeck: [],
+        adversaryDeck: [],
+      }),
+      drawDeck: [],
+    };
+    return board(base);
+  }
+
+  it('the chooser retires only an own uncontested stack whose removal unblocks a hand card', () => {
+    // A late-dated own stack at slot 0 blocks the earliest hand card: every empty
+    // slot after it would be out of order, so removing the stack is the only
+    // legal way forward and the retire is the honest answer.
+    const blocked = fixtureState([earlyCard.id], (state) => ({
+      ...state,
+      board: state.board.map((slot, index) =>
+        index === 0
+          ? { ...slot, player: [playerPlacementOf(lateCard.id), playerPlacementOf(lateCard.id)] }
+          : slot,
+      ),
+    }));
+    expect(playerChooseRetire(blocked)).toEqual({ slotIndex: 0 });
+
+    // With a legal ordered placement available the placement branch owns the
+    // turn, so the chooser never invents a strategic retire.
+    const unblocked = fixtureState([lateCard.id], (state) => ({
+      ...state,
+      board: state.board.map((slot, index) =>
+        index === 0 ? { ...slot, player: [playerPlacementOf(earlyCard.id)] } : slot,
+      ),
+    }));
+    expect(playerChooseRetire(unblocked)).toBeNull();
+
+    // A **contested** slot may not be retired (the shared eligibility seam), so
+    // it is never chosen even when its removal would unblock the hand.
+    const contested = fixtureState([earlyCard.id], (state) => ({
+      ...state,
+      board: state.board.map((slot, index) =>
+        index === 0
+          ? {
+              ...slot,
+              player: [playerPlacementOf(lateCard.id), playerPlacementOf(lateCard.id)],
+              adversary: [{ adversaryId: ADVERSARIES[0]!.id, eraId: 'test-era' }],
+            }
+          : slot,
+      ),
+    }));
+    expect(playerChooseRetire(contested)).toBeNull();
+
+    // A board with nothing of the player's own cannot be retired from at all.
+    const adversaryOnly = fixtureState([earlyCard.id], (state) => ({
+      ...state,
+      board: state.board.map((slot, index) =>
+        index === 0
+          ? { ...slot, adversary: [{ adversaryId: ADVERSARIES[0]!.id, eraId: 'test-era' }] }
+          : slot,
+      ),
+    }));
+    expect(playerChooseRetire(adversaryOnly)).toBeNull();
+  });
+
+  it('records an adversary retire, lands the whole stack in adversaryDiscard and agrees with the transcript (AC1)', () => {
+    const seed = 'rising-sweep-1';
+    const recorder = new TheRisingTranscriptRecorder(createInitialState({ seed }));
+    const summary = runHeadlessMatch(seed, {
+      mechanic: 'progressiveFaceOff',
+      playerPolicy: 'strategic',
+      transcript: recorder,
+    });
+
+    const records = summary.retireRecords.filter((record) => record.side === 'adversary');
+    // The seeded batch exercises the adversary's rung: a non-empty record is the
+    // proof the action is modelled rather than masked inside a discard pile.
+    expect(records.length).toBeGreaterThan(0);
+    expect(summary.retires.adversary).toBe(records.length);
+    // The whole stack moves as one action (producer answer Q1 = A).
+    expect(records.some((record) => record.cardIds.length > 1)).toBe(true);
+    // Every retired card is in the adversary's face-up discard pile.
+    const discard = new Set(summary.finalState.adversaryDiscard);
+    for (const record of records) {
+      expect(record.cardIds.length).toBeGreaterThan(0);
+      for (const cardId of record.cardIds) {
+        expect(discard.has(cardId), `${cardId} is not in adversaryDiscard`).toBe(true);
+      }
+    }
+    // The summary's count is the transcript's, tuple for tuple.
+    const transcriptRetires = recorder
+      .getTranscript()
+      .events.filter(
+        (event): event is RisingRetireEvent =>
+          event.type === 'retire' && event.side === 'adversary',
+      );
+    // The transcript carries one record per **card**; the summary counts one per
+    // **action**, so the agreement is action ⇄ whole-stack tuple list.
+    expect(transcriptRetires.length).toBe(
+      records.reduce((total, record) => total + record.cardIds.length, 0),
+    );
+    expect(
+      transcriptRetires.map((event) => ({
+        side: event.side,
+        cardId: event.cardId,
+        slotIndex: event.slotIndex,
+      })),
+    ).toEqual(
+      records.flatMap((record) =>
+        record.cardIds.map((cardId) => ({
+          side: 'adversary' as const,
+          cardId,
+          slotIndex: record.slotIndex,
+        })),
+      ),
+    );
+    expect(summary.illegalTransitions).toEqual([]);
+  });
+
+  it('the player proxy retires where it used to discard, lands the cards in playerDiscard and leaves legacy-single untouched (AC2)', () => {
+    const seed = 'rising-sweep-1';
+    const recorder = new TheRisingTranscriptRecorder(createInitialState({ seed }));
+    const summary = runHeadlessMatch(seed, {
+      mechanic: 'progressiveFaceOff',
+      playerPolicy: 'strategic',
+      transcript: recorder,
+    });
+
+    const records = summary.retireRecords.filter((record) => record.side === 'player');
+    expect(records.length).toBeGreaterThan(0);
+    expect(summary.retires.player).toBe(records.length);
+    const discard = new Set(summary.finalState.playerDiscard);
+    for (const record of records) {
+      for (const cardId of record.cardIds) {
+        expect(discard.has(cardId), `${cardId} is not in playerDiscard`).toBe(true);
+      }
+    }
+    const transcriptRetires = recorder
+      .getTranscript()
+      .events.filter(
+        (event): event is RisingRetireEvent => event.type === 'retire' && event.side === 'player',
+      );
+    // One record per retired card against one summary count per action.
+    expect(transcriptRetires.length).toBe(
+      records.reduce((total, record) => total + record.cardIds.length, 0),
+    );
+    expect(summary.illegalTransitions).toEqual([]);
+
+    // The historical-reproduction profile is exempt: the same seed under
+    // `'legacy-single'` takes no retire on either side, and is byte-for-byte the
+    // match an explicit pre-retire pin produces.
+    const legacy = runHeadlessMatch(seed, {
+      mechanic: 'progressiveFaceOff',
+      playerPolicy: 'legacy-single',
+    });
+    expect(legacy.retires).toEqual({ player: 0, adversary: 0 });
+    expect(legacy.retireRecords).toEqual([]);
+    expect(legacy).toEqual(
+      runHeadlessMatch(seed, {
+        mechanic: 'progressiveFaceOff',
+        playerPolicy: 'legacy-single',
+        retire: false,
+      }),
+    );
+    // ...while the shipped policy's match differs, so the seam is live rather
+    // than vacuously identical.
+    expect(summary.retires.player + summary.retires.adversary).toBeGreaterThan(0);
+  });
+
+  it('reports retire counts per side on the sweep with no masked stall, stuck or illegal transition introduced (AC3)', () => {
+    const sweep = runHeadlessSweep(sweepSeeds(12), {
+      mechanic: 'progressiveFaceOff',
+      playerPolicy: 'strategic',
+    });
+
+    // Both sides retire on the batch, and the seeds that fired are named.
+    expect(sweep.retires.player).toBeGreaterThan(0);
+    expect(sweep.retires.adversary).toBeGreaterThan(0);
+    expect(sweep.retireSeeds.length).toBeGreaterThan(0);
+    expect(sweep.retireSeeds.length).toBeLessThanOrEqual(sweep.matches);
+    // The aggregate is the per-match sum, not a re-derivation from a pile.
+    const summed = sweep.summaries.reduce(
+      (total, summary) => ({
+        player: total.player + summary.retires.player,
+        adversary: total.adversary + summary.retires.adversary,
+      }),
+      { player: 0, adversary: 0 },
+    );
+    expect(sweep.retires).toEqual(summed);
+    // Every seed that fired is in the batch, in sweep order.
+    expect(sweep.retireSeeds).toEqual(
+      sweep.summaries
+        .filter((summary) => summary.retires.player + summary.retires.adversary > 0)
+        .map((summary) => summary.seed),
+    );
+
+    // The statistics stay honest: no stall, no illegal transition, every match
+    // reaches a terminal rule-driven end.
+    expect(sweep.maskedStallSeeds).toEqual([]);
+    expect(sweep.maskedStallTurns).toBe(0);
+    expect(sweep.illegalTransitionSeeds).toEqual([]);
+    expect(sweep.cadence.endReasons.stuck).toBe(0);
+    expect(sweep.cadence.endReasons['masked-stall']).toBe(0);
+    expect(sweep.cadence.endReasons['turn-cap']).toBe(0);
+    for (const summary of sweep.summaries) {
+      expect(summary.gameOver, String(summary.seed)).toBe(true);
+      expect(
+        ['deck-exhausted', 'timeline-control'],
+        `${summary.seed} ended as ${summary.endReason}`,
+      ).toContain(summary.endReason);
+    }
   });
 });

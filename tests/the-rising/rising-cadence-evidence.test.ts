@@ -104,6 +104,13 @@ interface CommittedCadenceReport {
     readonly maskedStallMatches: number;
     readonly maskedStallTurns: number;
     readonly illegalTransitionSeeds: readonly string[];
+    /**
+     * The per-side retire counters (RISE-0MWKLL5IN007W3M1). Absent from every
+     * payload recorded before the harness modelled the action.
+     */
+    readonly retires?: Readonly<{ player: number; adversary: number }>;
+    /** The seeds on which the retire fired (absent pre-retire payloads). */
+    readonly retireSeeds?: readonly string[];
   };
 }
 
@@ -222,6 +229,11 @@ describe('committed strategic-opponent cadence evidence (RISE-0MW3N3LMI0081XZ7)'
           const summary = runHeadlessMatch(committed.seed, {
             mechanic,
             playerPolicy: report.reproduction.policy,
+            // The committed payload was measured before the harness modelled
+            // the retire for both sides (RISE-0MWKLL5IN007W3M1), so the
+            // historical figures are reproduced with the rung pinned off — the
+            // same conditioning role the slot-0 pin above plays.
+            retire: false,
             adversaryOptions: { deepStackThreshold: report.reproduction.armed.deepStackThreshold },
           });
           expect(matchDigest(summary), `armed ${mechanic} seed ${committed.seed}`).toEqual(
@@ -235,6 +247,9 @@ describe('committed strategic-opponent cadence evidence (RISE-0MW3N3LMI0081XZ7)'
           const summary = runHeadlessMatch(committed.seed, {
             mechanic,
             playerPolicy: report.reproduction.policy,
+            // Pre-retire historical payload: reproduce with the rung pinned off
+            // (see the armed loop above, RISE-0MWKLL5IN007W3M1).
+            retire: false,
             adversaryOptions: { deepStackThreshold: disarmed?.deepStackThreshold ?? 0 },
           });
           expect(matchDigest(summary), `disarmed ${mechanic} seed ${committed.seed}`).toEqual(
@@ -272,8 +287,103 @@ function readReportDisarmedHits(report: CommittedCadenceReport): number {
 }
 
 /**
- * The current-configuration balance verdict (RISE-0MWAVDPYP009O77V).
+ * The **retire-parity re-baseline** (RISE-0MWKLL5IN007W3M1).
  *
+ * The harness now models the retire action for both sides, so the strategic
+ * cadence it measures moved. History is annotated, never rewritten, so the
+ * change is a **fresh committed sweep** in new directories rather than an edit of
+ * the payloads above (which stay byte-identical, pinning the pre-retire
+ * baseline). `docs/balance/retire-cadence-decision.md` records the before/after
+ * figures and the accepted re-baseline; this block makes the post-change figures
+ * executable:
+ *
+ * - both twins are committed for both mechanics, on a clean base commit;
+ * - the batch, mechanic, strategic policy and armed threshold are the committed
+ *   ones;
+ * - the payload reports the per-side **retire** counters and the seeds they fired
+ *   on, with zero `stuck`, zero masked stalls and zero illegal transitions;
+ * - the named reproduction sub-batch replays to the committed per-seed figures
+ *   **with the retire modelled** (no conditioning pin) — so the re-baseline is
+ *   the current harness's own output, not a historical artefact.
+ */
+const RETIRE_PARITY_EVIDENCE: readonly EvidenceCase[] = [
+  { mechanic: 'progressiveFaceOff', dir: 'rising-sweep-250-retire-parity' },
+  { mechanic: 'instantFaceOff', dir: 'rising-sweep-250-retire-parity-instantFaceOff' },
+];
+
+describe('the retire-parity re-baseline (RISE-0MWKLL5IN007W3M1)', () => {
+  for (const { mechanic, dir } of RETIRE_PARITY_EVIDENCE) {
+    describe(`${mechanic} (${dir})`, () => {
+      it('commits both twins on a clean base commit, on the committed batch and opponent', () => {
+        const report = readReport(dir);
+        expect(readEvidence(`${dir}/confirmed-clock-cadence.json`).length).toBeGreaterThan(0);
+        const markdown = readEvidence(`${dir}/confirmed-clock-cadence.md`);
+        expect(markdown.length).toBeGreaterThan(0);
+        expect(report.baseCommit).not.toMatch(/-dirty$/);
+        expect(markdown).toContain(`from base commit \`${report.baseCommit}\``);
+        expect(report.mechanic).toBe(mechanic);
+        expect(report.seeds).toBe(250);
+        expect(report.seedPrefix).toBe('rising-sweep');
+        expect(report.cadence.matches).toBe(250);
+        expect(report.player.policy).toBe('strategic');
+        expect(report.player.deepStackThreshold).toBe(DEEP_STACK_THRESHOLD);
+        expect(report.generation.command).toContain('--trigger-companion');
+      });
+
+      it('reports the per-side retire counts the harness now measures, with no stall introduced (AC3)', () => {
+        const report = readReport(dir);
+        const retires = report.deadEnds.retires;
+        expect(retires, `${dir} must record the retire counters`).toBeDefined();
+        // The action is modelled, not masked: both sides take it on the batch.
+        expect(retires?.player).toBeGreaterThan(0);
+        expect(retires?.adversary).toBeGreaterThan(0);
+        expect(report.deadEnds.retireSeeds?.length).toBeGreaterThan(0);
+        // The escape hatches stay clean.
+        expect(report.cadence.endReasons.stuck).toBe(0);
+        expect(report.cadence.endReasons['masked-stall']).toBe(0);
+        expect(report.cadence.endReasons['turn-cap']).toBe(0);
+        expect(report.deadEnds.maskedStallMatches).toBe(0);
+        expect(report.deadEnds.maskedStallTurns).toBe(0);
+        expect(report.deadEnds.illegalTransitionSeeds).toEqual([]);
+      });
+
+      it('reproduces the committed figures in-process with the retire modelled (AC4)', () => {
+        const report = readReport(dir);
+        expect(report.reproduction.policy).toBe(report.player.policy);
+        expect(report.reproduction.armed.deepStackThreshold).toBe(
+          report.player.deepStackThreshold,
+        );
+        // No `retire: false` pin here: the re-baseline is the current harness's
+        // own output, so the posted-retire figures must replay exactly.
+        for (const committed of report.reproduction.armed.matches) {
+          const summary = runHeadlessMatch(committed.seed, {
+            mechanic,
+            playerPolicy: report.reproduction.policy,
+            adversaryOptions: { deepStackThreshold: report.reproduction.armed.deepStackThreshold },
+          });
+          expect(matchDigest(summary), `armed ${mechanic} seed ${committed.seed}`).toEqual(
+            committed,
+          );
+        }
+        const disarmed = report.reproduction.disarmed;
+        expect(disarmed).not.toBeNull();
+        for (const committed of disarmed?.matches ?? []) {
+          const summary = runHeadlessMatch(committed.seed, {
+            mechanic,
+            playerPolicy: report.reproduction.policy,
+            adversaryOptions: { deepStackThreshold: disarmed?.deepStackThreshold ?? 0 },
+          });
+          expect(matchDigest(summary), `disarmed ${mechanic} seed ${committed.seed}`).toEqual(
+            committed,
+          );
+        }
+      });
+    });
+  }
+});
+
+/**
+ * The current-configuration balance verdict (RISE-0MWAVDPYP009O77V).
  * The item's title cites a **5.81** VP spread measured on a *non-shipped*
  * calibration ruleset (attrition off, loser attenuation off). This block pins
  * the verdict the record now states for the **default flags the game actually

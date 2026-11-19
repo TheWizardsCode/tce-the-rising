@@ -266,6 +266,10 @@ describe('committed weight sensitivity evidence (RISE-0MW3N3N95008SJ0O)', () => 
               mechanic,
               playerPolicy: 'strategic',
               playerWeights: row?.weights as StrategicPlayerWeights,
+              // The committed grid predates retire parity in the harness
+              // (RISE-0MWKLL5IN007W3M1): reproduce its historical figures with
+              // the rung pinned off, exactly as it was measured.
+              retire: false,
               adversaryOptions: {
                 deepStackThreshold: report.deepStackThreshold,
                 slotZeroContestWeight: report.slotZeroContestWeight,

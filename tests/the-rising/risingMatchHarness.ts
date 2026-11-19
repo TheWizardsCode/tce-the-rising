@@ -52,6 +52,7 @@ import {
   createAdversaryDeck,
   createInitialState,
   createSpiritDrawDeck,
+  retireRejection,
   stackDepth,
   stackMembers,
   topOfStack,
@@ -760,6 +761,30 @@ export interface PlayerPlacementRecord {
   readonly stackDepth: number;
 }
 
+/**
+ * One **retire** action taken during a headless match — a whole own stack moved
+ * off the timeline to its side's face-up discard pile
+ * (RISE-0MWKLL5IN007W3M1, PD7).
+ *
+ * Recorded on every retire, for **both** sides, so the summary's per-side retire
+ * counters are read off the actions the harness actually took rather than
+ * re-derived from a discard pile that also holds face-off losers and hand
+ * discards. The card list is the whole stack in stack order (bottom → top) —
+ * the same cards the rules transition moved (producer answer Q1 = A).
+ */
+export interface HarnessRetireRecord {
+  /** Which side retired the stack. */
+  readonly side: MaskedStallSide;
+  /** The board slot the retired stack left. */
+  readonly slotIndex: number;
+  /**
+   * Every retired card, in stack order (bottom → top) — the **whole** stack the
+   * one transition moved to that side's face-up discard pile, or a single card
+   * where the stack was one deep.
+   */
+  readonly cardIds: readonly string[];
+}
+
 /** A complete, inspectable summary of one headless match. */
 export interface HeadlessMatchSummary {
   /** The seed the match was created with. */
@@ -891,6 +916,23 @@ export interface HeadlessMatchSummary {
    * rather than a pass.
    */
   readonly discards: Readonly<{ player: number; adversary: number }>;
+  /**
+   * Every **retire** action taken during the match, in play order, for both
+   * sides (RISE-0MWKLL5IN007W3M1). Empty for a match the retire never fired in
+   * — including every `'legacy-single'` match, whose historical batches predate
+   * the action and stay byte-for-byte reproducible.
+   */
+  readonly retireRecords: readonly HarnessRetireRecord[];
+  /**
+   * How many times each side **retired** an own uncontested timeline stack —
+   * one count per action, read off {@link HeadlessMatchSummary.retireRecords}.
+   *
+   * Deliberately separate from {@link HeadlessMatchSummary.discards}: the
+   * discard piles the harness has always measured also hold hand discards and
+   * face-off losers, so a pile length can never be re-read as a retire count
+   * once the retire fires.
+   */
+  readonly retires: Readonly<{ player: number; adversary: number }>;
 }
 
 /**
@@ -1108,6 +1150,21 @@ export interface HeadlessMatchOptions {
    */
   readonly adversaryOptions?: AdversaryTurnOptions;
   /**
+   * Whether the harness models the **retire** action for both sides
+   * (RISE-0MWKLL5IN007W3M1, plan decision PD7). Defaults to on for the shipped
+   * policies (`'strategic'` and the `'stack-max'` bracket) and off for
+   * `'legacy-single'`, whose committed historical batches were measured before
+   * the action existed and must stay byte-for-byte reproducible.
+   *
+   * `false` pins the rung off for **both** sides regardless of policy, which is
+   * the documented reproduction pin for a committed payload recorded before
+   * retire parity; `true` forces it on. The retire is only ever taken in the
+   * branch where the side previously took the discard escape (no legal ordered
+   * placement and no legal draw) and only when retiring an own uncontested stack
+   * unblocks a hand card.
+   */
+  readonly retire?: boolean;
+  /**
    * An optional transcript recorder the harness drives exactly as the turn
    * controller does (RISE-0MVPWP59I0039SCW, parent AC5): a `progressiveFaceOff`
    * cascade records its `immediate-face-off` steps (which carry the support
@@ -1196,7 +1253,8 @@ export interface HeadlessMatchOptions {
 function playerDecision(
   state: RisingState,
   hasLegalPlacement: boolean = hasOrderedLegalPlayerPlacement(state),
-): 'draw' | 'place' | 'discard' | 'stuck' {
+  retireSlot: { readonly slotIndex: number } | null = null,
+): 'draw' | 'place' | 'discard' | 'retire' | 'stuck' {
   const unfilled = state.board.filter((slot) => slot.player.length === 0).length;
   const canDraw = state.drawDeck.length > 0 && state.hand.length < HAND_CAP;
 
@@ -1204,11 +1262,16 @@ function playerDecision(
     // The side is full: drawing is a legal action that hands the round to the
     // adversary; at the hand cap the discard escape replaces the old pass
     // (RISE-0MVLJDZ3H008G5VY AC1). An empty hand with an empty deck is the
-    // confirmed "draw deck runs out" end.
+    // confirmed "draw deck runs out" end. When the policy reports an
+    // unblocking own-stack retire, it takes that instead of the discard
+    // (RISE-0MWKLL5IN007W3M1, PD7).
     if (canDraw) {
       return 'draw';
     }
-    return state.hand.length > 0 ? 'discard' : 'stuck';
+    if (state.hand.length === 0) {
+      return 'stuck';
+    }
+    return retireSlot !== null ? 'retire' : 'discard';
   }
   if (state.hand.length === 0) {
     return canDraw ? 'draw' : 'stuck';
@@ -1225,12 +1288,19 @@ function playerDecision(
   if (canDraw) {
     return 'draw';
   }
-  // ...and otherwise takes the game's own discard escape (the turn is
+  // ...and otherwise takes the game's own escape (the turn is
   // draw-or-play-or-discard, RISE-0MVLFNI8I004PK1B AC3): discarding frees a
-  // hand slot so the next turn may draw again instead of wedging the match.
+  // hand slot so the next turn may draw again instead of wedging the match,
+  // while retiring an own uncontested stack that **unblocks** the blocked hand
+  // is the symmetric timeline escape the adversary already takes
+  // (RISE-0MWKLL5IN007W3M1, PD7) — same branch, same unblocking rule, the
+  // retire only where the discard used to be.
   // A hand that is somehow empty here (no cards to play, draw or discard) can
   // only mean the deck ran out — the confirmed "draw deck runs out" end.
-  return state.hand.length > 0 ? 'discard' : 'stuck';
+  if (state.hand.length === 0) {
+    return 'stuck';
+  }
+  return retireSlot !== null ? 'retire' : 'discard';
 }
 
 /**
@@ -1295,6 +1365,49 @@ function hasOrderedLegalPlayerPlacement(state: RisingState): boolean {
     }
   }
   return false;
+}
+
+/**
+ * The deterministic player retire chooser — the player-side mirror of the
+ * adversary's `adversaryChooseRetire` (RISE-0MWKLL5IN007W3M1, plan decision
+ * PD7).
+ *
+ * Answers “which of the player's own timeline stacks, when retired, makes a hand
+ * card legally placeable?” with the **same unblocking rule** the adversary uses:
+ * the walk is over the player's own **uncontested** stacks in ascending slot
+ * order, the shared legality seam ({@link retireRejection}) refuses a contested
+ * slot and an empty one, and each candidate is simulated with the **whole**
+ * stack removed before the board is re-tested with
+ * {@link hasOrderedLegalPlayerPlacement}.
+ *
+ * Returns `null` when the current board already has a legal ordered placement
+ * (the placement branch owns the turn then), when the hand is empty, or when no
+ * own uncontested stack would unblock one — so the proxy only ever retires where
+ * it used to **discard** (no legal ordered placement and no legal draw). Never
+ * consulted by `'legacy-single'`, whose historical batches must stay
+ * byte-for-byte reproducible.
+ */
+export function playerChooseRetire(
+  state: RisingState,
+): { readonly slotIndex: number } | null {
+  if (state.hand.length === 0) {
+    return null;
+  }
+  if (hasOrderedLegalPlayerPlacement(state)) {
+    return null;
+  }
+  for (let slotIndex = 0; slotIndex < BOARD_SLOT_COUNT; slotIndex += 1) {
+    if (retireRejection(state.board, slotIndex, 'player') !== null) {
+      continue;
+    }
+    const board = state.board.map((slot, index) =>
+      index === slotIndex ? { ...slot, player: [] } : slot,
+    );
+    if (hasOrderedLegalPlayerPlacement({ ...state, board })) {
+      return { slotIndex };
+    }
+  }
+  return null;
 }
 
 /**
@@ -1837,6 +1950,9 @@ function runProgressiveMatch(
   // a typo can never silently measure a different opponent.
   const policy = resolvePlayerPolicy(options.playerPolicy);
   const weights = resolvePlayerWeights(options.playerWeights);
+  // Retire parity for both sides (PD7): on for the shipped policies, off for the
+  // historical-reproduction profile, and always overridable by the caller.
+  const retireParity = options.retire ?? policy !== 'legacy-single';
   let state = createInitialState({
     seed,
     ...(options.drawDeck !== undefined ? { drawDeck: options.drawDeck } : {}),
@@ -1848,6 +1964,7 @@ function runProgressiveMatch(
   const maskedStalls: MaskedStallRecord[] = [];
   const adversaryPlacements: AdversaryPlacementRecord[] = [];
   const playerPlacements: PlayerPlacementRecord[] = [];
+  const retireRecords: HarnessRetireRecord[] = [];
   const faceOffs: HarnessFaceOffRecord[] = [];
   const winnerReentries: WinnerReentryRecord[] = [];
   /**
@@ -1953,7 +2070,17 @@ function runProgressiveMatch(
     // (computed once per turn and reused by the placement branch), so the
     // decision to place and the play actually committed can never disagree.
     const candidates = policy === 'legacy-single' ? null : playerPlayCandidates(state);
-    const decision = playerDecision(state, candidates === null ? undefined : candidates.length > 0);
+    // The player retire mirror (PD7, RISE-0MWKLL5IN007W3M1) is the
+    // historical-reproduction exemption: a pinned-off rung never asks the
+    // question, so the committed batches stay byte-for-byte reproducible, while
+    // the shipped policies take the symmetric escape exactly where they used to
+    // discard.
+    const retireChoice = retireParity ? playerChooseRetire(state) : null;
+    const decision = playerDecision(
+      state,
+      candidates === null ? undefined : candidates.length > 0,
+      retireChoice,
+    );
     if (decision === 'stuck') {
       // The hand and the deck are both spent: no card is left to draw, place or
       // discard. The only honest report is deck exhaustion — the confirmed
@@ -1969,6 +2096,30 @@ function runProgressiveMatch(
         break;
       }
       state = drawn.state;
+    } else if (decision === 'retire') {
+      // The chooser reported an unblocking own uncontested stack, so the retire
+      // replaces the discard the proxy used to take here. A `-1` slot can only
+      // come from a decision/chooser disagreement and the rules reject it
+      // atomically as an illegal transition, which is the loud hard-fail.
+      const slotIndex = retireChoice === null ? -1 : retireChoice.slotIndex;
+      const cardIds = stackMembers(state.board, slotIndex, 'player').map(
+        (member) => member.spiritId,
+      );
+      const retired = transition(state, { type: 'retire-spirit', slotIndex });
+      if (!retired.result.legal) {
+        illegalTransitions.push(
+          `player retire rejected: ${retired.result.reason ?? 'unknown'}`,
+        );
+        endReason = 'stuck';
+        break;
+      }
+      retireRecords.push({ side: 'player', slotIndex, cardIds });
+      if (options.transcript) {
+        for (const cardId of cardIds) {
+          options.transcript.recordRetire(state.turn, 'player', cardId, slotIndex);
+        }
+      }
+      state = retired.state;
     } else if (decision === 'discard') {
       const spiritId = playerDiscardChoice(state);
       const discarded = transition(state, { type: 'discard-spirit', spiritId });
@@ -2059,13 +2210,14 @@ function runProgressiveMatch(
 
     // ── Adversary round: one deterministic draw, place or discard ──
     const adversaryTurnState = state;
-    // The retire rung is deferred to the harness-parity slice (PD4/PD7,
-    // RISE-0MWKLL5IN007W3M1): until that slice mirrors the retire for both
-    // sides and re-pins the cadence evidence, the harness must keep
-    // reproducing the committed batches, so the rung is pinned off here. A
-    // caller may still override it through `adversaryOptions`.
+    // The retire rung is part of the harness's parity with the shipped adversary
+    // (PD7, RISE-0MWKLL5IN007W3M1): both sides model the action, so the sweep's
+    // statistics count it instead of hiding it inside a discard pile. The
+    // historical-reproduction profile `'legacy-single'` pins the rung off so its
+    // committed batches stay byte-for-byte reproducible. A caller may always
+    // override either way through `adversaryOptions`.
     const round = playAdversaryRound(state, {
-      retire: false,
+      retire: retireParity,
       ...options.adversaryOptions,
     });
     if (!round.result.legal) {
@@ -2120,6 +2272,25 @@ function runProgressiveMatch(
       break;
     }
     state = round.state;
+
+    // Record the retire — the whole stack it moved — for the adversary side, so
+    // the summary's per-side retire counter is read off the action rather than a
+    // discard pile that also holds hand discards and face-off losers
+    // (RISE-0MWKLL5IN007W3M1 AC1).
+    if (
+      round.decision === 'retire' &&
+      round.retire !== null &&
+      round.retire.slotIndex !== null
+    ) {
+      const slotIndex = round.retire.slotIndex;
+      const cardIds = [...round.retire.retired];
+      retireRecords.push({ side: 'adversary', slotIndex, cardIds });
+      if (options.transcript) {
+        for (const cardId of cardIds) {
+          options.transcript.recordRetire(adversaryTurnState.turn, 'adversary', cardId, slotIndex);
+        }
+      }
+    }
 
     // Record the placement (and its coexistence verdict) exactly as every
     // other placement is recorded, so the whole-match invariant tests can read
@@ -2239,6 +2410,11 @@ function runProgressiveMatch(
     discards: {
       player: state.playerDiscard.length,
       adversary: state.adversaryDiscard.length,
+    },
+    retireRecords,
+    retires: {
+      player: retireRecords.filter((record) => record.side === 'player').length,
+      adversary: retireRecords.filter((record) => record.side === 'adversary').length,
     },
     immediateFaceOffs,
     timelineShifts,
@@ -2506,6 +2682,15 @@ export interface HeadlessSweepSummary {
   readonly discardSeeds: readonly Seed[];
   /** Total discard actions per side across the sweep. */
   readonly discards: Readonly<{ player: number; adversary: number }>;
+  /**
+   * Seeds on which at least one side **retired** an own uncontested timeline
+   * stack, in sweep order (one seed, one entry). The action replaced part of the
+   * discard escape on the shipped policies, so a non-empty list is the proof it
+   * is modelled rather than masked (RISE-0MWKLL5IN007W3M1 AC3).
+   */
+  readonly retireSeeds: readonly Seed[];
+  /** Total retire actions per side across the sweep. */
+  readonly retires: Readonly<{ player: number; adversary: number }>;
   /** Seeds that reported an illegal transition (empty on a clean sweep). */
   readonly illegalTransitionSeeds: readonly Seed[];
   /**
@@ -2553,9 +2738,12 @@ export function runHeadlessSweep(
   const maskedStallBySide: Record<MaskedStallSide, number> = { player: 0, adversary: 0 };
   const illegalTransitionSeeds: Seed[] = [];
   const discardSeeds: Seed[] = [];
+  const retireSeeds: Seed[] = [];
   let maskedStallTurns = 0;
   let playerDiscards = 0;
   let adversaryDiscards = 0;
+  let playerRetires = 0;
+  let adversaryRetires = 0;
 
   for (const summary of summaries) {
     if (summary.illegalTransitions.length > 0) {
@@ -2566,6 +2754,11 @@ export function runHeadlessSweep(
     }
     playerDiscards += summary.discards.player;
     adversaryDiscards += summary.discards.adversary;
+    if (summary.retires.player > 0 || summary.retires.adversary > 0) {
+      retireSeeds.push(summary.seed);
+    }
+    playerRetires += summary.retires.player;
+    adversaryRetires += summary.retires.adversary;
     if (summary.maskedStalls.length === 0) {
       continue;
     }
@@ -2592,6 +2785,8 @@ export function runHeadlessSweep(
     illegalTransitionSeeds,
     discardSeeds,
     discards: { player: playerDiscards, adversary: adversaryDiscards },
+    retireSeeds,
+    retires: { player: playerRetires, adversary: adversaryRetires },
     victoryPoints: {
       playerAverage: average(summaries.map((summary) => summary.playerVp)),
       adversaryAverage: average(summaries.map((summary) => summary.adversaryVp)),

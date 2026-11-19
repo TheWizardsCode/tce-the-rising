@@ -28,6 +28,14 @@
  *
  * The suite comments record the measured figures (deterministic for the
  * committed seeds); the generated reports land in `docs/balance/`.
+ *
+ * **Re-pointed again to the retire-parity re-baseline (RISE-0MWKLL5IN007W3M1).**
+ * The harness now models the retire action for both sides, so the pre-retire
+ * `rising-sweep-250-strategic-player{,-instantFaceOff}` payloads stay frozen as
+ * history and these figures are re-pointed to the fresh
+ * `rising-sweep-250-retire-parity{,-instantFaceOff}` sweeps. Re-pinning rather
+ * than rewriting the old payloads is the corpus convention: history is
+ * annotated, never rewritten.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -61,8 +69,14 @@ const SWEEP_SEEDS = sweepSeeds(250);
 
 /** The committed strategic-opponent baseline directory per mechanic. */
 const STRATEGIC_BASELINE_DIRS: Readonly<Record<ProgressionMechanic, string>> = {
-  progressiveFaceOff: 'rising-sweep-250-strategic-player',
-  instantFaceOff: 'rising-sweep-250-strategic-player-instantFaceOff',
+  // Re-pointed to the **retire-parity** re-baseline
+  // (RISE-0MWKLL5IN007W3M1): the harness now models the retire action for both
+  // sides, so the pre-retire payloads above stayed byte-identical history while
+  // this suite, which re-drives the batch and compares the cadence aggregates,
+  // follows the fresh committed sweep. `docs/balance/retire-cadence-decision.md`
+  // records the before/after figures and the accepted re-baseline.
+  progressiveFaceOff: 'rising-sweep-250-retire-parity',
+  instantFaceOff: 'rising-sweep-250-retire-parity-instantFaceOff',
 };
 
 /** The committed figures this suite's sweeps are re-pointed to (AC4). */
