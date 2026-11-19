@@ -3,9 +3,9 @@
  * (RISE-0MWJH7ZT00007RLY, parent RISE-0MWJ74HWP002J54C).
  *
  * These specs pin the save/load contract the v7 migration slice
- * (RISE-0MWJH87PK004ZINY) implements, **before** the implementation exists —
- * the repo's test-first convention (every spec is marked `it.fails` and flips
- * to `it` when the slice lands, RISE-0MV5QQZDD00112QN). They extend the
+ * (RISE-0MWJH87PK004ZINY) implements, following the repo's test-first
+ * convention (every spec was red-pinned as `it.fails` and flipped to `it`
+ * when the slice landed, RISE-0MV5QQZDD00112QN). They extend the
  * existing persistence slice (the v4→v5→v6 migration suites in
  * `TheRisingState.test.ts`) rather than duplicating its helpers: the same
  * `serializeRisingStateVersioned` / `deserializeRisingStateVersioned` /
@@ -28,6 +28,7 @@ import { describe, expect, it } from 'vitest';
 import {
   RISING_STATE_VERSION,
   createInitialState,
+  deserializeRisingState,
   isRisingState,
   transition,
   type RisingEvent,
@@ -39,7 +40,7 @@ import {
   serializeRisingStateVersioned,
 } from '../../src/TheRisingSaveLoad';
 import { buildAttritionState } from './attritionFixtures';
-import { BOOST_MOMENT, CHAMPION_ID } from './momentFixtures';
+import { BOOST_MOMENT, CHAMPION_ID, FIXTURE_SPIRIT_MOMENTS } from './momentFixtures';
 
 /** The `play-moment` event the play-moment slice adds (see TheRisingPlayMoment.test.ts). */
 function playMoment(momentId: string, targetFigureId: string): RisingEvent {
@@ -52,19 +53,19 @@ function v6WirePayload(overrides: Partial<RisingState> = {}): string {
 }
 
 describe('moment state v7 — version and migration (AC1/AC2)', () => {
-  it.fails('bumps RISING_STATE_VERSION to 7 for the moment state shape', () => {
+  it('bumps RISING_STATE_VERSION to 7 for the moment state shape', () => {
     expect(RISING_STATE_VERSION).toBe(7);
     expect(createInitialState().version).toBe(RISING_STATE_VERSION);
   });
 
-  it.fails('migrateRisingSerializedState stamps a v6 payload as v7', () => {
+  it('migrateRisingSerializedState stamps a v6 payload as v7', () => {
     const migrated = JSON.parse(migrateRisingSerializedState(v6WirePayload(), 6)) as {
       version: number;
     };
     expect(migrated.version).toBe(7);
   });
 
-  it.fails('loads a v6 save as a v7 state without data loss', () => {
+  it('loads a v6 save as a v7 state without data loss', () => {
     const restored = deserializeRisingStateVersioned({
       schemaVersion: 6,
       data: v6WirePayload({ phase: 'place', turn: 4, playerVp: 7, adversaryVp: 3 }),
@@ -81,14 +82,14 @@ describe('moment state v7 — version and migration (AC1/AC2)', () => {
 });
 
 describe('moment state v7 — the moment-bearing state round-trips (AC3)', () => {
-  it.fails('round-trips a played moment through serialize/deserialise', () => {
+  it('round-trips a played moment through serialize/deserialise', () => {
     const state: RisingState = {
       ...buildAttritionState([
         { side: 'player', slotIndex: 2, members: [{ cardId: CHAMPION_ID, strength: 2, birthYear: 1153, deathYear: 1224 }] },
       ]),
       hand: [BOOST_MOMENT.id],
     };
-    const folded = transition(state, playMoment(BOOST_MOMENT.id, CHAMPION_ID));
+    const folded = transition(state, playMoment(BOOST_MOMENT.id, CHAMPION_ID), FIXTURE_SPIRIT_MOMENTS);
     expect(folded.result.legal).toBe(true);
 
     // The played moment (and the hand it left) survive a save/load cycle.
@@ -96,5 +97,32 @@ describe('moment state v7 — the moment-bearing state round-trips (AC3)', () =>
     expect(restored).toEqual(folded.state);
     expect(isRisingState(restored)).toBe(true);
     expect(restored.hand).not.toContain(BOOST_MOMENT.id);
+  });
+
+  it('rejects a malformed momentId on a placement but accepts a well-formed one (structural guard)', () => {
+    const base = createInitialState({ seed: 'moment-guard' });
+    const placement = { spiritId: CHAMPION_ID, eraId: 'era', year: 1153 };
+
+    // A non-string momentId (or a figure id) is structural corruption and must
+    // not load silently as a moment-less board.
+    const malformed = {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index === 0 ? { ...slot, player: [{ ...placement, momentId: 42 }] } : slot,
+      ),
+    };
+    expect(isRisingState(malformed)).toBe(false);
+    expect(() => deserializeRisingState(JSON.stringify(malformed))).toThrow(
+      /structure does not match/,
+    );
+
+    // A moment id in the moment namespace is accepted by the guard.
+    const wellFormed = {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index === 0 ? { ...slot, player: [{ ...placement, momentId: BOOST_MOMENT.id }] } : slot,
+      ),
+    };
+    expect(isRisingState(wellFormed)).toBe(true);
   });
 });

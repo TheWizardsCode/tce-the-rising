@@ -1037,17 +1037,16 @@ describe('TheRisingState — stack-aware save/load (dual shape, RISE-0MVSRU8Y300
 
   it('keeps the stack shape additive, with the version at its current value', () => {
     // The stack shape itself added no persisted field beyond the normalised
-    // array form, so it needed no bump of its own. The version is now 5 for a
-    // different reason — the death-date clock left the state
-    // (RISE-0MVRZKAKN002SFWM) — so this pins the current version rather than
-    // the value the extension landed under.
-    expect(RISING_STATE_VERSION).toBe(6);
+    // array form, so it needed no bump of its own. The version is now 7 for the
+    // key-moments deck plumbing (RISE-0MWJ74HWP002J54C) — so this pins the
+    // current version rather than the value the extension landed under.
+    expect(RISING_STATE_VERSION).toBe(7);
   });
 });
 
 describe('TheRisingState — v5 serialisation and legacy rejection (AC4)', () => {
   it('bumps the state version to 5', () => {
-    expect(RISING_STATE_VERSION).toBe(6);
+    expect(RISING_STATE_VERSION).toBe(7);
     const state = createInitialState({ seed: 'v5-schema' });
     expect(state.version).toBe(RISING_STATE_VERSION);
   });
@@ -1385,10 +1384,10 @@ describe('TheRisingState — discard persistence (AC4)', () => {
     const { playerDiscard: _playerDiscard, adversaryDiscard: _adversaryDiscard, ...legacy } = current;
 
     // The fields are additive, not a clean break, so they needed no bump of
-    // their own; the version is 5 because the death-date clock left the state
-    // (RISE-0MVRZKAKN002SFWM).
-    expect(RISING_STATE_VERSION).toBe(6);
-    expect(legacy.version).toBe(6);
+    // their own; the version is 7 because the key-moments deck plumbing bumped
+    // the schema (RISE-0MWJ74HWP002J54C).
+    expect(RISING_STATE_VERSION).toBe(7);
+    expect(legacy.version).toBe(7);
 
     const restored = deserializeRisingState(JSON.stringify(legacy));
     expect(restored.playerDiscard).toEqual([]);
@@ -1417,7 +1416,7 @@ describe('TheRisingState — discard persistence (AC4)', () => {
 // stack, which leaves the board for that side's face-up discard pile in stack
 // order. The phase becomes `discard`, so the ordinary `end-turn` settle picks
 // it up; no new phase, no persisted field and no `RISING_STATE_VERSION` bump
-// are needed because the board and both discard piles already exist in v6.
+// are needed because the board and both discard piles already exist in v7.
 //
 // These specs were red-pinned in RISE-0MWKLL0HS006M2HL (test-first, precedent
 // RISE-0MVKU0RPE0072VAT); the `retire-spirit` / `adversary-retire` events and
@@ -1633,11 +1632,11 @@ describe('TheRisingState — retire a timeline stack (RISE-0MWKLL0HS006M2HL)', (
     );
   });
 
-  it('keeps RISING_STATE_VERSION at 6 — retiring adds no persisted field (AC3)', () => {
-    // The board and both discard piles already exist in v6, so the action is
+  it('keeps RISING_STATE_VERSION at 7 — retiring adds no persisted field (AC3)', () => {
+    // The board and both discard piles already exist, so the action is
     // additive and old saves keep loading. This is a plain `it`: it holds
     // today and must keep holding once the transition lands.
-    expect(RISING_STATE_VERSION).toBe(6);
+    expect(RISING_STATE_VERSION).toBe(7);
   });
 
   it('exposes the single eligibility seam the interaction layer consumes (AC1)', () => {
@@ -1837,7 +1836,7 @@ describe('TheRisingState — batch discard (RISE-0MW3UHJLT002YGCX)', () => {
     expect(settled.state.playerDiscard).toEqual(BATCH_DISCARD_SELECTION.cardIds);
   });
 
-  it('keeps RISING_STATE_VERSION at 6 and the pile a plain id list (AC6)', () => {
+  it('keeps RISING_STATE_VERSION at 7 and the pile a plain id list (AC6)', () => {
     const state = buildDiscardBatchState();
     const discarded = transition(state, {
       type: 'discard-spirit',
@@ -1846,7 +1845,7 @@ describe('TheRisingState — batch discard (RISE-0MW3UHJLT002YGCX)', () => {
 
     // The batch is an event, not a persisted shape: events are never in the
     // wire format, so the state version does not move.
-    expect(RISING_STATE_VERSION).toBe(6);
+    expect(RISING_STATE_VERSION).toBe(7);
     expect(discarded.version).toBe(RISING_STATE_VERSION);
     expect(discarded.playerDiscard.every((cardId) => typeof cardId === 'string')).toBe(true);
 
@@ -2411,11 +2410,11 @@ describe('TheRisingState — immediate resolution events (AC3/AC8)', () => {
     }).state;
     const shifted = transition(resolved, { type: 'shift-timeline' }).state;
 
-    expect(RISING_STATE_VERSION).toBe(6);
-    expect(shifted.version).toBe(6);
+    expect(RISING_STATE_VERSION).toBe(7);
+    expect(shifted.version).toBe(7);
     // The two events add no persisted field: the state shape is exactly the
-    // current shape, so they needed no clean break of their own (the v5 bump
-    // is the clock's, RISE-0MVRZKAKN002SFWM).
+    // current shape, so they needed no clean break of their own (the v7 bump
+    // is the key-moments plumbing's, RISE-0MWJ74HWP002J54C).
     expect(Object.keys(shifted).sort()).toEqual(Object.keys(createInitialState()).sort());
     expect(isRisingState(shifted)).toBe(true);
 
@@ -2780,7 +2779,7 @@ function v4WirePayload(overrides: Partial<RisingState> = {}): string {
 
 describe('TheRisingState — v5 schema: clock removed, v4 payloads migrated', () => {
   it('bumps the state version to 5', () => {
-    expect(RISING_STATE_VERSION).toBe(6);
+    expect(RISING_STATE_VERSION).toBe(7);
     expect(createInitialState().version).toBe(RISING_STATE_VERSION);
     expect(THERISING_SAVE_SCHEMA_VERSION).toBe(RISING_STATE_VERSION);
     expect(risingStateSerializer.schemaVersion).toBe(RISING_STATE_VERSION);
@@ -2852,13 +2851,13 @@ describe('TheRisingState — v5 schema: clock removed, v4 payloads migrated', ()
   });
 
   it('still rejects a payload from a newer schema', () => {
-    // Forward-migrate-only is unchanged: a v6 save is never guessed at.
+    // Forward-migrate-only is unchanged: a v7 save is never guessed at.
     const payload = serializeRisingStateVersioned(createInitialState());
     expect(() =>
       deserializeRisingStateVersioned({ ...payload, schemaVersion: RISING_STATE_VERSION + 1 }),
     ).toThrow(/Incompatible save version/);
     expect(() =>
-      deserializeRisingStateVersioned({ ...payload, schemaVersion: 7 }),
+      deserializeRisingStateVersioned({ ...payload, schemaVersion: 8 }),
     ).toThrow(/Incompatible save version/);
   });
 
@@ -3121,7 +3120,7 @@ describe('TheRisingState — pre-tie checkpoints load (RISE-0MVRMIB7Z008P1HB AC2
       expect(isFaceOffRecord(restored.lastFaceOff), label).toBe(true);
       // Additive: the version is untouched, and a reload is idempotent.
       expect(restored.version, label).toBe(RISING_STATE_VERSION);
-      expect(RISING_STATE_VERSION, label).toBe(6);
+      expect(RISING_STATE_VERSION, label).toBe(7);
       expect(
         deserializeRisingState(serializeRisingState(restored)).lastFaceOff,
         label,

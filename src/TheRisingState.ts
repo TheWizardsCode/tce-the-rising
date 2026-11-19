@@ -197,8 +197,18 @@ import {
  * round-trips byte-identically. `stateBoardToLoopBoard` applies the reduction
  * to the `BoardCard` every rules read consumes and the `resolve-slot` fold
  * stores it, so the damage persists without touching the authored roster data.
+ *
+ * **Bumped from `6` to `7`: the key-moments deck plumbing
+ * (RISE-0MWJ74HWP002J54C).** Each side's draw deck and hand become a
+ * **composed draw stream** — figure ids and moment ids interleaved in one
+ * string array — and a board placement gains an optional `momentId` recording
+ * the moment played onto that figure. Both are **additive** at the wire level
+ * (the streams are still plain string arrays, and an absent `momentId` means no
+ * moment), so a v6 save still loads through the v6→v7 migration — a version
+ * stamp rather than a data transform — and the structural guard is extended to
+ * accept the new shape and reject a malformed `momentId`.
  */
-export const RISING_STATE_VERSION = 6;
+export const RISING_STATE_VERSION = 7;
 
 /** The phase of a game session. */
 export type RisingPhase =
@@ -3191,6 +3201,20 @@ function isStringArray(value: unknown): value is readonly string[] {
   return Array.isArray(value) && value.every((entry) => typeof entry === 'string');
 }
 
+/**
+ * Whether a placement's optional `momentId` is well-formed when present.
+ *
+ * `momentId` is the v7 additive field (RISE-0MWJ74HWP002J54C): absent means
+ * the figure carries no moment, and a present value must be a string in the
+ * moment id namespace ({@link isMomentId}) — a moment id never collides with a
+ * figure id. A malformed value (non-string, or a figure id) is **rejected** by
+ * the structural guard rather than dropped, so a corrupted save never loads as
+ * a moment-less board.
+ */
+function isOptionalMomentId(value: unknown): boolean {
+  return value === undefined || (typeof value === 'string' && isMomentId(value));
+}
+
 function isSpiritPlacement(value: unknown): value is SpiritPlacement {
   if (typeof value !== 'object' || value === null) {
     return false;
@@ -3200,6 +3224,7 @@ function isSpiritPlacement(value: unknown): value is SpiritPlacement {
     typeof placement.spiritId === 'string' &&
     typeof placement.eraId === 'string' &&
     typeof placement.year === 'number' &&
+    isOptionalMomentId(placement.momentId) &&
     !('slotIndex' in placement)
   );
 }
@@ -3212,6 +3237,7 @@ function isAdversaryPlacement(value: unknown): value is AdversaryPlacement {
   return (
     typeof placement.adversaryId === 'string' &&
     typeof placement.eraId === 'string' &&
+    isOptionalMomentId(placement.momentId) &&
     !('slotIndex' in placement)
   );
 }

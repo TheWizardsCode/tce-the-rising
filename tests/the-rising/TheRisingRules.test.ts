@@ -2685,10 +2685,10 @@ describe('TheRisingRules — legacy checkpoint with a non-coexisting pair (AC5)'
     const serialised = serializeRisingState(state);
     // The board shape is still exactly `{ player, adversary }` (BoardSlot
     // unchanged), so the coexistence rule needed no break of its own. The
-    // version is 6 because the retired +1 chronological bonus left the
-    // persisted face-off record (RISE-0MVTU0HG7002DZWM).
-    expect(RISING_STATE_VERSION).toBe(6);
-    expect(JSON.parse(serialised).version).toBe(6);
+    // version is 7 because the key-moments deck plumbing bumped the schema
+    // (RISE-0MWJ74HWP002J54C).
+    expect(RISING_STATE_VERSION).toBe(7);
+    expect(JSON.parse(serialised).version).toBe(7);
     for (const slot of state.board) {
       expect(Object.keys(slot).sort()).toEqual(['adversary', 'player']);
     }

@@ -355,9 +355,9 @@ describe('The Rising — versioned save/load (AC3)', () => {
   it('persists a progressiveFaceOff resolution and timeline shift within the current schema', () => {
     // The immediate-resolution events (`resolve-slot` / `shift-timeline`, see
     // RISE-0MVM8CQ6B002KMAZ) add no persisted field of their own, so they ride
-    // on the current schema (v6: the retired +1 chronological bonus left the
-    // record, RISE-0MVTU0HG7002DZWM).
-    expect(THERISING_SAVE_SCHEMA_VERSION).toBe(6);
+    // on the current schema (v7: the key-moments deck plumbing,
+    // RISE-0MWJ74HWP002J54C).
+    expect(THERISING_SAVE_SCHEMA_VERSION).toBe(7);
     const contested: RisingState = {
       ...sessionState({ phase: 'place' }),
       board: sessionState().board.map((slot, index) =>
