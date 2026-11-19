@@ -252,6 +252,46 @@ VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true \
   --trigger-companion --write docs/balance/rising-sweep-250-legacy-single
 ```
 
+### Retire parity re-baseline (RISE-0MWKLL5IN007W3M1)
+
+The retiring action now exists for both sides, so the headless match harness
+models it for both sides too: the adversary's `retire` rung arrives through
+`playAdversaryRound`, and the player proxy takes the symmetric unblocking retire
+in the branch where it previously discarded (no legal ordered placement and no
+legal draw). A harness that ignored the action would overstate both the dead-end
+pressure and the player's edge. `'legacy-single'` and `retire: false` stay
+byte-for-byte reproducible, so the pre-retire payloads above remain history.
+
+- [`rising-sweep-250-retire-parity/`](./rising-sweep-250-retire-parity/confirmed-clock-cadence.md)
+  — the `progressiveFaceOff` re-baseline (base `959c84a`): 0.528 win rate, VP
+  16.54 / 16.18, ends split 72 immobility / 178 completed wall, **1 687 / 1 200
+  retires** and 3 494 / 4 595 discard-pile cards.
+- [`rising-sweep-250-retire-parity-instantFaceOff/`](./rising-sweep-250-retire-parity-instantFaceOff/confirmed-clock-cadence.md)
+  — the `instantFaceOff` re-baseline (base `959c84a`): 0.948 win rate, VP 51.72 /
+  26.00, ends split 101 / 149, **1 044 / 2 186 retires**.
+- [`retire-cadence-decision.md`](./retire-cadence-decision.md) — the accepted
+  decision, the before/after table, the rejected alternatives and the residual
+  risks.
+
+Reproduce (the committed payloads pin the legacy slot-0 shift the historical
+strategic baselines were measured under):
+
+```bash
+VITE_RISING_SLOT0_SHIFT=true VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff \
+VITE_RISING_FACE_OFF_ATTRITION=true VITE_RISING_FACE_OFF_LOSER_ATTENUATION=true \
+VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true \
+  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --seed-prefix rising-sweep --player-policy strategic \
+  --trigger-companion --write docs/balance/rising-sweep-250-retire-parity
+
+VITE_RISING_SLOT0_SHIFT=true VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
+VITE_RISING_FACE_OFF_ATTRITION=true VITE_RISING_FACE_OFF_LOSER_ATTENUATION=true \
+VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true \
+  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --seed-prefix rising-sweep --player-policy strategic \
+  --trigger-companion --write docs/balance/rising-sweep-250-retire-parity-instantFaceOff
+```
+
 ### Weight sensitivity of the strategic scorer (RISE-0MW3N3N95008SJ0O)
 
 The strategic player's weights are **declared, not tuned to produce hits** — so

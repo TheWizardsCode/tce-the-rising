@@ -253,6 +253,16 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
     '3a642e525b6d6f372cb528d6602f78d2fee5a95a6df8fcd8a6a8b9a60089b170',
   'docs/balance/rising-sweep-250/confirmed-clock-cadence.json':
     '602159efc382771101950b0070acc7288296981db28893b2791f5e2cb6836697',
+  // RISE-0MWKLL5IN007W3M1: the retire-parity re-baseline. The harness now
+  // models the retire action for both sides, so the strategic cadence moved;
+  // the before/after figures and the accepted re-baseline are recorded in
+  // `docs/balance/retire-cadence-decision.md`. Deliberate corpus growth (two
+  // new payloads), not a rewrite of a historical figure — the pre-retire
+  // strategic payloads above keep their pinned digests.
+  'docs/balance/rising-sweep-250-retire-parity/confirmed-clock-cadence.json':
+    '20d70f2b5a0a0e6a857fb0448284459f108f16af2b887173a12d7357f3c61358',
+  'docs/balance/rising-sweep-250-retire-parity-instantFaceOff/confirmed-clock-cadence.json':
+    '396edce8b6f81834caf0a9afe1199aa5ff606526b562ddb2ff3bbae31e72070a',
 };
 
 /** The committed payload paths of every artefact (labelled or not). */
