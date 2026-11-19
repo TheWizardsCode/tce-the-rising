@@ -414,6 +414,154 @@ describe('multi-card discard copy (RISE-0MW3UHNPI003HUAZ)', () => {
 });
 
 /**
+ * The retiring copy (RISE-0MWKLL6L80019J1C, parent RISE-0MWJNKOGN006RSS0 —
+ * AC7 naming and AC9 documentation).
+ *
+ * Retiring a timeline stack is a shipped action: an uncontested stack returns
+ * whole to its owner's discard pile as the turn's single action. Every
+ * player-facing surface — the in-game help (How to Play, Controls, the Discard
+ * pile entry, Features, Usage Example and Test Plan), the rendered TypeScript
+ * mirror and the README (intro, core loop, the timeline-gesture section and the
+ * adversary policy) — must call the action **retiring**, explain the card-face
+ * select then click/drag gesture and state that it spends the turn, that the
+ * cards land face-up on the discard pile and never return to the deck, and that
+ * a contested slot's card cannot be retired. These assertions pin the term, the
+ * gesture and the cost on each surface, so none of them can silently drift back
+ * to describing a timeline card as immovable except by losing a face-off.
+ */
+describe('retiring documentation and help copy (RISE-0MWKLL6L80019J1C)', () => {
+  it('names retiring and its turn cost in the How to Play turn sentence', () => {
+    const howToPlay = helpSection('How to Play');
+
+    // The turn's action list gains retiring beside draw, play and discard.
+    expect(howToPlay).toMatch(/each turn is a single decision/);
+    expect(howToPlay).toMatch(
+      /or \*\*retire\*\* a whole uncontested stack of your own from the timeline/,
+    );
+    expect(howToPlay).toMatch(/retiring spends your turn/);
+    // The action is called retiring, never a synonym.
+    expect(howToPlay).not.toMatch(/removing|destroying|trashing/);
+  });
+
+  it('documents the timeline-card selection and the retire gesture in the Controls entry', () => {
+    const controls = helpSection('Controls');
+
+    // A timeline-card entry exists, and the gesture starts on the card face.
+    expect(controls).toMatch(/\[ timeline card \]/);
+    expect(controls).toMatch(/click or tap the \*\*card face\*\* of your own timeline card/);
+    expect(controls).toMatch(/select the whole stack/);
+    // The destination decides the action: the discard pile retires.
+    expect(controls).toMatch(
+      /click your \*\*discard pile\*\* \(or drag the card onto it\) to retire the whole stack/,
+    );
+    // The new gesture never hijacks a pending hand selection, and a hand card
+    // dropped on the player's own slot still stacks.
+    expect(controls).toMatch(/empty slot area still plays your pending hand selection/);
+    expect(controls).toMatch(/dragging a hand card onto your own slot still stacks/);
+  });
+
+  it('states the turn cost, the discard destination and the contested refusal in Controls', () => {
+    const controls = helpSection('Controls');
+
+    expect(controls).toMatch(/either gesture spends your turn/);
+    expect(controls).toMatch(/retire the whole stack face-up/);
+    expect(controls).toMatch(/a contested slot's card cannot be retired/);
+    expect(controls).toMatch(/refused with the reason/);
+  });
+
+  it('notes retired timeline cards in the Discard pile entry', () => {
+    const controls = helpSection('Controls');
+    const discardEntry = controls.slice(
+      controls.indexOf('[ discard pile ]'),
+      controls.indexOf('[ timeline card ]'),
+    );
+
+    expect(discardEntry).toMatch(/retired timeline cards land there face-up/);
+    expect(discardEntry).toMatch(/no retired card ever returns to the deck/);
+    expect(discardEntry).toMatch(/spends the turn/);
+  });
+
+  it('states retiring in the Features, Usage Example and Test Plan bodies', () => {
+    expect(helpSection('Features')).toMatch(/the retire gesture/);
+    expect(helpSection('Features')).toMatch(/never returns to the deck/);
+
+    const usage = helpSection('Usage Example');
+    expect(usage).toMatch(/retires the whole stack face-up/);
+    expect(usage).toMatch(/that turn's single action/);
+
+    const testPlan = helpSection('Test Plan');
+    expect(testPlan).toMatch(/retire an uncontested timeline stack/);
+    expect(testPlan).toMatch(/never returns to the deck/);
+    expect(testPlan).toMatch(/a contested slot's card is refused/);
+  });
+
+  it('names retiring in the README intro turn sentence and core loop', () => {
+    const intro = sectionOf(README, '1916: The Rising', 1);
+    expect(intro).toMatch(/draw, play, discard or retire/);
+
+    const coreLoop = section('Core loop');
+    // The action list gains a retire step beside draw, play and discard.
+    expect(coreLoop).toMatch(/\*\*draw\*\*, \*\*play\*\*, \*\*discard\*\* or \*\*retire\*\*/);
+    expect(coreLoop).toMatch(/retire\*\* — with no hand card selected, click the \*\*card face\*\*/);
+    // The gesture and its destination.
+    expect(coreLoop).toMatch(/or drag the card onto it — to retire the whole stack\s+face-up/);
+    // The cost, the destination and the contested refusal.
+    expect(coreLoop).toMatch(/retiring \*\*spends your turn\*\*/);
+    expect(coreLoop).toMatch(/a \*\*contested\*\* slot's card cannot be\s+retired/);
+    expect(coreLoop).toMatch(/never return to the deck/);
+    // The existing slot click keeps its hand-play meaning.
+    expect(coreLoop).toMatch(/an \*\*empty\*\* slot area still plays your pending hand\s+selection/);
+    expect(coreLoop).toMatch(/dragging a hand card onto your own slot still stacks/);
+  });
+
+  it('states the timeline-card selection in the README gesture section', () => {
+    const gestures = section('Moving or retiring a stack on the timeline');
+
+    expect(gestures).toMatch(/click or tap your own stack's \*\*card face\*\*/);
+    expect(gestures).toMatch(/empty\*\* slot area still plays your pending hand\s+selection/);
+    expect(gestures).toMatch(/dragging a hand card onto your own slot still stacks/);
+    expect(gestures).toMatch(/the two selections are mutually exclusive/);
+  });
+
+  it('states the adversary retire rung in the README adversary policy copy', () => {
+    const adversary = section('The adversary');
+
+    expect(adversary).toMatch(/retire/);
+    expect(adversary).toMatch(/one of its own \*\*uncontested\*\* timeline stacks/);
+    expect(adversary).toMatch(/unblocks a hand card with no legal ordered placement/);
+  });
+
+  it('mirrors the retiring copy in the rendered TypeScript help sections', () => {
+    const rendered = THERISING_HELP_SECTIONS.map((section) =>
+      collapse(section.body ?? ''),
+    ).join(' ');
+
+    // The JSON is the mirror's single source, so the same copy renders.
+    expect(rendered).toMatch(/retiring spends your turn/);
+    expect(rendered).toMatch(/\[ timeline card \]/);
+    expect(rendered).toMatch(/retired timeline cards land there face-up/);
+    expect(rendered).toMatch(/a contested slot's card cannot be retired/);
+  });
+
+  it('leaves no claim that a placed card can only leave by losing a face-off', () => {
+    const surfaces = [
+      ['README', collapse(README)],
+      [
+        'help',
+        THERISING_HELP_SECTIONS.map((section) => collapse(section.body ?? '')).join(' '),
+      ],
+    ] as const;
+
+    for (const [name, text] of surfaces) {
+      expect(text, name).not.toMatch(/can never leave the timeline/);
+      expect(text, name).not.toMatch(/cannot leave the timeline/);
+      expect(text, name).not.toMatch(/never leaves the (timeline|board) except/);
+      expect(text, name).not.toMatch(/only way .{0,40}(off|leave) the timeline/);
+    }
+  });
+});
+
+/**
  * The contested adversary-placement presentation copy in the README
  * (RISE-0MVXBSRT7009XKKI).
  *

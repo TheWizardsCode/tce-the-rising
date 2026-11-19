@@ -78,6 +78,20 @@
  * retired Memory/Insight values and the retired death-date clock copy are gone
  * with the confirmed core loop (RISE-0MV75X0CS0059QL1).
  *
+ * The **retiring** copy (parent RISE-0MWJNKOGN006RSS0, docs slice
+ * RISE-0MWKLL6L80019J1C) names the shipped timeline action with the producer's
+ * term throughout: the How to Play turn sentence offers a **retire**, the
+ * Controls **Timeline card** entry explains the card-face select then
+ * click/drag-to-discard-pile gesture (and that an empty slot area still plays
+ * the pending hand selection and a hand card dropped on the player's own slot
+ * still stacks), the Discard pile entry notes that retired timeline cards land
+ * there face-up, and the Features, Usage Example and Test Plan copy carry the
+ * same wording. It states the cost the `retire-spirit` transition enforces —
+ * the action spends the turn, the whole **uncontested** stack goes face-up to
+ * the discard pile and never returns to the deck, and a contested slot's card
+ * is refused with the reason — so the copy never describes a timeline card as
+ * immovable except by losing a face-off.
+ *
  * The **Progression Mechanics** section documents both build-time mechanics
  * (`progressiveFaceOff` and `instantFaceOff`) and names the mechanic the
  * current build resolves (RISE-0MVM8CU5F00909WK, RISE-0MVPXOG5S007Y1SS), so the

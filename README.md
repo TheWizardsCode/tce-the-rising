@@ -11,7 +11,7 @@ You are a *seanchaí* — a keeper of memory. The spirits of Ireland's past will
 speak to someone who listens, but you do not face the Rising alone. An active
 **adversary**, drawn from the same 1169–1916 history, contests a **shared
 five-slot board** with you. Both sides begin with a **hand of three** cards
-(cap five) and take a single **draw, play or discard** action each turn;
+(cap five) and take a single **draw, play, discard or retire** action each turn;
 placement splits on the slot you aim at: an **empty slot** must be **opened in
 order** — the card's death year keeps the **whole shared timeline**, player
 **and** adversary cards together, in **non-decreasing order left → right** —
@@ -86,8 +86,10 @@ passes over a winning placement, draws only while no placement can win and a
 draw is legal, and **discards** when no hand card has a legal placement and no
 draw is legal, or while it cannot draw and the best legal placement would lose
 its face-off — giving up a card it can never field first, with the
-lowest-strength card as the tie-break), and inside that rule
-it reads the five slots as a timeline running
+lowest-strength card as the tie-break). Between the draw rung and the discard
+rung it may **retire** one of its own **uncontested** timeline stacks to its
+discard pile when that retirement unblocks a hand card with no legal ordered
+placement. Inside that rule it reads the five slots as a timeline running
 towards 1916: a card whose death year falls in a
 slot's date band goes there, its own adjacent death years stay non-decreasing
 (support-readable adjacency — the retired +1 chronological bonus is gone), and it treats blocking as a
@@ -110,7 +112,7 @@ grace turn and no end-of-board resolution. The
 [Progression mechanics](#progression-mechanics) section below states each
 mechanic's rules.
 
-Each turn is a single decision — **draw**, **play** or **discard**:
+Each turn is a single decision — **draw**, **play**, **discard** or **retire**:
 
 1. **Draw** — click the **draw deck** to draw the front card into your hand for
    free. Drawing is gated only by the deck holding a card and your hand being
@@ -188,12 +190,24 @@ Each turn is a single decision — **draw**, **play** or **discard**:
    be legally placed; a single-card discard is the one-card case of the same
    action, and each card is **animated** to the pile (see
    [Card animations](#card-animations)), so the discard is seen and heard.
-4. **Adversary turn** — after your action settles, the adversary draws, plays or
+4. **Retire** — with no hand card selected, click the **card face** of one of
+   your own timeline stacks to select the **whole** stack, then click your
+   **discard pile** — or drag the card onto it — to retire the whole stack
+   face-up to your discard pile as that turn's single action. Retiring **spends
+   your turn**: the cards never return to the deck and never count towards deck
+   exhaustion, and your next turn proceeds normally. A **contested** slot's card
+   cannot be retired — its slot is settled by the face-off, so the retire is
+   refused with the reason. An **empty** slot area still plays your pending hand
+   selection, while dragging a hand card onto your own slot still stacks it
+   there; the hand selection and the timeline selection are mutually exclusive
+   (see
+   [Moving or retiring a stack on the timeline](#moving-or-retiring-a-stack-on-the-timeline)).
+5. **Adversary turn** — after your action settles, the adversary draws, plays or
    discards by its deterministic policy, obeying the same hand cap and the same
    contested-vs-empty placement gate; it discards when no hand card has a legal
    placement and no draw is legal, or while it cannot draw and the best legal
    placement would lose its face-off.
-5. **Immediate resolution** — a contested slot resolves **the moment it is
+6. **Immediate resolution** — a contested slot resolves **the moment it is
    formed**, inside the same action and with no grace turn and no end-of-round
    beat: each side's **stack** compares **total strength** — the **summed base
    strength** of its members plus the **support
@@ -310,9 +324,12 @@ rules, the hand cap, the deck column or the board.
 ### Moving or retiring a stack on the timeline
 
 A stack already on the shared board can be **moved to an adjacent slot** or
-**retired to your discard pile** as the turn's action. Tap or click your own
-stack to select it: the selected stack is outlined, every **adjacent
-completely-empty slot** — one slot earlier or one slot later, with no card from
+**retired to your discard pile** as the turn's action. Click or tap your own
+stack's **card face** to select it — an **empty** slot area still plays your
+pending hand selection, and dragging a hand card onto your own slot still stacks
+it there; the two selections are mutually exclusive. The selected stack is
+outlined, every **adjacent completely-empty slot** — one slot earlier or one
+slot later, with no card from
 either side — is highlighted as a move target, and, while the stack is
 **uncontested**, cyan rings mark every member a retire would remove. The
 **destination** then decides the action:
