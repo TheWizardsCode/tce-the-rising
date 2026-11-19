@@ -66,7 +66,7 @@ import {
   type AdversaryPlacement,
   type SpiritPlacement,
 } from '../TheRisingState';
-import type { BoardSide, SlotFaceOff, SupportBonus } from '../TheRisingRules';
+import type { BoardSide, SlotFaceOff, SupportBonus, SupportHelper } from '../TheRisingRules';
 import { evaluateMatchOutcome, evaluateProgressiveEndCondition } from '../TheRisingRules';
 import {
   boardSlotCellWidth,
@@ -632,12 +632,26 @@ export interface TimelineShiftIndicationView {
  * record's own fields — the helper strengths in left→right slot order and the
  * already-computed `ceil(sum / 2)` bonus — so the renderer re-derives nothing.
  * A side with no support reads as an empty string (no panel line added).
+ *
+ * **Per-member detail (RISE-0MWJPCUQY001WV1G).** A helper that carries
+ * {@link SupportHelper.memberStrengths} names each of its stack's cards in
+ * stack order (`+2 (3+3+1)` for a 3/3/1 stack) instead of one summed figure,
+ * so the read-out matches the single representative card the helper-tuck beat
+ * animates. The summed `strength` stays the fallback for a record without
+ * per-member detail (a one-member stack still reads exactly its own strength),
+ * and the bonus and totals are unchanged.
  */
 export function formatSupportReadOut(support: SupportBonus): string {
   if (support.bonus <= 0 || support.helpers.length === 0) {
     return '';
   }
-  const strengths = support.helpers.map((helper) => helper.strength).join('+');
+  const strengths = support.helpers
+    .flatMap((helper) =>
+      helper.memberStrengths && helper.memberStrengths.length > 0
+        ? helper.memberStrengths
+        : [helper.strength],
+    )
+    .join('+');
   return `+${support.bonus} (${strengths})`;
 }
 

@@ -410,6 +410,10 @@ adversary-held slots keep that prompt.
   remains `ceil(sum / 2)` and caps at `+2 per side per slot`; it never scores
   VP, and whether a defeat removes a helper is the flag-gated support sweep's
   decision (RISE-0MW0VQ6NL0017E5T — see `balance/support-sweep-ruleset-decision.md`).
+  The **presentation** names the stack's cards individually — `+2 (3+3+1)` for
+  a 3/3/1 helper — in both the panel read-out and the events log, while the
+  bonus still reads the summed strength once per stack and the helper-tuck beat
+  animates the stack's representative card (RISE-0MWJPCUQY001WV1G).
 - **Mechanic parity.** Both shipped mechanics (`progressiveFaceOff` and
   `instantFaceOff`) use the same summed arithmetic and whole-stack removal.
   Under `instantFaceOff` every member of both stacks is disposed of per card —

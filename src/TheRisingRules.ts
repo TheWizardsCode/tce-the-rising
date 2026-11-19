@@ -1204,10 +1204,19 @@ export function evaluateSupportBonus(
     // its `+2` cap (RISE-0MWJH85S0002N6J3, invariant RISE-0MVTU0HG7002DZWM),
     // so it sums the authored effective `strength` alone, never through
     // {@link faceOffStackMembers}.
+    const neighbourMembers = boardCardsAt(board, side, neighbourIndex);
     helpers.push({
       cardId: neighbour.cardId,
       slotIndex: neighbourIndex,
-      strength: stackedMomentExclusiveStrength(boardCardsAt(board, side, neighbourIndex)),
+      strength: stackedMomentExclusiveStrength(neighbourMembers),
+      // The same moment-exclusive read, member by member, in stack order
+      // (bottom → top), so the read-out and the events log can name each
+      // contributing card instead of one summed figure
+      // (RISE-0MWJPCUQY001WV1G). The summed `strength` above stays
+      // authoritative for the bonus and the totals.
+      memberStrengths: neighbourMembers.map(
+        (member) => member.strength - (member.momentStrength ?? 0),
+      ),
     });
   }
   const totalStrength = helpers.reduce((sum, helper) => sum + helper.strength, 0);

@@ -486,6 +486,8 @@ describe('TheRisingRules — support sweep removes the defeated involvement (RIS
       card('p-champion', 'player', 2, 5, 1250),
     ]);
     const resolution = resolveBoardFaceOffs(stackedHelperBoard);
+    expect(resolution.faceOffs[0].adversarySupport.helpers[0]?.strength).toBe(2);
+    expect(resolution.faceOffs[0].adversarySupport.helpers[0]?.memberStrengths).toEqual([1, 1]);
     expect(resolution.removedCardIds).toEqual([
       'a-champion',
       'a-helper-a',
@@ -682,11 +684,23 @@ function neighbourCard(spec: NeighbourSpec, side: 'left' | 'right'): BoardCard |
 function expectedHelper(
   spec: NeighbourSpec,
   side: 'left' | 'right',
-): { cardId: string; slotIndex: number; strength: number } | null {
+): {
+  cardId: string;
+  slotIndex: number;
+  strength: number;
+  memberStrengths: readonly number[];
+} | null {
   if (spec.kind !== 'eligible') {
     return null;
   }
-  return { cardId: `${side}-neighbour`, slotIndex: neighbourSlot(side), strength: spec.strength };
+  return {
+    cardId: `${side}-neighbour`,
+    slotIndex: neighbourSlot(side),
+    strength: spec.strength,
+    // A one-member neighbour reports the same strength member by member
+    // (RISE-0MWJPCUQY001WV1G).
+    memberStrengths: [spec.strength],
+  };
 }
 
 function helperMatrixBoard(left: NeighbourSpec, right: NeighbourSpec): LoopBoard {
@@ -731,8 +745,7 @@ describe('TheRisingRules — support helper matrix (parent AC1)', () => {
       const fixture = helperMatrixBoard(left, right);
       const support = evaluateSupportBonus(fixture, 'player', CHAMPION_SLOT);
       const expected = [expectedHelper(left, 'left'), expectedHelper(right, 'right')].filter(
-        (helper): helper is { cardId: string; slotIndex: number; strength: number } =>
-          helper !== null,
+        (helper): helper is NonNullable<ReturnType<typeof expectedHelper>> => helper !== null,
       );
       const expectedStrength = expected.reduce((sum, helper) => sum + helper.strength, 0);
 

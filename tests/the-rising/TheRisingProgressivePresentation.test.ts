@@ -496,7 +496,7 @@ describe('progressiveFaceOff transcript vocabulary (AC3)', () => {
     );
     const step = resolution.steps[0];
     expect(step.playerSupport).toEqual({
-      helpers: [{ cardId: 'p1', slotIndex: 1, strength: 1 }],
+      helpers: [{ cardId: 'p1', slotIndex: 1, strength: 1, memberStrengths: [1] }],
       helperIds: ['p1'],
       totalStrength: 1,
       bonus: 1,

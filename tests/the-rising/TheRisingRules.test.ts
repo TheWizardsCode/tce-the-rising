@@ -953,7 +953,9 @@ describe('TheRisingRules — support bonus arithmetic (AC1)', () => {
     ]);
     const support = evaluateSupportBonus(state, 'player', 1);
     expect(support.helperIds).toEqual(['p2']);
-    expect(support.helpers).toEqual([{ cardId: 'p2', slotIndex: 2, strength: 3 }]);
+    expect(support.helpers).toEqual([
+      { cardId: 'p2', slotIndex: 2, strength: 3, memberStrengths: [3] },
+    ]);
     expect(support.totalStrength).toBe(3);
     expect(support.bonus).toBe(2); // ceil(3 / 2)
   });
@@ -966,8 +968,8 @@ describe('TheRisingRules — support bonus arithmetic (AC1)', () => {
     ]);
     const support = evaluateSupportBonus(state, 'player', 2);
     expect(support.helpers).toEqual([
-      { cardId: 'p1', slotIndex: 1, strength: 1 },
-      { cardId: 'p3', slotIndex: 3, strength: 1 },
+      { cardId: 'p1', slotIndex: 1, strength: 1, memberStrengths: [1] },
+      { cardId: 'p3', slotIndex: 3, strength: 1, memberStrengths: [1] },
     ]);
     expect(support.totalStrength).toBe(2);
     expect(support.bonus).toBe(1); // ceil((1 + 1) / 2) = 1; per-helper ceil would be 2
@@ -1253,17 +1255,18 @@ describe('TheRisingRules — support folded into both resolution paths (AC1/AC5/
     expect(faceOff.removedCardIds).toEqual(['p2', 'a2']);
     expect(faceOff.playerVp).toBe(0);
     expect(faceOff.adversaryVp).toBe(0);
-    // The record exposes every helper's id, slot and base strength (AC5).
+    // The record exposes every helper's id, slot, base strength and per-member
+    // detail (AC5, RISE-0MWJPCUQY001WV1G).
     expect(faceOff.playerSupport).toEqual({
-      helpers: [{ cardId: 'p1', slotIndex: 1, strength: 3 }],
+      helpers: [{ cardId: 'p1', slotIndex: 1, strength: 3, memberStrengths: [3] }],
       helperIds: ['p1'],
       totalStrength: 3,
       bonus: 2, // ceil(3/2)
     });
     expect(faceOff.adversarySupport).toEqual({
       helpers: [
-        { cardId: 'a1', slotIndex: 1, strength: 1 },
-        { cardId: 'a3', slotIndex: 3, strength: 1 },
+        { cardId: 'a1', slotIndex: 1, strength: 1, memberStrengths: [1] },
+        { cardId: 'a3', slotIndex: 3, strength: 1, memberStrengths: [1] },
       ],
       helperIds: ['a1', 'a3'],
       totalStrength: 2,
@@ -1354,15 +1357,15 @@ describe('TheRisingRules — support folded into both resolution paths (AC1/AC5/
     // The step carries the same per-side support read-out as the end-of-board
     // pipeline (A3, AC5).
     expect(step.playerSupport).toEqual({
-      helpers: [{ cardId: 'p1', slotIndex: 1, strength: 3 }],
+      helpers: [{ cardId: 'p1', slotIndex: 1, strength: 3, memberStrengths: [3] }],
       helperIds: ['p1'],
       totalStrength: 3,
       bonus: 2,
     });
     expect(step.adversarySupport).toEqual({
       helpers: [
-        { cardId: 'a1', slotIndex: 1, strength: 1 },
-        { cardId: 'a3', slotIndex: 3, strength: 1 },
+        { cardId: 'a1', slotIndex: 1, strength: 1, memberStrengths: [1] },
+        { cardId: 'a3', slotIndex: 3, strength: 1, memberStrengths: [1] },
       ],
       helperIds: ['a1', 'a3'],
       totalStrength: 2,

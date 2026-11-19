@@ -405,9 +405,9 @@ export interface RisingImmediateFaceOffEvent {
   readonly spiritStrength: number;
   /** The adversary's base strength (before the support bonus). */
   readonly adversaryStrength: number;
-  /** The player's support: helper ids, base strengths and the bonus (parent AC5). */
+  /** The player's support: helper ids, base strengths, per-member strengths and the bonus (parent AC5). */
   readonly playerSupport: SupportBonus;
-  /** The adversary's support: helper ids, base strengths and the bonus (parent AC5). */
+  /** The adversary's support: helper ids, base strengths, per-member strengths and the bonus (parent AC5). */
   readonly adversarySupport: SupportBonus;
   /** The player's total strength (base + support). */
   readonly playerTotal: number;
