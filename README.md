@@ -486,12 +486,14 @@ figure that is **already on the board** to change its strength. Each side has
 its **own moments deck**, and drawing from your deck may yield **either a
 figure or a moment** (see
 [`docs/key-moments-design.md`](docs/key-moments-design.md) for the mechanic's
-full design, its card anatomy, the worked arithmetic and the values still open
-for design).
+full design, its card anatomy, the worked arithmetic and the adversary's
+moment-aware judgement, which remains design intent).
 
 Playing a moment is the turn's **single action** — it replaces draw, play or
-discard — and it may target a figure on **either side** of the board. A
-moment's strength is **added to that figure's base strength**: it raises the
+discard — and it may target a figure on **either side** of the board. A figure
+carries at most **one** moment; a second moment cannot be played onto a figure
+that already has one. A moment's strength is **added to that figure's base
+strength**: it raises the
 victory points a losing card concedes, exactly as authored base strength does,
 and it is consumed by loser attenuation and attrition on the same terms (a
 figure reduced to zero by a moment leaves the board, mirroring loser

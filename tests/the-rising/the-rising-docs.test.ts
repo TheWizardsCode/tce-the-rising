@@ -2624,14 +2624,15 @@ describe('the strategic-opponent baseline is indexed and quoted (RISE-0MW3N3LMI0
  * The key-moments card type is a GDD expansion: README § *The game* gains a
  * `### Key moments` section stating the confirmed rule, and
  * `docs/key-moments-design.md` records the mechanic, the card anatomy, the
- * worked arithmetic and the values still open for design. This slice pins the
+ * worked arithmetic and the remaining design intent. This slice pins the
  * agreed invariants — own moments deck per side, a draw may yield either a
  * figure or a moment, playing a moment is the turn's single action, a moment
  * is played onto a figure already on the board (either side's), base-strength
  * addition, not a support modifier, positive-only single-person moments and
  * the two-person `+N` / `−N` polarity, both sides play moments — and requires
- * the design page to state which parts ship (the moment card data,
- * RISE-0MWJ74D7Z001TDJ3) and which remain design intent, so no reader
+ * the design page to state which parts ship (the deck/play plumbing, the
+ * moment card data and the face/tooltip) and which remain design intent, so no
+ * reader
  * mistakes design copy for shipped rules. Same copy-guard discipline as the
  * supporting-actors and ordered-placement slices above.
  */
@@ -2652,12 +2653,14 @@ describe('README key-moments copy (RISE-0MWEZ0CMM0077MKM)', () => {
     expect(moments).toMatch(/either a\s+figure or a moment/);
   });
 
-  it('states the turn action, the targeting and the base-strength addition', () => {
+  it('states the turn action, the targeting, the one-moment cap and the base-strength addition', () => {
     const moments = section('Key moments');
     expect(moments).toMatch(/single action/);
     expect(moments).toMatch(/replaces draw, play or\s+discard/);
     expect(moments).toMatch(/already on the board/);
     expect(moments).toMatch(/either side/);
+    expect(moments).toMatch(/at most\s+\*\*one\*\* moment/);
+    expect(moments).toMatch(/second moment/);
     expect(moments).toMatch(/added to that figure's base strength/);
     expect(moments).toMatch(/victory points a losing card concedes/);
     expect(moments).toMatch(/loser attenuation and attrition/);
@@ -2705,16 +2708,18 @@ describe('README key-moments copy (RISE-0MWEZ0CMM0077MKM)', () => {
 describe('key-moments design doc (RISE-0MWEZ0CMM0077MKM)', () => {
   const doc = collapse(KEY_MOMENTS_DESIGN_DOC);
 
-  it('marks the moment card data, face and tooltip shipped and the mechanic not implemented', () => {
+  it('marks the deck/play plumbing, data, face and tooltip shipped and only the adversary judgement as design intent', () => {
     expect(KEY_MOMENTS_DESIGN_DOC.length).toBeGreaterThan(0);
-    // The moment card data (RISE-0MWJ74D7Z001TDJ3) and the moment face and
-    // tooltip (RISE-0MWJ74HD700475S1) now ship; the deck, adversary policy and
-    // help copy do not, so the page says so explicitly rather than claiming the
-    // mechanic is design-only.
-    expect(KEY_MOMENTS_DESIGN_DOC).toMatch(/data shipped/);
-    expect(KEY_MOMENTS_DESIGN_DOC).toMatch(/face and tooltip shipped/);
-    expect(KEY_MOMENTS_DESIGN_DOC).toMatch(/mechanic not implemented/i);
-    expect(doc).toMatch(/moment card \*\*data and content\*\* now/);
+    // The deck and play plumbing (RISE-0MWJ74HWP002J54C), the moment card data
+    // (RISE-0MWJ74D7Z001TDJ3) and the moment face and tooltip
+    // (RISE-0MWJ74HD700475S1) all ship; only the adversary's moment-aware
+    // judgement and the help copy remain design intent/follow-up, so the page
+    // says so explicitly rather than claiming the mechanic is design-only.
+    expect(KEY_MOMENTS_DESIGN_DOC).toMatch(/deck and play plumbing shipped/);
+    expect(doc).toMatch(/moment card \*\*data and content\*\* ship/);
+    expect(doc).toMatch(/moment \*\*card face and tooltip\*\* ship/);
+    expect(doc).toMatch(/adversary's moment-aware judgement/);
+    expect(KEY_MOMENTS_DESIGN_DOC).not.toMatch(/mechanic not implemented/i);
     // The face/tooltip design forks are recorded as implemented, not deferred.
     expect(doc).toMatch(/card face and tooltip \(implemented\)/);
   });
@@ -2733,11 +2738,12 @@ describe('key-moments design doc (RISE-0MWEZ0CMM0077MKM)', () => {
     expect(doc).toMatch(/adversary plays moments too/);
   });
 
-  it('records the open design decisions with recommended defaults', () => {
-    expect(doc).toMatch(/open design decision/);
-    expect(doc).toMatch(/recommended default/);
+  it('records the shipped values, deck size and cap, leaving only the adversary policy open', () => {
+    expect(doc).toMatch(/10–15/);
     expect(doc).toMatch(/1–2/);
     expect(doc).toMatch(/one moment per figure/);
+    expect(doc).toMatch(/adversary moment policy detail/);
+    expect(doc).toMatch(/open \(design intent\)/);
   });
 
   it('records at least three worked face-off arithmetic examples', () => {
@@ -2746,13 +2752,22 @@ describe('key-moments design doc (RISE-0MWEZ0CMM0077MKM)', () => {
     expect(doc).toMatch(/3\. interaction with the support cap/);
     expect(doc).toMatch(/mutual destruction/);
     expect(doc).toMatch(/vp/);
+    // Example 3's figures must match the pinned play-moment tests
+    // (`tests/the-rising/TheRisingPlayMoment.test.ts`): the boosted champion
+    // totals 3 + 2 = 5 against a strength-3 adversary (scoring 3 VP), and a
+    // supported adversary totals 3 + ceil(3 / 2) = 5 when the boosted champion
+    // loses (conceding its 3-VP boosted base strength).
+    expect(doc).toMatch(/3 \+ 2 = 5/);
+    expect(doc).toMatch(/strength-3 adversary champion/);
+    expect(doc).toMatch(/3 \+ ceil\(3 \/ 2\) = 5/);
   });
 
-  it('records the balance considerations and the per-figure cap question', () => {
+  it('records the balance considerations and the shipped per-figure cap', () => {
     expect(doc).toMatch(/balance considerations/);
     expect(doc).toMatch(/tie \/ mutual-destruction/);
     expect(doc).toMatch(/attrition and attenuation/);
     expect(doc).toMatch(/per-figure cap/);
+    expect(doc).toMatch(/shipped cap of/);
   });
 
   it('names its relationship to the shipped rules', () => {

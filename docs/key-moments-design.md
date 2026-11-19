@@ -1,17 +1,21 @@
 # Key moments (design)
 
-> **Status: data shipped; face and tooltip shipped; mechanic not implemented.** This
-> page records the key-moments card type for the GDD. The moment card **data and content** now ship (`src/data/moments.json` + `MOMENT_CARDS` /
-> `validateMomentCards` in `src/TheRisingContent.ts`, RISE-0MWJ74D7Z001TDJ3) and
-> the moment **card face and tooltip** ship (the shared metrics in
-> `src/scenes/TheRisingCardFace.ts`, the renderer face in
-> `src/scenes/TheRisingRenderer.ts` and the tooltip composition in
-> `src/TheRisingCardTooltip.ts`, RISE-0MWJ74HD700475S1). The moment deck, the
-> adversary moment policy and the in-game help entry are not yet implemented.
-> The shipped rules are the README's § *The game* (see the
-> [Key moments](#relationship-to-the-shipped-rules) section below); this
-> page is the design intent an implementing work item promotes to shipped
-> rules.
+> **Status: deck and play plumbing shipped.** This page records the key-moments
+> card type for the GDD. The moment card **data and content** ship
+> (`src/data/moments.json` + `MOMENT_CARDS` / `validateMomentCards` in
+> `src/TheRisingContent.ts`, RISE-0MWJ74D7Z001TDJ3), and the moment **card face and tooltip** ship
+> (the shared metrics in `src/scenes/TheRisingCardFace.ts`, the renderer face
+> in `src/scenes/TheRisingRenderer.ts` and the tooltip composition in
+> `src/TheRisingCardTooltip.ts`, RISE-0MWJ74HD700475S1), and the **deck and
+> play plumbing** ships (composed draw streams and moment-aware draws for both
+> sides, the `play-moment` transition with its base-strength arithmetic and
+> the one-moment-per-figure cap, and the v6→v7 save migration —
+> RISE-0MWJ74HWP002J54C). Only the **adversary's moment-aware judgement**
+> remains design intent, and the in-game help entry remains a follow-up. The
+> shipped rules are the README's § *The game* (see the
+> [Key moments](#relationship-to-the-shipped-rules) section below); this page
+> records the remaining design intent an implementing work item promotes to
+> shipped rules.
 
 A **moment** is a second, narrative card type that records *something a person
 did*: a point in time at which a figure acted. It is played onto a figure
@@ -20,9 +24,9 @@ two-person moment can be played to help one side of a face-off or hurt the
 other. This note records the confirmed rule (producer decisions Q1–Q3, see
 RISE-0MWEZ0CMM0077MKM), the eligibility and targeting constraints, the card
 anatomy, the deck sourcing, the worked arithmetic the rule implies, and the
-balance considerations a designer needs when the mechanic is implemented.
-Where the producer has not chosen a value, the page records an **open design
-decision** with a **recommended default** rather than locking a number.
+balance considerations a designer needs now the mechanic ships. Where the
+producer has not chosen a rule, the page records an **open design decision**
+rather than locking a number.
 
 ## The rule
 
@@ -68,14 +72,11 @@ decision** with a **recommended default** rather than locking a number.
 | Two-person polarity | The player chooses the target participant at play time; the polarity (`+N` spirit / `−N` adversary) is fixed on the card. |
 | Single-person polarity | Positive-only: adds strength, never reduces. |
 
-**Per-figure cap — open design question.** Whether a figure may carry more than
-one moment is left open. **Recommended default: one moment per figure** — a cap
-keeps the arithmetic bounded (see
+**Per-figure cap — one moment per figure (shipped).** A figure carries at most
+**one** moment (RISE-0MWJH85S0002N6J3); a second moment played onto the same
+figure is rejected. The cap keeps the arithmetic bounded (see
 [Balance considerations](#balance-considerations)) and matches the "a moment
-changes a figure once" reading of the seed. This decision, the card counts and
-the strength values are recorded under
-[Open design decisions](#open-design-decisions) and are deliberately **not**
-locked here.
+changes a figure once" reading of the seed.
 
 ## Card face and tooltip (implemented)
 
@@ -120,34 +121,35 @@ moment deck is a **separate deck from the figures** — the two are not shuffled
 together — and its cards, like figure cards, are never shuffled back into the
 deck after discard.
 
-**Card counts and strength values — open design decisions.** The producer has
-not chosen how many moments each side's deck ships, nor the exact strength
-values. **Recommended defaults:** a moment strength range of **1–2** on the
-existing **1–3** figure scale (a moment moves a figure's strength by a small,
-bounded amount; a `+3` moment would duplicate the top of the figure scale and
-inflate face-off totals), with **one moment per figure** as the per-figure
-cap. The card counts are left open: the deck should be sized so moments stay
-scarcer than figures and a draw stream that yields either stays readable.
-These values are implementation discretion — see
-[Open design decisions](#open-design-decisions).
+**Card counts and strength values — shipped.** Each side's moments deck ships
+**10–15** sourced moment cards (24 in total, `src/data/moments.json`), moments
+scarcer than the 67 figures per side. Strength values stay in the **1–2**
+range on the existing **1–3** figure scale — mostly single-person `+1` boosts,
+a minority of `+2`, and a few two-person `+N`/`−N` cards — so a `+3` moment
+never duplicates the top of the figure scale and inflates face-off totals. The
+concrete values are shipped deck, not an open decision; the balance sweep for
+the 1–2 range (RISE-0MWJ74OJI001RR53) measures whether they stay (see
+[Open design decisions](#open-design-decisions)).
 
 ## The adversary's moments
 
-The adversary **plays moments too** (producer answer Q2): its moments deck is
-drawn into its hand under the same hand cap, and it plays a moment within the
-**existing win-first, deterministic policy** — it never passes over a winning
-placement to play a moment, and it only spends its single action on a moment
-where its own judgement says the moment improves the slot's outcome. The
-**moment-aware part of that judgement is design intent**, not a shipped
-policy: the concrete decision rule (which moment, which target, when) is
-recorded as a follow-up work item, and the balance sweeps for the 1–2 strength
-range (see follow-ups in RISE-0MWEZ0CMM0077MKM) measure it rather than
-guessing at fairness.
+The adversary **draws moments too** (producer answer Q2): its composed draw
+stream yields moments into its hand under the same hand cap — shipped by
+RISE-0MWJH83S10088RXN. **Whether and when it plays one** remains design intent:
+the concrete decision rule (which moment, which target, when) is recorded as
+RISE-0MWJ74NH1007PB8W and will follow the **existing win-first, deterministic
+policy** — it never passes over a winning placement to play a moment, and it
+only spends its single action on a moment where its own judgement says the
+moment improves the slot's outcome. The **moment-aware part of that judgement
+is design intent**, not a shipped policy; the balance sweeps for the 1–2
+strength range (RISE-0MWJ74OJI001RR53) measure it rather than guessing at
+fairness.
 
 ## Worked arithmetic examples
 
-The three examples below are the fixture-like arithmetic the implemented
-resolver should pin. A moment's value joins the figure's **base strength**, so
+The three examples below are the arithmetic the play-moment tests pin
+(`tests/the-rising/TheRisingPlayMoment.test.ts`). A moment's value joins the
+figure's **base strength**, so
 the support bonus (capped at `+2` per side per slot, and the only face-off
 modifier) is computed **after** the moment's addition and never includes it.
 
@@ -172,9 +174,10 @@ strength-2 spirit champion with a strength-3 helper adjacent lends support
 `ceil(3 / 2) = 2` — at the cap, so a second helper would add nothing. A
 `+1` moment on the champion raises its base strength to 3, but the support
 bonus stays **2** (capped; the moment never raises the cap). The champion
-totals `3 + 2 = 5` against an adversary champion of 4 and **wins**, scoring the
-adversary's base strength 4 VP. If instead the moment-boosted champion
-**loses** — say the adversary totals 6 — the losing side concedes the
+totals `3 + 2 = 5` against a strength-3 adversary champion and **wins**,
+scoring the adversary's base strength **3 VP**. If instead the adversary
+champion is itself backed by a strength-3 helper — totalling
+`3 + ceil(3 / 2) = 5` — the moment-boosted champion **loses** and concedes the
 **moment-boosted** base strength: the loser's summed base strength is now 3
 (after the moment), so the adversary scores **3 VP**, not the authored 2. The
 moment's added strength is consumed by a loss exactly like authored base
@@ -200,10 +203,9 @@ attenuation/attrition on the same terms.
   figure from attenuation or attrition.
 - **Per-figure cap.** Without a cap, a stack of moments on one champion could
   stack `+N` values without limit and inflate face-off totals far beyond the
-  1–3 scale (up to `5 × 3 + moments` per resolved stack). **Recommended
-  default: one moment per figure** keeps the arithmetic within the existing
-  summed-base-strength envelope; the cap is an open design decision that the
-  implementing item confirms.
+  1–3 scale (up to `5 × 3 + moments` per resolved stack). The shipped cap of
+  **one moment per figure** keeps the arithmetic within the existing
+  summed-base-strength envelope.
 - **VP inflation.** A two-person moment lowering an adversary's base strength
   also lowers the VP its loss concedes (example 2), and a `−N` reduction that
   takes a figure to zero removes it from the board without a face-off —
@@ -215,13 +217,13 @@ attenuation/attrition on the same terms.
 
 ## Open design decisions
 
-| Decision | Recommended default | Status |
+| Decision | Shipped value / remaining default | Status |
 |---|---|---|
-| Moment strength values | **1–2** on the existing 1–3 figure scale | Open |
-| Card counts per side's moments deck | To be sized so moments are scarcer than figures | Open |
-| Per-figure moment cap | **One moment per figure** | Open |
-| Card face layout and tooltip fields | Implemented (see [Card face and tooltip](#card-face-and-tooltip-implemented)) | Implemented |
-| Adversary moment policy detail | Win-first, deterministic; moment-aware judgement design intent | Open |
+| Moment strength values | **1–2** on the existing 1–3 figure scale (`src/data/moments.json`) | Shipped |
+| Card counts per side's moments deck | **10–15 per side** (24 in total), moments scarcer than figures | Shipped |
+| Per-figure moment cap | **One moment per figure** (RISE-0MWJH85S0002N6J3) | Shipped |
+| Card face layout and tooltip fields | Implemented (see [Card face and tooltip](#card-face-and-tooltip-implemented)) | Shipped |
+| Adversary moment policy detail | Win-first, deterministic; moment-aware judgement design intent | Open (design intent) |
 
 ## Relationship to the shipped rules
 
@@ -236,23 +238,28 @@ attenuation/attrition on the same terms.
   moments). That section is the **shipped rulebook copy**, and this page never
   contradicts it — where the two documents both state a rule, they state the
   same rule.
-- **Design intent only:** the deck composition, the 1–2 value range, the
-  per-figure cap and the card face/tooltip fields are design intent recorded
-  here and tracked to implementation by the follow-up work items of
-  RISE-0MWEZ0CMM0077MKM, not shipped rules. The moment card data itself now
-  ships (RISE-0MWJ74D7Z001TDJ3 — see the status banner at the top of this
-  page); nothing else implements a moment today.
+- **Design intent only:** the adversary's **moment-aware judgement** — the
+  concrete decision rule for which moment the adversary plays, on which target
+  and when — is design intent, tracked to RISE-0MWJ74NH1007PB8W, not a shipped
+  policy. The deck composition, the 1–2 value range, the per-figure cap and the
+  card face/tooltip fields — previously design intent — are now shipped (the
+  composed draw streams, the `src/data/moments.json` values, the one-moment cap
+  and the face/tooltip respectively; see the status banner at the top of this
+  page).
 
-## Where the mechanic will live (follow-up scope)
+## Where the mechanic lives (shipped vs remaining follow-up)
 
-The follow-up work items that implement this GDD expansion are tracked from
-RISE-0MWEZ0CMM0077MKM and reference this page as the design source of truth:
+The work items that implement this GDD expansion are tracked from
+RISE-0MWEZ0CMM0077MKM and reference this page as the design source of truth.
+The shipped slices are listed with their item; the remaining follow-ups are the
+adversary policy, the in-game help copy and the balance sweep.
 
-| Follow-up | Scope |
-|---|---|
-| Moment card data and content | The concrete moment cards, their historical text, figures and values |
-| Moment card face layout and art | The card face, strength presentation and tooltip fields (deferred here) |
-| Deck plumbing | A draw may yield either a figure or a moment; per-side moments decks |
-| Adversary (AI) moment policy | The win-first, deterministic moment judgement |
-| In-game Help → Key Moments copy | Player-facing help section mirroring this design |
-| Balance sweeps for the 1–2 range | Measure ties, VP inflation and adversary fairness |
+| Follow-up | Scope | Status |
+|---|---|---|
+| Moment card data and content | The concrete moment cards, their historical text, figures and values (RISE-0MWJ74D7Z001TDJ3) | Shipped |
+| Moment card face layout and art | The card face, strength presentation and tooltip fields (RISE-0MWJ74HD700475S1) | Shipped |
+| Deck plumbing | A draw may yield either a figure or a moment; per-side moments decks (RISE-0MWJH83S10088RXN) | Shipped |
+| Play-moment transition | The play action, polarity, one-moment cap and base-strength arithmetic (RISE-0MWJH85S0002N6J3) | Shipped |
+| Adversary (AI) moment policy | The win-first, deterministic moment judgement (RISE-0MWJ74NH1007PB8W) | Open (design intent) |
+| In-game Help → Key Moments copy | Player-facing help section mirroring this design (RISE-0MWJ74O1E009NYXW) | Blocked on this epic |
+| Balance sweeps for the 1–2 range | Measure ties, VP inflation and adversary fairness (RISE-0MWJ74OJI001RR53) | Blocked on this epic |
