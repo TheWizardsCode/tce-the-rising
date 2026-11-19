@@ -2480,9 +2480,12 @@ describe('adversary discard flight (RISE-0MW3MIO0F003BLPL)', () => {
 
   /**
    * A wedged board that forces the policy's only progression to be a discard:
-   * slots 0 and 4 are adversary-held, the hand is at the cap and the deck holds
-   * one card, so neither a draw nor a legal placement remains and the weakest
-   * hand card (`robert-walpole`, strength 1) is discarded.
+   * slots 0 and 4 are **contested** adversary-held stacks (a player card
+   * contemporary with each occupant), so the retire rung of
+   * RISE-0MWKLL48T000UUOO cannot target either — only uncontested own stacks
+   * may be retired. The hand is at the cap and the deck holds one card, so
+   * neither a draw nor a legal placement remains and the weakest hand card
+   * (`robert-walpole`, strength 1) is discarded.
    */
   function adversaryDiscardState(): RisingState {
     const base = createInitialState({
@@ -2501,12 +2504,15 @@ describe('adversary discard flight (RISE-0MW3MIO0F003BLPL)', () => {
     const board: BoardSlot[] = base.board.map((_slot, index) => {
       if (index === 0) {
         return {
-          player: [],
+          player: [{ spiritId: 'art-macmurrough-kavanagh', eraId: 'gaelic-resurgence', year: 0 }],
           adversary: [{ adversaryId: 'gerald-fitzgerald-desmond', eraId: 'norman-lordship' }],
         };
       }
       if (index === 4) {
-        return { player: [], adversary: [{ adversaryId: 'richard-ii', eraId: 'norman-lordship' }] };
+        return {
+          player: [{ spiritId: 'james-butler-ormond', eraId: 'gaelic-resurgence', year: 0 }],
+          adversary: [{ adversaryId: 'richard-ii', eraId: 'norman-lordship' }],
+        };
       }
       return { player: [], adversary: [] };
     });

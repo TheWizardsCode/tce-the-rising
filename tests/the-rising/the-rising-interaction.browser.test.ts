@@ -11056,8 +11056,10 @@ describe('TheRisingScene adversary discard flight (parent AC2/AC6, slice RISE-0M
   /**
    * A wedged board that forces the adversary's only progression to be a
    * discard (the policy's deterministic fixture, RISE-0MVWIE46B005C8ME AC2):
-   * slots 0 and 4 are adversary-held, the hand is at the cap, and the
-   * lowest-strength card (`robert-walpole`, 1) is discarded.
+   * slots 0 and 4 are **contested** adversary stacks (a contemporary player
+   * card occupies each), so the retire rung of RISE-0MWKLL48T000UUOO cannot
+   * target them. The hand is at the cap, and the lowest-strength card
+   * (`robert-walpole`, 1) is discarded.
    */
   function adversaryDiscardState(): RisingState {
     return sessionState({
@@ -11072,11 +11074,17 @@ describe('TheRisingScene adversary discard flight (parent AC2/AC6, slice RISE-0M
       ],
       adversaryDeck: ['sir-john-moore'],
       board: [
-        { player: [], adversary: [{ adversaryId: 'gerald-fitzgerald-desmond', eraId: 'norman-lordship' }] },
+        {
+          player: [{ spiritId: 'art-macmurrough-kavanagh', eraId: 'gaelic-resurgence', year: 1357 }],
+          adversary: [{ adversaryId: 'gerald-fitzgerald-desmond', eraId: 'norman-lordship' }],
+        },
         { player: [], adversary: [] },
         { player: [], adversary: [] },
         { player: [], adversary: [] },
-        { player: [], adversary: [{ adversaryId: 'richard-ii', eraId: 'norman-lordship' }] },
+        {
+          player: [{ spiritId: 'james-butler-ormond', eraId: 'gaelic-resurgence', year: 1359 }],
+          adversary: [{ adversaryId: 'richard-ii', eraId: 'norman-lordship' }],
+        },
       ],
     });
   }

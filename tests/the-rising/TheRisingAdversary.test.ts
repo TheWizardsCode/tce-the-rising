@@ -12,6 +12,7 @@ import {
   adversaryDecision,
   adversaryDraw,
   adversaryChoosePlacement,
+  adversaryChooseRetire,
   evaluateAdversaryPlacement,
   evaluateAdversaryPlay,
   playAdversaryRound,
@@ -214,6 +215,71 @@ describe('The Rising — whole adversary rounds (F8 AC5)', () => {
     const round = playAdversaryRound(state);
     expect(round.result.legal).toBe(false);
     expect(round.state).toBe(state);
+  });
+});
+
+describe('The Rising — adversary retire turn (RISE-0MWKLL48T000UUOO)', () => {
+  /** The wedged board: own uncontested stacks at both ends block every opening. */
+  function wedgedBoard(): RisingState['board'] {
+    const base = createInitialState({
+      seed: 'adversary-retire',
+      drawDeck: [],
+      startingHand: [],
+    }).board;
+    return base.map((slot, index) => {
+      if (index === 0) {
+        return { ...slot, adversary: [{ adversaryId: 'gerald-fitzgerald-desmond', eraId: 'test-era' }] };
+      }
+      if (index === 4) {
+        return { ...slot, adversary: [{ adversaryId: 'richard-ii', eraId: 'test-era' }] };
+      }
+      return slot;
+    });
+  }
+
+  it('retires the unblocking own stack as the round’s single action', () => {
+    // Hand at the cap (no draw) with no legal ordered placement: retiring the
+    // front stack lets King John (d. 1216) open slot 0, so the round retires it.
+    const state = adversarySession([], {
+      board: wedgedBoard(),
+      adversaryHand: [
+        'king-john',
+        'strongbow',
+        'william-marshal',
+        'robert-walpole',
+        'charles-cornwallis',
+      ],
+    });
+    expect(adversaryChooseRetire(state)).toEqual({ slotIndex: 0 });
+    expect(adversaryDecision(state)).toBe('retire');
+
+    const round = playAdversaryRound(state);
+    expect(round.result.legal).toBe(true);
+    expect(round.decision).toBe('retire');
+    expect(round.retire).not.toBeNull();
+    expect(round.retire?.slotIndex).toBe(0);
+    expect(round.retire?.retired).toEqual(['gerald-fitzgerald-desmond']);
+    expect(round.draw).toBeNull();
+    expect(round.discard).toBeNull();
+    expect(round.play.adversaryId).toBeNull();
+    expect(round.state.phase).toBe('discard');
+    expect(round.state.adversaryDiscard).toEqual(['gerald-fitzgerald-desmond']);
+  });
+
+  it('leaves the retire field empty on draw, place and discard rounds', () => {
+    const drawRound = playAdversaryRound(
+      adversarySession(['henry-ii'], { adversaryHand: [] }),
+    );
+    expect(drawRound.decision).toBe('draw');
+    expect(drawRound.retire).toBeNull();
+
+    const placeRound = playAdversaryRound(
+      adversarySession([], {
+        adversaryHand: ['strongbow', 'henry-ii', 'a2', 'a3', 'a4'],
+      }),
+    );
+    expect(placeRound.decision).toBe('place');
+    expect(placeRound.retire).toBeNull();
   });
 });
 

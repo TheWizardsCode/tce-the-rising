@@ -42,9 +42,11 @@ import {
   TIMELINE_COVERAGE_WEIGHT,
   adversaryChooseDiscard,
   adversaryChoosePlacement,
+  adversaryChooseRetire,
   adversaryChooseSacrifice,
   adversaryDecision,
   adversaryDiscardCard,
+  adversaryRetireCard,
   evaluateAdversaryPlacement,
   evaluateAdversaryPlay,
   evaluateDeckExpectation,
@@ -702,18 +704,22 @@ describe('The Rising — confirmed invariants under the face-off policy', () => 
 
 describe('The Rising — adversary discard escape (AC5)', () => {
   /**
-   * A board where **no** hand card (or multi-card play) can be placed: the
-   * adversary holds two mid-15th-century stacks — Gerald FitzGerald (adult
-   * 1353–1398) at slot 0 and Richard II (1385–1400) at slot 4. The discard
-   * fixtures' hand cards are all 12th- or 18th/19th-century figures, so none
-   * can coexist with either own stack (stacking cannot extend them), and an
-   * empty slot 1–3 would need a death year between 1398 and 1400 — no hand
-   * card fits. Stacking therefore does not un-wedge the board.
+   * A board where **no** hand card (or multi-card play) can be placed and **no
+   * own stack can be retired**: the adversary's two mid-15th-century stacks —
+   * Gerald FitzGerald (adult 1355–1398) at slot 0 and Richard II (1385–1400) at
+   * slot 4 — are **contested** by player cards contemporary with them (Art
+   * MacMurrough Kavanagh and James Butler). The discard fixtures' hand cards are
+   * all 12th- or 18th/19th-century figures, so none can coexist with either own
+   * stack (stacking cannot extend them) nor with either player occupant (no
+   * contest is legal), and an empty slot 1–3 would need a death year between
+   * 1417 and 1405 — impossible. Because every own stack is contested, the retire
+   * rung of RISE-0MWKLL48T000UUOO cannot fire, so the discard escape remains the
+   * tested progression.
    */
   function wedgedBoard() {
     return boardWith([
-      [0, { adversary: 'gerald-fitzgerald-desmond' }],
-      [4, { adversary: 'richard-ii' }],
+      [0, { player: 'art-macmurrough-kavanagh', adversary: 'gerald-fitzgerald-desmond' }],
+      [4, { player: 'james-butler-ormond', adversary: 'richard-ii' }],
     ]);
   }
 
@@ -984,6 +990,236 @@ describe('The Rising — adversary discard escape (AC5)', () => {
     expect(discard.result.legal).toBe(false);
     expect(discard.discarded).toBeNull();
     expect(discard.state).toBe(state);
+  });
+});
+
+// ── RISE-0MWKLL48T000UUOO — the adversary retire rung and chooser ──
+//
+// The retire rung sits **after** the draw rung and **before** the existing
+// “no legal ordered placement → discard” rung (plan decision PD4). These specs
+// pin the three outcomes AC1 names (an unblocking retire, a place, and the
+// unchanged decision with no unblocking retire), the chooser's determinism and
+// eligibility (AC2), the atomic rejection (AC3) and the one-action cadence
+// (AC4); the ladder-order pins are AC5 and the comments on the rung/chooser are
+// AC6.
+
+describe('The Rising — adversary retire decision, chooser and turn action', () => {
+  /**
+   * The wedged board the rule is defined on: the adversary holds Gerald
+   * FitzGerald Desmond (adult 1355–1398) at slot 0 and Richard II (d. 1400) at
+   * slot 4. Slots 1–3 would need a death year between 1398 and 1400, so no
+   * hand card has a legal ordered placement anywhere, and neither own stack can
+   * be extended by a non-contemporary card.
+   *
+   * Retiring slot 0 empties the front, which lets an early-dying hand card
+   * (King John, d. 1216) open it because slot 4's 1400 is later; retiring slot 4
+   * empties the back, which lets a late-dying card (Robert Walpole, d. 1745)
+   * open it because slot 0's 1398 is earlier. The chooser walks ascending, so
+   * slot 0 wins the tie.
+   */
+  function wedgedBoard() {
+    return boardWith([
+      [0, { adversary: 'gerald-fitzgerald-desmond' }],
+      [4, { adversary: 'richard-ii' }],
+    ]);
+  }
+
+  /**
+   * A wedged board whose own stacks are **contested**, so they can never be
+   * retired: the player's Art MacMurrough Kavanagh (adult 1377–1417) holds
+   * slot 0 with Gerald FitzGerald and James Butler (adult 1379–1405) holds
+   * slot 4 with Richard II. The empty middle slots still demand a death year
+   * between 1417 and 1405 — impossible — and the hand cards below coexist with
+   * neither occupant, so no play is legal and no retire may target a contested
+   * slot.
+   */
+  function contestedNoRetireBoard() {
+    return boardWith([
+      [0, { player: 'art-macmurrough-kavanagh', adversary: 'gerald-fitzgerald-desmond' }],
+      [4, { player: 'james-butler-ormond', adversary: 'richard-ii' }],
+    ]);
+  }
+
+  /** Unplayable on both fixtures: no own-stack overlap and no middle band. */
+  const UNPLAYABLE_HAND = [
+    'king-john',
+    'strongbow',
+    'william-marshal',
+    'robert-walpole',
+    'charles-cornwallis',
+  ] as const;
+
+  it('retires an own uncontested stack when that unblocks a hand card (AC1)', () => {
+    const state = policyState({
+      board: wedgedBoard(),
+      hand: [...UNPLAYABLE_HAND],
+      deck: ['sir-john-moore'],
+    });
+    // No draw (hand at the cap) and no legal ordered placement: the retire is
+    // the turn's only progression.
+    expect(canDraw(state.adversaryHand, state.adversaryDeck).legal).toBe(false);
+    expect(hasLegalOrderedAdversaryPlacement(state)).toBe(false);
+    expect(adversaryChooseRetire(state)).toEqual({ slotIndex: 0 });
+    expect(adversaryDecision(state)).toBe('retire');
+
+    const round = playAdversaryRound(state);
+    expect(round.result.legal).toBe(true);
+    expect(round.decision).toBe('retire');
+    expect(round.retire).not.toBeNull();
+    expect(round.retire?.slotIndex).toBe(0);
+    // The whole stack leaves, bottom → top.
+    expect(round.retire?.retired).toEqual(['gerald-fitzgerald-desmond']);
+    expect(round.draw).toBeNull();
+    expect(round.discard).toBeNull();
+    expect(round.play.adversaryId).toBeNull();
+    // The retire consumes the turn and moves the card to the adversary pile.
+    expect(round.state.phase).toBe('discard');
+    expect(round.state.adversaryDiscard).toEqual(['gerald-fitzgerald-desmond']);
+    expect(round.state.adversaryHand).toEqual([...UNPLAYABLE_HAND]);
+    expect(stackMembers(round.state.board, 0, 'adversary')).toEqual([]);
+    expect(stackMembers(round.state.board, 4, 'adversary')).toHaveLength(1);
+  });
+
+  it('walks own uncontested stacks in ascending slot order (AC2)', () => {
+    // Both ends unblock (King John at slot 0, Walpole at slot 4); the lowest
+    // slot index is the documented tie-break.
+    const state = policyState({
+      board: wedgedBoard(),
+      hand: [...UNPLAYABLE_HAND],
+      deck: [],
+    });
+    expect(hasLegalOrderedAdversaryPlacement(state)).toBe(false);
+    expect(adversaryChooseRetire(state)).toEqual({ slotIndex: 0 });
+  });
+
+  it('never targets a contested slot or the player stack and keeps the existing decision (AC1/AC2)', () => {
+    const state = policyState({
+      board: contestedNoRetireBoard(),
+      hand: [...UNPLAYABLE_HAND],
+      deck: [],
+    });
+    // Both own stacks sit in contested slots, which the shared eligibility
+    // seam refuses, so no retire unblocks and the discard escape stands.
+    expect(hasLegalOrderedAdversaryPlacement(state)).toBe(false);
+    expect(adversaryChooseRetire(state)).toBeNull();
+    expect(adversaryDecision(state)).toBe('discard');
+  });
+
+  it('never fires while a hand card has a legal ordered placement (AC1)', () => {
+    // Lake (d. 1808) holds slot 0. Healy (d. 1916) is already placeable at
+    // slot 1, so the placement rung owns the turn; retiring Lake would unblock
+    // King John at slot 0 but the chooser refuses while any placement exists.
+    const state = policyState({
+      board: boardWith([[0, { adversary: 'gerard-lake' }]]),
+      hand: ['king-john', 'timothy-healy'],
+      deck: [],
+    });
+    expect(hasLegalOrderedAdversaryPlacement(state)).toBe(true);
+    expect(adversaryChooseRetire(state)).toBeNull();
+    expect(adversaryDecision(state)).toBe('place');
+  });
+
+  it('never fires while a legal draw exists (AC5)', () => {
+    const state = policyState({
+      board: wedgedBoard(),
+      hand: ['king-john'],
+      deck: ['sir-john-moore'],
+    });
+    // The chooser itself sees the unblocking retire …
+    expect(adversaryChooseRetire(state)).toEqual({ slotIndex: 0 });
+    // … but the draw rung returns first, so the turn draws.
+    expect(adversaryDecision(state)).toBe('draw');
+    expect(playAdversaryRound(state).decision).toBe('draw');
+  });
+
+  it('reaches retire only with no legal placement and no legal draw (AC5)', () => {
+    // The ladder's two lower rungs must both be exhausted before the retire
+    // fires, whichever earlier rung the fixture exercises (winning/place,
+    // denial/sacrifice are placement rungs and therefore already covered by the
+    // legal-placement guard above).
+    const states = [
+      policyState({ board: wedgedBoard(), hand: [...UNPLAYABLE_HAND], deck: ['sir-john-moore'] }),
+      policyState({ board: wedgedBoard(), hand: ['king-john'], deck: ['sir-john-moore'] }),
+      policyState({
+        board: boardWith([[0, { adversary: 'gerard-lake' }]]),
+        hand: ['king-john', 'timothy-healy'],
+        deck: [],
+      }),
+      policyState({ board: contestedNoRetireBoard(), hand: [...UNPLAYABLE_HAND], deck: [] }),
+    ];
+    for (const state of states) {
+      if (adversaryDecision(state) === 'retire') {
+        expect(hasLegalOrderedAdversaryPlacement(state)).toBe(false);
+        expect(canDraw(state.adversaryHand, state.adversaryDeck).legal).toBe(false);
+      }
+    }
+  });
+
+  it('is deterministic: the same state yields the same slot, round and result (AC2)', () => {
+    const state = policyState({
+      board: wedgedBoard(),
+      hand: [...UNPLAYABLE_HAND],
+      deck: ['sir-john-moore'],
+    });
+    expect(adversaryChooseRetire(state)).toEqual(adversaryChooseRetire(state));
+    expect(adversaryChooseRetire(structuredClone(state))).toEqual({ slotIndex: 0 });
+    expect(adversaryDecision(structuredClone(state))).toBe('retire');
+    expect(playAdversaryRound(structuredClone(state)).state).toEqual(
+      playAdversaryRound(state).state,
+    );
+  });
+
+  it('leaves the state untouched with the rules reason when the retire is illegal (AC3)', () => {
+    const base = policyState({
+      board: wedgedBoard(),
+      hand: [...UNPLAYABLE_HAND],
+      deck: [],
+    });
+    // The chooser reads only the board, so a wrong phase still yields the
+    // unblocking slot; the transition then rejects atomically with the rules
+    // reason and the caller sees the untouched state.
+    const state = { ...base, phase: 'draw' as const };
+    expect(adversaryChooseRetire(state)).toEqual({ slotIndex: 0 });
+    const rejected = adversaryRetireCard(state);
+    expect(rejected.result.legal).toBe(false);
+    if (rejected.result.legal) throw new Error('expected the retire to be rejected');
+    expect(rejected.result.reason).toMatch(/Cannot retire while in phase "draw"/);
+    expect(rejected.state).toBe(state);
+    expect(rejected.slotIndex).toBeNull();
+    expect(rejected.retired).toEqual([]);
+    expect(rejected.state.adversaryDiscard).toEqual(base.adversaryDiscard);
+  });
+
+  it('reports an illegal retire when no uncontested stack unblocks a play (AC3)', () => {
+    const state = policyState({
+      board: contestedNoRetireBoard(),
+      hand: [...UNPLAYABLE_HAND],
+      deck: [],
+    });
+    const rejected = adversaryRetireCard(state);
+    expect(rejected.result.legal).toBe(false);
+    expect(rejected.state).toBe(state);
+    expect(rejected.slotIndex).toBeNull();
+    expect(rejected.retired).toEqual([]);
+  });
+
+  it('offers exactly one action and then settles once (AC4)', () => {
+    const state = policyState({
+      board: wedgedBoard(),
+      hand: [...UNPLAYABLE_HAND],
+      deck: [],
+    });
+    const round = playAdversaryRound(state);
+    expect(round.decision).toBe('retire');
+    expect(round.state.phase).toBe('discard');
+    // No second action is offered from the discard phase …
+    const second = transition(round.state, { type: 'adversary-retire', slotIndex: 4 });
+    expect(second.result.legal).toBe(false);
+    expect(second.state).toBe(round.state);
+    // … and the round settles once back to `idle`.
+    const settled = transition(round.state, { type: 'end-turn' });
+    expect(settled.result.legal).toBe(true);
+    expect(settled.state.phase).toBe('idle');
   });
 });
 
@@ -3715,6 +3951,10 @@ describe('The Rising — unplayable classifier with one-step lookahead', () => {
     // the discard chooser's contract. Both cards are unplayable here, so the
     // chooser's unplayable preference (RISE-0MVWIE46B005C8ME) falls through to
     // the lowest-strength tie-break and gives up Robert Walpole (strength 1).
+    // On this board the retire rung (RISE-0MWKLL48T000UUOO) owns the turn —
+    // removing the front stack unblocks King John — so the pinned pre-call
+    // decision is `retire`; the assertion that matters is that the classifier
+    // read leaves it unchanged.
     const state = policyState({
       board: wedgedBoard(),
       hand: ['king-john', 'robert-walpole'],
@@ -3729,7 +3969,7 @@ describe('The Rising — unplayable classifier with one-step lookahead', () => {
     ]);
     expect(adversaryDecision(state)).toBe(decisionBefore);
     expect(adversaryChooseDiscard(state)).toBe(discardBefore);
-    expect(decisionBefore).toBe('discard');
+    expect(decisionBefore).toBe('retire');
     expect(discardBefore).toBe('robert-walpole');
   });
 });

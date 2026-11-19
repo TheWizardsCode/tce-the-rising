@@ -286,6 +286,7 @@ import {
   drawCard,
   effectiveStrength,
   isValidSlotIndex,
+  retireRejection,
   stackDepth,
   stackMembers,
   topOfStack,
@@ -418,6 +419,18 @@ export interface AdversaryTurnOptions {
    * and an unset option prices the plan exactly as before.
    */
   readonly followUpHeldCertainty?: number;
+  /**
+   * Whether the **retire** rung is available (defaults to `true`).
+   *
+   * The interactive game never sets it, so the adversary retires whenever the
+   * rule applies. The headless match harness pins it **off** until its parity
+   * slice mirrors the retire for both sides (PD7, RISE-0MWKLL5IN007W3M1), so
+   * the committed cadence evidence and the historical batches stay
+   * reproducible until that slice re-pins them. It is the same kind of
+   * documented, overridable gate as the other rung options: it isolates the
+   * pre-retire policy surface without forking the ladder.
+   */
+  readonly retire?: boolean;
 }
 
 /** The number of timeline bands (one per board slot). */
@@ -1967,8 +1980,22 @@ export function adversarySlot(
  * the capped draw-or-play cadence without any randomness: the same state
  * always yields the same decision, and the seeded deck (F4) drives the hand
  * the draw produces.
+ *
+ * **The retire rung (RISE-0MWKLL48T000UUOO, plan decision PD4).** After the
+ * draw rung and before the existing “no legal ordered placement → discard”
+ * rung, the adversary may **retire** one of its own **uncontested** stacks to
+ * its discard pile when that retirement unblocks a hand card:
+ * `{@link adversaryChooseRetire}` returns the lowest slot whose removal gives
+ * some hand card a legal ordered placement ({@link hasLegalOrderedAdversaryPlacement}
+ * on the simulated board), and `{@link adversaryRetireCard}` commits it.
+ * Because the draw rung returns first, a legal draw is never displaced, and
+ * because the chooser itself requires **no** legal ordered placement on the
+ * current board, the rung never displaces a winning, denial, sacrifice or
+ * fallback place either. When it fires it is the turn's single action and
+ * reuses the discard phase and settle ({@link ./TheRisingState}'s
+ * `adversary-retire`).
  */
-export type AdversaryDecision = 'draw' | 'place' | 'discard';
+export type AdversaryDecision = 'draw' | 'place' | 'discard' | 'retire';
 
 /** What would happen if the adversary placed `adversaryId` at `slotIndex` now. */
 export interface AdversaryPlacementEvaluation {
@@ -2364,6 +2391,15 @@ export function adversaryDecision(
   }
   if (state.adversaryDeck.length > 0 && state.adversaryHand.length < HAND_CAP) {
     return 'draw';
+  }
+  // The retire rung (RISE-0MWKLL48T000UUOO, PD4): after the draw rung and
+  // before the no-placement discard rung. The chooser only reports a slot when
+  // the current board has **no** legal ordered placement and removing one of
+  // the adversary's own uncontested stacks gives some hand card one, so a
+  // winning, denial, sacrifice or fallback placement (all of which need a legal
+  // play) can never be displaced; a legal draw already returned above.
+  if (adversaryChooseRetire(state, options) !== null) {
+    return 'retire';
   }
   // No win, no draw: when no hand card has a gate-legal play at any slot, the
   // side's only progression is to discard (RISE-0MVLJDY46000S9I7 AC5) — the
@@ -2973,6 +3009,128 @@ export interface AdversaryChoice {
    * one-card play returns exactly `{adversaryId, slotIndex}`.
    */
   readonly adversaryIds?: readonly string[];
+}
+
+/**
+ * The deterministic retire chooser (RISE-0MWKLL48T000UUOO, PD4; AC1/AC2).
+ *
+ * Answers “which of the adversary's own timeline stacks, when retired, makes a
+ * hand card legally placeable?” — the unblocking rule the retire rung of
+ * {@link adversaryDecision} is built on. Returns `null` when the current board
+ * already has a legal ordered placement for some hand card (the placement rung
+ * owns the turn then), when the hand is empty, or when no own uncontested stack
+ * would unblock one.
+ *
+ * The walk is over the adversary's **own uncontested** stacks in **ascending
+ * slot order**, and the shared legality seam
+ * ({@link ./TheRisingState}'s `retireRejection`) is the eligibility gate: a
+ * contested slot and a slot holding only the player's stack are refused there,
+ * so this chooser can never target them (AC2). Each candidate slot is simulated
+ * with that whole stack removed — the retire transition moves the **whole**
+ * stack (producer answer Q1 = A) — and the board is re-tested with
+ * {@link hasLegalOrderedAdversaryPlacement}. The first slot that unblocks a
+ * play wins, which is the documented, deterministic tie-break (lowest slot
+ * index); repeated evaluation of the same state always returns the same slot.
+ *
+ * Pure and total: neither `state` nor `options` is mutated, and there is no
+ * RNG, clock or I/O.
+ */
+export function adversaryChooseRetire(
+  state: RisingState,
+  options: AdversaryTurnOptions = {},
+): { readonly slotIndex: number } | null {
+  // The headless harness pins the rung off until its parity slice lands
+  // (PD7, RISE-0MWKLL5IN007W3M1), so the committed evidence stays reproducible.
+  if (options.retire === false) {
+    return null;
+  }
+  // The rung is reachable exactly when **no** hand card has a legal ordered
+  // placement (PD4). While one exists the placement rung owns the turn, so the
+  // retire must never fire — this guard is what keeps the new rung from
+  // displacing a winning, denial, sacrifice or fallback place.
+  if (hasLegalOrderedAdversaryPlacement(state, options)) {
+    return null;
+  }
+  for (let slotIndex = 0; slotIndex < BOARD_SLOT_COUNT; slotIndex += 1) {
+    // The one eligibility seam (shared with the transition and the player
+    // gesture): refuse the player's stack, an empty slot and a contested slot.
+    // Only the adversary's own uncontested stack survives this predicate.
+    if (retireRejection(state.board, slotIndex, 'adversary') !== null) {
+      continue;
+    }
+    // Simulate retiring the **whole** stack (Q1 = A): the slot's own side
+    // empties, and the hand is re-tested against the resulting board.
+    const board = state.board.map((slot, index) =>
+      index === slotIndex ? { ...slot, adversary: [] } : slot,
+    );
+    if (hasLegalOrderedAdversaryPlacement({ ...state, board }, options)) {
+      return { slotIndex };
+    }
+  }
+  return null;
+}
+
+/**
+ * The outcome of the adversary retiring one of its own uncontested timeline
+ * stacks (RISE-0MWKLL48T000UUOO).
+ */
+export interface AdversaryRetireResult {
+  /** The next state (the original state when the retire was rejected). */
+  readonly state: RisingState;
+  /** Whether the retire was accepted. */
+  readonly result: LegalityResult;
+  /** The slot the retired stack left, or `null` when the retire was rejected. */
+  readonly slotIndex: number | null;
+  /**
+   * The retired card ids, in stack order (bottom → top) — the **whole** stack,
+   * or empty when the retire was rejected. Read from the pre-retire board, so
+   * it names exactly what moved to `adversaryDiscard`.
+   */
+  readonly retired: readonly string[];
+}
+
+/**
+ * Retire the adversary's deterministic unblocking own stack to its face-up
+ * discard pile ({@link adversaryChooseRetire}).
+ *
+ * Mirrors {@link adversaryDiscardCard}: the retire consumes the turn (the state
+ * enters the `discard` phase until `end-turn` settles it) and one transition
+ * moves the whole stack, so an illegal retire leaves the state untouched with
+ * the rules reason (atomic rejection, AC3). Pure: a rejected retire (no
+ * unblocking stack, wrong phase) returns the original state with a structured
+ * {@link LegalityResult}.
+ */
+export function adversaryRetireCard(
+  state: RisingState,
+  options: AdversaryTurnOptions = {},
+): AdversaryRetireResult {
+  const choice = adversaryChooseRetire(state, options);
+  if (choice === null) {
+    return {
+      state,
+      result: illegalAction(
+        'The adversary has no uncontested timeline stack whose retirement unblocks a play.',
+      ),
+      slotIndex: null,
+      retired: [],
+    };
+  }
+  const { slotIndex } = choice;
+  // Capture the stack before the transition empties it, so the result names
+  // exactly the cards that moved (the whole stack, bottom → top).
+  const retired = stackMembers(state.board, slotIndex, 'adversary').map(
+    (member) => member.adversaryId,
+  );
+  const retiredResult = transition(state, { type: 'adversary-retire', slotIndex });
+  if (!retiredResult.result.legal) {
+    return { state, result: retiredResult.result, slotIndex: null, retired: [] };
+  }
+  return {
+    state: retiredResult.state,
+    result: legalAction(),
+    slotIndex,
+    retired,
+  };
 }
 
 /**
@@ -3763,8 +3921,10 @@ export interface AdversaryRoundResult {
   readonly draw: AdversaryDrawResult | null;
   /** The adversary play that opened the turn (`adversaryId: null` on a draw). */
   readonly play: AdversaryPlayResult;
-  /** The discard, or `null` when the turn drew or placed (RISE-0MVLJDY46000S9I7 AC5). */
+  /** The discard, or `null` when the turn drew, placed or retired (RISE-0MVLJDY46000S9I7 AC5). */
   readonly discard: AdversaryDiscardResult | null;
+  /** The retire, or `null` when the turn drew, placed or discarded (RISE-0MWKLL48T000UUOO). */
+  readonly retire: AdversaryRetireResult | null;
 }
 
 /** A play-shaped result for a draw turn (no card was placed). */
@@ -3784,9 +3944,10 @@ function noAdversaryPlay(state: RisingState): AdversaryPlayResult {
  * Run one whole headless adversary turn with the win-aware draw-or-play
  * policy (RISE-0MVBEJ3S8006YFHK).
  *
- * The action is the one {@link adversaryDecision} picks: **draw**, **place** or
- * **discard** (the two discard shapes — no legal play at all, or a lose-only
- * legal play while a draw is illegal — are documented there).
+ * The action is the one {@link adversaryDecision} picks: **draw**, **place**,
+ * **discard** or **retire** (the two discard shapes — no legal play at all, or
+ * a lose-only legal play while a draw is illegal — are documented there; the
+ * retire shape is documented on {@link adversaryChooseRetire}).
  *
  * When it says **draw**, the turn draws the front card
  * of the adversary's seeded deck into its hand. When it says **place**, the
@@ -3816,6 +3977,7 @@ export function playAdversaryRound(
       draw,
       play: noAdversaryPlay(draw.state),
       discard: null,
+      retire: null,
     };
   }
   if (decision === 'discard') {
@@ -3827,11 +3989,40 @@ export function playAdversaryRound(
       draw: null,
       play: noAdversaryPlay(discard.state),
       discard,
+      retire: null,
+    };
+  }
+  if (decision === 'retire') {
+    const retire = adversaryRetireCard(state, options);
+    return {
+      state: retire.state,
+      result: retire.result,
+      decision: 'retire',
+      draw: null,
+      play: noAdversaryPlay(retire.state),
+      discard: null,
+      retire,
     };
   }
   const play = beginAdversaryTurn(state, options);
   if (!play.result.legal) {
-    return { state, result: play.result, decision: 'place', draw: null, play, discard: null };
+    return {
+      state,
+      result: play.result,
+      decision: 'place',
+      draw: null,
+      play,
+      discard: null,
+      retire: null,
+    };
   }
-  return { state: play.state, result: play.result, decision: 'place', draw: null, play, discard: null };
+  return {
+    state: play.state,
+    result: play.result,
+    decision: 'place',
+    draw: null,
+    play,
+    discard: null,
+    retire: null,
+  };
 }

@@ -51,7 +51,11 @@
  *     attacker stays beside its defender on the slot through the face-off
  *     hold ({@link RISING_CASCADE_HOLD}), and the settled outcome repaints
  *     only after that beat, when the face-off beats play
- *     (RISE-0MVXBSR4I008N0PF, RISE-0MVXBSRH4005HTCD).
+ *     (RISE-0MVXBSR4I008N0PF, RISE-0MVXBSRH4005HTCD). An adversary hand
+ *     discard flies from the hand to its pile; an adversary **retire** flies
+ *     the whole retired stack from its timeline slot to the pile, and both
+ *     defer the round hand-off to the last landing so the retire reads exactly
+ *     as one discard turn (RISE-0MWKLL48T000UUOO AC4).
  *
  * The controller is deliberately decoupled from the concrete scene: it takes a
  * `Phaser.Scene`, the renderer, the animator, and state accessors, so a browser
@@ -188,6 +192,24 @@ interface CapturedDisposal {
   /** The detached board sprite the flight animates and destroys on landing. */
   readonly target: RisingCardTarget;
   /** The board position the card fought on (the flight's source, AC9). */
+  readonly source: { x: number; y: number };
+}
+
+/**
+ * One retired timeline card captured for its flight to the adversary discard
+ * pile (RISE-0MWKLL48T000UUOO).
+ *
+ * A retire empties the whole stack in its slot, so the settled repaint removes
+ * every member; the flight therefore holds each card's own board sprite (or a
+ * disposable ghost when the sprite is already gone) together with the position
+ * it stood on, mirroring {@link CapturedDisposal}.
+ */
+interface RetiredCardFlight {
+  /** The retired card's id. */
+  readonly cardId: string;
+  /** The sprite/ghost the flight animates and destroys on landing. */
+  readonly target: RisingCardTarget;
+  /** The board position the card was retired from (the flight's source). */
   readonly source: { x: number; y: number };
 }
 
@@ -1695,6 +1717,99 @@ export class TheRisingTurnController {
   }
 
   /**
+   * Capture the retired stack's board sprites before the settled repaint
+   * removes them (RISE-0MWKLL48T000UUOO).
+   *
+   * A retire moves the **whole** stack, so every member gets its own flight.
+   * The card's own painted sprite is detached by id (the same idiom the
+   * `instantFaceOff` disposal flights use); a member already absent from the
+   * renderer falls back to a disposable ghost at its slot cell, and a card with
+   * no loaded content is skipped — the settled repaint then carries it, exactly
+   * like the discard branch's degraded path.
+   */
+  private captureRetiredAdversaryCards(
+    cardIds: readonly string[],
+    slotIndex: number | null,
+  ): readonly RetiredCardFlight[] {
+    const flights: RetiredCardFlight[] = [];
+    const slots = this.renderer.boardSlots();
+    const cell = slotIndex !== null ? slots[slotIndex] : undefined;
+    const fallback = cell
+      ? { x: cell.x, y: cell.y - RISING_BOARD_CARD_OFFSET }
+      : undefined;
+    for (const cardId of cardIds) {
+      const detached = this.renderer.detachBoardCardById('adversary', cardId);
+      if (detached) {
+        flights.push({
+          cardId,
+          target: detached as unknown as RisingCardTarget,
+          source: { x: detached.x, y: detached.y },
+        });
+        continue;
+      }
+      if (!fallback) continue;
+      const ghost = this.renderer.createDisposalFlightGhost('adversary', cardId, fallback);
+      if (ghost) {
+        flights.push({
+          cardId,
+          target: ghost as unknown as RisingCardTarget,
+          source: fallback,
+        });
+      }
+    }
+    return flights;
+  }
+
+  /**
+   * Fly every retired card to the adversary discard pile and run `onLanding`
+   * once, after the **last** card has arrived (RISE-0MWKLL48T000UUOO AC4).
+   *
+   * Reuses the animator's shared `discardToPile` beat (one motion, one sound,
+   * one idiom with the direct discard) and destroys each flight's sprite on
+   * landing. A transport that returns no landing handle (an animator stub)
+   * settles on the exported flight window instead, so the round can never hang
+   * and the held pile can never be stranded.
+   */
+  private animateAdversaryRetire(
+    flights: readonly RetiredCardFlight[],
+    onLanding: () => void,
+  ): void {
+    if (flights.length === 0) {
+      onLanding();
+      return;
+    }
+    const layout = this.renderer.getLayout();
+    const destination = {
+      x: layout.adversaryDiscard.center.x,
+      y: layout.adversaryDiscard.center.y,
+    };
+    let remaining = flights.length;
+    let settled = false;
+    const settleOne = (): void => {
+      if (settled) return;
+      remaining -= 1;
+      if (remaining > 0) return;
+      settled = true;
+      onLanding();
+    };
+    for (const flight of flights) {
+      const handle = this.animator.discardToPile({
+        target: flight.target,
+        source: flight.source,
+        destination,
+        depth: RISING_DISCARD_FLIGHT_DEPTH,
+        destroyAfter: true,
+      });
+      const landing = handle?.landing;
+      if (landing && typeof landing.then === 'function') {
+        void landing.then(settleOne, settleOne);
+      } else {
+        this.scene.time.delayedCall(RISING_DISCARD_FLIGHT_DURATION, settleOne);
+      }
+    }
+  }
+
+  /**
    * Validate and commit a **play** — one card, or the whole pending selection —
    * then settle the player action.
    *
@@ -1895,6 +2010,7 @@ export class TheRisingTurnController {
           faceOffVpGained: 0,
         },
         discard: null,
+        retire: null,
       };
     }
     return this.startProgressiveAdversaryTurn();
@@ -1983,6 +2099,20 @@ export class TheRisingTurnController {
         this.adversaryById.get(discardedId)?.name ?? discardedId,
         state.adversaryHand.length,
       );
+    }
+    // The adversary's retire is recorded one `retire` event per retired card,
+    // in stack order, at the commit point (RISE-0MWKLL48T000UUOO, parent AC5).
+    if (result.retire && result.retire.retired.length > 0 && result.retire.slotIndex !== null) {
+      const slotIndex = result.retire.slotIndex;
+      for (const retiredId of result.retire.retired) {
+        this.eventLog.retire(
+          state.turn,
+          'adversary',
+          retiredId,
+          this.adversaryById.get(retiredId)?.name ?? retiredId,
+          slotIndex,
+        );
+      }
     }
   }
 
@@ -3344,6 +3474,48 @@ export class TheRisingTurnController {
         onLanding();
       }
       return { ...result, state: result.state };
+    }
+    // A retire: capture the retired stack's board sprites **before** the
+    // repaint removes them, fly the whole stack from its slot to the adversary
+    // discard pile behind the same presentation gate the hand discard uses, and
+    // defer the round hand-off to the **last** landing (one autosave, one
+    // `state-settled`, one round boundary — RISE-0MWKLL48T000UUOO AC4). The
+    // draw and place branches above and below are untouched.
+    const retireResult = result.decision === 'retire' ? result.retire : null;
+    if (retireResult !== null && retireResult.retired.length > 0) {
+      const flights = this.captureRetiredAdversaryCards(
+        retireResult.retired,
+        retireResult.slotIndex,
+      );
+      // The state change advances the pile's count instantly; hold its
+      // pre-retire top so the cards read as off the pile until they land.
+      this.renderer.holdDiscardPile('adversary');
+      // The retire's commit application is transient (the round has not settled
+      // yet), so its settle notification is deferred to the landing — one
+      // autosave/one `state-settled` per retire, exactly like a discard.
+      this.deferSettleNotification = true;
+      try {
+        this.applyState(retireResult.state);
+      } finally {
+        this.deferSettleNotification = false;
+      }
+      this.recordAdversaryRound(result);
+      this.discardPresentationActive = true;
+      const onLanding = (): void => {
+        this.renderer.releaseDiscardPile('adversary');
+        this.discardPresentationActive = false;
+        // A retire cannot resolve a contest, so the round simply settles and
+        // the end condition is re-evaluated — now that the cards have landed.
+        const checked = this.applyProgressiveEndCheck(retireResult.state);
+        this.applyState(checked.state);
+        if (checked.over) {
+          this.finishProgressiveGame(checked.state);
+          return;
+        }
+        this.onRoundCompleted?.(checked.state);
+      };
+      this.animateAdversaryRetire(flights, onLanding);
+      return { ...result, state: retireResult.state };
     }
     const checked = this.applyProgressiveEndCheck(result.state);
     this.applyState(checked.state);

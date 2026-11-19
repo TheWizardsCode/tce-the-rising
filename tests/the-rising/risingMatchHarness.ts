@@ -2059,7 +2059,15 @@ function runProgressiveMatch(
 
     // ── Adversary round: one deterministic draw, place or discard ──
     const adversaryTurnState = state;
-    const round = playAdversaryRound(state, options.adversaryOptions);
+    // The retire rung is deferred to the harness-parity slice (PD4/PD7,
+    // RISE-0MWKLL5IN007W3M1): until that slice mirrors the retire for both
+    // sides and re-pins the cadence evidence, the harness must keep
+    // reproducing the committed batches, so the rung is pinned off here. A
+    // caller may still override it through `adversaryOptions`.
+    const round = playAdversaryRound(state, {
+      retire: false,
+      ...options.adversaryOptions,
+    });
     if (!round.result.legal) {
       if (adversarySideFull(round.state)) {
         // A full adversary side has no placement; drawing or discarding is the
