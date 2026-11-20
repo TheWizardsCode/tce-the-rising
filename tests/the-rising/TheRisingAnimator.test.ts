@@ -99,8 +99,8 @@ import {
 // Namespace import so AC4 can pin the animator's no-op branch by injecting a
 // non-immediate mechanic at the single read point the gate actually consumes.
 import * as progressionModule from '../../src/TheRisingProgression';
-import { RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_HAND_TURN_DEPTH, THERISING_SFX_KEYS, THERISING_AUDIO_FILES } from '../../src/scenes/TheRisingConstants';
-import { risingSfxAssetKey } from '../../src/scenes/TheRisingSfx';
+import { RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_HAND_TURN_DEPTH, THERISING_AUDIO_NAMESPACE, THERISING_SFX_KEYS, THERISING_AUDIO_FILES } from '../../src/scenes/TheRisingConstants';
+import { preloadRisingSfx, risingSfxAssetKey } from '../../src/scenes/TheRisingSfx';
 import {
   RISING_HELPER_TUCK_BADGE_DEPTH,
   RISING_HELPER_TUCK_BEAT_DURATION,
@@ -121,7 +121,7 @@ import {
   stageClearFitsBudget,
   stageRevealFitsBudget,
 } from '../../src/scenes/TheRisingConstants';
-import type { SoundManager } from '@core-engine/SoundManager';
+import { SoundManager } from '@core-engine/SoundManager';
 import {
   THE_RISING_LAYOUT,
   THE_RISING_VIEWPORT,
@@ -4433,5 +4433,220 @@ describe('TheRisingAnimator — slideStackMove', () => {
     animator.slideStackMove([], onComplete);
     expect(scene.tweens.add).not.toHaveBeenCalled();
     expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ── Face-off SFX key parity matrix (RISE-0MWMRBTHI007MRUS, parent AC3) ──
+//
+// Parent AC3: once the mute defect is fixed, the same SFX key sequence plays
+// for both face-off initiators on the same outcome class — the placement, the
+// attack (once per duel pair), the slot-0 both-card VP pop and the disposal
+// beat — with reduced motion keeping the audio and dropping only the travel.
+//
+// The keys are read through the **real** `SoundManager` registry: the fake
+// player's cache is built by the real `preloadRisingSfx`, so the registry's
+// namespace-scoped asset key must be the cache key the preload actually loaded.
+// A bare/namespaced mismatch (the RISE-0MWMQAPZO004JMH6 mute defect) makes the
+// player's `exists()` guard fail and `play()` silently skip, so the expected
+// sequence goes red instead of passing vacuously.
+//
+// Scope: the controller wiring that decides **when** each beat plays is pinned
+// by the sibling beat parity matrix (RISE-0MWMRBRFR0094KR0). This block pins the
+// **keys** those beats emit and the registry/cache contract that makes them
+// audible, driving each initiator's own placement entry point before the shared
+// face-off beats.
+describe('face-off SFX key parity matrix (RISE-0MWMRBTHI007MRUS, parent AC3)', () => {
+  // `placeCard` is mocked in this file, so the mock emulates the one part of
+  // the real helper this matrix observes: under full motion it plays the
+  // placement beat through the same `soundManager` the animator hands it (under
+  // reduced motion the animator plays it itself). Without this the placement
+  // key would never reach the registry on the full-motion path.
+  const originalPlaceCard = mocks.placeCard.getMockImplementation();
+
+  beforeEach(() => {
+    resetProgressionMechanicOverride();
+    setProgressionMechanicOverride('progressiveFaceOff');
+    mocks.placeCard.mockImplementation(((options: Record<string, unknown>) => {
+      const sfx = options.sfx as { start?: string } | undefined;
+      const manager = options.soundManager as SoundManager | undefined;
+      if (!options.reducedMotion && manager && sfx?.start) manager.play(sfx.start);
+      return { stop: vi.fn() };
+    }) as never);
+  });
+
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+    mocks.placeCard.mockImplementation(
+      (originalPlaceCard ?? (() => ({ stop: vi.fn() }))) as never,
+    );
+  });
+
+  type SfxInitiator = 'player' | 'adversary';
+  type SfxMotion = 'full' | 'reduced';
+
+  /** The cache keys the scene's real `preload()` loads (the namespaced ones). */
+  function preloadedRisingCache(): Set<string> {
+    const keys = new Set<string>();
+    preloadRisingSfx(
+      { load: { audio: (key: string) => { keys.add(key); return undefined; } } },
+      (_dir: string, file: string) => [`/assets/audio/${file}`],
+    );
+    return keys;
+  }
+
+  /**
+   * A real `SoundManager` registered exactly as `TheRisingScene` registers it
+   * (`initSoundSystem(Object.values(THERISING_SFX_KEYS), …, { namespace })`),
+   * over a fake player whose cache is the real preload's. `played` is the
+   * asset-key sequence that survived the `exists()` guard.
+   */
+  function makeRegisteredSoundManager(): { manager: SoundManager; played: string[] } {
+    const cache = preloadedRisingCache();
+    const played: string[] = [];
+    const player = {
+      play: vi.fn((key: string) => { played.push(key); }),
+      stop: vi.fn(),
+      setVolume: vi.fn(),
+      setMute: vi.fn(),
+      exists: vi.fn((key: string) => cache.has(key)),
+    };
+    const manager = new SoundManager(player as never, {
+      namespace: THERISING_AUDIO_NAMESPACE,
+    });
+    for (const key of Object.values(THERISING_SFX_KEYS)) manager.register(key);
+    return { manager, played };
+  }
+
+  /** A scene whose tween/timer callbacks can be drained deterministically. */
+  function makeDrainableScene(): { scene: FakeScene; drain: () => void } {
+    const pending: Array<() => void> = [];
+    const scene = makeScene();
+    scene.tweens.add = vi.fn((options: { onComplete?: () => void }) => {
+      if (typeof options.onComplete === 'function') pending.push(options.onComplete);
+      return { stop: vi.fn() };
+    });
+    scene.time.delayedCall = vi.fn((_ms: number, fn: () => void) => {
+      pending.push(fn);
+      return { remove: vi.fn() };
+    });
+    return {
+      scene,
+      drain: () => {
+        for (let guard = 0; guard < 1000 && pending.length > 0; guard += 1) {
+          pending.shift()!();
+        }
+      },
+    };
+  }
+
+  /**
+   * Drive one initiator's face-off audio beats in presentation order and return
+   * the asset-key sequence that actually played:
+   *   placement → attack (one duel pair) → slot-0 both-card VP pop → disposal.
+   */
+  function driveFaceOffSfx(initiator: SfxInitiator, motion: SfxMotion): string[] {
+    const { scene, drain } = makeDrainableScene();
+    const { manager, played } = makeRegisteredSoundManager();
+    const animator = new TheRisingAnimator(scene as never, manager);
+    animator.reducedMotion = motion === 'reduced';
+
+    const target = { x: 0, y: 0, scaleX: 1, depth: 0, setDepth: vi.fn() };
+    const destination = { x: 100, y: 200 };
+
+    // 1. Placement: each initiator's own entry point.
+    if (initiator === 'player') {
+      animator.placeOnBoard({ target: target as never, destination });
+    } else {
+      animator.placeAdversaryOnBoard({ target: target as never, destination, reveal: true });
+    }
+    drain();
+
+    // 2. Attack: one shared cascade step (one duel pair).
+    animator.playCascadeStep({
+      stepIndex: 0,
+      winnerSide: 'player',
+      bothCardVp: 0,
+      attacker: { x: 100, y: 200 } as never,
+      target: { x: 200, y: 200 },
+    });
+    drain();
+
+    // 3. Slot-0 both-card VP pop.
+    animator.popVp(2, 'player', { x: 100, y: 200 });
+
+    // 4. Disposal beat.
+    animator.discardToPile({
+      target: { x: 0, y: 0 } as never,
+      source: { x: 0, y: 0 },
+      destination: { x: 0, y: 0 },
+      depth: 0,
+    });
+    drain();
+
+    return played;
+  }
+
+  /** The namespaced asset key a logical SFX key must play as. */
+  function asset(logical: string): string {
+    return risingSfxAssetKey(logical);
+  }
+
+  it('plays the same asset-key sequence from both initiators on the same outcome class (AC1)', () => {
+    const expected = [
+      asset(THERISING_SFX_KEYS.SPIRIT_PLACE),
+      asset(THERISING_SFX_KEYS.ATTACK_SLASH),
+      asset(THERISING_SFX_KEYS.INSIGHT_REVEAL),
+      asset(THERISING_SFX_KEYS.SPIRIT_DISCARD),
+    ];
+    for (const motion of ['full', 'reduced'] as const) {
+      const player = driveFaceOffSfx('player', motion);
+      const adversary = driveFaceOffSfx('adversary', motion);
+      expect(player, `${motion} motion (player)`).toEqual(expected);
+      expect(adversary, `${motion} motion (adversary)`).toEqual(expected);
+      expect(adversary, `${motion} motion`).toEqual(player);
+    }
+  });
+
+  it('reads every key through the SoundManager registry, never a bare cache key (AC2)', () => {
+    // The fake cache is the real preload's: a regression to the bare key (the
+    // RISE-0MWMQAPZO004JMH6 mute defect) leaves `exists()` false and the beat
+    // silent, so the exact sequence above would already be short. These two
+    // assertions name the contract directly.
+    const played = driveFaceOffSfx('player', 'full');
+    const bare = new Set<string>(Object.values(THERISING_SFX_KEYS));
+    // No played key is a bare logical key...
+    expect(played.filter((key) => bare.has(key))).toEqual([]);
+    // ...and every one is the namespace-scoped asset key the preload cached.
+    expect(played.every((key) => key.startsWith(`${THERISING_AUDIO_NAMESPACE}:`))).toBe(true);
+  });
+
+  it('keeps reduced motion audio-only: same key sequence, travel dropped, on both paths (AC3)', () => {
+    for (const initiator of ['player', 'adversary'] as const) {
+      const full = driveFaceOffSfx(initiator, 'full');
+      const reduced = driveFaceOffSfx(initiator, 'reduced');
+      // Audio is retained and identical; only the travel is dropped.
+      expect(reduced, `${initiator} reduced motion`).toEqual(full);
+    }
+  });
+
+  it('plays the attack beat once per duel pair (AC1)', () => {
+    const { scene, drain } = makeDrainableScene();
+    const { manager, played } = makeRegisteredSoundManager();
+    const animator = new TheRisingAnimator(scene as never, manager);
+    animator.reducedMotion = true;
+
+    for (const stepIndex of [0, 1]) {
+      animator.playCascadeStep({
+        stepIndex,
+        winnerSide: 'player',
+        bothCardVp: 0,
+        attacker: { x: 100, y: 200 } as never,
+        target: { x: 200, y: 200 },
+      });
+      drain();
+    }
+
+    const attack = asset(THERISING_SFX_KEYS.ATTACK_SLASH);
+    expect(played.filter((key) => key === attack)).toHaveLength(2);
   });
 });
