@@ -51,7 +51,10 @@
  *     attacker stays beside its defender on the slot through the face-off
  *     hold ({@link RISING_CASCADE_HOLD}), and the settled outcome repaints
  *     only after that beat, when the face-off beats play
- *     (RISE-0MVXBSR4I008N0PF, RISE-0MVXBSRH4005HTCD). An adversary hand
+ *     (RISE-0MVXBSR4I008N0PF, RISE-0MVXBSRH4005HTCD). Both initiators'
+ *     contested placements are sequenced by the **one** shared routine
+ *     ({@link presentContestedPlacement}), so their beats cannot drift
+ *     (RISE-0MWMRBSHP003UMNO). An adversary hand
  *     discard flies from the hand to its pile; an adversary **retire** flies
  *     the whole retired stack from its timeline slot to the pile, and both
  *     defer the round hand-off to the last landing so the retire reads exactly
@@ -287,6 +290,55 @@ interface ProgressiveCascade {
   readonly evaluation: ProgressiveEndConditionEvaluation;
   /** Whether the match ended (the state is `game-over`). */
   readonly over: boolean;
+}
+
+/**
+ * One contested placement's presentation, driven by the controller's single
+ * contested-placement sequenced routine (RISE-0MWMRBSHP003UMNO, parent AC4 /
+ * producer Q3=B).
+ *
+ * The routine owns the **order** — pre-resolution pairing repaint → placement
+ * motion (when the side presents one) → hold → settled repaint → cascade beats
+ * — so `commitPlay` and `startProgressiveAdversaryTurn` cannot drift apart
+ * again. A caller supplies only what is genuinely per-side: how the play lands,
+ * which state choke point settles it, and how the round is handed on.
+ */
+interface ContestedPlacementSequence {
+  /**
+   * The pre-resolution pairing: the board the rules produced for the play,
+   * with the attacker beside its defender on the contested slot. Painted
+   * before the settled outcome so the face-off is seen before it resolves.
+   */
+  readonly placed: RisingState;
+  /** The settled rules resolution the sequence presents (already folded). */
+  readonly cascade: ProgressiveCascade;
+  /**
+   * The `discard`-destination losers captured **before** the pairing repaint,
+   * so each disposal can fly from the position it fought on.
+   */
+  readonly disposalFlights: ReadonlyMap<number, readonly CapturedDisposal[]>;
+  /**
+   * Apply the settled state — and only it — through the side's state choke
+   * point: the pending `PlaceSpiritCommand` (one undo step) for the player, or
+   * `applyState` for an adversary round. Either way it raises the round
+   * boundary and the settle notification exactly once, at the landing.
+   */
+  readonly settle: () => void;
+  /**
+   * Hand the round on at the cascade's release beat, keeping the current kind:
+   * the adversary through `onRoundCompleted`, the player through
+   * `notifyTurnSettled`.
+   */
+  readonly onContinue: () => void;
+  /**
+   * The side's placement motion, for a side that presents one (the adversary's
+   * in-hand turn-over then face-up slide; the player's contested hand → slot
+   * flight is RISE-0MWMCVM1E005MS54). Called with the landing hook the hold
+   * opens from; returns whether a flight started, so a missing sprite degrades
+   * to the settled repaint. Omitted when the side has no contested flight —
+   * the sequence then settles on the commit tick, with no added hold delay.
+   */
+  readonly presentPlacement?: (onLanding: () => void) => boolean;
 }
 
 /** Options accepted by {@link TheRisingTurnController}. */
@@ -1091,10 +1143,12 @@ export class TheRisingTurnController {
    * sprite (never a stale one) and is fire-and-forget for an empty-slot
    * placement: nothing there gates `onRoundCompleted` or the progressive
    * cascade cadence. A contested placement instead passes a landing hook that
-   * the caller sequences the settled repaint and the face-off beats from — the
+   * the shared contested-placement sequencer opens its hold (and, after it, the
+   * settled repaint and the face-off beats) from — the
    * flight's completion (`placeAdversaryOnBoard`'s `onComplete`, which the
    * animator runs only after the in-hand turn-over **and** the slide have
-   * both finished) is the landing beat (RISE-0MVXBSR4I008N0PF AC1/AC2).
+   * both finished) is the landing beat (RISE-0MVXBSR4I008N0PF AC1/AC2,
+   * RISE-0MWMRBSHP003UMNO).
    *
    * The hand's mode is read **now** (not cached), so the dev-only "Reveal AI
    * Cards" toggle that flipped the hand mid-round is honoured: a revealed hand
@@ -1105,11 +1159,11 @@ export class TheRisingTurnController {
    * @param source the card's captured hand position (always available: the
    *        hand-row anchors are the fallback), so the flight never starts at
    *        the destination and teleport the card.
-   * @param onLanding the hook run when the flight lands (`onComplete`); a
-   *        contested caller begins the face-off hold from it — the settled
-   *        state and the cascade beats follow at the hold's beat
-   *        (RISE-0MVXBSRH4005HTCD). Omitted for the empty-slot fire-and-forget
-   *        flight.
+   * @param onLanding the hook run when the flight lands (`onComplete`); the
+   *        shared contested-placement sequencer opens its face-off hold from
+   *        it, so the settled state and the cascade beats follow at the hold's
+   *        beat (RISE-0MVXBSRH4005HTCD). Omitted for the empty-slot
+   *        fire-and-forget flight.
    * @returns whether a flight was started; `false` when the played card's
    *          sprite is unavailable, so the caller degrades to the settled
    *          repaint instead of waiting on a flight that never happens.
@@ -2118,8 +2172,10 @@ export class TheRisingTurnController {
    * **one** reversible command, so a single undo restores the previous stack
    * and the whole hand.
    *
-   * A contested slot resolves inside the transition itself; the adversary
-   * round is then offered through {@link onSpiritTurnSettled}.
+   * A contested slot resolves inside the transition itself, presented through
+   * the one shared contested-placement sequencer
+   * ({@link presentContestedPlacement}) so its beats are the adversary's; the
+   * adversary round is then offered through {@link onSpiritTurnSettled}.
    *
    * @param play    The cards laid together, in hand order.
    * @param slotIndex The single slot every card lands in.
@@ -2174,16 +2230,16 @@ export class TheRisingTurnController {
       'player-play',
     );
     this.recordProgressiveTranscript(state.turn, played.state, cascade, 'player-play');
-    // Capture every `discard`-destination loser **before** the settled repaint
+    // Capture every `discard`-destination loser **before** the pairing repaint
     // below removes it from the board (AC1), so each disposal can fly from the
     // position the player saw it fight from.
     const disposalFlights = this.captureDisposalFlights(cascade);
     // One undo step: the placement plus every cascade fold. The placement
     // flight is skipped when a step resolved, because the cascade owns the
     // motion (the placed card may itself be removed or shifted). Every card of
-    // a multi-card play flies from its own hand position.
+    // a multi-card play flies from its own hand position otherwise.
     const cascadeOwnsMotion = cascade.resolution.steps.length > 0;
-    this.undoRedo.execute(new PlaceSpiritCommand(
+    const command = new PlaceSpiritCommand(
       this,
       state,
       cascade.next,
@@ -2191,13 +2247,34 @@ export class TheRisingTurnController {
         spiritId: spirit.id,
         source: cascadeOwnsMotion ? undefined : sources.get(spirit.id),
       })),
-    ));
-    this.presentProgressiveCascade(played.state, cascade, disposalFlights, () => {
+    );
+    const continueCascade = (): void => {
       if (cascade.over) {
         this.finishProgressiveGame(cascade.next);
         return;
       }
       this.notifyTurnSettled(cascade.next, cascade.next.phase);
+    };
+    if (!cascadeOwnsMotion) {
+      // An empty-slot play has no contest to sequence: commit it, then hand the
+      // turn on (the shared cascade entry immediately continues with no steps).
+      this.undoRedo.execute(command);
+      this.presentProgressiveCascade(played.state, cascade, disposalFlights, continueCascade);
+      return legalAction();
+    }
+    // A contested play drives the **one** shared contested-placement sequencer,
+    // exactly as the adversary's does (RISE-0MWMRBSHP003UMNO, parent AC4), so
+    // the beats cannot drift by initiator again. The pending command commits the
+    // settled state at the landing beat, which keeps the whole play one undo
+    // step; the player's contested hand → slot flight is still
+    // RISE-0MWMCVM1E005MS54, so no placement motion is supplied and the settled
+    // state lands on the commit tick with no added hold.
+    this.presentContestedPlacement({
+      placed: played.state,
+      cascade,
+      disposalFlights,
+      settle: () => this.undoRedo.execute(command),
+      onContinue: continueCascade,
     });
     return legalAction();
   }
@@ -2541,6 +2618,96 @@ export class TheRisingTurnController {
       startingPlayerVp: placedState.playerVp,
       startingAdversaryVp: placedState.adversaryVp,
     });
+  }
+
+  /**
+   * Sequence one **contested** placement for either initiator — the single
+   * contested-placement routine (RISE-0MWMRBSHP003UMNO, parent AC4, producer
+   * Q3=B).
+   *
+   * Both `commitPlay` and `startProgressiveAdversaryTurn` call this and own no
+   * beat ordering of their own, so the two initiators cannot drift by initiator
+   * again. The routine owns the whole pre-window wiring the beat parity matrix
+   * (RISE-0MWMRBRFR0094KR0) reports as one shared path:
+   *
+   * 1. **Pre-resolution pairing repaint.** The board the rules formed for the
+   *    play is painted **without** a round boundary and **without** a settle
+   *    notification: the attacker sits beside its defender on the contested
+   *    slot and the settled outcome is not shown yet — the divergence the
+   *    matrix recorded as adversary-only. Presentation only: the rules state is
+   *    already resolved and the transcript already recorded. One boundary, one
+   *    settle and one autosave per contested placement follow, at the state
+   *    that actually settled (the discard/retire transient-application
+   *    contract).
+   * 2. **Placement motion.** The side's placement hook runs next — the
+   *    adversary turns its card over in the hand and then slides it face-up to
+   *    its slot; its reveal-in-hand prelude is a property of its hidden hand,
+   *    never a sequencing fork, so it lives inside that hook. A side with no
+   *    contested flight — the player, whose hand → slot flight is
+   *    RISE-0MWMCVM1E005MS54 — settles on this tick: no flight means no hold
+   *    and no added delay, never a wait for motion that cannot run.
+   * 3. **Hold.** The flight's **landing** (never its start) opens the existing
+   *    `RISING_CASCADE_HOLD`; under reduced motion nothing is scheduled and the
+   *    settled state lands on the commit tick.
+   * 4. **Settled repaint** through the caller's own state choke point, which
+   *    raises the round boundary and the settle exactly once, then
+   * 5. the shared {@link presentProgressiveCascade} presents the beats (the
+   *    `instantFaceOff` VP-pop-only fallback included, identically on both
+   *    paths).
+   *
+   * The resolution gate closes for the whole sequence — from the commit, not
+   * from the landing — so no input can interleave with the flight, the hold or
+   * the beats. The release-beat hand-off keeps its per-initiator kind: the
+   * adversary hands on through `onRoundCompleted`, the player through
+   * `notifyTurnSettled`.
+   */
+  private presentContestedPlacement(sequence: ContestedPlacementSequence): void {
+    this.lastImmediateResolution = sequence.cascade.resolution;
+    // Input stays blocked from the commit through the flight, the hold and the
+    // cascade — never only from the first beat.
+    this.resolutionSequenceActive = true;
+
+    // 1. Paint the pairing the rules formed, before the outcome is shown. The
+    // repaint is deliberately interim: no round boundary and no settle
+    // notification, so the turn completes and settles exactly once.
+    this.setState(sequence.placed);
+    this.refresh();
+
+    // 4./5. The settled state lands, and the shared cascade presents from it.
+    const settleAndPresent = (): void => {
+      sequence.settle();
+      this.presentProgressiveCascade(
+        sequence.placed,
+        sequence.cascade,
+        sequence.disposalFlights,
+        sequence.onContinue,
+      );
+    };
+
+    // 2./3. The side's placement motion. A side without one settles on this
+    // tick: the player's contested flight is a separate item, so the beat order
+    // here never waits for motion that cannot run.
+    const presentPlacement = sequence.presentPlacement;
+    if (!presentPlacement) {
+      settleAndPresent();
+      return;
+    }
+    if (this.animator.reducedMotion) {
+      // The snap has no travel and no added hold delay: the placement snaps to
+      // its slot and the settled state and every cascade beat land on the same
+      // tick.
+      presentPlacement(() => undefined);
+      settleAndPresent();
+      return;
+    }
+    const onLanding = (): void => {
+      this.scheduleResolutionBeat(RISING_CASCADE_HOLD, settleAndPresent);
+    };
+    if (!presentPlacement(onLanding)) {
+      // A missing/removed attacker sprite degrades to the settled repaint, so
+      // the round still lands with no orphaned flight and no hung gate.
+      settleAndPresent();
+    }
   }
 
   /**
@@ -3279,9 +3446,11 @@ export class TheRisingTurnController {
    * nothing flies — the settled repaint carries the disposal, exactly as it did
    * before the flight existed (AC5).
    *
-   * The card a side has **just played** is never painted on the board (the
-   * cascade owns the motion, so the placement flight is skipped), so its
-   * disposal falls back to a disposable copy at the slot cell it fought on
+   * The card a side has **just played** is captured before the shared
+   * sequencer paints the pre-resolution pairing, so it has no tracked board
+   * sprite yet (a contested placement's flight starts from the hand, never from
+   * the board), and a played card that is itself disposed falls back to a
+   * disposable copy at the slot cell it fought on
    * (`createDisposalFlightGhost`) — the flight still starts where the battle
    * happened, never at the pile. A card with neither a sprite nor loaded
    * content is simply not captured: it degrades to the settled repaint, never
@@ -3613,7 +3782,9 @@ export class TheRisingTurnController {
    *
    * The adversary plays through the same deterministic policy; when its
    * placement contests a slot the immediate cascade resolves and presents
-   * exactly like the player's — under `instantFaceOff` its round's disposals
+   * through the **one** shared contested-placement sequencer both initiators
+   * drive ({@link presentContestedPlacement}), so its beats cannot drift from
+   * the player's — under `instantFaceOff` its round's disposals
    * fold into `adversaryDiscard` / `adversaryDeck` and transcribe like the
    * player's. A draw only settles the round and re-evaluates the end
    * condition; a discard does the same, but presents the discarded card flying
@@ -3643,8 +3814,7 @@ export class TheRisingTurnController {
         { side: 'adversary', slotIndex },
         'adversary-play',
       );
-      this.lastImmediateResolution = cascade.resolution;
-      // Capture every `discard`-destination loser **before** the interim and
+      // Capture every `discard`-destination loser **before** the pairing and
       // settled repaints below remove it from the board (AC1).
       const disposalFlights = this.captureDisposalFlights(cascade);
       const continueCascade = (): void => {
@@ -3654,64 +3824,7 @@ export class TheRisingTurnController {
         }
         this.onRoundCompleted?.(cascade.next);
       };
-      if (cascade.resolution.steps.length > 0) {
-        // Contested placement (RISE-0MVXBSR4I008N0PF): paint the
-        // pre-resolution pairing — the attacker beside its defender on the
-        // contested slot — then fly the attacker from its captured hand
-        // position. The flight's landing opens the **hold**
-        // (RISE-0MVXBSRH4005HTCD): the pairing stays on the slot for the
-        // face-off presentation, and the settled `cascade.next` (winner stays,
-        // loser leaves / both leave on a tie) is applied **only after that
-        // beat** — the settled repaint and the cascade beats are scheduled at
-        // the landing plus the existing `RISING_CASCADE_HOLD`, never a
-        // new hardcoded millisecond window (AC1/AC2). The resolution gate
-        // opens at the commit (not the landing) so player input stays blocked
-        // throughout the flight and hold, exactly as it is through the cascade
-        // today.
-        this.resolutionSequenceActive = true;
-        // The placed board is interim, so it is painted without a round
-        // boundary: the turn completes exactly once — when the settled state
-        // lands — with the same boundary the flow emitted before the flight
-        // existed (byte-for-byte).
-        const roundStart = this.getState();
-        this.setState(result.state);
-        this.refresh();
-        this.onStateSettled?.(result.state.turn, result.state.phase);
-        const settleAndPresent = (): void => {
-          this.setState(cascade.next);
-          this.refresh();
-          this.emitRoundBoundary(roundStart, cascade.next);
-          this.onStateSettled?.(cascade.next.turn, cascade.next.phase);
-          this.presentProgressiveCascade(result.state, cascade, disposalFlights, continueCascade);
-        };
-        // The landing beat begins the hold. The settled repaint never paints
-        // over a live hold, so the held losing attacker's sprite is cleaned up
-        // by the repaint when it lands, with no orphaned sprite (AC6).
-        const onLanding = (): void => {
-          this.scheduleResolutionBeat(RISING_CASCADE_HOLD, settleAndPresent);
-        };
-        if (this.animator.reducedMotion) {
-          // The snap has no travel and no added hold delay: the settled state
-          // and the beats land on the same tick, never awaiting a flight that
-          // cannot fly (AC4).
-          this.animateAdversaryPlacement(adversaryId, slotIndex, source);
-          settleAndPresent();
-        } else {
-          const flew = this.animateAdversaryPlacement(
-            adversaryId,
-            slotIndex,
-            source,
-            onLanding,
-          );
-          if (!flew) {
-            // A missing/removed attacker sprite degrades to the settled-repaint
-            // presentation so the round still lands without an orphaned flight
-            // (AC5).
-            settleAndPresent();
-          }
-        }
-        this.recordAdversaryRound(result, cascade.next);
-      } else {
+      if (cascade.resolution.steps.length === 0) {
         // Empty-slot placement: the settled board is the board the player just
         // saw the card arrive on, so paint it first, then fly the card
         // fire-and-forget and hand the round on immediately (unchanged,
@@ -3720,6 +3833,24 @@ export class TheRisingTurnController {
         this.animateAdversaryPlacement(adversaryId, slotIndex, source);
         this.recordAdversaryRound(result);
         this.presentProgressiveCascade(result.state, cascade, disposalFlights, continueCascade);
+      } else {
+        // Contested placement: the **same** shared sequencer the player's
+        // contested play drives (RISE-0MWMRBSHP003UMNO, parent AC4), so no beat
+        // ordering lives here. The side supplies its placement motion — the
+        // in-hand turn-over then the face-up slide, whose reveal-in-hand
+        // prelude is a property of the hidden hand, not a sequencing fork — and
+        // settles the round through `applyState` (no undo command on this
+        // side).
+        this.presentContestedPlacement({
+          placed: result.state,
+          cascade,
+          disposalFlights,
+          settle: () => this.applyState(cascade.next),
+          onContinue: continueCascade,
+          presentPlacement: (onLanding) =>
+            this.animateAdversaryPlacement(adversaryId, slotIndex, source, onLanding),
+        });
+        this.recordAdversaryRound(result, cascade.next);
       }
       this.recordProgressiveTranscript(state.turn, result.state, cascade, 'adversary-play');
       return { ...result, state: cascade.next };

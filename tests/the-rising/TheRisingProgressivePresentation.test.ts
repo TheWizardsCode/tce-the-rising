@@ -2132,6 +2132,164 @@ describe('face-off beat parity matrix (RISE-0MWMRBRFR0094KR0, parent AC2)', () =
   });
 });
 
+// ── One shared contested-placement sequencer (RISE-0MWMRBSHP003UMNO) ──
+//
+// Parent AC4 (producer Q3=B): every contested placement is sequenced by **one**
+// private routine in the controller, so the beats cannot drift by initiator
+// again. The parity matrix above proves the in-window beats already match; this
+// block pins the **pre-window** wiring the shared routine now owns — chiefly
+// the pre-resolution pairing repaint, which was adversary-only (divergence 1
+// recorded by RISE-0MWMRBRFR0094KR0) — and the two boundaries the refactor
+// must not cross:
+//
+//   - the player's contested hand → slot **flight** stays with
+//     RISE-0MWMCVM1E005MS54, so the path without a flight adds no hold and no
+//     delay (the shared routine's placement-motion hook is optional);
+//   - the round hand-off keeps its kind (player → `onSpiritTurnSettled`,
+//     adversary → `onRoundCompleted`) and the round boundary is emitted once.
+
+describe('shared contested-placement sequencer (RISE-0MWMRBSHP003UMNO, parent AC4)', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  /**
+   * Both initiators' contested **win** on a non-slot-0 slot: the attacker
+   * survives, so the pairing (two cards) and the settled outcome (one card)
+   * are distinguishable on the board — unlike a slot-0 win, which clears the
+   * pair. Reuses the parity matrix's forced-target fixtures unchanged.
+   */
+  function contestedWinHarness(
+    initiator: ParityInitiator,
+    reducedMotion = false,
+  ): ReturnType<typeof makeProgressiveHarness> {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const harness = makeProgressiveHarness(parityState(initiator, 'win', 2), reducedMotion);
+    // A live hand position and a freshly painted contested-slot card, so the
+    // adversary's placement flight (when it runs) starts in the hand and lands
+    // on the slot.
+    harness.view.handSprite = { x: 512, y: 134 };
+    harness.view.boardSprite = { x: 220, y: 300 };
+    return harness;
+  }
+
+  /** The player's play into the contested slot the fixtures force. */
+  function placePlayer(harness: ReturnType<typeof makeProgressiveHarness>): void {
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(2).legal).toBe(true);
+  }
+
+  /**
+   * Land the placement flight (when the path has one) and run every beat the
+   * presentation scheduled, so a spec can assert the end state.
+   */
+  function runPresentation(harness: ReturnType<typeof makeProgressiveHarness>): void {
+    harness.animator.placeAdversaryOnBoard.mock.calls[0]?.[0]?.onComplete?.();
+    for (let guard = 0; guard < 20 && harness.beats.length > 0; guard += 1) {
+      harness.fireBeats();
+    }
+  }
+
+  /** The board snapshots the controller painted, in paint order. */
+  function paintedBoards(harness: ReturnType<typeof makeProgressiveHarness>): RisingState[] {
+    const setState = harness.renderer.setState as unknown as ReturnType<typeof vi.fn>;
+    return setState.mock.calls.map(([painted]) => painted as RisingState);
+  }
+
+  it('paints the pre-resolution pairing before the settled repaint from both initiators (AC4)', () => {
+    for (const initiator of ['player', 'adversary'] as const) {
+      const harness = contestedWinHarness(initiator);
+      if (initiator === 'player') placePlayer(harness);
+      else harness.controller.startAdversaryTurn();
+      runPresentation(harness);
+
+      const paints = paintedBoards(harness);
+      // The pairing: attacker beside defender on the contested slot.
+      const pairing = paints.findIndex((painted) =>
+        painted.board[2]!.player.length > 0 && painted.board[2]!.adversary.length > 0);
+      // The settled outcome: the winner alone on the slot.
+      const settled = paints.findIndex((painted, index) =>
+        index > pairing
+        && painted.board[2]!.player.length + painted.board[2]!.adversary.length === 1);
+
+      expect(pairing, `${initiator}: the shared routine paints the pre-resolution pairing`)
+        .toBeGreaterThanOrEqual(0);
+      expect(settled, `${initiator}: the settled outcome repaints after the pairing`)
+        .toBeGreaterThan(pairing);
+    }
+  });
+
+  it('keeps the shared cadence and adds no hold where the path has no flight (flight scope AC)', () => {
+    const player = contestedWinHarness('player');
+    placePlayer(player);
+    // The contested card flight is **not** added here (RISE-0MWMCVM1E005MS54):
+    // with no flight to wait for there is no hold, so the cascade keeps its own
+    // derived cadence from the commit tick — never an added delay.
+    expect(player.beats.map((beat) => beat.offset)).toEqual([
+      cascadeStepOffset(0),
+      cascadeReleaseOffset(1),
+    ]);
+
+    const adversary = contestedWinHarness('adversary');
+    expect(adversary.controller.startAdversaryTurn().decision).toBe('place');
+    // The adversary's placement motion is supplied to the shared routine as its
+    // placement hook: its landing opens the existing hold (never a new window)
+    // and only then does the same cadence run.
+    const flight = adversary.animator.placeAdversaryOnBoard.mock.calls[0]![0];
+    flight.onComplete?.();
+    expect(adversary.beats.map((beat) => beat.offset)).toEqual([RISING_CASCADE_HOLD]);
+    adversary.fireBeats();
+    expect(adversary.beats.map((beat) => beat.offset)).toEqual([
+      cascadeStepOffset(0),
+      cascadeReleaseOffset(1),
+    ]);
+  });
+
+  it('lands the pairing, the settled state and the beats on the commit tick under reduced motion (AC5)', () => {
+    for (const initiator of ['player', 'adversary'] as const) {
+      const harness = contestedWinHarness(initiator, true);
+      if (initiator === 'player') placePlayer(harness);
+      else harness.controller.startAdversaryTurn();
+
+      // No travel and no added hold delay: nothing is put on the scene clock.
+      expect(harness.beats, initiator).toEqual([]);
+      // The settled outcome is already the board on screen, and the round is
+      // handed on exactly once — with each initiator's own hand-off kind.
+      expect(
+        harness.current.board[2]!.player.length + harness.current.board[2]!.adversary.length,
+        initiator,
+      ).toBe(1);
+      const handOff = initiator === 'player'
+        ? harness.onSpiritTurnSettled
+        : harness.onRoundCompleted;
+      expect(handOff, initiator).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('still emits the round boundary exactly once per contested turn from both initiators', () => {
+    for (const initiator of ['player', 'adversary'] as const) {
+      const harness = contestedWinHarness(initiator);
+      const controller = harness.controller as unknown as Record<string, unknown>;
+      const original = controller.emitRoundBoundary as (...args: unknown[]) => unknown;
+      const boundaries: unknown[][] = [];
+      controller.emitRoundBoundary = (...args: unknown[]) => {
+        boundaries.push(args);
+        return original.apply(controller, args);
+      };
+
+      if (initiator === 'player') placePlayer(harness);
+      else harness.controller.startAdversaryTurn();
+      runPresentation(harness);
+
+      // The interim pairing repaint is presentation only: it never raises a
+      // round boundary, so the turn completes exactly once, at the settled
+      // state, on both paths.
+      expect(boundaries, initiator).toHaveLength(1);
+      expect(boundaries[0]!.length, initiator).toBe(2);
+    }
+  });
+});
+
 // ── Placement flight → duel integration (RISE-0MWC4XM3V00439UN) ──
 //
 // The contested placement's attacker flight and the cascade's duel are two
