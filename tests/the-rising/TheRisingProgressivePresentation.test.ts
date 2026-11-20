@@ -70,6 +70,7 @@ import {
   RISING_DISCARD_REVEAL_MS,
   RISING_TIMELINE_SHIFT_DURATION,
   cascadeReleaseOffset,
+  cascadeStepOffset,
   type DiscardToPileOptions,
 } from '../../src/scenes/TheRisingAnimator';
 import {
@@ -1709,6 +1710,425 @@ describe('progressive cascade duel sequencing (RISE-0MWC4C49S0019AZK)', () => {
     // The presentation added no VP: the award is the resolution's own.
     expect(harness.current.playerVp).toBe(resolution?.playerVpGained);
     expect(harness.current.adversaryVp).toBe(resolution?.adversaryVpGained);
+  });
+});
+
+// ── Face-off beat parity matrix (RISE-0MWMRBRFR0094KR0, parent AC2) ────
+//
+// Both initiators must drive the **same** presentation beat sequence for the
+// same outcome class. Parity is asserted over the beats the shared sequencer
+// owns — the comparison window declared once below — and not over the
+// adversary's pre-cascade placement flight or its `RISING_CASCADE_HOLD`
+// prelude, which sit deliberately outside it: the player's equivalent
+// hand→slot flight is owned by RISE-0MWMCVM1E005MS54 and the parent's
+// constraints exclude it from this item.
+//
+// This block is the red-first deliverable for the shared-sequencer item
+// (RISE-0MWMRBSHP003UMNO). **First run: green inside the declared window.**
+// `presentProgressiveCascade` is already shared by `commitPlay` and
+// `startProgressiveAdversaryTurn`, so the in-window beats (face-off
+// indication → the decided fight beat → the gate release) match beat for beat
+// today. The divergence the producer saw lives in the **pre-window wiring**
+// (the adversary's interim pairing repaint, its placement flight and the hold)
+// rather than in the cascade; that observation is recorded on the work item.
+// The block pins the in-window parity so the sequencer refactor cannot
+// regress it.
+//
+// The fixtures force both the outcome class and the contested slot: every
+// other slot is either occupied by a card the attacker cannot coexist with
+// (so a contest there is illegal) or empty but timeline-order-illegal, so the
+// only legal target is the contested slot. That keeps the adversary's
+// deterministic policy — not a hand-picked decision — driving the same
+// contest the player is driven into.
+
+/**
+ * The comparison window, declared once: it opens at the settled pairing
+ * repaint (the state the cascade is measured from) and closes at the gate
+ * release. Widening it later is a one-line change here.
+ */
+const FACE_OFF_BEAT_WINDOW = {
+  opensAt: 'repaint',
+  closesAt: 'gate-release',
+} as const;
+
+type ParityInitiator = 'player' | 'adversary';
+type ParityOutcome = 'win' | 'loss' | 'tie';
+type ParityMechanic = 'progressiveFaceOff' | 'instantFaceOff';
+
+/** The placing card: equal strength steps per outcome, one per side. */
+const PARITY_ATTACKERS: Record<ParityInitiator, Record<ParityOutcome, string>> = {
+  // 3 vs 1, 1 vs 3 and 2 vs 2 — the same strength steps on both sides.
+  player: { win: 'john-de-courcy', loss: 'aoife-mac-murrough', tie: 'diarmait-mac-murchada' },
+  adversary: { win: 'william-de-burgh', loss: 'henry-ii', tie: 'strongbow' },
+};
+
+/** The defender: the mirror of {@link PARITY_ATTACKERS} on the other side. */
+const PARITY_DEFENDERS: Record<ParityInitiator, Record<ParityOutcome, string>> = {
+  player: { win: 'henry-ii', loss: 'william-de-burgh', tie: 'strongbow' },
+  adversary: { win: 'aoife-mac-murrough', loss: 'john-de-courcy', tie: 'diarmait-mac-murchada' },
+};
+
+/**
+ * The second card in the adversary's hand. It keeps the side mobile after its
+ * placement (so the immobility end never fires), while the tie filler is
+ * deliberately **unplayable** — under `instantFaceOff` the sacrifice rung
+ * would otherwise substitute a losing card for the tie and the two initiators
+ * would no longer share an outcome class.
+ */
+const PARITY_FILLERS: Record<ParityOutcome, string> = {
+  win: 'henry-ii',
+  loss: 'strongbow',
+  tie: 'gerald-fitzgerald-desmond',
+};
+
+/** The player-side board cards' informative `dateRange.from` (12th century). */
+const PARITY_PLAYER_YEARS: Record<string, number> = {
+  'john-de-courcy': 1150,
+  'aoife-mac-murrough': 1145,
+  'diarmait-mac-murchada': 1110,
+};
+
+/**
+ * Late-era blockers: their adult windows are disjoint from every 12th-century
+ * attacker/defender, so the attacker cannot contest an occupied blocker slot.
+ */
+const PARITY_PLAYER_BLOCKERS = ['grace-omalley', 'hugh-oneill', 'owen-roe-oneill'] as const;
+const PARITY_ADVERSARY_BLOCKERS = ['oliver-cromwell', 'william-iii', 'frederick-schomberg'] as const;
+
+const PARITY_BLOCKER_YEARS: Record<string, number> = {
+  'grace-omalley': 1530,
+  'hugh-oneill': 1550,
+  'owen-roe-oneill': 1585,
+};
+
+function parityState(
+  initiator: ParityInitiator,
+  outcome: ParityOutcome,
+  slotIndex: number,
+): RisingState {
+  const attacker = PARITY_ATTACKERS[initiator][outcome];
+  const defender = PARITY_DEFENDERS[initiator][outcome];
+  // The empty slot sits two to the right of the contested one, with a late-era
+  // blocker between them: that blocker's death year is later than every
+  // attacker's, so an ordering-legal opening there is impossible. The board is
+  // left one slot short of a wall so the end condition never ends the match
+  // mid-presentation.
+  const emptySlot = slotIndex === 0 ? 2 : 4;
+  const base = createInitialState({
+    seed: `face-off-beat-parity-${initiator}-${outcome}-${slotIndex}`,
+    drawDeck: ['cathal-crobhdearg', 'hugh-de-lacy'],
+    startingHand: initiator === 'player' ? [attacker] : [],
+    // The adversary draws before it places, so its deck is empty and its hand
+    // holds the placing card plus a mobile filler.
+    adversaryDeck: initiator === 'player' ? ['king-john'] : [],
+    adversaryHand: initiator === 'adversary' ? [attacker, PARITY_FILLERS[outcome]] : [],
+  });
+  let blocker = 0;
+  const board: BoardSlot[] = base.board.map((_slot, index) => {
+    if (index === emptySlot) return { player: [], adversary: [] };
+    if (index === slotIndex) {
+      return initiator === 'player'
+        ? { player: [], adversary: [{ adversaryId: defender, eraId: 'norman-lordship' }] }
+        : {
+            player: [{ spiritId: defender, eraId: 'gaelic', year: PARITY_PLAYER_YEARS[defender]! }],
+            adversary: [],
+          };
+    }
+    const ordinal = blocker;
+    blocker += 1;
+    if (initiator === 'player') {
+      return {
+        player: [],
+        adversary: [{ adversaryId: PARITY_ADVERSARY_BLOCKERS[ordinal]!, eraId: 'plantation-cromwell' }],
+      };
+    }
+    const blockerId = PARITY_PLAYER_BLOCKERS[ordinal]!;
+    return {
+      player: [{ spiritId: blockerId, eraId: 'gaelic', year: PARITY_BLOCKER_YEARS[blockerId]! }],
+      adversary: [],
+    };
+  });
+  return { ...base, board, hand: initiator === 'player' ? [attacker] : [] };
+}
+
+interface ParityTrace {
+  /** Every recorded entry between the window's two boundaries, in order. */
+  readonly window: readonly string[];
+  /** The window's presentation beats (timers separated out). */
+  readonly beats: readonly string[];
+  /** The offsets scheduled through the scene's deterministic clock, in order. */
+  readonly timers: readonly number[];
+  /** The resolved step outcomes, in step order. */
+  readonly outcomes: readonly string[];
+}
+
+interface ParityDriveOptions {
+  /** Runs between harness construction and the play (e.g. to stage sprites). */
+  readonly prepare?: (harness: ReturnType<typeof makeProgressiveHarness>) => void;
+}
+
+/**
+ * Drive one matrix cell and record its in-window beats through the same spies
+ * the surrounding blocks use: the renderer's indications, the animator's
+ * fight/duel beats, the controller's repaint/round-boundary/cascade entry and
+ * the round hand-off and gate release. Beats are driven by the harness's
+ * deterministic clock (`fireBeats`), never a wall-clock sleep.
+ */
+function driveParityCell(
+  initiator: ParityInitiator,
+  outcome: ParityOutcome,
+  mechanic: ParityMechanic,
+  slotIndex: number,
+  reducedMotion: boolean,
+  options: ParityDriveOptions = {},
+): ParityTrace {
+  setProgressionMechanicOverride(mechanic);
+  const harness = makeProgressiveHarness(
+    parityState(initiator, outcome, slotIndex),
+    reducedMotion,
+  );
+  options.prepare?.(harness);
+
+  const log: string[] = [];
+  const wrap = (target: object, method: string, label: string): void => {
+    const record = target as Record<string, (...args: unknown[]) => unknown>;
+    const original = record[method];
+    if (typeof original !== 'function') return;
+    record[method] = (...args: unknown[]) => {
+      log.push(label);
+      return original.apply(record, args);
+    };
+  };
+  for (const method of [
+    'showFaceOffIndication',
+    'showBothCardVpIndication',
+    'showTimelineShiftIndication',
+    'clearFaceOffIndications',
+    'holdDiscardPile',
+    'releaseDiscardPile',
+  ]) wrap(harness.renderer as unknown as object, method, method);
+  for (const method of [
+    'revealFaceOffIndication',
+    'shiftTimelineCards',
+    'playCascadeStep',
+    'playTieRemoval',
+    'popVp',
+    'tuckHelpers',
+    'duelExchange',
+    'discardToPile',
+    'stageReveal',
+    'duelPairs',
+    'stageClear',
+    'playGameResult',
+  ]) wrap(harness.animator as unknown as object, method, method);
+  const controllerLabels: Record<string, string> = {
+    refresh: 'repaint',
+    emitRoundBoundary: 'round-boundary',
+    presentProgressiveCascade: 'presentProgressiveCascade',
+  };
+  for (const method of Object.keys(controllerLabels)) {
+    wrap(harness.controller as unknown as object, method, controllerLabels[method]!);
+  }
+  // The controller captured its callbacks at construction, so wrap its own
+  // fields (the harness vi.fns still record every call for its own specs).
+  const controllerFields = harness.controller as unknown as Record<string, unknown>;
+  const wrapCallback = (name: string, label: string): void => {
+    const original = controllerFields[name];
+    if (typeof original !== 'function') return;
+    controllerFields[name] = (...args: unknown[]) => {
+      log.push(label);
+      (original as (...inner: unknown[]) => unknown).apply(undefined, args);
+    };
+  };
+  wrapCallback('onRoundCompleted', 'hand-off');
+  wrapCallback('onSpiritTurnSettled', 'hand-off');
+  wrapCallback('onResolutionSequenceReleased', 'gate-release');
+  wrapCallback('onGameEnd', 'game-end');
+  // The real scheduling surface: what the controller actually puts on the
+  // scene clock (in reduced motion it deliberately puts nothing there).
+  const scene = (harness.controller as unknown as {
+    scene: { time: { delayedCall: (offset: number, fn: () => void) => void } };
+  }).scene;
+  const delayedCall = scene.time.delayedCall;
+  scene.time.delayedCall = (offset: number, fn: () => void) => {
+    log.push(`timer:${offset}`);
+    delayedCall(offset, fn);
+  };
+
+  if (initiator === 'player') {
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(slotIndex).legal).toBe(true);
+  } else {
+    const result = harness.controller.startAdversaryTurn();
+    expect(result.decision).toBe('place');
+    expect(result.play.slotIndex).toBe(slotIndex);
+    if (!reducedMotion) {
+      // The landing hook opens the hold; it is the pre-window prelude.
+      const flight = harness.animator.placeAdversaryOnBoard.mock.calls[0]?.[0];
+      flight?.onComplete?.();
+    }
+  }
+  for (let guard = 0; guard < 20 && harness.beats.length > 0; guard += 1) {
+    harness.fireBeats();
+  }
+
+  const cascadeStart = log.indexOf('presentProgressiveCascade');
+  const start = cascadeStart > 0
+    ? log.lastIndexOf(FACE_OFF_BEAT_WINDOW.opensAt, cascadeStart)
+    : -1;
+  const end = start >= 0
+    ? log.indexOf(FACE_OFF_BEAT_WINDOW.closesAt, start)
+    : -1;
+  const window = start >= 0
+    ? log.slice(start, end >= 0 ? end + 1 : undefined)
+    : log.slice();
+  return {
+    window,
+    beats: window.filter((entry) => !entry.startsWith('timer:')),
+    timers: window
+      .filter((entry) => entry.startsWith('timer:'))
+      .map((entry) => Number(entry.slice('timer:'.length))),
+    outcomes: (harness.controller.lastImmediateResolution?.steps ?? []).map(
+      (step) => step.outcome,
+    ),
+  };
+}
+
+describe('face-off beat parity matrix (RISE-0MWMRBRFR0094KR0, parent AC2)', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  const outcomes = ['win', 'loss', 'tie'] as const;
+  const mechanics = ['progressiveFaceOff', 'instantFaceOff'] as const;
+  const slots = [0, 2] as const;
+
+  function otherSide(side: ParityInitiator): ParityInitiator {
+    return side === 'player' ? 'adversary' : 'player';
+  }
+
+  /** The side expected to win the contested step for this initiator. */
+  function expectedWinner(initiator: ParityInitiator, outcome: ParityOutcome): string {
+    if (outcome === 'tie') return 'tie';
+    return outcome === 'win' ? initiator : otherSide(initiator);
+  }
+
+  it('drives the same in-window beat sequence from both initiators across the matrix (AC2)', () => {
+    for (const outcome of outcomes) {
+      for (const mechanic of mechanics) {
+        for (const slotIndex of slots) {
+          for (const reducedMotion of [false, true] as const) {
+            const cell = `${outcome} / ${mechanic} / slot ${slotIndex} / `
+              + `${reducedMotion ? 'reduced' : 'full'} motion`;
+            const player = driveParityCell('player', outcome, mechanic, slotIndex, reducedMotion);
+            const adversary = driveParityCell(
+              'adversary', outcome, mechanic, slotIndex, reducedMotion,
+            );
+            resetProgressionMechanicOverride();
+            // The cell really resolved the shared outcome class on **both**
+            // paths — a quiet draw/discard can never masquerade as parity.
+            expect(player.outcomes, `${cell} (player)`).toEqual([
+              expectedWinner('player', outcome),
+            ]);
+            expect(adversary.outcomes, `${cell} (adversary)`).toEqual([
+              expectedWinner('adversary', outcome),
+            ]);
+            // No beat reachable from one initiator's path is missing from the
+            // other's, and the pacing (the offsets scheduled on the scene
+            // clock) matches too.
+            expect(adversary.window, cell).toEqual(player.window);
+          }
+        }
+      }
+    }
+  });
+
+  it('pins the exact in-window beat order both initiators drive (AC2)', () => {
+    for (const initiator of ['player', 'adversary'] as const) {
+      const trace = driveParityCell(initiator, 'win', 'progressiveFaceOff', 0, false);
+      resetProgressionMechanicOverride();
+      // The settled pairing repaint → the round boundary → the shared cascade
+      // entry → the face-off indication → the decided fight beat → the gate
+      // release, with the one-step cadence derived from the pacing constants.
+      expect(trace.beats, initiator).toEqual([
+        'repaint',
+        'round-boundary',
+        'presentProgressiveCascade',
+        'showFaceOffIndication',
+        'playCascadeStep',
+        'clearFaceOffIndications',
+        'hand-off',
+        'gate-release',
+      ]);
+      expect(trace.timers, initiator).toEqual([
+        cascadeStepOffset(0),
+        cascadeReleaseOffset(1),
+      ]);
+    }
+  });
+
+  it('keeps reduced-motion parity: same beats, no travel, no added hold delay, audio retained (AC2/AC5)', () => {
+    const travelBeats = [
+      'duelExchange',
+      'playTieRemoval',
+      'tuckHelpers',
+      'shiftTimelineCards',
+      'stageReveal',
+      'duelPairs',
+      'stageClear',
+      'discardToPile',
+    ] as const;
+    for (const outcome of outcomes) {
+      for (const mechanic of mechanics) {
+        for (const slotIndex of slots) {
+          const cell = `${outcome} / ${mechanic} / slot ${slotIndex} / reduced motion`;
+          const player = driveParityCell('player', outcome, mechanic, slotIndex, true);
+          const adversary = driveParityCell(
+            'adversary', outcome, mechanic, slotIndex, true,
+          );
+          resetProgressionMechanicOverride();
+          expect(adversary.beats, cell).toEqual(player.beats);
+          // No added hold delay: the whole cascade lands on the commit tick on
+          // both paths — nothing is put on the scene clock.
+          expect(player.timers, `${cell} (player)`).toEqual([]);
+          expect(adversary.timers, `${cell} (adversary)`).toEqual([]);
+          // No travel: the duel strokes, tie strokes, tucks, shifts, arena
+          // sequence and disposal flights are pure movement and are skipped.
+          for (const beat of travelBeats) {
+            expect(player.beats, `${cell} (${beat})`).not.toContain(beat);
+          }
+          // Audio is retained: a decided step keeps its fight beat (the slash
+          // and VP pop) rather than dropping the presentation entirely.
+          if (outcome !== 'tie') {
+            expect(player.beats, cell).toContain('playCascadeStep');
+          }
+        }
+      }
+    }
+  });
+
+  it('presents the in-place duel beat from both initiators, not just one (AC2)', () => {
+    const traces = (['player', 'adversary'] as const).map((initiator) => (
+      driveParityCell(initiator, 'win', 'progressiveFaceOff', 2, false, {
+        prepare: (harness) => {
+          // A live winner sprite and a staged loser give the duel its two
+          // combatants. Under `progressiveFaceOff` the winner survives at the
+          // contested slot (the duel's attacker) and the loser leaves with the
+          // repaint, so its fought-position copy comes from the renderer's
+          // disposable ghost — the same staging the duel specs use.
+          harness.view.boardSprite = { x: 260, y: 300 };
+          (harness.renderer as unknown as { createDisposalFlightGhost: unknown })
+            .createDisposalFlightGhost = () => ({
+              x: 12, y: 280, alpha: 1, scaleX: 1, destroy: vi.fn(), setPosition: vi.fn(),
+            });
+        },
+      })
+    ));
+    resetProgressionMechanicOverride();
+    const [player, adversary] = traces;
+    expect(player.beats).toContain('duelExchange');
+    expect(adversary.beats).toContain('duelExchange');
+    expect(adversary.window).toEqual(player.window);
   });
 });
 
