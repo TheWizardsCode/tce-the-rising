@@ -17,7 +17,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ADVERSARIES, ROSTER, deathYear } from '../../src/TheRisingContent';
-import type { Adversary, Roster, Spirit } from '../../src/TheRisingContent';
+import type {
+  Adversary,
+  MomentCard,
+  MomentPolarity,
+  MomentSide,
+  Roster,
+  Spirit,
+} from '../../src/TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
   HAND_CAP,
@@ -30,6 +37,7 @@ import {
   type BoardSlot,
   type RisingState,
 } from '../../src/TheRisingState';
+import * as adversaryModule from '../../src/TheRisingAdversary';
 import {
   ATTRITION_LOSS_WEIGHT,
   DEEP_STACK_THRESHOLD,
@@ -62,6 +70,8 @@ import {
   classifyUnplayableAdversaryCards,
   isAdversaryCardUnplayable,
   type AdversaryPlacementEvaluation,
+  type AdversarySlotOutcome,
+  type AdversaryTurnOptions,
 } from '../../src/TheRisingAdversary';
 import {
   FACE_OFF_VP_PER_STRENGTH,
@@ -4581,5 +4591,660 @@ describe('The Rising — the adversary values timeline coverage (RISE-0MW2AYWRP0
     expect(runHeadlessMatch('timeline-coverage-determinism', { playerPolicy: 'legacy-single' })).toEqual(
       runHeadlessMatch('timeline-coverage-determinism', { playerPolicy: 'legacy-single' }),
     );
+  });
+});
+
+// ── The adversary's moment judgement — contract slice (RISE-0MWJHQYEI008ERIB,
+//    parent RISE-0MWJ74NH1007PB8W) ──
+//
+// A red test slice pinning the shipped adversary moment rule **before** the
+// implementation lands, mirroring the deck-plumbing precedent
+// (RISE-0MWJH7ZT00007RLY): every spec here is marked `it.fails` and flips to
+// `it` when the implementation children
+// (RISE-0MWJHR10Q009U5MR / RISE-0MWJHR4IQ000MHPU) ship the rule.
+//
+// The contract pinned here, from the parent ACs and
+// `docs/key-moments-design.md` § *The adversary's moments*:
+//
+// - **Rung position.** The moment rung sits **strictly below the
+//   winning-placement rung** and above the rest of the ladder — winning
+//   placement → moment → denial → strategic sacrifice → draw → discard/least-bad
+//   place. A winning placement is never passed over for a moment. The denial
+//   and sacrifice rungs both surface as `place`, so pinning the moment rung
+//   above the **non-winning** `place` rung pins it above them too.
+// - **One action.** A played moment replaces draw / play / discard; the decision
+//   surfaces the play (`adversaryChooseMoment` → which moment, which target) so
+//   the caller applies the model's `play-moment` transition. A moment in hand is
+//   never a placement candidate (it cannot open a slot and it is not a figure).
+// - **Mirrored polarity, read as written.** The adversary's moments deck carries
+//   adversary-favouring two-person moments — `+N` on the **adversary**
+//   participant, `−N` on the **spirit** participant of the same event, the mirror
+//   of the player's `momentSignedValue` — plus single-person positive-only
+//   moments. Both subtypes are meaningfully playable.
+// - **Weighted judgement.** Four exported constants (`MOMENT_*`) with documented
+//   defaults, overridable through `AdversaryTurnOptions`, and a pure
+//   `scoreMomentPlay` that prices one candidate moment play:
+//   `net = verdictValue + strengthDeltaValue + denialValue` against
+//   `MOMENT_NET_THRESHOLD` (`net > threshold` ⇒ admissible).
+// - **Determinism.** Same state + seed ⇒ same score and decision, with and
+//   without moment candidates; no `Math.random()` enters the judgement.
+//
+// The pinned surface (reached through {@link momentPolicyApi} until it ships):
+//
+// - `MOMENT_VERDICT_FLIP_WEIGHT` (2), `MOMENT_STRENGTH_DELTA_WEIGHT` (1),
+//   `MOMENT_DENIAL_VALUE_WEIGHT` (1), `MOMENT_NET_THRESHOLD` (0);
+// - `scoreMomentPlay(state, momentId, targetFigureId, options?)` →
+//   {@link MomentPlayScore} | `null`;
+// - `adversaryChooseMoment(state, options?)` → {@link MomentPlayScore} | `null`
+//   (the rung's chooser: `null` when a winning placement exists or no candidate
+//   is admissible);
+// - `AdversaryDecision` gains `'moment'`; `AdversaryTurnOptions` gains
+//   `momentDeck`, `momentVerdictFlipWeight`, `momentStrengthDeltaWeight`,
+//   `momentDenialValueWeight` and `momentThreshold`.
+//
+// Every fixture is a **controlled** roster/deck with explicit strengths and
+// adult windows (the AC7 attrition slice's pattern), so each number the specs
+// pin is the fixture's own declaration and a roster rebalance cannot quietly
+// rewrite it.
+describe('The Rising — the adversary’s moment decision rule (RISE-0MWJHQYEI008ERIB)', () => {
+  /**
+   * One candidate moment play, scored — the shape `scoreMomentPlay` returns.
+   * Declared here as the pinned contract so the spec compiles (and stays red)
+   * until the implementation ships it.
+   */
+  interface MomentPlayScore {
+    /** The moment card being played. */
+    readonly momentId: string;
+    /** The figure the moment lands on (already on the board). */
+    readonly targetFigureId: string;
+    /** Which side the target sits on. */
+    readonly targetSide: MomentSide;
+    /** The board slot the target occupies. */
+    readonly slotIndex: number;
+    /** The card's polarity subtype. */
+    readonly polarity: MomentPolarity;
+    /**
+     * The base-strength change the card applies **as the adversary reads it**:
+     * `+value` on the adversary participant (and on any single-person target),
+     * `−value` on the spirit participant of a two-person moment.
+     */
+    readonly signedValue: number;
+    /** The slot's verdict before the moment, or `null` when it is uncontested. */
+    readonly outcomeBefore: AdversarySlotOutcome | null;
+    /** The slot's verdict after the moment, or `null` when it is uncontested. */
+    readonly outcomeAfter: AdversarySlotOutcome | null;
+    /** Verdict steps gained (`win` 2 / `tie` 1 / `loss`, `null` 0), floored at 0. */
+    readonly verdictSteps: number;
+    /**
+     * The change in the adversary's margin across the resolved slot
+     * (`own total − enemy total` after, minus before).
+     */
+    readonly strengthDelta: number;
+    /** `MOMENT_VERDICT_FLIP_WEIGHT × verdictSteps`. */
+    readonly verdictValue: number;
+    /** `MOMENT_STRENGTH_DELTA_WEIGHT × strengthDelta`. */
+    readonly strengthDeltaValue: number;
+    /**
+     * `MOMENT_DENIAL_VALUE_WEIGHT × the enemy base strength the moment shaves`
+     * (`max(0, −signedValue)` — a two-person reduction on the spirit side), or
+     * `0` for a boost.
+     */
+    readonly denialValue: number;
+    /** `verdictValue + strengthDeltaValue + denialValue`. */
+    readonly net: number;
+    /** The activation threshold the net must **exceed**. */
+    readonly threshold: number;
+    /** Whether the moment is worth the turn: `net > threshold`. */
+    readonly admissible: boolean;
+  }
+
+  /** The moment-decision surface the implementation children add. */
+  interface MomentPolicyApi {
+    readonly MOMENT_VERDICT_FLIP_WEIGHT: number;
+    readonly MOMENT_STRENGTH_DELTA_WEIGHT: number;
+    readonly MOMENT_DENIAL_VALUE_WEIGHT: number;
+    readonly MOMENT_NET_THRESHOLD: number;
+    scoreMomentPlay(
+      state: RisingState,
+      momentId: string,
+      targetFigureId: string,
+      options?: MomentTurnOptions,
+    ): MomentPlayScore | null;
+    adversaryChooseMoment(
+      state: RisingState,
+      options?: MomentTurnOptions,
+    ): MomentPlayScore | null;
+  }
+
+  /**
+   * `AdversaryTurnOptions` plus the moment levers the implementation adds.
+   * Extended here so the spec compiles (and stays red) before the slice ships;
+   * once it ships the declarations are redundant but identical.
+   */
+  interface MomentTurnOptions extends AdversaryTurnOptions {
+    /** The moment cards to read (defaults to `MOMENT_CARDS`). */
+    readonly momentDeck?: readonly MomentCard[];
+    /** Value per verdict step the moment gains (defaults to `MOMENT_VERDICT_FLIP_WEIGHT`). */
+    readonly momentVerdictFlipWeight?: number;
+    /** Value per point of adversary-favouring margin (defaults to `MOMENT_STRENGTH_DELTA_WEIGHT`). */
+    readonly momentStrengthDeltaWeight?: number;
+    /** Value per point of enemy base strength shaved (defaults to `MOMENT_DENIAL_VALUE_WEIGHT`). */
+    readonly momentDenialValueWeight?: number;
+    /** The net a moment must **exceed** (defaults to `MOMENT_NET_THRESHOLD`). */
+    readonly momentThreshold?: number;
+  }
+
+  /** The not-yet-shipped moment surface, reached without importing a missing export. */
+  function momentPolicyApi(): MomentPolicyApi {
+    return adversaryModule as unknown as MomentPolicyApi;
+  }
+
+  /** A fixture date range; the adult window is `[birth + 20, death]`. */
+  function fxDates(from: number, to: number): { from: number; to: number; label: string } {
+    return { from, to, label: `${from}–${to}` };
+  }
+
+  /** A controlled fixture spirit with an explicit strength and adult window. */
+  function fxSpirit(
+    id: string,
+    strength: 1 | 2 | 3,
+    from: number,
+    to: number,
+  ): Spirit {
+    return {
+      ...ROSTER.spirits[0]!,
+      id,
+      name: id,
+      commonName: id,
+      dateRange: fxDates(from, to),
+      strength,
+    };
+  }
+
+  /** A controlled fixture adversary with an explicit strength and adult window. */
+  function fxAdversary(
+    id: string,
+    strength: 1 | 2 | 3,
+    from: number,
+    to: number,
+  ): Adversary {
+    return {
+      ...ADVERSARIES[0]!,
+      id,
+      name: id,
+      commonName: id,
+      dateRange: fxDates(from, to),
+      strength,
+    };
+  }
+
+  // The controlled roster: adult windows `[1120,1160]`, `[1160,1200]` and
+  // `[1200,1240]`, so neighbouring figures stack (the boundary year is shared)
+  // while a figure from two bands away can never coexist with another.
+  const FX_ROSTER: Roster = {
+    eras: ROSTER.eras,
+    spirits: [
+      fxSpirit('fx-spirit-1', 2, 1100, 1160),
+      fxSpirit('fx-spirit-2', 2, 1140, 1200),
+      fxSpirit('fx-spirit-3', 1, 1180, 1240),
+    ],
+  };
+
+  const FX_ADVERSARY_DECK: readonly Adversary[] = [
+    fxAdversary('fx-adversary-1', 2, 1100, 1160),
+    fxAdversary('fx-adversary-2', 1, 1140, 1200),
+    fxAdversary('fx-adversary-3', 1, 1180, 1240),
+    fxAdversary('fx-adversary-4', 2, 1180, 1240),
+    // Window `[1250,1280]`: outside every board band above, so it can neither
+    // contest a held slot nor be ordered into an empty one — the dead card the
+    // discard-rung fixture needs.
+    fxAdversary('fx-adversary-5', 1, 1230, 1280),
+  ];
+
+  /** A fixture moment card (the adversary's own moments deck). */
+  function fxMoment(options: {
+    readonly id: string;
+    readonly figures: readonly string[];
+    readonly value: 1 | 2;
+    readonly polarity: MomentPolarity;
+  }): MomentCard {
+    return {
+      id: options.id,
+      title: options.id,
+      text: `Fixture moment ${options.id}.`,
+      figures: options.figures,
+      value: options.value,
+      polarity: options.polarity,
+      side: 'adversary',
+      primaryReference: { id: 'dib' },
+    };
+  }
+
+  /** Two-person `+1`: `+1` on `fx-adversary-1`, `−1` on `fx-spirit-1`. */
+  const FX_MIRROR_A = fxMoment({
+    id: 'moment-fixture-mirror-a',
+    figures: ['fx-spirit-1', 'fx-adversary-1'],
+    value: 1,
+    polarity: 'two-person',
+  });
+  /** Two-person `+1` over the second band: `fx-spirit-2` / `fx-adversary-4`. */
+  const FX_MIRROR_B = fxMoment({
+    id: 'moment-fixture-mirror-b',
+    figures: ['fx-spirit-2', 'fx-adversary-4'],
+    value: 1,
+    polarity: 'two-person',
+  });
+  /** Two-person `+1` over the first/late pairing: `fx-spirit-1` / `fx-adversary-4`. */
+  const FX_MIRROR_C = fxMoment({
+    id: 'moment-fixture-mirror-c',
+    figures: ['fx-spirit-1', 'fx-adversary-4'],
+    value: 1,
+    polarity: 'two-person',
+  });
+  /** Single-person `+1` on `fx-adversary-1` (positive-only). */
+  const FX_SINGLE_A = fxMoment({
+    id: 'moment-fixture-single-a',
+    figures: ['fx-adversary-1'],
+    value: 1,
+    polarity: 'single',
+  });
+
+  const FX_ADVERSARY_MOMENTS: readonly MomentCard[] = [
+    FX_MIRROR_A,
+    FX_MIRROR_B,
+    FX_MIRROR_C,
+    FX_SINGLE_A,
+  ];
+
+  /** The controlled roster/deck/moments every judgement call reads. */
+  function fxOptions(overrides: MomentTurnOptions = {}): MomentTurnOptions {
+    return {
+      roster: FX_ROSTER,
+      deck: FX_ADVERSARY_DECK,
+      momentDeck: FX_ADVERSARY_MOMENTS,
+      ...overrides,
+    };
+  }
+
+  /** Puts the moment rung out of reach, so a spec can pin the rung beneath it. */
+  const NO_MOMENT_RUNG: MomentTurnOptions = { momentThreshold: Number.MAX_SAFE_INTEGER };
+
+  /**
+   * A policy fixture: the adversary holds `hand`, and `deck` is **exactly** what
+   * remains to be drawn (so an empty `deck` makes the draw rung illegal).
+   */
+  function momentPolicyState(options: {
+    readonly board?: readonly BoardSlot[];
+    readonly hand?: readonly string[];
+    readonly deck?: readonly string[];
+  }): RisingState {
+    const hand = options.hand ?? [];
+    const deck = options.deck ?? [];
+    return {
+      ...createInitialState({
+        seed: 'adversary-moment-policy',
+        drawDeck: [],
+        startingHand: [],
+        // The explicit hand is dealt from the deck prefix, so the remainder is
+        // exactly `deck` — an empty `deck` makes the draw rung illegal.
+        adversaryDeck: [...hand, ...deck],
+        adversaryHand: [...hand],
+      }),
+      ...(options.board ? { board: options.board } : {}),
+    };
+  }
+
+  /** The slot and side a figure id occupies, or `null` when it is not on the board. */
+  function locateFigure(
+    state: RisingState,
+    figureId: string,
+  ): { readonly slotIndex: number; readonly side: MomentSide } | null {
+    for (let slotIndex = 0; slotIndex < BOARD_SLOT_COUNT; slotIndex += 1) {
+      if (stackMembers(state.board, slotIndex, 'player').some((m) => m.spiritId === figureId)) {
+        return { slotIndex, side: 'spirit' };
+      }
+      if (
+        stackMembers(state.board, slotIndex, 'adversary').some(
+          (m) => m.adversaryId === figureId,
+        )
+      ) {
+        return { slotIndex, side: 'adversary' };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The polarity fixture: slot 2 is an exact tie (spirit 2 vs adversary 2), so a
+   * single `±1` moment flips it to an adversary win from **either** participant.
+   */
+  function tieSlotState(): RisingState {
+    return momentPolicyState({
+      board: boardWith([[2, { player: 'fx-spirit-1', adversary: 'fx-adversary-1' }]]),
+      hand: [FX_MIRROR_A.id, FX_SINGLE_A.id],
+      deck: [],
+    });
+  }
+
+  it.fails('pins the documented moment weight defaults and the net threshold (AC5)', () => {
+    const api = momentPolicyApi();
+    const state = tieSlotState();
+    const options = fxOptions();
+
+    // The four constants ship with documented defaults…
+    expect(api.MOMENT_VERDICT_FLIP_WEIGHT).toBe(2);
+    expect(api.MOMENT_STRENGTH_DELTA_WEIGHT).toBe(1);
+    expect(api.MOMENT_DENIAL_VALUE_WEIGHT).toBe(1);
+    expect(api.MOMENT_NET_THRESHOLD).toBe(0);
+
+    // …and a candidate play reads exactly those defaults. The spirit participant
+    // is the denial-shaped target: tie → win (one verdict step), margin +1 and
+    // one point of enemy base strength shaved.
+    const score = api.scoreMomentPlay(state, FX_MIRROR_A.id, 'fx-spirit-1', options);
+    expect(score).not.toBeNull();
+    expect(score?.polarity).toBe('two-person');
+    expect(score?.verdictSteps).toBe(1);
+    expect(score?.strengthDelta).toBe(1);
+    expect(score?.verdictValue).toBe(api.MOMENT_VERDICT_FLIP_WEIGHT * 1);
+    expect(score?.strengthDeltaValue).toBe(api.MOMENT_STRENGTH_DELTA_WEIGHT * 1);
+    expect(score?.denialValue).toBe(api.MOMENT_DENIAL_VALUE_WEIGHT * 1);
+    expect(score?.net).toBe(4);
+    expect(score?.threshold).toBe(api.MOMENT_NET_THRESHOLD);
+    expect(score?.admissible).toBe(true);
+  });
+
+  it.fails('reads the card’s mirrored polarity as written — both subtypes playable (AC4)', () => {
+    const api = momentPolicyApi();
+    const state = tieSlotState();
+    const options = fxOptions();
+
+    // ── A two-person moment played on the ADVERSARY participant adds +N: the
+    // adversary-favouring reading of the card, mirrored from the player's
+    // `momentSignedValue`.
+    const own = api.scoreMomentPlay(state, FX_MIRROR_A.id, 'fx-adversary-1', options);
+    expect(own?.targetSide).toBe('adversary');
+    expect(own?.slotIndex).toBe(locateFigure(state, 'fx-adversary-1')?.slotIndex);
+    expect(own?.signedValue).toBe(FX_MIRROR_A.value);
+    expect(own?.outcomeBefore).toBe('tie');
+    expect(own?.outcomeAfter).toBe('adversary');
+    expect(own?.denialValue).toBe(0);
+    expect(own?.net).toBe(3);
+    expect(own?.admissible).toBe(true);
+
+    // ── The SAME card played on the SPIRIT participant subtracts N: a two-person
+    // moment may target either participant, and the polarity is the card's own.
+    const enemy = api.scoreMomentPlay(state, FX_MIRROR_A.id, 'fx-spirit-1', options);
+    expect(enemy?.targetSide).toBe('spirit');
+    expect(enemy?.signedValue).toBe(-FX_MIRROR_A.value);
+    expect(enemy?.outcomeAfter).toBe('adversary');
+    expect(enemy?.denialValue).toBe(1);
+    expect(enemy?.net).toBe(4);
+    expect(enemy?.admissible).toBe(true);
+
+    // ── A single-person moment is positive-only: it adds its value and never
+    // reduces, so the adversary-side subtype is playable on the same terms.
+    const single = api.scoreMomentPlay(state, FX_SINGLE_A.id, 'fx-adversary-1', options);
+    expect(single?.polarity).toBe('single');
+    expect(single?.signedValue).toBe(FX_SINGLE_A.value);
+    expect(single?.denialValue).toBe(0);
+    expect(single?.outcomeAfter).toBe('adversary');
+    expect(single?.admissible).toBe(true);
+
+    // The rung's chooser takes the higher-priced of the two participants — the
+    // mirrored reduction (net 4), deterministically.
+    expect(api.adversaryChooseMoment(state, options)?.targetFigureId).toBe('fx-spirit-1');
+    expect(api.adversaryChooseMoment(state, options)?.momentId).toBe(FX_MIRROR_A.id);
+  });
+
+  it.fails('sits above the non-winning placement and draw rungs (AC1)', () => {
+    const api = momentPolicyApi();
+    // No winning play exists: the only hand figure (`fx-adversary-3`, band
+    // `[1200,1240]`) has boundary-band-legal uncontested slots but cannot
+    // contest slot 2 (it shares no adult year with `fx-spirit-1`).
+    const state = momentPolicyState({
+      board: boardWith([[2, { player: 'fx-spirit-1', adversary: 'fx-adversary-2' }]]),
+      hand: [FX_MIRROR_A.id, 'fx-adversary-3'],
+      deck: [],
+    });
+
+    // The moment really does improve the slot: the loss at slot 2 becomes a tie.
+    expect(api.scoreMomentPlay(state, FX_MIRROR_A.id, 'fx-spirit-1', fxOptions())?.admissible).toBe(
+      true,
+    );
+
+    // With the moment rung out of reach the ladder's own rungs answer, one at a
+    // time: the least-bad placement here…
+    expect(adversaryDecision(state, fxOptions(NO_MOMENT_RUNG))).toBe('place');
+    expect(adversaryChoosePlacement(state, fxOptions(NO_MOMENT_RUNG))).not.toBeNull();
+
+    // …and the draw rung where a draw is legal (the same state, one card left to
+    // draw).
+    const withDraw = momentPolicyState({
+      board: state.board,
+      hand: [FX_MIRROR_A.id, 'fx-adversary-3'],
+      deck: ['fx-adversary-4'],
+    });
+    expect(canDraw(withDraw.adversaryHand, withDraw.adversaryDeck).legal).toBe(true);
+    expect(adversaryDecision(withDraw, fxOptions(NO_MOMENT_RUNG))).toBe('draw');
+
+    // With the moment rung on, the moment pre-empts **both** — the rung sits
+    // directly below the winning placement and above every other rung (the
+    // denial and sacrifice rungs both surface as `place`).
+    expect(adversaryDecision(state, fxOptions())).toBe('moment');
+    expect(adversaryDecision(withDraw, fxOptions())).toBe('moment');
+    const choice = api.adversaryChooseMoment(state, fxOptions());
+    expect(choice?.momentId).toBe(FX_MIRROR_A.id);
+    expect(choice?.targetFigureId).toBe('fx-spirit-1');
+    expect(choice?.slotIndex).toBe(2);
+  });
+
+  it.fails('never passes over a winning placement for a moment (AC2)', () => {
+    const api = momentPolicyApi();
+    const options = fxOptions();
+
+    // ── Same slot: the winning play is stacking `fx-adversary-1` onto the
+    // slot-2 stack (3 v 2), and the moment would also improve that same slot
+    // (loss → tie). The winning placement must win the turn.
+    const sameSlot = momentPolicyState({
+      board: boardWith([[2, { player: 'fx-spirit-1', adversary: 'fx-adversary-2' }]]),
+      hand: [FX_MIRROR_A.id, 'fx-adversary-1'],
+      deck: [],
+    });
+    expect(evaluateAdversaryPlay(sameSlot, 2, ['fx-adversary-1'], options)?.winning).toBe(true);
+    expect(
+      api.scoreMomentPlay(sameSlot, FX_MIRROR_A.id, 'fx-spirit-1', options)?.admissible,
+    ).toBe(true);
+    expect(adversaryDecision(sameSlot, options)).toBe('place');
+    expect(adversaryChoosePlacement(sameSlot, options)?.slotIndex).toBe(2);
+    expect(api.adversaryChooseMoment(sameSlot, options)).toBeNull();
+
+    // ── Another slot: the win is at slot 2 while the improving moment is at
+    // slot 4. The winning placement still decides, and the moment rung reports
+    // nothing even though its candidate is admissible on its own.
+    const otherSlot = momentPolicyState({
+      board: boardWith([
+        [2, { player: 'fx-spirit-1', adversary: 'fx-adversary-2' }],
+        [4, { player: 'fx-spirit-2' }],
+      ]),
+      hand: [FX_MIRROR_B.id, 'fx-adversary-1'],
+      deck: [],
+    });
+    expect(evaluateAdversaryPlay(otherSlot, 2, ['fx-adversary-1'], options)?.winning).toBe(true);
+    expect(evaluateAdversaryPlay(otherSlot, 4, ['fx-adversary-1'], options)?.winning).toBe(false);
+    expect(
+      api.scoreMomentPlay(otherSlot, FX_MIRROR_B.id, 'fx-spirit-2', options)?.admissible,
+    ).toBe(true);
+    expect(adversaryDecision(otherSlot, options)).toBe('place');
+    expect(adversaryChoosePlacement(otherSlot, options)?.slotIndex).toBe(2);
+    expect(api.adversaryChooseMoment(otherSlot, options)).toBeNull();
+  });
+
+  it.fails('spends the turn’s single action, replacing draw / play / discard (AC6)', () => {
+    const api = momentPolicyApi();
+    const options = fxOptions();
+
+    // A moment in hand is **never** a placement candidate: it cannot open a
+    // slot and it is not a figure, so the chooser must not lay it down as a
+    // legacy unknown card. This is what keeps the discard rung reachable.
+    const discardState = momentPolicyState({
+      board: boardWith([[0, { player: 'fx-spirit-3' }], [4, { player: 'fx-spirit-1' }]]),
+      hand: [FX_MIRROR_C.id, 'fx-adversary-5'],
+      deck: [],
+    });
+    expect(adversaryChoosePlacement(discardState, fxOptions(NO_MOMENT_RUNG))).toBeNull();
+    expect(adversaryDecision(discardState, fxOptions(NO_MOMENT_RUNG))).toBe('discard');
+
+    // The moment improves slot 4 (the spirit figure's 2 → 1, so the adversary's
+    // margin rises by one and the shaved strength is priced as denial value), so
+    // it takes the turn the discard branch would have spent.
+    expect(
+      api.scoreMomentPlay(discardState, FX_MIRROR_C.id, 'fx-spirit-1', options)?.admissible,
+    ).toBe(true);
+    expect(adversaryDecision(discardState, options)).toBe('moment');
+
+    // …and it surfaces exactly one action: one moment, one target (the caller
+    // applies the model `play-moment` transition).
+    const moment = api.adversaryChooseMoment(discardState, options);
+    expect(moment?.momentId).toBe(FX_MIRROR_C.id);
+    expect(moment?.targetFigureId).toBe('fx-spirit-1');
+    expect(moment?.targetSide).toBe('spirit');
+    expect(moment?.slotIndex).toBe(locateFigure(discardState, 'fx-spirit-1')?.slotIndex);
+    expect(moment?.admissible).toBe(true);
+
+    // Draw and play are replaced on the same terms (the two rungs pinned in the
+    // ordering spec above): the single action the moment spends is the turn's
+    // whole action, never an addition to it.
+    const drawState = momentPolicyState({
+      board: boardWith([[2, { player: 'fx-spirit-1', adversary: 'fx-adversary-2' }]]),
+      hand: [FX_MIRROR_A.id, 'fx-adversary-3'],
+      deck: ['fx-adversary-4'],
+    });
+    expect(adversaryDecision(drawState, options)).toBe('moment');
+    expect(adversaryChoosePlacement(drawState, options)?.adversaryId).not.toBe(FX_MIRROR_A.id);
+  });
+
+  it.fails('is deterministic from the state and seed, with and without moment candidates (AC3)', () => {
+    const api = momentPolicyApi();
+    const options = fxOptions();
+    const state = momentPolicyState({
+      board: boardWith([[2, { player: 'fx-spirit-1', adversary: 'fx-adversary-2' }]]),
+      hand: [FX_MIRROR_A.id, 'fx-adversary-1'],
+      deck: [],
+    });
+
+    // The same state scores and chooses identically on every call, and a
+    // structurally equal clone agrees.
+    const score = api.scoreMomentPlay(state, FX_MIRROR_A.id, 'fx-spirit-1', options);
+    expect(api.scoreMomentPlay(state, FX_MIRROR_A.id, 'fx-spirit-1', options)).toEqual(score);
+    expect(
+      api.scoreMomentPlay(structuredClone(state), FX_MIRROR_A.id, 'fx-spirit-1', options),
+    ).toEqual(score);
+
+    // With and without moment candidates the decision is the same winning
+    // placement — the rung only adds a decision where the ladder had none.
+    const withoutMoment = { ...state, adversaryHand: ['fx-adversary-1'] };
+    expect(adversaryDecision(state, options)).toBe('place');
+    expect(adversaryDecision(withoutMoment, options)).toBe('place');
+    expect(adversaryChoosePlacement(withoutMoment, options)).toEqual(
+      adversaryChoosePlacement(state, options),
+    );
+
+    // No `Math.random()` enters the moment judgement: replace it with a thrower
+    // and the moment-chosen state still resolves.
+    const momentState = momentPolicyState({
+      board: boardWith([[2, { player: 'fx-spirit-1', adversary: 'fx-adversary-2' }]]),
+      hand: [FX_MIRROR_A.id, 'fx-adversary-3'],
+      deck: [],
+    });
+    const originalRandom = Math.random;
+    try {
+      Math.random = () => {
+        throw new Error('the moment judgement must not use Math.random()');
+      };
+      expect(adversaryDecision(momentState, options)).toBe('moment');
+      expect(api.adversaryChooseMoment(momentState, options)?.momentId).toBe(FX_MIRROR_A.id);
+      expect(
+        api.scoreMomentPlay(momentState, FX_MIRROR_A.id, 'fx-spirit-1', options)?.net,
+      ).toBe(4);
+    } finally {
+      Math.random = originalRandom;
+    }
+  });
+
+  it.fails('honours the AdversaryTurnOptions levers for every moment term (AC5)', () => {
+    const api = momentPolicyApi();
+    const state = tieSlotState();
+
+    // The threshold the net must **exceed**: 4 is admissible above 3, refused at
+    // 4 itself, and a threshold out of reach switches the whole rung off.
+    expect(api.scoreMomentPlay(state, FX_MIRROR_A.id, 'fx-spirit-1', fxOptions({ momentThreshold: 3 }))?.admissible).toBe(true);
+    expect(api.scoreMomentPlay(state, FX_MIRROR_A.id, 'fx-spirit-1', fxOptions({ momentThreshold: 4 }))?.threshold).toBe(4);
+    expect(api.scoreMomentPlay(state, FX_MIRROR_A.id, 'fx-spirit-1', fxOptions({ momentThreshold: 4 }))?.admissible).toBe(false);
+    expect(api.adversaryChooseMoment(state, fxOptions(NO_MOMENT_RUNG))).toBeNull();
+
+    // Each weight scales (or zeroes) its own term and nothing else.
+    const noVerdict = api.scoreMomentPlay(state, FX_MIRROR_A.id, 'fx-spirit-1', fxOptions({ momentVerdictFlipWeight: 0 }));
+    expect(noVerdict?.verdictValue).toBe(0);
+    expect(noVerdict?.net).toBe(2);
+
+    const noDelta = api.scoreMomentPlay(state, FX_MIRROR_A.id, 'fx-spirit-1', fxOptions({ momentStrengthDeltaWeight: 0 }));
+    expect(noDelta?.strengthDeltaValue).toBe(0);
+    expect(noDelta?.net).toBe(3);
+
+    const noDenial = api.scoreMomentPlay(state, FX_MIRROR_A.id, 'fx-spirit-1', fxOptions({ momentDenialValueWeight: 0 }));
+    expect(noDenial?.denialValue).toBe(0);
+    expect(noDenial?.net).toBe(3);
+
+    const heavyDenial = api.scoreMomentPlay(state, FX_MIRROR_A.id, 'fx-spirit-1', fxOptions({ momentDenialValueWeight: 3 }));
+    expect(heavyDenial?.denialValue).toBe(3);
+    expect(heavyDenial?.net).toBe(6);
+
+    // The `momentDeck` lever decides which cards are readable: a deck without the
+    // moment makes it unknown, exactly as a missing figure card scores `null`.
+    expect(api.scoreMomentPlay(state, FX_MIRROR_A.id, 'fx-spirit-1', fxOptions({ momentDeck: [FX_SINGLE_A] }))).toBeNull();
+  });
+
+  it.fails('refuses a moment that cannot be played from hand onto that figure', () => {
+    const api = momentPolicyApi();
+    const options = fxOptions();
+    // Slot 2 holds both participants; slot 4 holds a figure the moment does not
+    // name.
+    const state = momentPolicyState({
+      board: boardWith([
+        [2, { player: 'fx-spirit-1', adversary: 'fx-adversary-1' }],
+        [4, { adversary: 'fx-adversary-2' }],
+      ]),
+      hand: [FX_MIRROR_A.id],
+      deck: [],
+    });
+
+    // The legal candidate is scoreable…
+    expect(api.scoreMomentPlay(state, FX_MIRROR_A.id, 'fx-spirit-1', options)).not.toBeNull();
+    expect(api.scoreMomentPlay(state, FX_MIRROR_A.id, 'fx-adversary-1', options)).not.toBeNull();
+
+    // …while every illegal one is refused:
+    // a moment that is not in hand…
+    expect(api.scoreMomentPlay(state, FX_SINGLE_A.id, 'fx-adversary-1', options)).toBeNull();
+    // an unknown moment id…
+    expect(api.scoreMomentPlay(state, 'moment-fixture-unknown', 'fx-spirit-1', options)).toBeNull();
+    // a target that is not on the board…
+    expect(api.scoreMomentPlay(state, FX_MIRROR_A.id, 'fx-adversary-3', options)).toBeNull();
+    // a figure on the board that is not one of the moment's participants…
+    expect(api.scoreMomentPlay(state, FX_MIRROR_A.id, 'fx-adversary-2', options)).toBeNull();
+
+    // …and a figure that already carries a moment (one moment per figure).
+    const carried: readonly BoardSlot[] = state.board.map((slot, index) =>
+      index === 2
+        ? {
+            ...slot,
+            player: slot.player.map((member) => ({ ...member, momentId: FX_MIRROR_C.id })),
+          }
+        : slot,
+    );
+    const carriedState = { ...state, board: carried };
+    expect(api.scoreMomentPlay(carriedState, FX_MIRROR_A.id, 'fx-spirit-1', options)).toBeNull();
+
+    // With no admissible candidate the chooser reports nothing.
+    expect(api.adversaryChooseMoment({ ...state, adversaryHand: ['fx-adversary-5'] }, options)).toBeNull();
   });
 });
