@@ -31,18 +31,26 @@ import {
   stackMembers,
   topOfStack,
   transition,
+  type FaceOffDirection,
   type RisingState,
 } from '../../src/TheRisingState';
 import {
+  evaluateMatchOutcome,
+  evaluateProgressiveEndCondition,
   foldImmediateResolution,
   resolveBoardFaceOffs,
   resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
   type BoardCard,
+  type BoardSide,
+  type ImmediateFaceOffResolution,
   type ImmediateFaceOffStep,
   type ImmediatePlacement,
   type LoopBoard,
+  type MatchOutcome,
+  type ProgressiveEndConditionEvaluation,
 } from '../../src/TheRisingRules';
+import { TheRisingTranscriptRecorder, type TheRisingTranscriptEvent } from '../../src/TheRisingTranscript';
 import { createAttritionRng } from '../../src/TheRisingAttrition';
 import {
   getFaceOffSupportSweep,
@@ -52,6 +60,7 @@ import {
 import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
+  type ProgressionMechanic,
 } from '../../src/TheRisingProgression';
 import { zoneCensus, zoneViolations } from './risingMatchHarness';
 import { buildAttritionBoard } from './attritionFixtures';
@@ -2212,4 +2221,283 @@ describe('immediate resolution — supporter sweep (RISE-0MW3FPM1C000N7T6)', () 
       'p-champion',
     ]);
   });
+});
+
+// ── Rules parity — player- and adversary-initiated placements ────────────────
+//
+// RISE-0MWMRBQCM008VZC6 (parent RISE-0MWMPAW9P002DGZF AC1). The producer's
+// answer to "is the arithmetic side-agnostic?" was "maybe — verify", so this
+// suite is the verification deliverable: one table-driven matrix places the
+// **same contested board** and resolves it once as a player play and once as an
+// adversary play, then asserts the two runs agree on everything except the
+// recorded `direction`. Any inequality the matrix exposed would be recorded on
+// the work item and fixed; repo reading says the arithmetic is already
+// side-agnostic, so the expected outcome is "verified, no change".
+
+/** The three face-off outcomes the matrix must cover. */
+type ParityOutcome = 'win' | 'loss' | 'tie';
+
+/** One row of the initiator parity matrix. */
+interface ParityRow {
+  /** The outcome the contested slot must resolve to under the fixture. */
+  readonly outcome: ParityOutcome;
+  /** Slot 0 (both-card/shift/cascade path) and a non-zero slot. */
+  readonly slotIndex: number;
+  /** The progression mechanic whose disposal policy applies. */
+  readonly mechanic: ProgressionMechanic;
+  /** The attrition ruleset (does the winner pay the loser's base strength?). */
+  readonly attrition: boolean;
+  /** The support-sweep ruleset (do the loser's helpers leave with it?). */
+  readonly supportSweep: boolean;
+  /** The loser-attenuation ruleset (is a loser reduced instead of removed?). */
+  readonly loserAttenuation: boolean;
+}
+
+/**
+ * Ruaidrí Ua Conchobair — spirit, strength 1 after the balance pass, d. 1198.
+ * Contemporary with Diarmait (adult windows overlap 1136–1171).
+ */
+const LIGHT_SPIRIT = 'ruaidri-ua-conchobair';
+/** Henry II — adversary, strength 1, 1133–1189. */
+const LIGHT_ADVERSARY = 'henry-ii';
+/** Raymond FitzGerald — adversary, strength 3, c. 1140–1185. */
+const RAYMOND_ADVERSARY = 'raymond-fitzgerald';
+/** A hand card held back so neither side is immobile before resolution. */
+const HELD_SPIRIT = 'hugh-de-lacy';
+/** The adversary hand card held back for the same reason. */
+const HELD_ADVERSARY = 'maurice-fitzgerald-offaly';
+
+/**
+ * The contested-slot fixture for one outcome.
+ *
+ * Every row keeps the two champions' **base** strengths symmetric about the
+ * intended result and gives each side one adjacent strength-1 supporter, so
+ * both support bonuses read exactly `+1` and the totals stay win 4–3, loss 3–4
+ * and tie 4–4. Every pairing coexists (adult windows overlap), so no slot is
+ * voided and every support helper is eligible.
+ */
+interface OutcomeFixture {
+  readonly playerChampion: { readonly cardId: string; readonly year: number };
+  readonly playerSupporter: { readonly cardId: string; readonly year: number };
+  readonly adversaryChampion: string;
+  readonly adversarySupporter: string;
+}
+
+const PARITY_FIXTURES: Readonly<Record<ParityOutcome, OutcomeFixture>> = {
+  // Strongbow (3) + Aoife (+1) beats the adversary Strongbow (2) + Henry II (+1).
+  win: {
+    playerChampion: { cardId: STRONG_SPIRIT, year: 1176 },
+    playerSupporter: { cardId: LATE_SPIRIT, year: 1188 },
+    adversaryChampion: STRONG_ADVERSARY,
+    adversarySupporter: LIGHT_ADVERSARY,
+  },
+  // Diarmait (2) + Ruaidrí (+1) loses to Raymond FitzGerald (3) + Henry II (+1).
+  loss: {
+    playerChampion: { cardId: WEAK_SPIRIT, year: 1171 },
+    playerSupporter: { cardId: LIGHT_SPIRIT, year: 1198 },
+    adversaryChampion: RAYMOND_ADVERSARY,
+    adversarySupporter: LIGHT_ADVERSARY,
+  },
+  // John de Courcy (3) + Aoife (+1) ties King John (3) + Henry II (+1).
+  tie: {
+    playerChampion: { cardId: TIE_SPIRIT, year: 1219 },
+    playerSupporter: { cardId: LATE_SPIRIT, year: 1188 },
+    adversaryChampion: OTHER_ADVERSARY,
+    adversarySupporter: LIGHT_ADVERSARY,
+  },
+};
+
+/**
+ * The same contested board for either initiator: a champion per side at the
+ * resolving slot, one adjacent strength-1 supporter per side, and a held card
+ * a side so the end condition is not the constant "both immobile" verdict.
+ */
+function parityState(outcome: ParityOutcome, slotIndex: number): RisingState {
+  const fixture = PARITY_FIXTURES[outcome];
+  let state = stateWith({
+    phase: 'idle',
+    hand: [HELD_SPIRIT],
+    adversaryHand: [HELD_ADVERSARY],
+  });
+  state = withPlayer(state, slotIndex, fixture.playerChampion.cardId, fixture.playerChampion.year);
+  state = withAdversary(state, slotIndex, fixture.adversaryChampion);
+  state = withPlayer(state, slotIndex + 1, fixture.playerSupporter.cardId, fixture.playerSupporter.year);
+  state = withAdversary(state, slotIndex + 1, fixture.adversarySupporter);
+  return state;
+}
+
+/** The initiator-independent seed every row resolves under. */
+const PARITY_SEED = 0x5eed;
+
+/** Everything one initiator's real resolution produced, for comparison. */
+interface InitiatorRun {
+  readonly direction: FaceOffDirection;
+  readonly resolution: ImmediateFaceOffResolution;
+  readonly foldedState: RisingState;
+  readonly transcript: readonly TheRisingTranscriptEvent[];
+  readonly endCondition: ProgressiveEndConditionEvaluation;
+  readonly matchOutcome: MatchOutcome;
+}
+
+/**
+ * Drive the **real** resolver, fold and transcript recorder for one initiator.
+ *
+ * Nothing is stubbed: `resolveImmediateFaceOffs` decides from the real board,
+ * `foldImmediateResolution` folds the real state, and the transcript records
+ * through the production `recordImmediateResolution`. The only input that
+ * differs between the two initiators is `ImmediatePlacement.side` (and the
+ * `direction` the caller records), which is exactly the variable under test.
+ */
+function runInitiator(row: ParityRow, initiator: BoardSide): InitiatorRun {
+  const state = parityState(row.outcome, row.slotIndex);
+  const direction: FaceOffDirection =
+    initiator === 'player' ? 'player-play' : 'adversary-play';
+  const resolution = resolveImmediateFaceOffs(
+    stateBoardToLoopBoard(state),
+    { side: initiator, slotIndex: row.slotIndex },
+    {
+      mechanic: row.mechanic,
+      attrition: row.attrition,
+      supportSweep: row.supportSweep,
+      loserAttenuation: row.loserAttenuation,
+      seed: PARITY_SEED,
+    },
+  );
+  const folded = foldImmediateResolution(state, resolution, direction);
+  if (folded.rejected !== null) {
+    throw new Error(
+      `parity fixture fold rejected at step ${folded.rejected.index}: ${folded.rejected.reason}`,
+    );
+  }
+  const recorder = new TheRisingTranscriptRecorder(state);
+  recorder.recordImmediateResolution(state.turn, resolution, {
+    direction,
+    startingPlayerVp: state.playerVp,
+    startingAdversaryVp: state.adversaryVp,
+  });
+  return {
+    direction,
+    resolution,
+    foldedState: folded.state,
+    transcript: recorder.getTranscript().events,
+    endCondition: evaluateProgressiveEndCondition(folded.state),
+    matchOutcome: evaluateMatchOutcome(folded.state),
+  };
+}
+
+/**
+ * A deep copy with every `direction` field removed — the one field the two
+ * initiators are *allowed* to disagree on. Everything else (outcome, totals,
+ * support read-outs, removals, disposals, attrition aftermath, VP deltas,
+ * `lastFaceOff`, end-condition evaluation) must survive the round-trip intact.
+ */
+function withoutDirection(value: unknown): unknown {
+  return JSON.parse(
+    JSON.stringify(value, (key, inner) => (key === 'direction' ? undefined : inner)),
+  );
+}
+
+const PARITY_OUTCOMES = ['win', 'loss', 'tie'] as const;
+const PARITY_SLOTS = [0, 2] as const;
+const PARITY_MECHANICS: readonly ProgressionMechanic[] = [
+  'progressiveFaceOff',
+  'instantFaceOff',
+];
+
+/** The full cartesian matrix: outcome × slot × mechanic × three rulesets. */
+const PARITY_MATRIX: readonly ParityRow[] = PARITY_OUTCOMES.flatMap((outcome) =>
+  PARITY_SLOTS.flatMap((slotIndex) =>
+    PARITY_MECHANICS.flatMap((mechanic) =>
+      [true, false].flatMap((attrition) =>
+        [true, false].flatMap((supportSweep) =>
+          [true, false].map((loserAttenuation) => ({
+            outcome,
+            slotIndex,
+            mechanic,
+            attrition,
+            supportSweep,
+            loserAttenuation,
+          })),
+        ),
+      ),
+    ),
+  ),
+);
+
+/** The outcome the fixture's contested slot must resolve to. */
+function expectedFirstOutcome(outcome: ParityOutcome): 'player' | 'adversary' | 'tie' {
+  return outcome === 'win' ? 'player' : outcome === 'loss' ? 'adversary' : 'tie';
+}
+
+describe('rules parity — both face-off initiators (RISE-0MWMRBQCM008VZC6)', () => {
+  it('covers every matrix row — all three outcomes, slot 0 and a non-zero slot, both mechanics and each ruleset toggle', () => {
+    expect(PARITY_MATRIX).toHaveLength(
+      PARITY_OUTCOMES.length
+        * PARITY_SLOTS.length
+        * PARITY_MECHANICS.length
+        * 2 * 2 * 2,
+    );
+    expect(new Set(PARITY_MATRIX.map((row) => row.outcome))).toEqual(
+      new Set(PARITY_OUTCOMES),
+    );
+    expect(new Set(PARITY_MATRIX.map((row) => row.slotIndex))).toEqual(
+      new Set(PARITY_SLOTS),
+    );
+    expect(new Set(PARITY_MATRIX.map((row) => row.mechanic))).toEqual(
+      new Set(PARITY_MECHANICS),
+    );
+    for (const flag of ['attrition', 'supportSweep', 'loserAttenuation'] as const) {
+      expect(new Set(PARITY_MATRIX.map((row) => row[flag]))).toEqual(
+        new Set([true, false]),
+      );
+    }
+  });
+
+  it.each([...PARITY_MATRIX])(
+    'a $outcome at slot $slotIndex under $mechanic (attrition $attrition, supportSweep $supportSweep, loserAttenuation $loserAttenuation) resolves identically for both initiators',
+    (row) => {
+      const playerRun = runInitiator(row, 'player');
+      const adversaryRun = runInitiator(row, 'adversary');
+
+      // The row is not vacuous: the real resolver resolved the intended
+      // contest, from the placement the fixture declares.
+      expect(playerRun.resolution.steps.length).toBeGreaterThan(0);
+      expect(playerRun.resolution.steps[0]).toMatchObject({
+        slotIndex: row.slotIndex,
+        outcome: expectedFirstOutcome(row.outcome),
+      });
+
+      // The scoring and the totals the matrix is meant to exercise are real.
+      if (row.outcome === 'win') {
+        expect(playerRun.resolution.playerVpGained).toBeGreaterThan(0);
+        expect(playerRun.resolution.adversaryVpGained).toBe(0);
+      } else if (row.outcome === 'loss') {
+        expect(playerRun.resolution.playerVpGained).toBe(0);
+        expect(playerRun.resolution.adversaryVpGained).toBeGreaterThan(0);
+      } else {
+        expect(playerRun.resolution.playerVpGained).toBe(0);
+        expect(playerRun.resolution.adversaryVpGained).toBe(0);
+      }
+
+      // Each initiator records its own direction...
+      expect(playerRun.direction).toBe('player-play');
+      expect(adversaryRun.direction).toBe('adversary-play');
+      const recordedDirections = (run: InitiatorRun): readonly string[] =>
+        run.transcript.flatMap((event) =>
+          event.type === 'immediate-face-off' ? [event.direction] : [],
+        );
+      expect(recordedDirections(playerRun)).toEqual(
+        playerRun.resolution.steps.map(() => 'player-play'),
+      );
+      expect(recordedDirections(adversaryRun)).toEqual(
+        adversaryRun.resolution.steps.map(() => 'adversary-play'),
+      );
+
+      // ...and it is the **only** difference: the resolution (outcome, totals,
+      // support read-outs, removals, disposals, attrition aftermath, VP deltas),
+      // the folded state (board, VP totals, `lastFaceOff`), the recorded
+      // transcript, the end condition and the match outcome all agree.
+      expect(withoutDirection(adversaryRun)).toEqual(withoutDirection(playerRun));
+    },
+  );
 });

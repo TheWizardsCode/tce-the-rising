@@ -2412,7 +2412,19 @@ export function resolveBoardFaceOffs(
 
 /** A just-completed placement that triggers immediate resolution. */
 export interface ImmediatePlacement {
-  /** The side that made the placement. */
+  /**
+   * The side that made the placement.
+   *
+   * **Decision: declared but deliberately never read**
+   * (RISE-0MWMRBQCM008VZC6). The immediate resolution is **side-agnostic**: it
+   * reads only {@link slotIndex}, because the board it is given already carries
+   * the placement and which side struck first cannot change the arithmetic. The
+   * only side-dependent fact is the **recorded** `direction`
+   * (`'player-play'` / `'adversary-play'`), which the caller supplies to the
+   * transcript/fold rather than this helper deriving it. The initiator parity
+   * matrix in `tests/the-rising/TheRisingImmediateResolution.test.ts` pins
+   * that, so no branch may start reading this field by accident.
+   */
   readonly side: BoardSide;
   /** The slot the card was placed into. */
   readonly slotIndex: number;
