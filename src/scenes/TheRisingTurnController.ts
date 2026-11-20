@@ -2385,6 +2385,7 @@ export class TheRisingTurnController {
         },
         discard: null,
         retire: null,
+        moment: null,
       };
     }
     return this.startProgressiveAdversaryTurn();

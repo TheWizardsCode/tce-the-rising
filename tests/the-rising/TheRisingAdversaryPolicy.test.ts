@@ -5077,7 +5077,7 @@ describe('The Rising — the adversary’s moment decision rule (RISE-0MWJHQYEI0
     expect(score?.admissible).toBe(true);
   });
 
-  it.fails('reads the card’s mirrored polarity as written — both subtypes playable (AC4)', () => {
+  it('reads the card’s mirrored polarity as written — both subtypes playable (AC4)', () => {
     const api = momentPolicyApi();
     const state = tieSlotState();
     const options = fxOptions();
@@ -5120,7 +5120,7 @@ describe('The Rising — the adversary’s moment decision rule (RISE-0MWJHQYEI0
     expect(api.adversaryChooseMoment(state, options)?.momentId).toBe(FX_MIRROR_A.id);
   });
 
-  it.fails('sits above the non-winning placement and draw rungs (AC1)', () => {
+  it('sits above the non-winning placement and draw rungs (AC1)', () => {
     const api = momentPolicyApi();
     // No winning play exists: the only hand figure (`fx-adversary-3`, band
     // `[1200,1240]`) has boundary-band-legal uncontested slots but cannot
@@ -5162,7 +5162,7 @@ describe('The Rising — the adversary’s moment decision rule (RISE-0MWJHQYEI0
     expect(choice?.slotIndex).toBe(2);
   });
 
-  it.fails('never passes over a winning placement for a moment (AC2)', () => {
+  it('never passes over a winning placement for a moment (AC2)', () => {
     const api = momentPolicyApi();
     const options = fxOptions();
 
@@ -5203,7 +5203,7 @@ describe('The Rising — the adversary’s moment decision rule (RISE-0MWJHQYEI0
     expect(api.adversaryChooseMoment(otherSlot, options)).toBeNull();
   });
 
-  it.fails('spends the turn’s single action, replacing draw / play / discard (AC6)', () => {
+  it('spends the turn’s single action, replacing draw / play / discard (AC6)', () => {
     const api = momentPolicyApi();
     const options = fxOptions();
 
@@ -5247,7 +5247,7 @@ describe('The Rising — the adversary’s moment decision rule (RISE-0MWJHQYEI0
     expect(adversaryChoosePlacement(drawState, options)?.adversaryId).not.toBe(FX_MIRROR_A.id);
   });
 
-  it.fails('is deterministic from the state and seed, with and without moment candidates (AC3)', () => {
+  it('is deterministic from the state and seed, with and without moment candidates (AC3)', () => {
     const api = momentPolicyApi();
     const options = fxOptions();
     const state = momentPolicyState({
@@ -5295,7 +5295,7 @@ describe('The Rising — the adversary’s moment decision rule (RISE-0MWJHQYEI0
     }
   });
 
-  it.fails('honours the AdversaryTurnOptions levers for every moment term (AC5)', () => {
+  it('honours the AdversaryTurnOptions levers for every moment term (AC5)', () => {
     const api = momentPolicyApi();
     const state = tieSlotState();
 
@@ -5328,7 +5328,7 @@ describe('The Rising — the adversary’s moment decision rule (RISE-0MWJHQYEI0
     expect(api.scoreMomentPlay(state, FX_MIRROR_A.id, 'fx-spirit-1', fxOptions({ momentDeck: [FX_SINGLE_A] }))).toBeNull();
   });
 
-  it.fails('refuses a moment that cannot be played from hand onto that figure', () => {
+  it('refuses a moment that cannot be played from hand onto that figure', () => {
     const api = momentPolicyApi();
     const options = fxOptions();
     // Slot 2 holds both participants; slot 4 holds a figure the moment does not

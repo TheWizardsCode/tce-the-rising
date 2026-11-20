@@ -275,6 +275,7 @@ import {
   ROSTER,
   deathYear,
   findMomentById,
+  isMomentId,
   type Adversary,
   type AdversaryDeck,
   type MomentCard,
@@ -2269,6 +2270,67 @@ export function scoreMomentPlay(
 }
 
 /**
+ * The deterministic moment chooser — the rung's one-action selection
+ * (RISE-0MWJHR4IQ000MHPU, parent RISE-0MWJ74NH1007PB8W).
+ *
+ * When no winning placement exists, the chooser enumerates every candidate
+ * moment play the adversary holds — each moment in hand crossed with each of
+ * that moment's own participant figures already on the board (either side) —
+ * prices it with {@link scoreMomentPlay}, and returns the best admissible play
+ * (`net > threshold`). A winning placement always returns `null` (the rung
+ * never passes over a win); so does a hand holding no moment, or a candidate
+ * set whose every play is refused.
+ *
+ * Candidates are ranked deterministically by net (highest first), then the
+ * moment's hand position (earliest first), then the target's slot index
+ * (lowest first), then the target's position within the moment's figure list —
+ * the same no-randomness tie-break discipline as the rest of the policy.
+ *
+ * Pure and deterministic: neither `state` nor `options` is mutated, and no
+ * `Math.random()` is consulted.
+ */
+export function adversaryChooseMoment(
+  state: RisingState,
+  options: AdversaryTurnOptions = {},
+): MomentPlayScore | null {
+  // The rung never displaces a winning placement.
+  if (hasWinningPlay(state, options)) {
+    return null;
+  }
+  const momentDeck = options.momentDeck ?? MOMENT_CARDS;
+  let best: MomentPlayScore | null = null;
+  let bestHandIndex = Number.POSITIVE_INFINITY;
+  let bestFigureIndex = Number.POSITIVE_INFINITY;
+  for (let handIndex = 0; handIndex < state.adversaryHand.length; handIndex += 1) {
+    const momentId = state.adversaryHand[handIndex];
+    const moment = findMomentById(momentId, momentDeck);
+    if (moment === undefined) {
+      continue; // a figure id or an unknown card — not a playable moment
+    }
+    for (let figureIndex = 0; figureIndex < moment.figures.length; figureIndex += 1) {
+      const score = scoreMomentPlay(state, momentId, moment.figures[figureIndex], options);
+      if (score === null || !score.admissible) {
+        continue;
+      }
+      if (
+        best === null ||
+        score.net > best.net ||
+        (score.net === best.net &&
+          (handIndex < bestHandIndex ||
+            (handIndex === bestHandIndex &&
+              (score.slotIndex < best.slotIndex ||
+                (score.slotIndex === best.slotIndex && figureIndex < bestFigureIndex)))))
+      ) {
+        best = score;
+        bestHandIndex = handIndex;
+        bestFigureIndex = figureIndex;
+      }
+    }
+  }
+  return best;
+}
+
+/**
  * The deterministic strategic-sacrifice choice (`instantFaceOff` only,
  * RISE-0MVPXOELJ0039KAL, parent AC7): the best **losing** placement whose net
  * exceeds the documented threshold, or `null` when no sacrifice is worth
@@ -2386,8 +2448,20 @@ export function adversarySlot(
  * fallback place either. When it fires it is the turn's single action and
  * reuses the discard phase and settle ({@link ./TheRisingState}'s
  * `adversary-retire`).
+ *
+ * **The moment rung (RISE-0MWJHR4IQ000MHPU).** Directly below the winning
+ * placement rung and above the denial / sacrifice / draw / retire / discard
+ * rungs, the adversary may **play a moment** when one improves a slot's
+ * outcome: {@link adversaryChooseMoment} enumerates each held moment crossed
+ * with each of its participant figures on the board, prices it with
+ * {@link scoreMomentPlay}, and the best admissible play (`net > threshold`)
+ * becomes the turn's single action — replacing draw / play / discard. The
+ * decision surfaces the play (which moment, which target) so the caller
+ * applies the model's `play-moment` transition. A moment in hand is never a
+ * placement candidate, and a winning placement is never passed over for a
+ * moment.
  */
-export type AdversaryDecision = 'draw' | 'place' | 'discard' | 'retire';
+export type AdversaryDecision = 'draw' | 'place' | 'discard' | 'retire' | 'moment';
 
 /** What would happen if the adversary placed `adversaryId` at `slotIndex` now. */
 export interface AdversaryPlacementEvaluation {
@@ -2763,6 +2837,15 @@ export function adversaryDecision(
 ): AdversaryDecision {
   if (hasWinningPlay(state, options)) {
     return 'place';
+  }
+  // The moment rung (RISE-0MWJHR4IQ000MHPU) — strictly below the
+  // winning-placement rung and above every other rung (denial, sacrifice,
+  // draw, retire, discard/least-bad place). `adversaryChooseMoment` returns
+  // `null` when a winning placement exists or no admissible moment play is
+  // available, so this rung fires only when a moment genuinely improves a
+  // slot's outcome and the turn is not already decided by a win.
+  if (adversaryChooseMoment(state, options) !== null) {
+    return 'moment';
   }
   // The denial rung (RISE-0MW3GUQKX004W74K, producer Q2 = A) — the same rung
   // the chooser reads, so the decision ladder can never draw past (or discard
@@ -3732,6 +3815,9 @@ function legacyPlacementChoice(
   const deck = options.deck ?? ADVERSARIES;
   for (let slotIndex = 0; slotIndex < BOARD_SLOT_COUNT; slotIndex += 1) {
     for (const adversaryId of state.adversaryHand) {
+      if (isMomentId(adversaryId)) {
+        continue; // a moment is never a placement candidate (RISE-0MWJHR4IQ000MHPU)
+      }
       if (deck.some((candidate) => candidate.id === adversaryId)) {
         continue; // a known card was already scored by the candidate pass
       }
@@ -3772,7 +3858,10 @@ function playCandidates(
   options: AdversaryTurnOptions,
 ): RankedPlacement[] {
   const deck = options.deck ?? ADVERSARIES;
-  const hand = state.adversaryHand;
+  // A moment in hand is never a placement candidate (it is not a figure and
+  // cannot open a slot), so the scored candidate set excludes it entirely
+  // (RISE-0MWJHR4IQ000MHPU).
+  const hand = state.adversaryHand.filter((id) => !isMomentId(id));
   const candidates: RankedPlacement[] = [];
   for (const play of enumerateHandPlays(hand)) {
     if (!mayPlayBatchInto(state, play.slotIndex, play.cardIds, options)) {
@@ -4317,6 +4406,12 @@ export interface AdversaryRoundResult {
   readonly discard: AdversaryDiscardResult | null;
   /** The retire, or `null` when the turn drew, placed or discarded (RISE-0MWKLL48T000UUOO). */
   readonly retire: AdversaryRetireResult | null;
+  /**
+   * The chosen moment play (which moment, which target), or `null` when the
+   * turn drew, placed, discarded or retired. The caller applies the model's
+   * `play-moment` transition from this play (RISE-0MWJHR4IQ000MHPU).
+   */
+  readonly moment: MomentPlayScore | null;
 }
 
 /** A play-shaped result for a draw turn (no card was placed). */
@@ -4337,9 +4432,12 @@ function noAdversaryPlay(state: RisingState): AdversaryPlayResult {
  * policy (RISE-0MVBEJ3S8006YFHK).
  *
  * The action is the one {@link adversaryDecision} picks: **draw**, **place**,
- * **discard** or **retire** (the two discard shapes — no legal play at all, or
- * a lose-only legal play while a draw is illegal — are documented there; the
- * retire shape is documented on {@link adversaryChooseRetire}).
+ * **discard**, **retire** or **moment** (the two discard shapes — no legal
+ * play at all, or a lose-only legal play while a draw is illegal — are
+ * documented there; the retire shape is documented on
+ * {@link adversaryChooseRetire}, and the moment shape — the chosen moment and
+ * target, applied by the caller's `play-moment` transition — on
+ * {@link adversaryChooseMoment}).
  *
  * When it says **draw**, the turn draws the front card
  * of the adversary's seeded deck into its hand. When it says **place**, the
@@ -4370,6 +4468,7 @@ export function playAdversaryRound(
       play: noAdversaryPlay(draw.state),
       discard: null,
       retire: null,
+      moment: null,
     };
   }
   if (decision === 'discard') {
@@ -4382,6 +4481,7 @@ export function playAdversaryRound(
       play: noAdversaryPlay(discard.state),
       discard,
       retire: null,
+      moment: null,
     };
   }
   if (decision === 'retire') {
@@ -4394,6 +4494,24 @@ export function playAdversaryRound(
       play: noAdversaryPlay(retire.state),
       discard: null,
       retire,
+      moment: null,
+    };
+  }
+  if (decision === 'moment') {
+    // The chooser surfaced the play; the caller applies the model's
+    // `play-moment` transition (which moment onto which figure). There is no
+    // adversary play-moment state transition yet, so the state is unchanged
+    // and the play is carried on the result (RISE-0MWJHR4IQ000MHPU).
+    const moment = adversaryChooseMoment(state, options);
+    return {
+      state,
+      result: legalAction(),
+      decision: 'moment',
+      draw: null,
+      play: noAdversaryPlay(state),
+      discard: null,
+      retire: null,
+      moment,
     };
   }
   const play = beginAdversaryTurn(state, options);
@@ -4406,6 +4524,7 @@ export function playAdversaryRound(
       play,
       discard: null,
       retire: null,
+      moment: null,
     };
   }
   return {
@@ -4416,5 +4535,6 @@ export function playAdversaryRound(
     play,
     discard: null,
     retire: null,
+    moment: null,
   };
 }
