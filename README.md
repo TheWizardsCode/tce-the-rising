@@ -577,8 +577,11 @@ or `±N` for a two-person moment); its art region shows the participant
 portrait(s), with a single participant filling the region and a two-person
 moment splitting it into side-by-side portraits — spirit left with `+N`,
 adversary right with `−N`. The text band carries the moment text with the value
-written into it. Hovering (or press-and-hold on touch) shows the card tooltip:
-the full historical text, the figures involved and the polarity rule. The
+written into it. Resting the pointer on the card (or pressing and holding, on
+touch) shows the card tooltip after the shared hover-intent dwell — 1.5 s with a
+mouse, 0.5 s for a touch hold, so sweeping across faces never flashes tooltip
+text (RISE-0MWNEACUU009KOTH): the full historical text, the figures involved and
+the polarity rule. The
 shared metrics live in `src/scenes/TheRisingCardFace.ts` and the tooltip
 composition in `src/TheRisingCardTooltip.ts`.
 
@@ -1330,13 +1333,19 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   with an unknown era id still paints the plain track
   (`src/TheRisingEraPalette.ts` is the single model the renderer reads). The in-house emblems keep a per-era **side tint** — a spirit emblem
   green, an adversary emblem orange — so a portrait still reads as "ours" or
-  "theirs". The character description no longer paints on the face: hovering
-  (or pressing and holding, on touch) **anywhere on the card face** — the
-  portrait art, the accent band, the name, the dates,
+  "theirs". The character description no longer paints on the face: resting
+  the pointer (or pressing and holding, on touch) **anywhere on the card face**
+  — the portrait art, the accent band, the name, the dates,
   the strength badge or the border — shows a tooltip with all the information
   about that card: name, dates, era, strength and description, via the engine's
   shared tooltip (`core/src/ui/Tooltip.ts`; the tooltip can be disabled with the
-  Tooltips toggle in Settings). The trigger region is the whole face rectangle
+  Tooltips toggle in Settings). The tooltip is gated on **hover intent**
+  (RISE-0MWNEACUU009KOTH): it appears only once the pointer has rested on the
+  same face for **1.5 s** (mouse) or **0.5 s** (touch press-and-hold), so
+  sweeping the pointer across the hand or the board never flashes tooltip text
+  for cards merely passed over, and a pointer that leaves before the dwell ends
+  never produces a tooltip. Both timings are host configuration on the manager,
+  not a user setting. The trigger region is the whole face rectangle
   on both spirit and adversary **faces**, in the hand and on the timeline; it is
   derived from the shared card metrics
   (`RISING_CARD_W`/`RISING_CARD_H`, `src/scenes/TheRisingCardFace.ts`) rather

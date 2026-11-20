@@ -109,6 +109,8 @@ import {
   RISING_SLOT_TARGET_CHEVRON_STROKE_WIDTH,
   RISING_SLOT_TARGET_CHEVRON_WIDTH,
   RISING_CARD_RAISE_DEPTH,
+  RISING_CARD_TOOLTIP_HOVER_DELAY_MS,
+  RISING_CARD_TOOLTIP_TOUCH_DELAY_MS,
   THERISING_SFX_KEYS,
 } from '../../src/scenes/TheRisingConstants';
 import { HAND_SELECTION_LIFT, type RisingDragData } from '../../src/scenes/TheRisingTurnController';
@@ -304,6 +306,43 @@ async function movePointerTo(
 ): Promise<void> {
   dispatchPointerAt(scene, 'mousemove', sceneX, sceneY);
   await settlePointer();
+}
+
+/**
+ * Advance the scene's *real* Phaser clock deterministically.
+ *
+ * Holding the pointer still and waiting 1.5 s for real would cost the suite
+ * 1.5 s per assertion, so the dwell is driven by advancing Phaser's own clock
+ * instead: `preUpdate()` promotes a freshly scheduled timer into the active
+ * list (normally done at the start of the next frame) and `update()` then
+ * advances the clock by `byMs` and fires every timer that is due — including
+ * the card tooltip's hover-intent delay
+ * (RISE-0MWNEACUU009KOTH). This is the same helper the engine's own
+ * `TooltipManager` browser specs use; no real-time sleep is involved.
+ */
+function advanceSceneClock(scene: TheRisingScene, byMs: number): void {
+  const clock = scene.time;
+  clock.preUpdate(clock.now, 0);
+  clock.update(clock.now + byMs, byMs);
+}
+
+/**
+ * Move the real pointer onto a point of a card face and let the mouse hover
+ * **settle**: the pointer rests there for the configured hover dwell, so the
+ * card tooltip has had its 1.5 s and the overlay is up.
+ *
+ * Card tooltips are gated on hover intent (RISE-0MWNEACUU009KOTH), so every
+ * spec that asserts a tooltip *is* showing after a hover uses this helper;
+ * the specs that assert the **delay** itself use {@link dispatchPointerAt} +
+ * {@link advanceSceneClock} explicitly.
+ */
+async function hoverPointerTo(
+  scene: TheRisingScene,
+  sceneX: number,
+  sceneY: number,
+): Promise<void> {
+  await movePointerTo(scene, sceneX, sceneY);
+  advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
 }
 
 /**
@@ -3325,10 +3364,11 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
       ) as Phaser.GameObjects.Arc;
       expect(badge.strokeColor).toBe(BADGE_DAMAGED_STROKE_COLOUR);
 
-      // The card tooltip states the reduction next to the value it now holds.
+      // The card tooltip states the reduction next to the value it now holds
+      // (after its hover-intent dwell — RISE-0MWNEACUU009KOTH).
       await settlePointer();
       const point = cardFacePoint(face, toCardRelative(regionCentre(CARD_NAME_REGION)));
-      await movePointerTo(scene, point.x, point.y);
+      await hoverPointerTo(scene, point.x, point.y);
       const node = tooltipNode();
       expect(node, 'no tooltip overlay in the document').toBeTruthy();
       expect(node!.style.display).toBe('block');
@@ -4949,9 +4989,12 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     expect(scene.tooltipManager).toBeTruthy();
 
     // A real pointer at the card's portrait drives the trigger; a synthetic
-    // `emit` would bypass Phaser's hit test (RISE-0MVRM9RQA00247DK).
+    // `emit` would bypass Phaser's hit test (RISE-0MVRM9RQA00247DK). The
+    // overlay waits out the 1.5 s hover-intent dwell, so the pointer rests
+    // there for the configured delay before the tooltip is expected
+    // (RISE-0MWNEACUU009KOTH).
     const portrait = cardFacePoint(face, toCardRelative(regionCentre(CARD_ART_REGION)));
-    await movePointerTo(scene, portrait.x, portrait.y);
+    await hoverPointerTo(scene, portrait.x, portrait.y);
 
     const node = tooltipNode();
     expect(node).toBeTruthy();
@@ -4983,7 +5026,7 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
       renderer.refreshAll();
 
       const face = renderer.handView.getSprites()[0] as Phaser.GameObjects.Container;
-      await movePointerTo(scene, face.x, face.y);
+      await hoverPointerTo(scene, face.x, face.y);
       const node = tooltipNode();
       expect(node).toBeTruthy();
       expect(node!.style.display).toBe('block');
@@ -5037,7 +5080,9 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     const face = renderer.handView.getSprites()[0] as Phaser.GameObjects.Container;
 
     expect(scene.settingsPanel.showTooltips).toBe(false);
-    await movePointerTo(scene, face.x, face.y);
+    // Hover for longer than the dwell: a suppressed tooltip must never appear,
+    // not even once the 1.5 s has elapsed (RISE-0MWNEACUU009KOTH).
+    await hoverPointerTo(scene, face.x, face.y);
 
     const node = tooltipNode();
     expect(node).toBeTruthy();
@@ -5081,12 +5126,12 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
 
     for (const probe of FACE_PROBES) {
       const point = cardFacePoint(face, probe.local);
-      await movePointerTo(scene, point.x, point.y);
+      await hoverPointerTo(scene, point.x, point.y);
       const node = tooltipNode();
       expect(node, `${probe.label}: no tooltip overlay in the document`).toBeTruthy();
       expect(
         node!.style.display,
-        `${probe.label}: moving the pointer onto the card face must show the tooltip`,
+        `${probe.label}: resting the pointer on the card face must show the tooltip`,
       ).toBe('block');
       // The same single tooltip surface, showing *this* card's content.
       expect(flatten(node!.textContent), `${probe.label}: wrong card's tooltip`)
@@ -5094,12 +5139,14 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     }
 
     // Moving within the face keeps the same tooltip shown — no hide/re-show
-    // flicker as the pointer crosses from the portrait to the name band.
+    // flicker as the pointer crosses from the portrait to the name band — and
+    // does not re-arm the dwell: the tooltip is already up, so it must still be
+    // up without waiting out a second 1.5 s (RISE-0MWNEACUU009KOTH AC3).
     const manager = scene.tooltipManager!;
     const hide = vi.spyOn(manager, 'hide');
     const portrait = cardFacePoint(face, toCardRelative(regionCentre(CARD_ART_REGION)));
     const nameBand = cardFacePoint(face, toCardRelative(regionCentre(CARD_NAME_REGION)));
-    await movePointerTo(scene, portrait.x, portrait.y);
+    await hoverPointerTo(scene, portrait.x, portrait.y);
     await movePointerTo(scene, nameBand.x, nameBand.y);
     expect(tooltipNode()!.style.display).toBe('block');
     expect(hide).not.toHaveBeenCalled();
@@ -5140,7 +5187,7 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
       expect(card, `${faceId.label}: no card on the board`).toBeTruthy();
       for (const probe of FACE_PROBES) {
         const point = cardFacePoint(card, probe.local);
-        await movePointerTo(scene, point.x, point.y);
+        await hoverPointerTo(scene, point.x, point.y);
         const node = tooltipNode();
         expect(node, `${faceId.label} ${probe.label}: no tooltip overlay`).toBeTruthy();
         expect(
@@ -5170,8 +5217,13 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     expect(scene.turnController.selectedHandIndex).toBeNull();
 
     // Touch press-and-hold: the tooltip appears under the finger without a
-    // hover, at a point that is deliberately **not** the portrait.
+    // hover, at a point that is deliberately **not** the portrait — but only
+    // once the short touch dwell (0.5 s) has elapsed, never on the press
+    // itself (RISE-0MWNEACUU009KOTH AC4).
     await touchDownAt(scene, dates.x, dates.y);
+    expect(tooltipNode()!.style.display, 'a touch press must not show the tooltip immediately')
+      .toBe('none');
+    advanceSceneClock(scene, RISING_CARD_TOOLTIP_TOUCH_DELAY_MS);
     expect(tooltipNode()!.style.display).toBe('block');
     expect(flatten(tooltipNode()!.textContent)).toContain(spirit.name);
 
@@ -5182,6 +5234,220 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     expect(tooltipNode()!.style.display).toBe('none');
     expect(scene.turnController.selectedHandIndex).toBe(0);
     expect(scene.turnController.selectionCount).toBe(1);
+  });
+
+  // ── Hover intent (RISE-0MWNEACUU009KOTH) ──
+  //
+  // A card tooltip appears only after the pointer has rested on the **same**
+  // face for the configured dwell — 1.5 s with a mouse, 0.5 s for a touch
+  // press-and-hold — so sweeping the pointer across a fan of faces never
+  // flashes tooltip text for cards the player is merely passing over. The
+  // dwell is always driven by advancing Phaser's own clock
+  // (`advanceSceneClock`), never by a real-time sleep; because the real game
+  // loop keeps ticking between calls, the "not yet" readings are taken well
+  // inside the dwell and the "shown" readings just past it.
+  describe('hover intent (RISE-0MWNEACUU009KOTH)', () => {
+    /** The first hand card's live container. */
+    function handFace(scene: TheRisingScene): Phaser.GameObjects.Container {
+      return scene.boardRenderer.handView.getSprites()[0] as Phaser.GameObjects.Container;
+    }
+
+    /** A scene point of the first hand card, from a card-local point. */
+    function handPoint(
+      scene: TheRisingScene,
+      local: { x: number; y: number },
+    ): { x: number; y: number } {
+      return cardFacePoint(handFace(scene), local);
+    }
+
+    it('AC1/AC8 — nothing appears before the 1.5 s mouse dwell, and the tooltip appears once it elapses', async () => {
+      localStorage.removeItem('tce-show-tooltips');
+      const scene = await bootScene();
+      const renderer = scene.boardRenderer;
+      const spiritId = (renderer.handView.getCards() as unknown as { id: string }[])[0].id;
+      const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId)!;
+      const point = handPoint(scene, toCardRelative(regionCentre(CARD_ART_REGION)));
+      const node = tooltipNode();
+      expect(node).toBeTruthy();
+
+      await movePointerTo(scene, point.x, point.y);
+      expect(
+        node!.style.display,
+        'a tooltip must not appear the instant the pointer crosses a face',
+      ).toBe('none');
+
+      // Well inside the dwell: still nothing — no partial or placeholder text.
+      advanceSceneClock(scene, 1300);
+      expect(node!.style.display).toBe('none');
+      expect(node!.textContent).toBe('');
+
+      // Past the dwell: the tooltip appears with the card's facts.
+      advanceSceneClock(scene, 300);
+      expect(node!.style.display).toBe('block');
+      expect(flatten(node!.textContent)).toContain(spirit.name);
+    });
+
+    it('AC2 — leaving the face before the dwell cancels the pending tooltip, so no late pop-up appears', async () => {
+      localStorage.removeItem('tce-show-tooltips');
+      const scene = await bootScene();
+      const point = handPoint(scene, toCardRelative(regionCentre(CARD_ART_REGION)));
+      const node = tooltipNode();
+
+      await movePointerTo(scene, point.x, point.y);
+      expect(node!.style.display).toBe('none');
+
+      // A player who changes their mind mid-hover: off the face at ~0.7 s.
+      advanceSceneClock(scene, 700);
+      await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
+
+      // The rest of the dwell passing must not resurrect the tooltip.
+      advanceSceneClock(scene, 1500);
+      expect(node!.style.display, 'a cancelled dwell must never surface a tooltip').toBe('none');
+    });
+
+    it('AC2 — every pointer path that ends the interaction cancels a pending tooltip', async () => {
+      localStorage.removeItem('tce-show-tooltips');
+      const scene = await bootScene();
+      const point = handPoint(scene, toCardRelative(regionCentre(CARD_ART_REGION)));
+      const node = tooltipNode();
+
+      // Leaving the canvas entirely (the canvas' mouseout → Phaser GAME_OUT).
+      await movePointerTo(scene, point.x, point.y);
+      const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
+      canvas.dispatchEvent(
+        new MouseEvent('mouseout', { bubbles: true, cancelable: true, view: window }),
+      );
+      await settlePointer();
+      advanceSceneClock(scene, 1500);
+      expect(node!.style.display, 'GAME_OUT must cancel the pending tooltip').toBe('none');
+
+      // Losing focus (Phaser's Core BLUR event).
+      await movePointerTo(scene, point.x, point.y);
+      window.dispatchEvent(new Event('blur'));
+      await settlePointer();
+      advanceSceneClock(scene, 1500);
+      expect(node!.style.display, 'BLUR must cancel the pending tooltip').toBe('none');
+
+      // A pointer-owning overlay gaining the pointer with no further pointer
+      // move (the per-frame reconciliation drops it).
+      await movePointerTo(scene, point.x, point.y);
+      scene.settingsPanel.open();
+      await settlePointer();
+      advanceSceneClock(scene, 1500);
+      expect(node!.style.display, 'a pointer-owning overlay must cancel the pending tooltip').toBe('none');
+      scene.settingsPanel.close();
+      await settlePointer();
+
+      // A board repaint destroying the face the dwell belonged to: the face is
+      // filtered out of the router on `destroy`, and the pending show with it.
+      await movePointerTo(scene, point.x, point.y);
+      scene.risingState = sessionState({ hand: [MIDDLE] });
+      scene.turnController.uiPhase = 'idle';
+      scene.turnController.selectedHandIndex = null;
+      scene.turnController.refresh();
+      advanceSceneClock(scene, 1500);
+      expect(node!.style.display, 'a repaint must cancel the pending tooltip').toBe('none');
+    });
+
+    it('AC3/AC6 — moving within one face does not re-arm the dwell, and the shown tooltip lands at the live pointer', async () => {
+      localStorage.removeItem('tce-show-tooltips');
+      const scene = await bootScene();
+      const node = tooltipNode();
+      // Two points on the **same** face, far enough apart that the rendered
+      // overlay's `left` tells them apart.
+      const leftEdge = handPoint(scene, { x: -RISING_CARD_W / 2 + 8, y: 0 });
+      const rightEdge = handPoint(scene, { x: RISING_CARD_W / 2 - 8, y: 0 });
+
+      // Enter the face on its left edge, cross it, and let the dwell finish.
+      await movePointerTo(scene, leftEdge.x, leftEdge.y);
+      advanceSceneClock(scene, 750);
+      await movePointerTo(scene, rightEdge.x, rightEdge.y);
+      advanceSceneClock(scene, 900);
+      expect(node!.style.display, 'the tooltip shows on the original dwell, not a re-armed one')
+        .toBe('block');
+      const liveLeft = parseFloat(node!.style.left);
+
+      // Control: the same face, entered and rested on at its left edge only.
+      await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
+      expect(node!.style.display).toBe('none');
+      await movePointerTo(scene, leftEdge.x, leftEdge.y);
+      advanceSceneClock(scene, 1700);
+      expect(node!.style.display).toBe('block');
+      const leftEdgeLeft = parseFloat(node!.style.left);
+
+      // The first show was anchored at the **live** pointer (the right edge),
+      // not at the coordinates captured when the dwell began.
+      expect(liveLeft).toBeGreaterThan(leftEdgeLeft);
+    });
+
+    it('AC4 — a touch press-and-hold shows the tooltip after 0.5 s, not on the press', async () => {
+      localStorage.removeItem('tce-show-tooltips');
+      const scene = await bootScene();
+      const renderer = scene.boardRenderer;
+      const spiritId = (renderer.handView.getCards() as unknown as { id: string }[])[0].id;
+      const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId)!;
+      const dates = handPoint(scene, toCardRelative(regionCentre(CARD_DATES_REGION)));
+      const node = tooltipNode();
+
+      await touchDownAt(scene, dates.x, dates.y);
+      expect(node!.style.display, 'a touch press must not show the tooltip immediately').toBe('none');
+
+      // Past the touch dwell (0.5 s) the tooltip appears — long before the
+      // mouse dwell would have elapsed.
+      advanceSceneClock(scene, 200);
+      expect(node!.style.display).toBe('none');
+      advanceSceneClock(scene, 400);
+      expect(node!.style.display).toBe('block');
+      expect(flatten(node!.textContent)).toContain(spirit.name);
+
+      // Lifting the finger still dismisses it.
+      await touchUpAt(scene, dates.x, dates.y);
+      expect(node!.style.display).toBe('none');
+    });
+
+    it('AC5 — a covered stack card raises immediately while its tooltip waits for the dwell', async () => {
+      localStorage.removeItem('tce-show-tooltips');
+      const scene = await bootScene();
+      const renderer = scene.boardRenderer;
+      const board: BoardSlot[] = Array.from(
+        { length: BOARD_SLOT_COUNT },
+        () => ({ player: [], adversary: [] }),
+      );
+      board[2] = {
+        player: [
+          { spiritId: 'john-de-courcy', eraId: 'norman-lordship', year: 1150 },
+          { spiritId: 'cathal-crobhdearg', eraId: 'norman-lordship', year: 1153 },
+        ],
+        adversary: [],
+      };
+      scene.risingState = sessionState({ board });
+      scene.turnController.uiPhase = 'idle';
+      scene.turnController.selectedHandIndex = null;
+      scene.turnController.refresh();
+      await settlePointer();
+
+      const members = renderer.findBoardStack('player', 2);
+      expect(members).toHaveLength(2);
+      const covered = members[0]!;
+      const top = members[1]!;
+      const sliver = cardFacePoint(covered, { x: -RISING_CARD_W / 2 + 4, y: 0 });
+      const node = tooltipNode();
+
+      await movePointerTo(scene, sliver.x, sliver.y);
+
+      // The readability affordance is immediate: the covered member is in
+      // front at once, and only it.
+      expect(covered.depth, 'the hover raise must not wait for the tooltip dwell')
+        .toBe(RISING_CARD_RAISE_DEPTH);
+      expect(covered.depth).toBeGreaterThan(top.depth);
+      expect(members.filter((member) => member.depth === RISING_CARD_RAISE_DEPTH)).toHaveLength(1);
+
+      // Its details wait for the dwell, then describe the raised card.
+      expect(node!.style.display).toBe('none');
+      advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS + 100);
+      expect(node!.style.display).toBe('block');
+      expect(flatten(node!.textContent)).toContain('John de Courcy');
+    });
   });
 });
 
@@ -5704,7 +5970,6 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
     // Hover the covered member's visible left sliver.
     const sliver = visibleSliverPoint(covered);
     await movePointerTo(scene, sliver.x, sliver.y);
-
     // It comes to the front: above its stack-mate and the indicator band.
     expect(covered.depth).toBe(RISING_CARD_RAISE_DEPTH);
     expect(covered.depth).toBeGreaterThan(top.depth);
@@ -5716,6 +5981,15 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
     expect(covered.x).toBeLessThan(restX);
     expect(covered.y).toBeCloseTo(restY, 6);
     expect(covered.rotation).toBeCloseTo(raise.raised.angle, 9);
+
+    // The raise is immediate; the overlay is not. A tooltip appears only
+    // after the 1.5 s hover-intent dwell, so nothing is visible yet
+    // (RISE-0MWNEACUU009KOTH AC5).
+    expect(
+      tooltipNode()!.style.display,
+      'the hover raise must not wait for the tooltip dwell',
+    ).toBe('none');
+    advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
 
     // The raised card is the tooltip owner.
     expect(tooltipNode()!.style.display).toBe('block');
@@ -5737,11 +6011,15 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
     expect(renderer.findBoardStack('player', 2)).toHaveLength(2);
 
     // A repaint while a card is raised drops the raise with the destroyed
-    // faces (and the tooltip with it), leaving a clean rebuilt board.
+    // faces (and the pending tooltip with it), leaving a clean rebuilt board.
+    // The tooltip has not had its dwell yet here, so this pins the *cancel*:
+    // no tooltip may appear after the repaint (RISE-0MWNEACUU009KOTH).
     await movePointerTo(scene, sliver.x, sliver.y);
     expect(covered.depth).toBe(RISING_CARD_RAISE_DEPTH);
     scene.turnController.refresh();
     expect(tooltipNode()!.style.display).toBe('none');
+    advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
+    expect(tooltipNode()!.style.display, 'a repaint must cancel the pending tooltip').toBe('none');
     const rebuilt = renderer.findBoardStack('player', 2);
     expect(rebuilt).toHaveLength(2);
     expect(rebuilt[0]!.depth).toBe(restDepth);
@@ -5769,6 +6047,7 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
 
     expect(covered.depth).toBe(RISING_CARD_RAISE_DEPTH);
     expect(covered.depth).toBeGreaterThan(top.depth);
+    advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
     expect(flatten(tooltipNode()!.textContent)).toContain(adversaryName('henry-ii'));
 
     await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
@@ -5796,7 +6075,7 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
     const restRotation = only!.rotation;
 
     const centre = cardFacePoint(only!, { x: 0, y: 0 });
-    await movePointerTo(scene, centre.x, centre.y);
+    await hoverPointerTo(scene, centre.x, centre.y);
 
     // A single member is never covered: the tooltip shows, but nothing lifts.
     expect(flatten(tooltipNode()!.textContent)).toContain(spiritName('john-de-courcy'));
@@ -5961,7 +6240,12 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
     const rest = restTransform(member);
     const trigger = visibleSliverPoint(member);
     await movePointerTo(scene, trigger.x, trigger.y);
+    // The raise is immediate; the tooltip follows only after the hover-intent
+    // dwell, so let the dwell elapse before the spec asserts the dismissal
+    // (RISE-0MWNEACUU009KOTH).
     expect(member.depth).toBe(RISING_CARD_RAISE_DEPTH);
+    advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
+    expect(tooltipNode()!.style.display, 'the tooltip never appeared to dismiss').toBe('block');
     return { member, rest };
   }
 
@@ -6145,9 +6429,13 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
     const rest = restTransform(covered);
     const sliver = visibleSliverPoint(covered);
 
-    // Finger down on the covered member's exposed sliver raises it.
+    // Finger down on the covered member's exposed sliver raises it at once;
+    // the tooltip waits out the short touch hold (RISE-0MWNEACUU009KOTH).
     touchDownAt(scene, sliver.x, sliver.y);
     expect(covered.depth).toBe(RISING_CARD_RAISE_DEPTH);
+    expect(tooltipNode()!.style.display, 'a touch press must not show the tooltip').toBe('none');
+    advanceSceneClock(scene, RISING_CARD_TOOLTIP_TOUCH_DELAY_MS);
+    expect(tooltipNode()!.style.display).toBe('block');
 
     // Lifting the finger ends the hold: `POINTER_UP` with `wasTouch` runs the
     // same `hideCardTooltip` → `restoreRaisedCard` every other dismissal path
@@ -7476,9 +7764,13 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
 
     const top = stack[stack.length - 1]!;
     // A real pointer onto the stack's top card (a synthetic `emit` would bypass
-    // Phaser's hit test — RISE-0MVRM9RQA00247DK).
+    // Phaser's hit test — RISE-0MVRM9RQA00247DK). Entering the face schedules
+    // the show; the overlay itself waits out the hover-intent dwell
+    // (RISE-0MWNEACUU009KOTH), so the content is read after it elapses.
     await movePointerTo(scene, top.x, top.y);
     expect(show).toHaveBeenCalledTimes(1);
+    advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
+    expect(tooltipNode()!.style.display).toBe('block');
     // The overlay wraps to its own width, so compare against the unwrapped text.
     const content = String(show.mock.calls[0]![0]).replace(/\s+/g, ' ');
 
@@ -8585,7 +8877,7 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
     const occupying = renderer.findBoardCard('player', OCCUPIED_SLOT) as Phaser.GameObjects.Container;
     expect(occupying).toBeTruthy();
     const hoverPoint = cardFacePoint(occupying, { x: 0, y: RISING_CARD_H * 0.35 });
-    await movePointerTo(scene, hoverPoint.x, hoverPoint.y);
+    await hoverPointerTo(scene, hoverPoint.x, hoverPoint.y);
     const node = tooltipNode();
     expect(node).toBeTruthy();
     expect(node!.style.display).toBe('block');
@@ -8953,8 +9245,9 @@ describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007R
     const renderer = scene.boardRenderer;
     const dates = handPoint(scene, DATES_BAND());
 
-    // Hovering the dates band — not the portrait — shows the tooltip.
-    await movePointerTo(scene, dates.x, dates.y);
+    // Hovering the dates band — not the portrait — shows the tooltip once the
+    // hover-intent dwell has elapsed (RISE-0MWNEACUU009KOTH).
+    await hoverPointerTo(scene, dates.x, dates.y);
     expect(tooltipNode()!.style.display).toBe('block');
     expect(flatten(tooltipNode()!.textContent)).toContain('Diarmait Mac Murchada');
 
@@ -8967,11 +9260,12 @@ describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007R
     expect(scene.turnController.selectionCount).toBe(1);
     expect(tooltipNode()!.style.display).toBe('block');
 
-    // Leaving hides it, and returning to the raised card triggers it again.
+    // Leaving hides it, and returning to the raised card triggers it again —
+    // after its own fresh dwell.
     await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
     expect(tooltipNode()!.style.display).toBe('none');
     const raisedDates = handPoint(scene, DATES_BAND());
-    await movePointerTo(scene, raisedDates.x, raisedDates.y);
+    await hoverPointerTo(scene, raisedDates.x, raisedDates.y);
     expect(tooltipNode()!.style.display).toBe('block');
 
     // Playing the selected card at a free slot re-renders the hand, so nothing
@@ -8988,7 +9282,7 @@ describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007R
     const layout = scene.boardRenderer.getLayout();
     const nameBand = handPoint(scene, toCardRelative(regionCentre(CARD_NAME_REGION)));
 
-    await movePointerTo(scene, nameBand.x, nameBand.y);
+    await hoverPointerTo(scene, nameBand.x, nameBand.y);
     expect(tooltipNode()!.style.display).toBe('block');
 
     await clickPointerAt(scene, nameBand.x, nameBand.y);
@@ -9019,7 +9313,7 @@ describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007R
     expect(card, 'the board card is missing').toBeTruthy();
     // The accent band — not the portrait.
     const accent = cardFacePoint(card, toCardRelative(regionCentre(CARD_ACCENT_REGION)));
-    await movePointerTo(scene, accent.x, accent.y);
+    await hoverPointerTo(scene, accent.x, accent.y);
     expect(tooltipNode()!.style.display).toBe('block');
     expect(flatten(tooltipNode()!.textContent)).toContain('Diarmait Mac Murchada');
 
@@ -9037,20 +9331,21 @@ describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007R
     const dates = handPoint(scene, DATES_BAND());
 
     expect(scene.settingsPanel.showTooltips).toBe(true);
-    await movePointerTo(scene, dates.x, dates.y);
+    await hoverPointerTo(scene, dates.x, dates.y);
     expect(tooltipNode()!.style.display).toBe('block');
 
     toggleTooltips();
     expect(scene.settingsPanel.showTooltips).toBe(false);
-    // Off screen and back: nothing appears anywhere on the face.
+    // Off screen and back: nothing appears anywhere on the face — not even
+    // when the hover dwell would have elapsed.
     await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
-    await movePointerTo(scene, dates.x, dates.y);
+    await hoverPointerTo(scene, dates.x, dates.y);
     expect(tooltipNode()!.style.display).toBe('none');
 
     toggleTooltips();
     expect(scene.settingsPanel.showTooltips).toBe(true);
     await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
-    await movePointerTo(scene, dates.x, dates.y);
+    await hoverPointerTo(scene, dates.x, dates.y);
     expect(tooltipNode()!.style.display).toBe('block');
   });
 
@@ -9060,7 +9355,7 @@ describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007R
     const slot = scene.boardRenderer.boardSlots()[0];
     const accent = handPoint(scene, toCardRelative(regionCentre(CARD_ACCENT_REGION)));
 
-    await movePointerTo(scene, accent.x, accent.y);
+    await hoverPointerTo(scene, accent.x, accent.y);
     expect(tooltipNode()!.style.display).toBe('block');
 
     await dragPointerBetween(scene, accent, { x: slot.x, y: slot.y });
@@ -9080,7 +9375,7 @@ describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007R
     const eraTitle = ROSTER.eras.find((era) => era.id === spirit.eraId)!.title;
     const dates = handPoint(scene, DATES_BAND());
 
-    await movePointerTo(scene, dates.x, dates.y);
+    await hoverPointerTo(scene, dates.x, dates.y);
     expect(tooltipNode()!.style.display).toBe('block');
     const shown = flatten(tooltipNode()!.textContent);
 

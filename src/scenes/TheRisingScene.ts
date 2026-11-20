@@ -60,6 +60,8 @@ import {
 import {
   THERISING_AUDIO_NAMESPACE,
   THERISING_SFX_KEYS,
+  RISING_CARD_TOOLTIP_HOVER_DELAY_MS,
+  RISING_CARD_TOOLTIP_TOUCH_DELAY_MS,
 } from './TheRisingConstants';
 import { preloadRisingSfx } from './TheRisingSfx';
 import {
@@ -297,7 +299,20 @@ export class TheRisingScene extends CardGameScene {
     // each card. Created after the settings panel so the "Tooltips" preference
     // suppresses it, and outside the replay branch so replay renders tooltips
     // too (replay has no settings panel; the manager tolerates that).
-    this.tooltipManager = new TooltipManager(this, this.settingsPanel);
+    //
+    // Hover intent (RISE-0MWNEACUU009KOTH): a tooltip appears only after the
+    // pointer has rested on the same card face for the configured dwell — 1.5 s
+    // with a mouse, 0.5 s for a touch press-and-hold — instead of flashing up
+    // as the pointer sweeps across the hand or the board. Both values are host
+    // configuration on the shared engine manager (whose own defaults stay 0 ms,
+    // so every other TCE game is unaffected); they are **not** a user-facing
+    // setting, and the existing Tooltips on/off toggle keeps working unchanged.
+    // The renderer's hover router feeds the matching input type and keeps the
+    // live pointer anchor (`syncCardTooltip`, `TheRisingCardTooltipDwell`).
+    this.tooltipManager = new TooltipManager(this, this.settingsPanel, {
+      delayMs: RISING_CARD_TOOLTIP_HOVER_DELAY_MS,
+      touchDelayMs: RISING_CARD_TOOLTIP_TOUCH_DELAY_MS,
+    });
 
     // Start a fresh session synchronously so the no-checkpoint path reaches
     // the board immediately (unchanged from before the resume work).

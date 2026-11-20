@@ -270,6 +270,39 @@ export const RISING_SLOT_TARGET_CHEVRON_DEPTH = RISING_FACE_OFF_DEPTH - 1;
  */
 export const RISING_CARD_RAISE_DEPTH = RISING_FACE_OFF_DEPTH - 0.5;
 
+// ── Card tooltip hover intent (RISE-0MWNEACUU009KOTH) ──────
+//
+// A card tooltip appears only after the pointer has rested on the **same**
+// card face for a deliberate dwell, instead of flashing up the instant the
+// pointer crosses a face — sweeping the pointer across the hand or the board
+// used to pop tooltip text for every card merely passed over. Both values are
+// host configuration handed to the shared engine `TooltipManager` when the
+// scene builds it (`delayMs` / `touchDelayMs`, CG-0MWNGS2F90049LIG): they are
+// **not** a user-facing setting, and the manager's own defaults stay `0` so
+// every other TCE game is unaffected. The rule around them lives in
+// {@link CardTooltipDwell}.
+
+/**
+ * Mouse hover dwell before a card tooltip appears (1.5 s).
+ *
+ * The producer's explicit choice (2026-11-19): long enough that sweeping the
+ * pointer across a fan of faces never flashes a tooltip, short enough that a
+ * deliberate rest still feels like a response. Hovering a covered stack card
+ * still pops that card to the front **immediately** — only the overlay waits
+ * (`RISING_CARD_RAISE_DEPTH`), so the readability affordance is unchanged.
+ */
+export const RISING_CARD_TOOLTIP_HOVER_DELAY_MS = 1500;
+
+/**
+ * Touch press-and-hold dwell before a card tooltip appears (0.5 s).
+ *
+ * A finger held on a card is already a deliberate gesture, so the touch path
+ * uses a shorter dwell than the mouse (producer answer Q2, 2026-11-19).
+ * Lifting the finger still dismisses the tooltip, and a tap that is not held
+ * never shows one.
+ */
+export const RISING_CARD_TOOLTIP_TOUCH_DELAY_MS = 500;
+
 // ── Hand z-layer (RISE-0MW7VDIAG0066NDK) ──────
 //
 // A card in a hand row must always render **above** the timeline/board cards

@@ -284,12 +284,40 @@ single-line dates read-out).
 
 The description lives in the engine's shared DOM tooltip
 (`core/src/ui/Tooltip.ts`), and the **whole face** is its trigger
-(RISE-0MVRM9RQA00247DK): hovering anywhere on a spirit or adversary face — the
-portrait art, the accent band, the name, the dates, the strength badge or the
-border — shows that card's tooltip, and touching and holding a card shows it
-while the finger is down. Moving within a face keeps it shown with no
-hide/re-show flicker; leaving the face, playing or discarding the card, the
-card leaving the board, or the hand repainting all dismiss it.
+(RISE-0MVRM9RQA00247DK): resting the pointer anywhere on a spirit or adversary
+face — the portrait art, the accent band, the name, the dates, the strength
+badge or the border — shows that card's tooltip, and touching and holding a
+card shows it while the finger is down.
+
+**Hover intent (RISE-0MWNEACUU009KOTH).** The tooltip does not appear the
+instant the pointer crosses a face: it waits for the pointer to **rest** on the
+same face, so sweeping the pointer across a fan of faces never flashes tooltip
+text for cards the player is merely passing over.
+
+| Input | Dwell before the tooltip appears |
+|---|---|
+| Mouse hover | **1500 ms** (`RISING_CARD_TOOLTIP_HOVER_DELAY_MS`) |
+| Touch press-and-hold | **500 ms** (`RISING_CARD_TOOLTIP_TOUCH_DELAY_MS`) |
+
+Both durations are host configuration handed to the engine manager when the
+scene builds it (`new TooltipManager(this, this.settingsPanel, { delayMs,
+ touchDelayMs })`); they are **not** a user-facing setting, and the manager's
+own defaults stay `0 ms`, so every other TCE game is unaffected. The Settings →
+**Tooltips** toggle still suppresses the card tooltip entirely — a suppressed
+tooltip never appears, however long the pointer rests.
+
+What the dwell does **not** change:
+
+- The **covered-stack-card hover raise stays immediate** — see
+  `docs/card-stacking-design.md`. Only the overlay waits.
+- Once shown, moving *within* the face keeps the tooltip up with no hide,
+  re-show or re-arm: the dwell is not restarted by movement inside a face, and
+  every dismissal path (leaving the face, `GAME_OUT`, `BLUR`, tab hidden, a
+  pointer-owning overlay, a play/discard, a repaint, a touch release) cancels a
+  **pending** show as well as hiding a shown one, so no tooltip pops up after
+  the interaction ended.
+- The overlay appears at the **live** pointer position at the moment the dwell
+  completes, not where the pointer entered the face.
 
 **Maintainer note — why the trigger is geometric, and what to keep.** The
 region is `risingCardFaceRect()` in `src/scenes/TheRisingRenderer.ts`: a
@@ -307,6 +335,19 @@ was dropped. The card containers stay interactive for the hand gestures
 (click-to-select, drag-to-board, drag-to-discard) — the tooltip simply tests the
 pointer itself and consumes no event, which is what keeps the gesture and
 drop-zone ordering untouched.
+
+Within that router the dwell rule lives in one place,
+`src/scenes/TheRisingCardTooltipDwell.ts` (`CardTooltipDwell`, unit-tested
+against an injected clock): a **new** face starts a dwell and calls
+`TooltipManager.show()`; a move within the same face while the dwell is pending
+only re-issues `show()` so the engine refreshes the pending anchor (it does not
+restart the timer); once the dwell has elapsed the router stops issuing
+`show()` altogether, so an already-visible tooltip is never scheduled again.
+Because the engine keeps a pending show's timer across `show()` calls, the
+router **cancels** the previous face's show (`hide()`) before starting a new
+one — without that, moving between faces would never re-arm the dwell. Every
+dismissal path goes through `hideCardTooltip()`, which cancels the pending show
+with the raise.
 
 Adversary card **backs** carry no tooltip (`attachCardTooltip` is never called
 on them): a back hides information by design, so a tooltip would give it away.

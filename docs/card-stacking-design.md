@@ -520,7 +520,9 @@ depth fans one card either side of the centre. Every member is **tilted** in
   (`cardTooltipEntryAt`), so the trigger is exactly the part of the face no
   later-painted member covers — brings that member to the front and steps it
   **out of the pile** towards its **uncovered side**, the side its covering
-  stack-mate leaves exposed. Because members paint left → right, the shipped
+  stack-mate leaves exposed. The raise is **immediate**: it is the readability
+  affordance, so it must never wait for the tooltip (RISE-0MWNEACUU009KOTH).
+  Because members paint left → right, the shipped
   centred fan leaves every covered member's sliver on its **left**, so the
   raised offset is the resting offset moved left by
   `RISING_CARD_RAISE_LIFT_PX` (`stackMemberRaise`, `TheRisingLayoutAdapter`),
@@ -553,7 +555,18 @@ depth fans one card either side of the centre. Every member is **tilted** in
   onto the covering member's own face would keep the raised member in front
   while the mouse sat on the next card). The raised card is also the tooltip
   owner, so the tooltip always
-  describes the card the player is looking at. **Leaving always restores**: on
+  describes the card the player is looking at. **Raise and overlay are
+decoupled in time (RISE-0MWNEACUU009KOTH).** The raise happens on the pointer
+event that enters the face, while the tooltip overlay waits out the hover-intent
+dwell — 1.5 s of resting on the same face with a mouse, 0.5 s for a touch
+press-and-hold (see `docs/spirit-strength-design.md` § "Card tooltip trigger
+(whole face)"). The two still share **one** owner — the card the router raises
+is the card the tooltip describes — so a card can never be raised while a
+neighbour's tooltip shows. A pending tooltip is cancelled by exactly the same
+dismissal paths that restore the raise (below): they all run through
+`hideCardTooltip()`, which restores the raised card, resets the dwell rule
+(`CardTooltipDwell`) and calls `TooltipManager.hide()` — so no tooltip can
+appear after the interaction ended. **Leaving always restores**: on
   every dismissal path — moving to empty board, another slot, another stack,
   the hand row or a HUD point; leaving the canvas (`GAME_OUT`); moving onto a
   pointer-owning overlay (the settings panel, the help panel or the game-over
@@ -577,7 +590,10 @@ depth fans one card either side of the centre. Every member is **tilted** in
   beat owns the board. Phaser keeps tracking the mouse while the scene's input
   plugin is switched off, so without that tick a move the router never hears
   left the card raised until the next board interaction repainted it
-  (RISE-0MW6M69LE004Z0QG). The raise is suppressed while a hand drag is in
+  (RISE-0MW6M69LE004Z0QG). The same tick also drops a **pending** tooltip when
+  an overlay, a drag or a gated beat owns the board, so a dwell started before
+  the settings/help panel opened cannot surface a tooltip on top of it
+  (RISE-0MWNEACUU009KOTH). The raise is suppressed while a hand drag is in
   flight (the drag fan owns depth and the legal-slot glow/chevron must stay
   visible) and while a gated presentation beat owns the board. The behaviour is
   presentation only: no rules, state, save-format or stack arithmetic changes.

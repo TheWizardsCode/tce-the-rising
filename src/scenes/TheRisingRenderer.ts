@@ -38,7 +38,7 @@
 
 import Phaser from 'phaser';
 import { FONT_FAMILY, HandView, PileView } from '@ui';
-import type { TooltipManager } from '@ui';
+import type { TooltipInputType, TooltipManager } from '@ui';
 import type { Card } from '@card-system/Card';
 import type { SoundManager } from '@core-engine';
 import {
@@ -132,6 +132,7 @@ import {
   type CardStackSummary,
   type CardStackSummaryMember,
 } from '../TheRisingCardTooltip';
+import { CardTooltipDwell, cardTooltipDelayMs } from './TheRisingCardTooltipDwell';
 import {
   RISING_CARD_H,
   RISING_CARD_W,
@@ -979,8 +980,15 @@ export class TheRisingRenderer {
    * overlapping later card (a stack's top face) win the pointer.
    */
   private cardTooltipCards: CardTooltipEntry[] = [];
-  /** The card whose tooltip is currently shown, or `undefined`. */
-  private activeCardTooltip?: Phaser.GameObjects.Container;
+  /**
+   * The card-tooltip hover-intent rule (RISE-0MWNEACUU009KOTH).
+   *
+   * Holds which face the tooltip belongs to (pending **or** shown) and when
+   * that face's dwell completes, so the router can tell "still waiting" from
+   * "already up" without guessing. The engine's `TooltipManager` owns the
+   * timer itself; see {@link CardTooltipDwell}.
+   */
+  private readonly cardTooltipDwell = new CardTooltipDwell();
   /**
    * The covered board card currently raised by hover, or `undefined`.
    *
@@ -2188,11 +2196,14 @@ export class TheRisingRenderer {
   /**
    * Attach the shared card tooltip to an interactive card container.
    *
-   * Pointer devices: the tooltip shows on hover and hides on leaving the
-   * card. Touch: it shows while the finger is held down (Phaser emits
-   * `pointerover` on touch-down and `pointerout` on touch-up) and a tap
-   * still settles as a play without flashing a second surface. Content is
-   * rebuilt lazily per event so it always reflects the live card.
+   * Pointer devices: the tooltip appears once the pointer has rested on the
+   * **same** face for the configured hover dwell (1.5 s), and hides on leaving
+   * the card — sweeping the pointer across a fan of faces therefore never
+   * flashes tooltip text (RISE-0MWNEACUU009KOTH). Touch: a finger held down on
+   * the card earns the shorter touch dwell (0.5 s) and a release dismisses it
+   * (Phaser reports a finger release as `wasTouch`), while a tap still settles
+   * as a play without flashing a second surface. Content is rebuilt lazily per
+   * event so it always reflects the live card.
    *
    * The trigger is the **scene pointer** tested against {@link risingCardFaceRect}
    * in the card's own coordinate space, not the container's `pointerover`:
@@ -2225,7 +2236,7 @@ export class TheRisingRenderer {
         (entry) => entry.container !== container,
       );
       if (this.raisedCard?.entry.container === container) this.raisedCard = undefined;
-      if (this.activeCardTooltip === container) this.hideCardTooltip();
+      if (this.cardTooltipDwell.face === container) this.hideCardTooltip();
     });
 
     this.wireCardTooltipPointer();
@@ -2283,21 +2294,38 @@ export class TheRisingRenderer {
   }
 
   private onCardTooltipPointerMove(pointer: Phaser.Input.Pointer): void {
-    this.syncCardTooltip(pointer);
+    this.syncCardTooltip(pointer, this.cardTooltipInputType(pointer));
   }
 
   private onCardTooltipPointerDown(pointer: Phaser.Input.Pointer): void {
-    this.syncCardTooltip(pointer);
+    // A finger on a card is a press-and-hold, so it earns the short touch
+    // dwell; a mouse press keeps the hover dwell (a click is not a hold, and
+    // the pointer is already resting on the face by then).
+    this.syncCardTooltip(pointer, this.cardTooltipInputType(pointer));
   }
 
   private onCardTooltipPointerUp(pointer: Phaser.Input.Pointer): void {
     // Touch: lifting the finger ends the hold even though the pointer position
-    // is still inside the face. A mouse release is a click, not a dismissal.
+    // is still inside the face — this cancels a dwell that has not completed
+    // yet, so no tooltip appears after the gesture ended. A mouse release is a
+    // click, not a dismissal.
     if (pointer?.wasTouch) this.hideCardTooltip();
   }
 
   private onCardTooltipPointerLeave(): void {
     this.hideCardTooltip();
+  }
+
+  /**
+   * Which configured dwell applies to this pointer (RISE-0MWNEACUU009KOTH).
+   *
+   * Phaser tags a touch pointer `wasTouch` for its whole lifetime (the flag
+   * outlives the gesture), so the touch hold is selected for a finger and the
+   * mouse dwell for everything else — including a finger drag, which keeps the
+   * short hold and must not be conflated with a mouse hover.
+   */
+  private cardTooltipInputType(pointer: Phaser.Input.Pointer): TooltipInputType {
+    return pointer?.wasTouch ? 'touch' : 'hover';
   }
 
   /**
@@ -2315,18 +2343,25 @@ export class TheRisingRenderer {
    * until the next board interaction repaints it, which is exactly the sticky
    * raise the producer reported (RISE-0MW6M69LE004Z0QG AC1/AC3).
    *
-   * The tick guards only the **raise** — the stateful thing — and is a no-op
-   * on every frame where nothing is raised, so the common pointer path costs
-   * nothing and a tooltip on an un-raised face (a hand card, a stack's top
-   * card) is never touched by a suppression flag that only owns the board
-   * during a drag or a gated beat. When a raise **is** live the tick re-uses
-   * the same both-face ownership rule, the same scratch matrices and the same
-   * dismissal
+   * The tick guards only the stateful things — the **raise** and a **pending
+   * or shown tooltip** — and is a no-op on every frame where neither is live,
+   * so the common pointer path costs nothing and a tooltip on an un-raised face
+   * (a hand card, a stack's top card) is never touched by a suppression flag
+   * that only owns the board during a drag or a gated beat. When a raise **is**
+   * live the tick re-uses the same both-face ownership rule, the same scratch
+   * matrices and the same dismissal
    * ({@link hideCardTooltip}) as the event path, so it can never disagree with
    * it.
+   *
+   * A tooltip that is **pending or shown** on an un-raised face (a hand card)
+   * is cancelled by the overlay check below as well, so a dwell started before
+   * a pointer-owning overlay opened can never surface a tooltip on top of it
+   * (RISE-0MWNEACUU009KOTH). A drag or a gated presentation beat suppresses
+   * only the **raise** — the overlay is left alone, because a tooltip over a
+   * played-out board is not what the suppression is for.
    */
   private onCardTooltipTick(): void {
-    if (!this.raisedCard) return;
+    if (!this.raisedCard && this.cardTooltipDwell.face === undefined) return;
     const pointer = this.scene.input?.activePointer;
     if (!pointer) return;
     // A lifted finger has no hover position: the touch paths dismiss
@@ -2334,7 +2369,18 @@ export class TheRisingRenderer {
     // raise for a pointer that is merely parked.
     if (pointer.wasTouch && !pointer.isDown) return;
 
-    if (this.cardHoverBlocked() || this.cardRaiseSuppressed()) {
+    // A pointer-owning overlay makes the board behind it not hoverable: the
+    // raise is dropped and a pending tooltip is cancelled, so a dwell started
+    // before the settings/help panel or the game-over modal opened can never
+    // surface a tooltip on top of it (RISE-0MWNEACUU009KOTH).
+    if (this.cardHoverBlocked()) {
+      this.hideCardTooltip();
+      return;
+    }
+
+    if (!this.raisedCard) return;
+
+    if (this.cardRaiseSuppressed()) {
       // The raised card is the tooltip owner, so restoring it hides the stale
       // tooltip with it (the same pair the event path drops together).
       this.hideCardTooltip();
@@ -2342,7 +2388,7 @@ export class TheRisingRenderer {
     }
 
     const world = this.livePointerWorld(pointer);
-    if (this.raisedCard && !this.raisedCardOwnsPoint(world.x, world.y)) {
+    if (!this.raisedCardOwnsPoint(world.x, world.y)) {
       this.hideCardTooltip();
     }
   }
@@ -2634,30 +2680,72 @@ export class TheRisingRenderer {
    * Show the tooltip of the face under the pointer, or hide the active one.
    *
    * The raise and the tooltip share one owner ({@link resolveCardHover}), so the
-   * tooltip always describes the card the player is looking at. Idempotent per
-   * card, so moving *within* a face never hides and re-shows the tooltip (no
-   * flicker across the portrait → name band boundary).
+   * tooltip always describes the card the player is looking at.
+   *
+   * **Hover intent (RISE-0MWNEACUU009KOTH).** The raise stays **immediate** —
+   * a covered stack member pops to the front the instant the pointer reaches
+   * it — while the overlay waits for the dwell. The engine manager owns the
+   * timer (`delayMs` for a mouse hover, `touchDelayMs` for a finger held
+   * down), so this router only has to:
+   *
+   * 1. hand it the right input type, so a touch hold uses the shorter dwell;
+   * 2. cancel the **previous** face's pending show before starting a new one —
+   *    the engine keeps a pending show's timer running across `show()` calls,
+   *    so without the cancel a new card's tooltip could appear the instant the
+   *    old face's dwell expired (and moving between faces would never re-arm);
+   * 3. keep the pending anchor honest — every move within the face re-issues
+   *    `show()`, which the engine treats as "refresh the pending content and
+   *    anchor" without restarting the dwell, so the overlay lands at the
+   *    **live** pointer when the dwell completes;
+   * 4. stop at that point: once the dwell has elapsed (`'hold'`) the tooltip is
+   *    up and further `show()` calls would schedule a second dwell and
+   *    re-render the visible overlay. Moving *within* the face therefore never
+   *    hides, re-shows or re-arms anything (no flicker), and every dismissal
+   *    path ({@link hideCardTooltip}) cancels the pending show with the raise.
    */
-  private syncCardTooltip(pointer: Phaser.Input.Pointer): void {
+  private syncCardTooltip(
+    pointer: Phaser.Input.Pointer,
+    inputType: TooltipInputType = 'hover',
+  ): void {
     const entry = this.resolveCardHover(pointer);
     if (!entry) {
       this.hideCardTooltip();
       return;
     }
-    if (this.activeCardTooltip === entry.container) return;
     const manager = this.tooltipManager();
     if (!manager) return;
-    this.activeCardTooltip = entry.container;
-    manager.show(entry.buildContent(), pointer.worldX, pointer.worldY);
+
+    const nowMs = this.scene.time?.now ?? 0;
+    const decision = this.cardTooltipDwell.decide(
+      entry.container,
+      cardTooltipDelayMs(inputType),
+      nowMs,
+    );
+    if (decision === 'hold') return;
+
+    if (decision === 'show') {
+      // A new face owns the tooltip: drop the previous face's pending show (or
+      // its visible overlay) first. The raise was already applied by
+      // `resolveCardHover`, so this cancellation deliberately leaves it alone.
+      this.tooltipManager()?.hide();
+    }
+
+    manager.show(entry.buildContent(), pointer.worldX, pointer.worldY, undefined, inputType);
   }
 
-  /** Hide the shared tooltip and forget which card owned it. */
+  /**
+   * Hide the shared tooltip, forget which card owned it and cancel any pending
+   * show.
+   */
   private hideCardTooltip(): void {
     // Dismissal clears both together: the raised card and the tooltip share an
-    // owner, so leaving the face (or GAME_OUT / a touch release) restores the
-    // board and hides the overlay in one step (AC3).
+    // owner, so leaving the face (or GAME_OUT / BLUR / HIDDEN / a touch
+    // release / a pointer-owning overlay / a repaint) restores the board and
+    // hides the overlay in one step (AC3). `hide()` on the manager also
+    // cancels a show that is still waiting out its dwell, so no tooltip can
+    // appear after the interaction ended (RISE-0MWNEACUU009KOTH).
     this.restoreRaisedCard();
-    this.activeCardTooltip = undefined;
+    this.cardTooltipDwell.reset();
     this.tooltipManager()?.hide();
   }
 
