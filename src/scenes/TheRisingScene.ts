@@ -58,10 +58,10 @@ import {
   type TheRisingLayout,
 } from './TheRisingLayoutAdapter';
 import {
-  THERISING_AUDIO_FILES,
   THERISING_AUDIO_NAMESPACE,
   THERISING_SFX_KEYS,
 } from './TheRisingConstants';
+import { preloadRisingSfx } from './TheRisingSfx';
 import {
   ensurePortraitTextureFallbacks,
   preloadPortraitAssets,
@@ -172,10 +172,14 @@ export class TheRisingScene extends CardGameScene {
    * draw piles, both hands and the player's deal overlay paint, so a face-down
    * card always matches the deck it came from.
    *
-   * Each SFX key is registered against the game-specific audio path with the
-   * shared default alongside, so a distribution that omits an optional SFX
-   * still resolves the shared fallback. A key that loads nowhere is skipped
-   * by `SoundManager` rather than throwing.
+   * Each SFX is loaded by {@link preloadRisingSfx} under the **namespace-scoped**
+   * cache key (`the-rising:sfx-card-swap`) that `initSoundSystem` registers in
+   * `create()`, against the game-specific audio path with the shared default
+   * alongside, so a distribution that omits an optional SFX still resolves the
+   * shared fallback. Loading under the bare logical key instead would make
+   * every `SoundManager` `exists()` guard fail and mute the game
+   * (RISE-0MWMQAPZO004JMH6). A key that loads nowhere is skipped by
+   * `SoundManager` rather than throwing.
    */
   preload(): void {
     preloadCardAssets(this, RISING_CARD_W, RISING_CARD_H);
@@ -197,11 +201,7 @@ export class TheRisingScene extends CardGameScene {
     // covers an asset-less/headless run.
     preloadRisingArenaBackdrop(this, import.meta.env.BASE_URL);
 
-    for (const [name, key] of Object.entries(THERISING_SFX_KEYS)) {
-      const file = THERISING_AUDIO_FILES[name as keyof typeof THERISING_SFX_KEYS];
-      if (!file) continue;
-      this.load.audio(key, audioPathWithFallback('the-rising', file));
-    }
+    preloadRisingSfx(this, audioPathWithFallback);
   }
 
   /**

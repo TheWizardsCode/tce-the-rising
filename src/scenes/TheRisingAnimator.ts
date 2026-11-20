@@ -44,6 +44,7 @@ import type { DiscardCardOptions } from '@ui';
 import { FONT_FAMILY } from '@ui/constants';
 import { safePlaySound, type SoundManager } from '@core-engine';
 import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_HAND_TURN_DEPTH, RISING_HELPER_TUCK_BADGE_DEPTH, RISING_HELPER_TUCK_BEAT_DURATION, RISING_HELPER_TUCK_DEPTH, RISING_HELPER_TUCK_HOLD_DURATION, RISING_HELPER_TUCK_RETURN_DURATION, RISING_HELPER_TUCK_SLIDE_DURATION, RISING_ARENA_CARD_LIFT_DURATION, RISING_ARENA_CARD_RETURN_DURATION, RISING_ARENA_ROW_DEPTH } from './TheRisingConstants';
+import { risingSfxAssetKey } from './TheRisingSfx';
 import type { BoardSide } from '../TheRisingOrdering';
 import { getProgressionMechanic, isImmediateFaceOffMechanic } from '../TheRisingProgression';
 import type { FaceOffStackMember, ImmediateFaceOffStep, SupportBonus } from '../TheRisingRules';
@@ -3014,12 +3015,20 @@ export class TheRisingAnimator {
     this.playSfx(THERISING_SFX_KEYS.ILLEGAL_MOVE);
   }
 
-  /** Play an SFX through the shared SoundManager, falling back to scene audio. */
+  /**
+   * Play an SFX through the shared SoundManager, falling back to scene audio.
+   *
+   * The fallback addresses the **namespace-scoped** cache key the scene
+   * preloads ({@link risingSfxAssetKey}), so a scene whose sound system was
+   * never initialised (a replay render, or a harness) still resolves the same
+   * asset instead of reaching for a bare key the cache does not hold
+   * (RISE-0MWMQAPZO004JMH6).
+   */
   private playSfx(key: string): void {
     if (this.soundManager) {
       this.soundManager.play(key);
       return;
     }
-    safePlaySound(this.scene, key);
+    safePlaySound(this.scene, risingSfxAssetKey(key));
   }
 }

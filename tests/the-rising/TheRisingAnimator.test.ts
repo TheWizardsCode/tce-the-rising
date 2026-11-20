@@ -94,6 +94,7 @@ import {
 // non-immediate mechanic at the single read point the gate actually consumes.
 import * as progressionModule from '../../src/TheRisingProgression';
 import { RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_HAND_TURN_DEPTH, THERISING_SFX_KEYS, THERISING_AUDIO_FILES } from '../../src/scenes/TheRisingConstants';
+import { risingSfxAssetKey } from '../../src/scenes/TheRisingSfx';
 import {
   RISING_HELPER_TUCK_BADGE_DEPTH,
   RISING_HELPER_TUCK_BEAT_DURATION,
@@ -328,6 +329,27 @@ describe('TheRisingAnimator', () => {
     expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.ILLEGAL_MOVE);
     expect(mocks.shakeIllegalMove).not.toHaveBeenCalled();
     expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('addresses the namespace-scoped cache key when no sound manager is wired', () => {
+    // A scene whose sound system was never initialised (replay render, or a
+    // harness) falls back to the raw Phaser sound API. That fallback must use
+    // the key the preload actually cached — the namespace-scoped one — or the
+    // fallback goes silent while every other beat plays (RISE-0MWMQAPZO004JMH6).
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+
+    animator.rejectPlacement(null, undefined, vi.fn());
+
+    expect(mocks.safePlaySound).toHaveBeenCalledWith(
+      scene,
+      risingSfxAssetKey(THERISING_SFX_KEYS.ILLEGAL_MOVE),
+    );
+    expect(mocks.safePlaySound).not.toHaveBeenCalledWith(
+      scene,
+      THERISING_SFX_KEYS.ILLEGAL_MOVE,
+    );
   });
 
   it('delegates rejection feedback to shakeIllegalMove for a tintable target', () => {

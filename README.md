@@ -1374,6 +1374,18 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   playable through `SoundManager` — but are no longer scheduled, because the
   board-end sequence that played them is gone (RISE-0MVPY83CA00335W3).
 
+  **Every asset is cached under its namespace-scoped key** —
+  `the-rising:sfx-slash-impact`, not `sfx-slash-impact` — because
+  `initSoundSystem(..., { namespace: THERISING_AUDIO_NAMESPACE })` registers
+  each SFX against the scoped asset key and `SoundManager.play` skips any key
+  its `exists()` guard cannot find in the Phaser audio cache. `risingSfxAssetKey`
+  (`src/scenes/TheRisingSfx.ts`) is that one rule, used by `preloadRisingSfx`
+  and by the animator's bare-scene `safePlaySound` fallback; game code keeps
+  addressing the bare logical key (`THERISING_SFX_KEYS`) and never the cache
+  key. A bare-key preload silently muted the whole game
+  (RISE-0MWMQAPZO004JMH6), so `tests/the-rising/TheRisingSfx.test.ts` pins the
+  two key shapes against one another.
+
 ### Regenerating the face-off SFX
 
 The four face-off resolution sounds are generated deterministically with the
@@ -1400,8 +1412,9 @@ tf generate --recipe card-timer-tick --seed 44 \
 ```
 
 The keys live in `THERISING_SFX_KEYS` (`src/scenes/TheRisingConstants.ts`),
-load through the scene's `preload()` via `audioPathWithFallback`, and are
-played only through `SoundManager`/`safePlaySound`.
+load through `preloadRisingSfx` (`src/scenes/TheRisingSfx.ts`) via
+`audioPathWithFallback` under the namespace-scoped cache key from
+`risingSfxAssetKey`, and are played only through `SoundManager`/`safePlaySound`.
 
 ### Face-off resolution feedback
 
