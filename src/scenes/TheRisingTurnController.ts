@@ -3240,6 +3240,10 @@ export class TheRisingTurnController {
               },
             };
           },
+          resolveStraggler: (straggler) => {
+            const stagedStraggler = staged.get(`${straggler.side}:${straggler.cardId}`);
+            return stagedStraggler?.sprite as unknown as RisingCardTarget | undefined;
+          },
           ...(sequence.tie
             ? { tieRemoval: { strikes: tieStrikes, removed: tieSprites } }
             : {}),

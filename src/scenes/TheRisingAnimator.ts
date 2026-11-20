@@ -1043,6 +1043,16 @@ export interface ArenaDuelStraggler {
   readonly finalStrength: number;
   /** Whether the record removes it (so the arena drops it rather than returning it). */
   readonly removed: boolean;
+  /**
+   * The slot the card stood in when the contest was recorded.
+   *
+   * The unpaired card keeps its own truth: the exit play must be able to name
+   * where the card fought (the arena seat it stood in), exactly as a paired
+   * defender reports {@link ArenaDuelPair.defenderSlotIndex}. Optional so a
+   * hand-built sequence can omit it; `duelPairs` falls back to slot `0` only
+   * for the static removal hook, which identifies the card by id and side.
+   */
+  readonly slotIndex?: number;
 }
 
 /**
@@ -1132,12 +1142,14 @@ export function arenaDuelSequence(
       side: card.side,
       finalStrength: arenaRowFinalStrength(card, step),
       removed: card.removed,
+      slotIndex: card.slotIndex,
     })),
     ...loserRow.slice(pairCount).map((card) => ({
       cardId: card.cardId,
       side: card.side,
       finalStrength: arenaRowFinalStrength(card, step),
       removed: card.removed,
+      slotIndex: card.slotIndex,
     })),
   ];
   return { tie: false, pairs, stragglers };
@@ -1170,6 +1182,18 @@ export interface ArenaDuelPairsOptions {
   readonly resolvePair: (
     pair: ArenaDuelPair,
   ) => { readonly attacker: DuelCombatant; readonly defender: DuelCombatant } | undefined;
+  /**
+   * Resolve one planned straggler onto its live arena sprite, or `undefined`
+   * when its sprite is gone.
+   *
+   * Optional: a caller that cannot stage stragglers (or holds none) skips them
+   * gracefully. A resolved removed straggler plays the paired defender's exit
+   * beat — the shipped {@link TheRisingAnimator.crumbleCard} crumble — where it
+   * stands, while a straggler the record keeps is never faded (parent AC1/AC2).
+   */
+  readonly resolveStraggler?: (
+    straggler: ArenaDuelStraggler,
+  ) => RisingCardTarget | undefined;
   /**
    * The tied cards' strike points and sprites for the tie beat (AC4). Derived by
    * the caller from the row seats, like the board tie beat derives its strikes.
@@ -2811,10 +2835,15 @@ export class TheRisingAnimator {
    * the existing {@link TheRisingAnimator.duelExchange} beat, each repainting the
    * winner's badge to its recorded true strength and crumbling the recorded
    * loser, then handing over to the next pair — so the fight repeats until the
-   * recorded resolution is complete (AC1/AC2/AC3/AC5). A tied step keeps the
-   * existing mutual-destruction beat: {@link TheRisingAnimator.playTieRemoval}
-   * strikes both tied cards together when the caller supplies their strike
-   * points (AC4).
+   * recorded resolution is complete (AC1/AC2/AC3/AC5). Once the last pair has
+   * resolved, every straggler the record **removes** is consumed with the same
+   * crumble beat where it stands (parent AC1/AC2): the losing row's unpaired
+   * cards end their presentation exactly like a paired defender, while a
+   * straggler the record keeps is never faded or dropped (AC4). A straggler
+   * whose sprite cannot be resolved is skipped without stalling the sequence
+   * (AC5). A tied step keeps the existing mutual-destruction beat:
+   * {@link TheRisingAnimator.playTieRemoval} strikes both tied cards together
+   * when the caller supplies their strike points (AC4).
    *
    * Presentation only: nothing here reads or writes rules state, so the sequence
    * is undo/redo-safe like every other presentation beat.
@@ -2826,7 +2855,10 @@ export class TheRisingAnimator {
       // counter-strike, no flights. The outcome is painted straight onto the
       // stage — every winning card repainted to its true recorded strength and
       // every loser removed outright — so nothing the fight would have shown is
-      // lost, and the audio beats belong to the caller's presentation.
+      // lost, and the audio beats belong to the caller's presentation. Removed
+      // stragglers are hidden the same way, on the commit tick and with no
+      // crumble/fade tween (parent AC3): nothing new travels under reduced
+      // motion.
       if (sequence.tie) {
         this.playTieRemoval({
           stepIndex: 0,
@@ -2844,6 +2876,10 @@ export class TheRisingAnimator {
         );
         options.onRemove?.(pair.defenderCardId, pair.defenderSide, pair.defenderSlotIndex);
       }
+      for (const straggler of sequence.stragglers) {
+        if (!straggler.removed) continue;
+        options.onRemove?.(straggler.cardId, straggler.side, straggler.slotIndex ?? 0);
+      }
       options.onComplete?.();
       return;
     }
@@ -2856,10 +2892,40 @@ export class TheRisingAnimator {
       });
       return;
     }
+    // The stragglers settle after the last pair: only a removed straggler is
+    // consumed, and each plays the same crumble a paired defender already plays
+    // where it stands. A straggler with no resolvable sprite is skipped (no
+    // tween, no error) and the sequence still settles once every staged crumble
+    // has landed.
+    const fadeStragglers = (): void => {
+      const resolveStraggler = options.resolveStraggler;
+      if (!resolveStraggler) {
+        options.onComplete?.();
+        return;
+      }
+      const targets: RisingCardTarget[] = [];
+      for (const straggler of sequence.stragglers) {
+        if (!straggler.removed) continue;
+        const target = resolveStraggler(straggler);
+        if (target) targets.push(target);
+      }
+      if (targets.length === 0) {
+        options.onComplete?.();
+        return;
+      }
+      let remaining = targets.length;
+      const settled = (): void => {
+        remaining -= 1;
+        if (remaining === 0) options.onComplete?.();
+      };
+      for (const target of targets) {
+        this.crumbleCard(target, settled);
+      }
+    };
     const pairs = sequence.pairs;
     const playPair = (index: number): void => {
       if (index >= pairs.length) {
-        options.onComplete?.();
+        fadeStragglers();
         return;
       }
       const pair = pairs[index]!;

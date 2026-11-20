@@ -3901,12 +3901,12 @@ describe('weakest-first arena duel sequencing (parent AC3, RISE-0MWGQM0BY0029RK1
 
 // ── Arena straggler exit beat (parent AC1/AC2, test slice RISE-0MWOW2JCL009K0WD) ──
 //
-// Test slice RISE-0MWOW2JCL009K0WD: this contract is written **before** the
-// implementation exists (RISE-0MWOW3NGQ000NSOE consumes `ArenaDuelSequence`'s
-// stragglers in `duelPairs`), so every spec below is marked `it.fails` — the
-// repo's test-first convention (RISE-0MV5QQZDD00112QN) — keeping the suite
-// green while the feature is missing and turning each spec red the moment the
-// straggler exit lands, which signals the implementer to flip `it.fails` → `it`.
+// Test slice RISE-0MWOW2JCL009K0WD pinned this contract **before** the
+// implementation existed (RISE-0MWOW3NGQ000NSOE consumes `ArenaDuelSequence`'s
+// stragglers in `duelPairs`). It shipped red-marked `it.fails` — the repo's
+// test-first convention (RISE-0MV5QQZDD00112QN) — keeping the suite green while
+// the feature was missing; RISE-0MWOW3NGQ000NSOE landed the straggler exit and
+// flipped every spec below to `it`, so they now pin the shipped behaviour.
 //
 // The contract pinned here, from the parent ACs:
 //
@@ -4049,7 +4049,7 @@ describe('arena straggler exit beat (parent AC1/AC2, test slice RISE-0MWOW2JCL00
     } as never;
   }
 
-  it.fails('crumbles every removed straggler where it stands, after the pairs resolve (AC1/AC2)', () => {
+  it('crumbles every removed straggler where it stands, after the pairs resolve (AC1/AC2)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
     const sequence = arenaDuelSequence(composeArenaRows(lopsidedLoss, bands), lopsidedLoss);
@@ -4100,7 +4100,7 @@ describe('arena straggler exit beat (parent AC1/AC2, test slice RISE-0MWOW2JCL00
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it.fails('never fades a straggler the record keeps (AC4)', () => {
+  it('never fades a straggler the record keeps (AC4)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
     // One decided record can only unbalance one row, so this spec pins the
@@ -4155,7 +4155,7 @@ describe('arena straggler exit beat (parent AC1/AC2, test slice RISE-0MWOW2JCL00
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it.fails('hides removed stragglers on the commit tick under reduced motion, with no tween (AC3)', () => {
+  it('hides removed stragglers on the commit tick under reduced motion, with no tween (AC3)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
     animator.reducedMotion = true;
@@ -4187,13 +4187,12 @@ describe('arena straggler exit beat (parent AC1/AC2, test slice RISE-0MWOW2JCL00
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it.fails('skips a removed straggler whose sprite is gone, without stalling (AC5)', () => {
+  it('skips a removed straggler whose sprite is gone, without stalling (AC5)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
     const sequence = arenaDuelSequence(composeArenaRows(lopsidedLoss, bands), lopsidedLoss);
-    const sprites = makeArenaSprites(['p1', 'a1']);
     // p2 is still staged; p3's sprite has already left the board.
-    sprites.set('p3', { x: 0, y: 0, setScale: vi.fn() });
+    const sprites = makeArenaSprites(['p1', 'p2', 'a1']);
     const played: Array<Record<string, unknown>> = [];
     vi.spyOn(animator, 'duelExchange').mockImplementation((options) => {
       played.push(options as unknown as Record<string, unknown>);
