@@ -47,6 +47,10 @@ import {
   DENIAL_SUPPORT_WEIGHT,
   FOLLOW_UP_HELD_CERTAINTY,
   INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT,
+  MOMENT_DENIAL_VALUE_WEIGHT,
+  MOMENT_NET_THRESHOLD,
+  MOMENT_STRENGTH_DELTA_WEIGHT,
+  MOMENT_VERDICT_FLIP_WEIGHT,
   TIMELINE_COVERAGE_WEIGHT,
   adversaryChooseDiscard,
   adversaryChoosePlacement,
@@ -64,6 +68,7 @@ import {
   orderAdversaryPlay,
   playAdversaryRound,
   scoreDenialAttack,
+  scoreMomentPlay,
   scoreTimelinePlacement,
   scoreTimelinePlay,
   slotTimelineBand,
@@ -4926,7 +4931,126 @@ describe('The Rising — the adversary’s moment decision rule (RISE-0MWJHQYEI0
     });
   }
 
-  it.fails('pins the documented moment weight defaults and the net threshold (AC5)', () => {
+  // ── Implementation-slice feature tests (RISE-0MWJHR10Q009U5MR) ──
+  //
+  // The pure score terms, the mirrored-polarity reading and the score's
+  // determinism — the slices the contract specs above pin red before they
+  // ship. These go straight through the imported `scoreMomentPlay` (not the
+  // `momentPolicyApi` shim) so they pass as soon as the score function lands,
+  // without the rung (RISE-0MWJHR4IQ000MHPU).
+
+  it('prices each term’s direction and value (verdict flip, strength delta, denial)', () => {
+    const options = fxOptions();
+
+    // ── loss → tie: one verdict step, margin +1 and one point shaved. ──
+    const lossState = momentPolicyState({
+      board: boardWith([[2, { player: 'fx-spirit-1', adversary: 'fx-adversary-2' }]]),
+      hand: [FX_MIRROR_A.id],
+      deck: [],
+    });
+    const flip: MomentPlayScore | null = scoreMomentPlay(
+      lossState,
+      FX_MIRROR_A.id,
+      'fx-spirit-1',
+      options,
+    );
+    expect(flip).not.toBeNull();
+    expect(flip?.outcomeBefore).toBe('player');
+    expect(flip?.outcomeAfter).toBe('tie');
+    expect(flip?.verdictSteps).toBe(1);
+    expect(flip?.verdictValue).toBe(MOMENT_VERDICT_FLIP_WEIGHT * 1);
+    expect(flip?.strengthDelta).toBe(1);
+    expect(flip?.strengthDeltaValue).toBe(MOMENT_STRENGTH_DELTA_WEIGHT * 1);
+    expect(flip?.denialValue).toBe(MOMENT_DENIAL_VALUE_WEIGHT * 1);
+    expect(flip?.net).toBe(4);
+    expect(flip?.threshold).toBe(MOMENT_NET_THRESHOLD);
+    expect(flip?.admissible).toBe(true);
+
+    // ── tie → win: one verdict step, margin +1, no denial (a boost). ──
+    const tie = scoreMomentPlay(tieSlotState(), FX_MIRROR_A.id, 'fx-adversary-1', options);
+    expect(tie?.outcomeBefore).toBe('tie');
+    expect(tie?.outcomeAfter).toBe('adversary');
+    expect(tie?.verdictSteps).toBe(1);
+    expect(tie?.strengthDelta).toBe(1);
+    expect(tie?.denialValue).toBe(0);
+    expect(tie?.net).toBe(3);
+  });
+
+  it('floors the verdict step at zero — a moment that leaves a losing verdict unchanged earns no flip value', () => {
+    const options = fxOptions();
+    // Slot 4 holds only the spirit figure, so the adversary is losing it (0 vs
+    // 2). The `−1` moment improves the margin but does not cross a verdict
+    // boundary — the loss stays a loss — so the flip term stays 0 while the
+    // strength delta and the shaved-strength denial value still price the move.
+    const state = momentPolicyState({
+      board: boardWith([[4, { player: 'fx-spirit-1' }]]),
+      hand: [FX_MIRROR_C.id],
+      deck: [],
+    });
+    const score = scoreMomentPlay(state, FX_MIRROR_C.id, 'fx-spirit-1', options);
+    expect(score).not.toBeNull();
+    expect(score?.outcomeBefore).toBe('player');
+    expect(score?.outcomeAfter).toBe('player');
+    expect(score?.verdictSteps).toBe(0);
+    expect(score?.verdictValue).toBe(0);
+    expect(score?.strengthDelta).toBe(1);
+    expect(score?.strengthDeltaValue).toBe(MOMENT_STRENGTH_DELTA_WEIGHT * 1);
+    expect(score?.denialValue).toBe(MOMENT_DENIAL_VALUE_WEIGHT * 1);
+    expect(score?.net).toBe(2);
+    expect(score?.admissible).toBe(true);
+  });
+
+  it('reads the mirrored polarity as written — single positive-only, two-person ±', () => {
+    const options = fxOptions();
+    const state = tieSlotState();
+
+    // A single-person moment is positive-only on any target.
+    const single = scoreMomentPlay(state, FX_SINGLE_A.id, 'fx-adversary-1', options);
+    expect(single?.polarity).toBe('single');
+    expect(single?.signedValue).toBe(FX_SINGLE_A.value);
+    expect(single?.denialValue).toBe(0);
+
+    // A two-person moment reads `+N` on the adversary participant …
+    const own = scoreMomentPlay(state, FX_MIRROR_A.id, 'fx-adversary-1', options);
+    expect(own?.polarity).toBe('two-person');
+    expect(own?.signedValue).toBe(FX_MIRROR_A.value);
+    expect(own?.denialValue).toBe(0);
+
+    // … and `−N` on the spirit participant — the same card, the mirrored read.
+    const enemy = scoreMomentPlay(state, FX_MIRROR_A.id, 'fx-spirit-1', options);
+    expect(enemy?.polarity).toBe('two-person');
+    expect(enemy?.signedValue).toBe(-FX_MIRROR_A.value);
+    expect(enemy?.denialValue).toBe(MOMENT_DENIAL_VALUE_WEIGHT * FX_MIRROR_A.value);
+  });
+
+  it('is deterministic from the state and seed, with no Math.random() in the score', () => {
+    const options = fxOptions();
+    const state = momentPolicyState({
+      board: boardWith([[2, { player: 'fx-spirit-1', adversary: 'fx-adversary-2' }]]),
+      hand: [FX_MIRROR_A.id],
+      deck: [],
+    });
+
+    const score = scoreMomentPlay(state, FX_MIRROR_A.id, 'fx-spirit-1', options);
+    expect(scoreMomentPlay(state, FX_MIRROR_A.id, 'fx-spirit-1', options)).toEqual(score);
+    expect(scoreMomentPlay(structuredClone(state), FX_MIRROR_A.id, 'fx-spirit-1', options)).toEqual(
+      score,
+    );
+
+    // The score never consults `Math.random`: replace it with a thrower and the
+    // same candidate still resolves byte-identically.
+    const originalRandom = Math.random;
+    try {
+      Math.random = () => {
+        throw new Error('scoreMomentPlay must not use Math.random()');
+      };
+      expect(scoreMomentPlay(state, FX_MIRROR_A.id, 'fx-spirit-1', options)).toEqual(score);
+    } finally {
+      Math.random = originalRandom;
+    }
+  });
+
+  it('pins the documented moment weight defaults and the net threshold (AC5)', () => {
     const api = momentPolicyApi();
     const state = tieSlotState();
     const options = fxOptions();

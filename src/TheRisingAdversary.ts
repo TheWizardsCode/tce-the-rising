@@ -271,10 +271,16 @@
 import { illegalAction, legalAction, type LegalityResult } from '@rule-engine';
 import {
   ADVERSARIES,
+  MOMENT_CARDS,
   ROSTER,
   deathYear,
+  findMomentById,
   type Adversary,
   type AdversaryDeck,
+  type MomentCard,
+  type MomentDeck,
+  type MomentPolarity,
+  type MomentSide,
   type Roster,
 } from './TheRisingContent';
 import {
@@ -293,6 +299,7 @@ import {
   transition,
   type BoardSlot,
   type RisingState,
+  type StackSide,
 } from './TheRisingState';
 import {
   boardCardAt,
@@ -431,6 +438,37 @@ export interface AdversaryTurnOptions {
    * pre-retire policy surface without forking the ladder.
    */
   readonly retire?: boolean;
+  /**
+   * The moment cards the judgement reads (defaults to {@link MOMENT_CARDS}).
+   * The adversary's moment deck is the shipped content mirror; a test passes
+   * a small fixture deck so its arithmetic does not depend on any particular
+   * content value.
+   */
+  readonly momentDeck?: MomentDeck;
+  /**
+   * Value per verdict step a moment gains the adversary (defaults to
+   * {@link MOMENT_VERDICT_FLIP_WEIGHT}). One of the moment-price levers of
+   * RISE-0MWJHR10Q009U5MR.
+   */
+  readonly momentVerdictFlipWeight?: number;
+  /**
+   * Value per point of adversary-favouring margin a moment adds to the
+   * resolved slot total (defaults to {@link MOMENT_STRENGTH_DELTA_WEIGHT}).
+   * One of the moment-price levers of RISE-0MWJHR10Q009U5MR.
+   */
+  readonly momentStrengthDeltaWeight?: number;
+  /**
+   * Value per point of enemy base strength a moment shaves (defaults to
+   * {@link MOMENT_DENIAL_VALUE_WEIGHT}). One of the moment-price levers of
+   * RISE-0MWJHR10Q009U5MR.
+   */
+  readonly momentDenialValueWeight?: number;
+  /**
+   * The net a moment must **exceed** before it is worth the turn (defaults to
+   * {@link MOMENT_NET_THRESHOLD}). One of the moment-price levers of
+   * RISE-0MWJHR10Q009U5MR.
+   */
+  readonly momentThreshold?: number;
 }
 
 /** The number of timeline bands (one per board slot). */
@@ -755,6 +793,67 @@ export const DENIAL_NET_THRESHOLD = 4;
  * Units: plan value, `0`–`1` (certainty), never a score point.
  */
 export const FOLLOW_UP_HELD_CERTAINTY = 1;
+
+/**
+ * Value of **one verdict step** a moment gains the adversary
+ * ({@link scoreMomentPlay}, defaults to `2`).
+ *
+ * A moment's verdict flip prices the swing in the slot's three-state outcome:
+ * `loss → tie` and `tie → win` are each one step, `loss → win` is two. The
+ * weight scales each step, so a full loss→win flip is worth twice a single
+ * band at the default `2`. The ladder is `loss` (`0`), `tie` (`1`), `win`
+ * (`2`); an uncontested slot (`null`) scores `0` steps — there is no contest
+ * to flip.
+ *
+ * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
+ */
+export const MOMENT_VERDICT_FLIP_WEIGHT = 2;
+
+/**
+ * Value of one point of **adversary-favouring margin** a moment adds to the
+ * resolved slot total ({@link scoreMomentPlay}, defaults to `1`).
+ *
+ * A moment changes the target figure's base strength, so the slot's margin —
+ * `own total − enemy total`, each the summed base strengths plus the support
+ * bonus — moves by the moment's signed value. A `+N` on an own figure and a
+ * `−N` on an enemy figure both move the margin the same one point in the
+ * adversary's favour; the term prices that movement even when it does not
+ * cross a verdict boundary. A moment never enters the support bonus, so the
+ * delta is exactly the signed value and never a support swing.
+ *
+ * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
+ */
+export const MOMENT_STRENGTH_DELTA_WEIGHT = 1;
+
+/**
+ * Value of one point of **enemy base strength** a moment shaves
+ * ({@link scoreMomentPlay}, defaults to `1`).
+ *
+ * A two-person moment read on the spirit participant subtracts its value from
+ * an enemy figure — the denial-like half of the mirrored polarity. The term
+ * prices the magnitude of that reduction (`max(0, −signedValue)`), so a boost
+ * carries no denial value and a `−N` reduction carries exactly `N`; it is the
+ * same kind of term as the denial price's enemy-stack weight, but for a
+ * moment the shave is a single figure rather than a whole removed stack.
+ *
+ * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
+ */
+export const MOMENT_DENIAL_VALUE_WEIGHT = 1;
+
+/**
+ * The net a moment must **exceed** before it is worth the turn
+ * ({@link scoreMomentPlay}, defaults to `0`).
+ *
+ * A net at or below the threshold means the moment does not improve the
+ * slot's outcome enough to spend the turn's single action, so it is refused.
+ * The shipped default `0` keeps every strictly-favourable moment admissible;
+ * a balance review can move it through
+ * {@link AdversaryTurnOptions.momentThreshold} without touching the
+ * arithmetic.
+ *
+ * Units: additive score points, directly comparable with the moment `net`.
+ */
+export const MOMENT_NET_THRESHOLD = 0;
 
 /** One of the five half-open timeline bands a slot stands for. */
 export interface TimelineBand {
@@ -1873,6 +1972,299 @@ export function scoreSacrificePlacement(
     threshold,
     worthIt: net > threshold,
     mechanic,
+  };
+}
+
+/**
+ * One candidate moment play, priced — the pure score of playing `momentId`
+ * onto `targetFigureId` as the adversary reads it (RISE-0MWJHR10Q009U5MR).
+ *
+ * The three terms mirror the existing denial / sacrifice / timeline-coverage
+ * style: a **verdict flip** (the swing in the slot's three-state outcome), a
+ * **strength delta** (the movement in the adversary's margin across the
+ * resolved slot total) and a **denial-like value** (the enemy base strength a
+ * two-person reduction shaves).
+ */
+export interface MomentPlayScore {
+  /** The moment card being played. */
+  readonly momentId: string;
+  /** The figure the moment lands on (already on the board). */
+  readonly targetFigureId: string;
+  /** Which side the target sits on. */
+  readonly targetSide: MomentSide;
+  /** The board slot the target occupies. */
+  readonly slotIndex: number;
+  /** The card's polarity subtype. */
+  readonly polarity: MomentPolarity;
+  /**
+   * The base-strength change the card applies **as the adversary reads it**:
+   * `+value` on the adversary participant (and on any single-person target),
+   * `−value` on the spirit participant of a two-person moment — the mirror of
+   * the player's `momentSignedValue`.
+   */
+  readonly signedValue: number;
+  /** The slot's verdict before the moment, or `null` when it is uncontested. */
+  readonly outcomeBefore: AdversarySlotOutcome | null;
+  /** The slot's verdict after the moment, or `null` when it is uncontested. */
+  readonly outcomeAfter: AdversarySlotOutcome | null;
+  /** Verdict steps gained (`win` 2 / `tie` 1 / `loss`, `null` 0), floored at 0. */
+  readonly verdictSteps: number;
+  /**
+   * The change in the adversary's margin across the resolved slot
+   * (`own total − enemy total` after, minus before).
+   */
+  readonly strengthDelta: number;
+  /** `MOMENT_VERDICT_FLIP_WEIGHT × verdictSteps`. */
+  readonly verdictValue: number;
+  /** `MOMENT_STRENGTH_DELTA_WEIGHT × strengthDelta`. */
+  readonly strengthDeltaValue: number;
+  /**
+   * `MOMENT_DENIAL_VALUE_WEIGHT × the enemy base strength the moment shaves`
+   * (`max(0, −signedValue)` — a two-person reduction on the spirit side), or
+   * `0` for a boost.
+   */
+  readonly denialValue: number;
+  /** `verdictValue + strengthDeltaValue + denialValue`. */
+  readonly net: number;
+  /** The activation threshold the net must **exceed**. */
+  readonly threshold: number;
+  /** Whether the moment is worth the turn: `net > threshold`. */
+  readonly admissible: boolean;
+}
+
+/**
+ * The base-strength change a moment applies **as the adversary reads it**.
+ *
+ * The adversary's moments deck carries adversary-favouring two-person moments
+ * (producer Q1 = A): the mirrored polarity reads `+value` on the adversary
+ * participant and `−value` on the spirit participant of a two-person moment,
+ * while a single-person moment is positive-only (`+value` on any target). The
+ * value always comes from the card's authored {@link MomentCard.value} (the
+ * 1–2 range), never a hard-coded strength.
+ */
+function momentAdversarySignedValue(moment: MomentCard, targetSide: MomentSide): number {
+  if (moment.polarity === 'single') {
+    return moment.value;
+  }
+  return targetSide === 'adversary' ? moment.value : -moment.value;
+}
+
+/** The verdict ladder a moment's flip is measured against. */
+function verdictRank(outcome: AdversarySlotOutcome | null): number {
+  if (outcome === 'adversary') {
+    return 2;
+  }
+  if (outcome === 'tie') {
+    return 1;
+  }
+  return 0; // 'player' (a loss) or `null` (an uncontested slot)
+}
+
+/** The resolved slot totals and verdict a moment is priced against. */
+interface MomentSlotTotals {
+  /** `Σ player base strengths + support bonus` (`0` when the side is empty). */
+  readonly playerTotal: number;
+  /** `Σ adversary base strengths + support bonus` (`0` when the side is empty). */
+  readonly adversaryTotal: number;
+  /** The three-state verdict, or `null` when no player card sits at the slot. */
+  readonly outcome: AdversarySlotOutcome | null;
+}
+
+/**
+ * Read a slot's resolved totals and verdict from a loop board, using the same
+ * shared helpers the resolver reads (`Σ card.strength` +
+ * {@link evaluateSupportBonus}), so the score can never disagree with the
+ * face-off arithmetic. A moment never enters the support bonus, so the only
+ * thing {@link scoreMomentPlay} changes is the target card's own strength.
+ */
+function momentSlotTotals(board: LoopBoard, slotIndex: number): MomentSlotTotals {
+  const playerCards = boardCardsAt(board, 'player', slotIndex);
+  const adversaryCards = boardCardsAt(board, 'adversary', slotIndex);
+  const playerTotal =
+    playerCards.reduce((total, card) => total + card.strength, 0) +
+    evaluateSupportBonus(board, 'player', slotIndex).bonus;
+  const adversaryTotal =
+    adversaryCards.reduce((total, card) => total + card.strength, 0) +
+    evaluateSupportBonus(board, 'adversary', slotIndex).bonus;
+  const outcome: AdversarySlotOutcome | null =
+    playerCards.length === 0
+      ? null
+      : adversaryTotal > playerTotal
+        ? 'adversary'
+        : adversaryTotal < playerTotal
+          ? 'player'
+          : 'tie';
+  return { playerTotal, adversaryTotal, outcome };
+}
+
+/**
+ * Project the loop board after the moment lands on `targetFigureId`.
+ *
+ * The moment's signed value joins the figure's **base strength** and never the
+ * support bonus (its moment-exclusive strength is unchanged), so the projected
+ * card adds `signedValue` to both `strength` and `momentStrength`. A figure
+ * reduced to zero leaves the board, mirroring the `play-moment` transition's
+ * "reduced to zero leaves play" rule (RISE-0MWJH85S0002N6J3).
+ */
+function loopBoardAfterMoment(
+  board: LoopBoard,
+  targetFigureId: string,
+  signedValue: number,
+): LoopBoard {
+  const target = board.cards.find((card) => card.cardId === targetFigureId);
+  if (target === undefined) {
+    return board;
+  }
+  if (target.strength + signedValue <= 0) {
+    return { cards: board.cards.filter((card) => card.cardId !== targetFigureId) };
+  }
+  return {
+    cards: board.cards.map((card) =>
+      card.cardId === targetFigureId
+        ? {
+            ...card,
+            strength: card.strength + signedValue,
+            momentStrength: (card.momentStrength ?? 0) + signedValue,
+          }
+        : card,
+    ),
+  };
+}
+
+/**
+ * Price one hypothetical **moment play** — `momentId` played onto
+ * `targetFigureId` — as the summed weighted terms
+ * (RISE-0MWJHR10Q009U5MR, parent RISE-0MWJ74NH1007PB8W):
+ *
+ * `net = MOMENT_VERDICT_FLIP_WEIGHT × verdictSteps
+ *        + MOMENT_STRENGTH_DELTA_WEIGHT × strengthDelta
+ *        + MOMENT_DENIAL_VALUE_WEIGHT × max(0, −signedValue)`,
+ *
+ * with every weight and the threshold overridable through
+ * {@link AdversaryTurnOptions}. The three terms read the moment's **mirrored
+ * polarity as written** (producer Q1 = A): `+N` on the adversary participant
+ * and `−N` on the spirit participant of a two-person moment, positive-only for
+ * a single-person moment, with the value always from the card's authored
+ * 1–2 range.
+ *
+ * - **verdict flip** — the swing in the slot's three-state outcome (`loss` 0,
+ *   `tie` 1, `win` 2, `null` 0), floored at 0 so a moment that worsens the
+ *   verdict is never rewarded;
+ * - **strength delta** — the movement in the adversary's margin (`own total −
+ *   enemy total`) across the resolved slot, read through the same shared
+ *   totals the resolver uses, so a `+N` boost and a `−N` reduction both move
+ *   the margin one point in the adversary's favour;
+ * - **denial-like value** — the enemy base strength a two-person reduction
+ *   shaves (`max(0, −signedValue)`); a boost carries none.
+ *
+ * The moment must be a card the adversary holds, resolve through the supplied
+ * `momentDeck`, name the target as one of its participants, and land on a
+ * figure already on the board that carries no moment yet (the one-per-figure
+ * cap). Any violation returns `null` — an illegal candidate is not a play the
+ * policy may rank.
+ *
+ * Pure and deterministic, with no `Math.random()`; neither `state` nor
+ * `options` is mutated.
+ */
+export function scoreMomentPlay(
+  state: RisingState,
+  momentId: string,
+  targetFigureId: string,
+  options: AdversaryTurnOptions = {},
+): MomentPlayScore | null {
+  // The moment must be a card the adversary currently holds.
+  if (!state.adversaryHand.includes(momentId)) {
+    return null;
+  }
+  const momentDeck = options.momentDeck ?? MOMENT_CARDS;
+  const moment = findMomentById(momentId, momentDeck);
+  if (moment === undefined) {
+    return null;
+  }
+
+  // Locate the target figure on the board (either side), in ascending slot
+  // order — the same deterministic walk the play-moment transition uses.
+  let target:
+    | { readonly slotIndex: number; readonly side: StackSide; readonly momentId?: string }
+    | null = null;
+  for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+    const spirit = stackMembers(state.board, slot, 'player').find(
+      (member) => member.spiritId === targetFigureId,
+    );
+    if (spirit) {
+      target = { slotIndex: slot, side: 'player', momentId: spirit.momentId };
+      break;
+    }
+    const adversary = stackMembers(state.board, slot, 'adversary').find(
+      (member) => member.adversaryId === targetFigureId,
+    );
+    if (adversary) {
+      target = { slotIndex: slot, side: 'adversary', momentId: adversary.momentId };
+      break;
+    }
+  }
+  if (target === null) {
+    return null; // the figure is not on the board
+  }
+  // The target must be one of the moment's own participants …
+  if (!moment.figures.includes(targetFigureId)) {
+    return null;
+  }
+  // … and a figure carries at most one moment (the one-per-figure cap).
+  if (target.momentId !== undefined) {
+    return null;
+  }
+
+  const targetSide: MomentSide = target.side === 'player' ? 'spirit' : 'adversary';
+  const signedValue = momentAdversarySignedValue(moment, targetSide);
+
+  const roster = options.roster ?? ROSTER;
+  const deck = options.deck ?? ADVERSARIES;
+  const beforeBoard = stateBoardToLoopBoard(state, roster, deck, momentDeck);
+  const before = momentSlotTotals(beforeBoard, target.slotIndex);
+  const after = momentSlotTotals(
+    loopBoardAfterMoment(beforeBoard, targetFigureId, signedValue),
+    target.slotIndex,
+  );
+
+  const verdictSteps = Math.max(0, verdictRank(after.outcome) - verdictRank(before.outcome));
+  const strengthDelta =
+    after.adversaryTotal - after.playerTotal - (before.adversaryTotal - before.playerTotal);
+  const verdictWeight = weightOption(
+    options.momentVerdictFlipWeight,
+    MOMENT_VERDICT_FLIP_WEIGHT,
+  );
+  const strengthDeltaWeight = weightOption(
+    options.momentStrengthDeltaWeight,
+    MOMENT_STRENGTH_DELTA_WEIGHT,
+  );
+  const denialWeight = weightOption(
+    options.momentDenialValueWeight,
+    MOMENT_DENIAL_VALUE_WEIGHT,
+  );
+  const verdictValue = verdictWeight * verdictSteps;
+  const strengthDeltaValue = strengthDeltaWeight * strengthDelta;
+  const denialValue = denialWeight * Math.max(0, -signedValue);
+  const threshold = weightOption(options.momentThreshold, MOMENT_NET_THRESHOLD);
+  const net = verdictValue + strengthDeltaValue + denialValue;
+
+  return {
+    momentId,
+    targetFigureId,
+    targetSide,
+    slotIndex: target.slotIndex,
+    polarity: moment.polarity,
+    signedValue,
+    outcomeBefore: before.outcome,
+    outcomeAfter: after.outcome,
+    verdictSteps,
+    strengthDelta,
+    verdictValue,
+    strengthDeltaValue,
+    denialValue,
+    net,
+    threshold,
+    admissible: net > threshold,
   };
 }
 
