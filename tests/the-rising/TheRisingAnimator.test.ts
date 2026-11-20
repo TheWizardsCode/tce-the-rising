@@ -82,6 +82,12 @@ import {
   arenaDuelSequence,
   arenaRowFinalStrength,
 } from '../../src/scenes/TheRisingAnimator';
+import type {
+  ArenaDuelPairsOptions,
+  ArenaDuelSequence,
+  ArenaDuelStraggler,
+  RisingCardTarget,
+} from '../../src/scenes/TheRisingAnimator';
 // Namespace import so the Slice-1 discard tests can reach the timing constants
 // Slice 2 adds (`RISING_DISCARD_FLIGHT_DURATION` / `RISING_DISCARD_REVEAL_MS`)
 // by name without a compile-time reference to symbols that do not exist yet.
@@ -3890,6 +3896,332 @@ describe('weakest-first arena duel sequencing (parent AC3, RISE-0MWGQM0BY0029RK1
     expect(tieSpy.mock.calls[0]![0]).toMatchObject({
       strikes: [{ x: 100, y: 200 }, { x: 100, y: 500 }],
     });
+  });
+});
+
+// ── Arena straggler exit beat (parent AC1/AC2, test slice RISE-0MWOW2JCL009K0WD) ──
+//
+// Test slice RISE-0MWOW2JCL009K0WD: this contract is written **before** the
+// implementation exists (RISE-0MWOW3NGQ000NSOE consumes `ArenaDuelSequence`'s
+// stragglers in `duelPairs`), so every spec below is marked `it.fails` — the
+// repo's test-first convention (RISE-0MV5QQZDD00112QN) — keeping the suite
+// green while the feature is missing and turning each spec red the moment the
+// straggler exit lands, which signals the implementer to flip `it.fails` → `it`.
+//
+// The contract pinned here, from the parent ACs:
+//
+// - every straggler the record **removes** crumbles out where it stands with
+//   the shipped `crumbleCard` beat (scale + alpha to zero over
+//   `RISING_CRUMBLE_DURATION`) — the same visible exit a paired duel defender
+//   already plays (AC1/AC2);
+// - a straggler the record **keeps** is never faded or dropped (AC4);
+// - under reduced motion nothing travels: the straggler is hidden on the
+//   commit tick through `onRemove`, with no crumble/fade tween (AC3);
+// - a straggler whose sprite is missing is skipped gracefully — no tween, no
+//   error, and the sequence still settles (AC5).
+
+/**
+ * `duelPairs` with the straggler-exit seam RISE-0MWOW3NGQ000NSOE adds (parent
+ * AC1/AC2): the caller resolves each planned straggler onto its live arena
+ * sprite, exactly as `resolvePair` resolves a combatant pair. Optional, so a
+ * caller that cannot stage a straggler (or an older stub) skips it gracefully.
+ */
+interface ArenaStragglerExitOptions extends ArenaDuelPairsOptions {
+  readonly resolveStraggler?: (
+    straggler: ArenaDuelStraggler,
+  ) => RisingCardTarget | undefined;
+}
+
+interface StragglerExitAnimatorApi {
+  duelPairs(options: ArenaStragglerExitOptions): void;
+}
+
+/** The animator as the straggler-exit-bearing type (the seam does not exist yet). */
+function asStragglerExitAnimator(animator: TheRisingAnimator): StragglerExitAnimatorApi {
+  return animator as unknown as StragglerExitAnimatorApi;
+}
+
+/** A minimal arena card sprite standing in for a staged row card. */
+interface ArenaRowSprite {
+  x: number;
+  y: number;
+  setScale: ReturnType<typeof vi.fn>;
+}
+
+/**
+ * Every tween scheduled against `target` that paints the shared crumble exit
+ * (scale and alpha to zero) — the visible beat a paired defender already plays.
+ */
+function crumbleTweensFor(
+  scene: FakeScene,
+  target: ArenaRowSprite,
+): Array<Record<string, unknown>> {
+  return scene.tweens.add.mock.calls
+    .map(([options]) => options as Record<string, unknown>)
+    .filter(
+      (options) =>
+        options.targets === (target as unknown as object)
+        && options.scale === 0
+        && options.alpha === 0,
+    );
+}
+
+describe('arena straggler exit beat (parent AC1/AC2, test slice RISE-0MWOW2JCL009K0WD)', () => {
+  const layout = createTheRisingLayout(THE_RISING_LAYOUT, THE_RISING_VIEWPORT);
+  const bands = {
+    adversaryRow: layout.arena.adversaryRow,
+    playerRow: layout.arena.playerRow,
+  };
+
+  function member(cardId: string, strength: number, stackIndex: number): FaceOffStackMember {
+    return { cardId, strength, deathYear: 1000 + stackIndex, stackIndex };
+  }
+
+  const emptySupport: SupportBonus = {
+    helpers: [],
+    helperIds: [],
+    totalStrength: 0,
+    bonus: 0,
+  };
+
+  function step(overrides: Partial<ImmediateFaceOffStep> = {}): ImmediateFaceOffStep {
+    return {
+      slotIndex: 2,
+      playerId: 'p1',
+      adversaryId: 'a1',
+      playerStrength: 6,
+      adversaryStrength: 5,
+      playerMembers: [],
+      adversaryMembers: [],
+      playerBaseStrength: 6,
+      adversaryBaseStrength: 5,
+      playerSupport: emptySupport,
+      adversarySupport: emptySupport,
+      playerTotal: 6,
+      adversaryTotal: 5,
+      tie: false,
+      outcome: 'adversary',
+      winner: 'adversary',
+      loser: 'player',
+      loserCardId: 'p3',
+      playerVp: 0,
+      adversaryVp: 3,
+      bothCardVp: false,
+      ownStrengthVp: 0,
+      removedCardIds: [],
+      disposals: [],
+      shifted: false,
+      ...overrides,
+    };
+  }
+
+  /**
+   * The losing player row holds three cards against the winner's one, so the
+   * record removes the two unpaired losers (`p2`, `p3`) as stragglers.
+   */
+  const lopsidedLoss = step({
+    playerMembers: [member('p1', 1, 0), member('p2', 2, 1), member('p3', 3, 2)],
+    adversaryMembers: [member('a1', 5, 0)],
+    removedCardIds: ['p1', 'p2', 'p3'],
+  });
+
+  function makeArenaSprites(cardIds: readonly string[]): Map<string, ArenaRowSprite> {
+    return new Map(
+      cardIds.map((cardId) => [
+        cardId,
+        { x: 0, y: 0, setScale: vi.fn() } satisfies ArenaRowSprite,
+      ]),
+    );
+  }
+
+  /** The live combatants for a planned pair, resolved from the sprite table. */
+  function combatantFor(
+    cardId: string,
+    side: 'player' | 'adversary',
+    sprites: Map<string, ArenaRowSprite>,
+  ): never {
+    return {
+      cardId,
+      side,
+      slotIndex: 2,
+      sprite: sprites.get(cardId) as never,
+      displayedStrength: 1,
+    } as never;
+  }
+
+  it.fails('crumbles every removed straggler where it stands, after the pairs resolve (AC1/AC2)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const sequence = arenaDuelSequence(composeArenaRows(lopsidedLoss, bands), lopsidedLoss);
+    // Fixture guard: the record removes both unpaired losers, not the winner.
+    expect(sequence.stragglers.map((card) => [card.cardId, card.removed])).toEqual([
+      ['p2', true],
+      ['p3', true],
+    ]);
+    const sprites = makeArenaSprites(['p1', 'p2', 'p3', 'a1']);
+    const played: Array<Record<string, unknown>> = [];
+    vi.spyOn(animator, 'duelExchange').mockImplementation((options) => {
+      played.push(options as unknown as Record<string, unknown>);
+    });
+    const onComplete = vi.fn();
+
+    asStragglerExitAnimator(animator).duelPairs({
+      sequence,
+      resolvePair: (pair) => ({
+        attacker: combatantFor(pair.attackerCardId, pair.attackerSide, sprites),
+        defender: combatantFor(pair.defenderCardId, pair.defenderSide, sprites),
+      }),
+      resolveStraggler: (straggler) => sprites.get(straggler.cardId) as never,
+      onComplete,
+    });
+
+    // The pairs fight first: no straggler leaves before the duel is resolved.
+    expect(played).toHaveLength(1);
+    expect(crumbleTweensFor(scene, sprites.get('p2')!)).toHaveLength(0);
+    (played[0]!.onComplete as () => void)();
+
+    // Each removed straggler plays the paired defender's exit beat where it
+    // stands: the shared crumble, over the shipped duration and ease.
+    for (const cardId of ['p2', 'p3']) {
+      const crumbles = crumbleTweensFor(scene, sprites.get(cardId)!);
+      expect(crumbles).toHaveLength(1);
+      expect(crumbles[0]).toMatchObject({
+        duration: RISING_CRUMBLE_DURATION,
+        ease: 'Sine.in',
+      });
+    }
+    // A card the record keeps never gets an exit beat.
+    expect(crumbleTweensFor(scene, sprites.get('a1')!)).toHaveLength(0);
+
+    // The sequence still settles once the exit beats land.
+    for (const [options] of scene.tweens.add.mock.calls) {
+      (options as { onComplete?: () => void }).onComplete?.();
+    }
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it.fails('never fades a straggler the record keeps (AC4)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    // One decided record can only unbalance one row, so this spec pins the
+    // discriminating rule at the `duelPairs` seam: a removed straggler and a
+    // kept one stand side by side, and only the removed one may fade.
+    const sequence: ArenaDuelSequence = {
+      tie: false,
+      pairs: [
+        {
+          attackerCardId: 'a1',
+          defenderCardId: 'p1',
+          attackerSide: 'adversary',
+          defenderSide: 'player',
+          attackerFinalStrength: 5,
+          defenderFinalStrength: 0,
+          attackerSlotIndex: 2,
+          defenderSlotIndex: 2,
+        },
+      ],
+      stragglers: [
+        { cardId: 'p2', side: 'player', finalStrength: 2, removed: true },
+        { cardId: 'p3', side: 'player', finalStrength: 3, removed: false },
+      ],
+    };
+    const sprites = makeArenaSprites(['p1', 'p2', 'p3', 'a1']);
+    const played: Array<Record<string, unknown>> = [];
+    vi.spyOn(animator, 'duelExchange').mockImplementation((options) => {
+      played.push(options as unknown as Record<string, unknown>);
+    });
+    const onComplete = vi.fn();
+
+    asStragglerExitAnimator(animator).duelPairs({
+      sequence,
+      resolvePair: (pair) => ({
+        attacker: combatantFor(pair.attackerCardId, pair.attackerSide, sprites),
+        defender: combatantFor(pair.defenderCardId, pair.defenderSide, sprites),
+      }),
+      // Both stragglers' sprites are resolvable, so a blanket fade would show.
+      resolveStraggler: (straggler) => sprites.get(straggler.cardId) as never,
+      onComplete,
+    });
+    (played[0]!.onComplete as () => void)();
+
+    // The removed straggler leaves with the crumble; the kept one is never
+    // faded or dropped, and the sequence still settles.
+    expect(crumbleTweensFor(scene, sprites.get('p2')!)).toHaveLength(1);
+    expect(crumbleTweensFor(scene, sprites.get('p3')!)).toHaveLength(0);
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    for (const [options] of scene.tweens.add.mock.calls) {
+      (options as { onComplete?: () => void }).onComplete?.();
+    }
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it.fails('hides removed stragglers on the commit tick under reduced motion, with no tween (AC3)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const sequence = arenaDuelSequence(composeArenaRows(lopsidedLoss, bands), lopsidedLoss);
+    const sprites = makeArenaSprites(['p1', 'p2', 'p3', 'a1']);
+    const duelSpy = vi.spyOn(animator, 'duelExchange');
+    const onRemove = vi.fn();
+    const onComplete = vi.fn();
+
+    asStragglerExitAnimator(animator).duelPairs({
+      sequence,
+      resolvePair: () => {
+        throw new Error('the static path must not stage a fight');
+      },
+      resolveStraggler: (straggler) => sprites.get(straggler.cardId) as never,
+      onRemove,
+      onComplete,
+    });
+
+    // Nothing travels: no duel beat, no crumble tween, and each removed card —
+    // paired defender first, then the stragglers — is hidden on the commit tick.
+    expect(duelSpy).not.toHaveBeenCalled();
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(onRemove.mock.calls.map((call) => [call[0], call[1]])).toEqual([
+      ['p1', 'player'],
+      ['p2', 'player'],
+      ['p3', 'player'],
+    ]);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it.fails('skips a removed straggler whose sprite is gone, without stalling (AC5)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const sequence = arenaDuelSequence(composeArenaRows(lopsidedLoss, bands), lopsidedLoss);
+    const sprites = makeArenaSprites(['p1', 'a1']);
+    // p2 is still staged; p3's sprite has already left the board.
+    sprites.set('p3', { x: 0, y: 0, setScale: vi.fn() });
+    const played: Array<Record<string, unknown>> = [];
+    vi.spyOn(animator, 'duelExchange').mockImplementation((options) => {
+      played.push(options as unknown as Record<string, unknown>);
+    });
+    const onComplete = vi.fn();
+
+    asStragglerExitAnimator(animator).duelPairs({
+      sequence,
+      resolvePair: (pair) => ({
+        attacker: combatantFor(pair.attackerCardId, pair.attackerSide, sprites),
+        defender: combatantFor(pair.defenderCardId, pair.defenderSide, sprites),
+      }),
+      resolveStraggler: (straggler) =>
+        straggler.cardId === 'p3' ? undefined : (sprites.get(straggler.cardId) as never),
+      onComplete,
+    });
+    (played[0]!.onComplete as () => void)();
+
+    // The staged straggler still crumbles; the missing one is skipped with no
+    // tween and no error, and the sequence settles regardless.
+    const p2Crumbles = crumbleTweensFor(scene, sprites.get('p2')!);
+    expect(p2Crumbles).toHaveLength(1);
+    expect(p2Crumbles[0]).toMatchObject({ duration: RISING_CRUMBLE_DURATION });
+    expect(crumbleTweensFor(scene, sprites.get('p3')!)).toHaveLength(0);
+    for (const [options] of scene.tweens.add.mock.calls) {
+      (options as { onComplete?: () => void }).onComplete?.();
+    }
+    expect(onComplete).toHaveBeenCalledTimes(1);
   });
 });
 
