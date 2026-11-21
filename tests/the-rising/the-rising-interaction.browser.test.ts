@@ -169,6 +169,11 @@ import {
 } from '../../src/TheRisingProgression';
 import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
+import {
+  resetFaceOffSupportSweepOverride,
+  setFaceOffSupportSweepOverride,
+} from '../../src/TheRisingSupportSweep';
+import type { ArenaDuelSequence } from '../../src/scenes/TheRisingAnimator';
 import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 import { pinLegacySlotZeroShift } from './slot0ShiftConditioning';
 
@@ -12243,5 +12248,301 @@ describe('TheRisingScene — hand compatibility highlight (RISE-0MWBXAM3N004S0ZJ
     expect(scene.risingState.adversaryVp).toBe(snapshot.adversaryVp);
     expect(scene.risingState.board).toEqual(snapshot.board);
     expect(scene.boardRenderer.getCompatibleHandHighlights()).toEqual([]);
+  });
+});
+
+// ── Fade tweens on removed sprites (parent AC1/AC2, RISE-0MWOW7F96001GGNV) ──
+//
+// The unit slices pin the **selection** logic — which removed card fades, on the
+// arena and in-place paths, under which ruleset. This browser slice proves the
+// beat reaches the **real** Phaser tween manager: the shipped crumble beat
+// (`scale` + `alpha` to zero over `RISING_CRUMBLE_DURATION`, ease `Sine.in`) is
+// actually scheduled on the removed card's display object, no such tween is
+// scheduled for a card the record keeps, and under reduced motion nothing
+// travels at all.
+
+/** Every scheduled tween that performs the shipped crumble (no travel). */
+function crumbleTweens(
+  addSpy: { mock: { calls: ReadonlyArray<ReadonlyArray<unknown>> } },
+): Array<Record<string, unknown>> {
+  return addSpy.mock.calls
+    .map(([config]) => config as Record<string, unknown>)
+    .filter((config) => config.scale === 0 && config.alpha === 0);
+}
+
+/** The crumble tween targeting `target`, if one was scheduled. */
+function crumbleTweenTargeting(
+  addSpy: { mock: { calls: ReadonlyArray<ReadonlyArray<unknown>> } },
+  target: unknown,
+): Record<string, unknown> | undefined {
+  return crumbleTweens(addSpy).find((config) => config.targets === target);
+}
+
+describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MWOW7F96001GGNV)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    resetFaceOffSupportSweepOverride();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  // ── Arena path: a straggler the record removes ─────────────────────
+
+  /**
+   * A decided arena sequence whose losing row holds one extra card the record
+   * removes (a straggler) and one it keeps. Both stragglers resolve, so a
+   * blanket fade would be visible on the card the record keeps.
+   */
+  function stragglerSequence(): ArenaDuelSequence {
+    return {
+      tie: false,
+      pairs: [
+        {
+          attackerCardId: 'a1',
+          defenderCardId: 'p1',
+          attackerSide: 'adversary',
+          defenderSide: 'player',
+          attackerFinalStrength: 5,
+          defenderFinalStrength: 0,
+          attackerSlotIndex: 2,
+          defenderSlotIndex: 2,
+        },
+      ],
+      stragglers: [
+        { cardId: 'p2', side: 'player', finalStrength: 2, removed: true, slotIndex: 2 },
+        { cardId: 'p3', side: 'player', finalStrength: 3, removed: false, slotIndex: 2 },
+      ],
+    };
+  }
+
+  function arenaSprites(scene: TheRisingScene): Map<string, Phaser.GameObjects.Container> {
+    return new Map(
+      ['a1', 'p1', 'p2', 'p3'].map((cardId, index) => [
+        cardId,
+        scene.add.container(100 + index * 10, 200),
+      ]),
+    );
+  }
+
+  it('AC2/AC4 — the arena schedules a fade tween on the removed straggler, never on the survivor', async () => {
+    const scene = await bootScene();
+    const sequence = stragglerSequence();
+    const sprites = arenaSprites(scene);
+
+    // The pair's own fight is not what this slice measures; settle it on the
+    // spot so the straggler exit beat (the real crumble tween) is the animator's
+    // next scheduled motion.
+    vi.spyOn(scene.animator, 'duelExchange').mockImplementation((options) => {
+      options.onComplete?.();
+    });
+    const addSpy = vi.spyOn(scene.tweens, 'add');
+    const onComplete = vi.fn();
+
+    scene.animator.duelPairs({
+      sequence,
+      resolvePair: (pair) => ({
+        attacker: {
+          cardId: pair.attackerCardId,
+          side: pair.attackerSide,
+          slotIndex: pair.attackerSlotIndex,
+          sprite: sprites.get(pair.attackerCardId) as never,
+          displayedStrength: pair.attackerFinalStrength,
+        },
+        defender: {
+          cardId: pair.defenderCardId,
+          side: pair.defenderSide,
+          slotIndex: pair.defenderSlotIndex,
+          sprite: sprites.get(pair.defenderCardId) as never,
+          displayedStrength: pair.defenderFinalStrength,
+        },
+      }),
+      resolveStraggler: (straggler) => sprites.get(straggler.cardId) as never,
+      onComplete,
+    });
+
+    const removed = sprites.get('p2')!;
+    const kept = sprites.get('p3')!;
+    // The removed straggler leaves with the shipped crumble on the real tween
+    // manager …
+    const crumble = crumbleTweenTargeting(addSpy, removed);
+    expect(crumble).toBeTruthy();
+    expect(crumble).toMatchObject({
+      duration: risingAnimatorModule.RISING_CRUMBLE_DURATION,
+      ease: 'Sine.in',
+    });
+    expect(crumbleTweens(addSpy)).toHaveLength(1);
+    // … and a card the record keeps is never faded.
+    expect(crumbleTweenTargeting(addSpy, kept)).toBeUndefined();
+
+    // The tween is live: it completes, collapses the removed sprite and settles
+    // the sequence exactly once.
+    expect(
+      await waitForCondition(
+        () => onComplete.mock.calls.length === 1,
+        risingAnimatorModule.RISING_CRUMBLE_DURATION + 5_000,
+      ),
+    ).toBe(true);
+    expect(removed.scaleX).toBeCloseTo(0, 2);
+    expect(removed.scaleY).toBeCloseTo(0, 2);
+    expect(kept.scaleX).toBe(1);
+  });
+
+  it('AC3 — under reduced motion no fade tween is scheduled; the removed straggler is hidden directly', async () => {
+    localStorage.setItem('tce-ui-reduced-motion', 'true');
+    const scene = await bootScene();
+    expect((scene.animator as unknown as { reducedMotion: boolean }).reducedMotion).toBe(true);
+    const sequence = stragglerSequence();
+    const sprites = arenaSprites(scene);
+
+    const addSpy = vi.spyOn(scene.tweens, 'add');
+    const onRemove = vi.fn((cardId: string) => {
+      sprites.get(cardId)?.setVisible(false);
+    });
+    const onComplete = vi.fn();
+
+    scene.animator.duelPairs({
+      sequence,
+      resolvePair: () => {
+        throw new Error('the static path must not stage a fight');
+      },
+      resolveStraggler: (straggler) => sprites.get(straggler.cardId) as never,
+      onRemove,
+      onComplete,
+    });
+
+    // Nothing travels: no crumble tween for any card, the removed straggler
+    // (and the paired defender) are hidden on the commit tick, and a card the
+    // record keeps stays visible.
+    expect(crumbleTweens(addSpy)).toHaveLength(0);
+    expect(onRemove.mock.calls.map(([cardId]) => cardId)).toEqual(['p1', 'p2']);
+    expect(sprites.get('p2')!.visible).toBe(false);
+    expect(sprites.get('p3')!.visible).toBe(true);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  // ── In-place path: a supporter the sweep removes ────────────────────
+
+  /**
+   * The unit slice's fixture, driven through the real scene: placing
+   * john-de-courcy (3) into slot 2 beats king-john (3) on strongbow's support,
+   * and with the support-sweep ruleset on the losing champion's neighbour
+   * (henry-ii, slot 1) leaves with it. The winner and its supporter survive.
+   */
+  function inPlaceLossState(): RisingState {
+    const base = createInitialState({
+      seed: 'in-place-exit-beat',
+      drawDeck: ['diarmait-mac-murchada'],
+      startingHand: [],
+      adversaryDeck: ['henry-ii'],
+      adversaryHand: [],
+    });
+    const board: BoardSlot[] = base.board.map((_slot, index) => {
+      if (index === 1) {
+        return { player: [], adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }] };
+      }
+      if (index === 2) {
+        return { player: [], adversary: [{ adversaryId: 'king-john', eraId: 'norman-lordship' }] };
+      }
+      if (index === 3) {
+        return {
+          player: [{ spiritId: 'richard-de-clare-strongbow', eraId: 'norman-lordship', year: 1150 }],
+          adversary: [],
+        };
+      }
+      return { player: [], adversary: [] };
+    });
+    return { ...base, board, hand: ['john-de-courcy'], playerVp: 0, adversaryVp: 0 };
+  }
+
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  it('AC2/AC4 — the in-place path schedules a fade tween on the swept supporter, never on the survivor', async () => {
+    // The file pins the legacy ruleset at module scope; the producer's
+    // support-sweep ruleset is turned on for this spec only.
+    setFaceOffSupportSweepOverride(true);
+    const scene = await bootScene();
+    // The arena is the enrichment; disabling it forces the in-place path the
+    // swept-supporter beat lives on (presentStepDuel → finishStepPresentation).
+    (scene.boardRenderer as unknown as { revealArenaBackdrop?: unknown })
+      .revealArenaBackdrop = undefined;
+    setState(scene, inPlaceLossState());
+
+    // Removed cards leave the settled board before the beat runs, so the
+    // presentation re-stages them as disposable ghosts; capture those by id.
+    const createGhost = scene.boardRenderer.createDisposalFlightGhost.bind(scene.boardRenderer);
+    const ghosts = new Map<string, Phaser.GameObjects.Container>();
+    vi.spyOn(scene.boardRenderer, 'createDisposalFlightGhost').mockImplementation(
+      (side, cardId, at, strength) => {
+        const ghost = createGhost(side, cardId, at, strength);
+        if (ghost) ghosts.set(`${side}:${cardId}`, ghost as Phaser.GameObjects.Container);
+        return ghost;
+      },
+    );
+    const addSpy = vi.spyOn(scene.tweens, 'add');
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
+    const step = scene.turnController.lastImmediateResolution?.steps[0];
+    // Fixture guard: the sweep removes the losing champion and its supporter,
+    // never the winner.
+    expect(step?.outcome).toBe('player');
+    expect(step?.removedCardIds).toEqual(expect.arrayContaining(['king-john', 'henry-ii']));
+    expect(step?.removedCardIds).not.toContain('john-de-courcy');
+
+    const sweptGhost = () => ghosts.get('adversary:henry-ii');
+    // The in-place duel runs before the exit beat: wait for the swept
+    // supporter's crumble tween to reach the real tween manager.
+    expect(
+      await waitForCondition(
+        () => {
+          const ghost = sweptGhost();
+          return ghost !== undefined && crumbleTweenTargeting(addSpy, ghost) !== undefined;
+        },
+        SCENE_WAIT_WALL_LIMIT_MS,
+      ),
+    ).toBe(true);
+
+    const crumble = crumbleTweenTargeting(addSpy, sweptGhost()!);
+    expect(crumble).toMatchObject({
+      duration: risingAnimatorModule.RISING_CRUMBLE_DURATION,
+      ease: 'Sine.in',
+    });
+
+    // The survivor keeps its own truth: a card the record keeps is never faded.
+    const survivor = scene.boardRenderer.findBoardCard('player', 2);
+    expect(survivor).toBeTruthy();
+    expect(crumbleTweenTargeting(addSpy, survivor)).toBeUndefined();
   });
 });
