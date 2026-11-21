@@ -1,21 +1,22 @@
 # Key moments (design)
 
-> **Status: deck and play plumbing shipped.** This page records the key-moments
-> card type for the GDD. The moment card **data and content** ship
+> **Status: key moments shipped.** This page records the key-moments card type
+> for the GDD. The moment card **data and content** ship
 > (`src/data/moments.json` + `MOMENT_CARDS` / `validateMomentCards` in
 > `src/TheRisingContent.ts`, RISE-0MWJ74D7Z001TDJ3), and the moment **card face and tooltip** ship
 > (the shared metrics in `src/scenes/TheRisingCardFace.ts`, the renderer face
 > in `src/scenes/TheRisingRenderer.ts` and the tooltip composition in
-> `src/TheRisingCardTooltip.ts`, RISE-0MWJ74HD700475S1), and the **deck and
+> `src/TheRisingCardTooltip.ts`, RISE-0MWJ74HD700475S1), the **deck and
 > play plumbing** ships (composed draw streams and moment-aware draws for both
 > sides, the `play-moment` transition with its base-strength arithmetic and
 > the one-moment-per-figure cap, and the v6→v7 save migration —
-> RISE-0MWJ74HWP002J54C). Only the **adversary's moment-aware judgement**
-> remains design intent, and the in-game help entry remains a follow-up. The
+> RISE-0MWJ74HWP002J54C), and the **adversary's moment-aware judgement**
+> ships (the weighted-score moment chooser in `src/TheRisingAdversary.ts`,
+> RISE-0MWJHR4IQ000MHPU). The in-game help entry remains a follow-up. The
 > shipped rules are the README's § *The game* (see the
 > [Key moments](#relationship-to-the-shipped-rules) section below); this page
-> records the remaining design intent an implementing work item promotes to
-> shipped rules.
+> records the shipped decision rule an implementing work item promoted from
+> design intent.
 
 A **moment** is a second, narrative card type that records *something a person
 did*: a point in time at which a figure acted. It is played onto a figure
@@ -135,15 +136,35 @@ the 1–2 range (RISE-0MWJ74OJI001RR53) measures whether they stay (see
 
 The adversary **draws moments too** (producer answer Q2): its composed draw
 stream yields moments into its hand under the same hand cap — shipped by
-RISE-0MWJH83S10088RXN. **Whether and when it plays one** remains design intent:
-the concrete decision rule (which moment, which target, when) is recorded as
-RISE-0MWJ74NH1007PB8W and will follow the **existing win-first, deterministic
-policy** — it never passes over a winning placement to play a moment, and it
-only spends its single action on a moment where its own judgement says the
-moment improves the slot's outcome. The **moment-aware part of that judgement
-is design intent**, not a shipped policy; the balance sweeps for the 1–2
-strength range (RISE-0MWJ74OJI001RR53) measure it rather than guessing at
-fairness.
+RISE-0MWJH83S10088RXN. **Whether and when it plays one is a shipped rule**
+(RISE-0MWJHR4IQ000MHPU): it follows the **existing win-first, deterministic
+policy** and spends its single action on a moment only when a **weighted-score
+judgement** says the moment improves a slot's outcome.
+
+- **Rung position — strictly below the winning-placement rung.** The moment
+  rung sits **directly below the winning-placement rung** and **above** the
+  denial / sacrifice / draw / retire / discard rungs. A winning placement is
+  never passed over for a moment; the chooser returns no play while a winning
+  placement exists.
+- **Mirrored polarity read from the card as written.** The moment's signed
+  value is read from the card's authored value (never hard-coded):
+  `+N` on the adversary participant and `−N` on the spirit participant of a
+  two-person moment, and positive-only for a single-person moment — the mirror
+  of the player's `momentSignedValueForCard`.
+- **Weighted-score judgement.** Each candidate moment play — a held moment
+  crossed with one of its participant figures already on the board (either
+  side, with no moment already attached) — is priced as
+  `net = MOMENT_VERDICT_FLIP_WEIGHT × verdictSteps +
+  MOMENT_STRENGTH_DELTA_WEIGHT × strengthDelta +
+  MOMENT_DENIAL_VALUE_WEIGHT × max(0, −signedValue)`: a **verdict flip**
+  (`loss` 0 → `tie` 1 → `win` 2), a **strength delta** (the movement in the
+  adversary's margin across the resolved slot) and a **denial-like value**
+  (the enemy base strength a two-person reduction shaves). The play is
+  **admissible** when the net **exceeds** the documented threshold
+  (`MOMENT_NET_THRESHOLD`, shipped `0` — every strictly-favourable moment is
+  worth the turn), and the best admissible play becomes the turn's single
+  action. The balance sweep for the 1–2 range (RISE-0MWJ74OJI001RR53)
+  measures its fairness.
 
 ## Worked arithmetic examples
 
@@ -211,9 +232,10 @@ attenuation/attrition on the same terms.
   takes a figure to zero removes it from the board without a face-off —
   consistent with attenuation's "reduced to zero leaves play". Sweeps for the
   1–2 range should measure both the VP effect and the removal rate.
-- **Adversary fairness.** The moment-aware part of the adversary's judgement
-  is design intent (see [The adversary's moments](#the-adversarys-moments));
-  the balance sweep for the 1–2 range must measure it before it ships.
+- **Adversary fairness.** The moment-aware judgement ships (see
+  [The adversary's moments](#the-adversarys-moments)); the balance sweep for
+  the 1–2 range (RISE-0MWJ74OJI001RR53) measures its fairness rather than
+  gating the ship.
 
 ## Open design decisions
 
@@ -223,7 +245,7 @@ attenuation/attrition on the same terms.
 | Card counts per side's moments deck | **10–15 per side** (24 in total), moments scarcer than figures | Shipped |
 | Per-figure moment cap | **One moment per figure** (RISE-0MWJH85S0002N6J3) | Shipped |
 | Card face layout and tooltip fields | Implemented (see [Card face and tooltip](#card-face-and-tooltip-implemented)) | Shipped |
-| Adversary moment policy detail | Win-first, deterministic; moment-aware judgement design intent | Open (design intent) |
+| Adversary moment policy detail | Win-first, deterministic; mirrored polarity, weighted-score judgement, rung below the winning rung (RISE-0MWJHR4IQ000MHPU) | Shipped |
 
 ## Relationship to the shipped rules
 
@@ -238,21 +260,20 @@ attenuation/attrition on the same terms.
   moments). That section is the **shipped rulebook copy**, and this page never
   contradicts it — where the two documents both state a rule, they state the
   same rule.
-- **Design intent only:** the adversary's **moment-aware judgement** — the
-  concrete decision rule for which moment the adversary plays, on which target
-  and when — is design intent, tracked to RISE-0MWJ74NH1007PB8W, not a shipped
-  policy. The deck composition, the 1–2 value range, the per-figure cap and the
-  card face/tooltip fields — previously design intent — are now shipped (the
-  composed draw streams, the `src/data/moments.json` values, the one-moment cap
-  and the face/tooltip respectively; see the status banner at the top of this
-  page).
+- **Shipped, previously design intent:** the adversary's **moment-aware
+  judgement** — the concrete decision rule for which moment the adversary
+  plays, on which target and when — is now shipped by RISE-0MWJHR4IQ000MHPU,
+  alongside the deck composition, the 1–2 value range, the per-figure cap and
+  the card face/tooltip fields before it. The remaining follow-ups are the
+  in-game help copy (RISE-0MWJ74O1E009NYXW) and the balance sweep
+  (RISE-0MWJ74OJI001RR53); see the status banner at the top of this page.
 
 ## Where the mechanic lives (shipped vs remaining follow-up)
 
 The work items that implement this GDD expansion are tracked from
 RISE-0MWEZ0CMM0077MKM and reference this page as the design source of truth.
 The shipped slices are listed with their item; the remaining follow-ups are the
-adversary policy, the in-game help copy and the balance sweep.
+in-game help copy and the balance sweep.
 
 | Follow-up | Scope | Status |
 |---|---|---|
@@ -260,6 +281,6 @@ adversary policy, the in-game help copy and the balance sweep.
 | Moment card face layout and art | The card face, strength presentation and tooltip fields (RISE-0MWJ74HD700475S1) | Shipped |
 | Deck plumbing | A draw may yield either a figure or a moment; per-side moments decks (RISE-0MWJH83S10088RXN) | Shipped |
 | Play-moment transition | The play action, polarity, one-moment cap and base-strength arithmetic (RISE-0MWJH85S0002N6J3) | Shipped |
-| Adversary (AI) moment policy | The win-first, deterministic moment judgement (RISE-0MWJ74NH1007PB8W) | Open (design intent) |
+| Adversary (AI) moment policy | The win-first, deterministic moment judgement (RISE-0MWJHR4IQ000MHPU) | Shipped |
 | In-game Help → Key Moments copy | Player-facing help section mirroring this design (RISE-0MWJ74O1E009NYXW) | Blocked on this epic |
 | Balance sweeps for the 1–2 range | Measure ties, VP inflation and adversary fairness (RISE-0MWJ74OJI001RR53) | Blocked on this epic |

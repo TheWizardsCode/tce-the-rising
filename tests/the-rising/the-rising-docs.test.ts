@@ -2794,18 +2794,18 @@ describe('the strategic-opponent baseline is indexed and quoted (RISE-0MW3N3LMI0
  *
  * The key-moments card type is a GDD expansion: README § *The game* gains a
  * `### Key moments` section stating the confirmed rule, and
- * `docs/key-moments-design.md` records the mechanic, the card anatomy, the
- * worked arithmetic and the remaining design intent. This slice pins the
- * agreed invariants — own moments deck per side, a draw may yield either a
- * figure or a moment, playing a moment is the turn's single action, a moment
- * is played onto a figure already on the board (either side's), base-strength
- * addition, not a support modifier, positive-only single-person moments and
- * the two-person `+N` / `−N` polarity, both sides play moments — and requires
- * the design page to state which parts ship (the deck/play plumbing, the
- * moment card data and the face/tooltip) and which remain design intent, so no
- * reader
- * mistakes design copy for shipped rules. Same copy-guard discipline as the
- * supporting-actors and ordered-placement slices above.
+ * `docs/key-moments-design.md` records the mechanic, the card anatomy and the
+ * worked arithmetic. This slice pins the agreed invariants — own moments deck
+ * per side, a draw may yield either a figure or a moment, playing a moment is
+ * the turn's single action, a moment is played onto a figure already on the
+ * board (either side's), base-strength addition, not a support modifier,
+ * positive-only single-person moments and the two-person `+N` / `−N` polarity,
+ * both sides play moments — and now pins the shipped adversary moment rule
+ * (mirrored polarity read from the card as written, the weighted-score
+ * judgement and the rung position strictly below the winning-placement rung)
+ * so the design page and the README cannot contradict the shipped copy. Same
+ * copy-guard discipline as the supporting-actors and ordered-placement slices
+ * above.
  */
 describe('README key-moments copy (RISE-0MWEZ0CMM0077MKM)', () => {
   it('places the Key moments section among the face-off-affecting rules', () => {
@@ -2857,8 +2857,14 @@ describe('README key-moments copy (RISE-0MWEZ0CMM0077MKM)', () => {
     expect(moments).toMatch(/adversary participant/);
   });
 
-  it('states that the adversary plays moments too', () => {
-    expect(section('Key moments')).toMatch(/adversary plays moments too/);
+  it('states the shipped adversary moment rule', () => {
+    const moments = section('Key moments');
+    expect(moments).toMatch(/adversary plays moments too/);
+    expect(moments).toMatch(/win-first/);
+    expect(moments).toMatch(/never passes over a winning placement/);
+    expect(moments).toMatch(/weighted-score\s+judgement/);
+    expect(moments).toMatch(/mirrored polarity/);
+    expect(moments).toMatch(/read from the card as written/);
   });
 
   it('links the design page from the section', () => {
@@ -2872,25 +2878,28 @@ describe('README key-moments copy (RISE-0MWEZ0CMM0077MKM)', () => {
  *
  * `docs/key-moments-design.md` documents the mechanic in the established
  * companion-doc style, records the confirmed rule and its relationship to the
- * shipped rules, and states which parts ship and which are still design
- * intent. It must state the same agreed invariants as the README section so
- * the two documents cannot read as contradicting each other.
+ * shipped rules, and states which parts ship and which are still follow-ups
+ * (the in-game help copy). It must state the same agreed invariants as the
+ * README section so the two documents cannot read as contradicting each other.
  */
 describe('key-moments design doc (RISE-0MWEZ0CMM0077MKM)', () => {
   const doc = collapse(KEY_MOMENTS_DESIGN_DOC);
 
-  it('marks the deck/play plumbing, data, face and tooltip shipped and only the adversary judgement as design intent', () => {
+  it('marks the plumbing, data, face, tooltip and the adversary judgement shipped, leaving only the help copy as follow-up', () => {
     expect(KEY_MOMENTS_DESIGN_DOC.length).toBeGreaterThan(0);
     // The deck and play plumbing (RISE-0MWJ74HWP002J54C), the moment card data
-    // (RISE-0MWJ74D7Z001TDJ3) and the moment face and tooltip
-    // (RISE-0MWJ74HD700475S1) all ship; only the adversary's moment-aware
-    // judgement and the help copy remain design intent/follow-up, so the page
-    // says so explicitly rather than claiming the mechanic is design-only.
-    expect(KEY_MOMENTS_DESIGN_DOC).toMatch(/deck and play plumbing shipped/);
+    // (RISE-0MWJ74D7Z001TDJ3), the moment face and tooltip
+    // (RISE-0MWJ74HD700475S1) and the adversary's moment-aware judgement
+    // (RISE-0MWJHR4IQ000MHPU) all ship; only the help copy remains a
+    // follow-up, so the page says so explicitly rather than claiming the
+    // adversary policy is still design intent.
+    expect(KEY_MOMENTS_DESIGN_DOC).toMatch(/key moments shipped/);
     expect(doc).toMatch(/moment card \*\*data and content\*\* ship/);
     expect(doc).toMatch(/moment \*\*card face and tooltip\*\* ship/);
     expect(doc).toMatch(/adversary's moment-aware judgement/);
+    expect(doc).toMatch(/weighted-score moment chooser/);
     expect(KEY_MOMENTS_DESIGN_DOC).not.toMatch(/mechanic not implemented/i);
+    expect(KEY_MOMENTS_DESIGN_DOC).not.toMatch(/adversary's moment-aware judgement\s+remains design intent/i);
     // The face/tooltip design forks are recorded as implemented, not deferred.
     expect(doc).toMatch(/card face and tooltip \(implemented\)/);
   });
@@ -2909,12 +2918,28 @@ describe('key-moments design doc (RISE-0MWEZ0CMM0077MKM)', () => {
     expect(doc).toMatch(/adversary plays moments too/);
   });
 
-  it('records the shipped values, deck size and cap, leaving only the adversary policy open', () => {
+  it('records the shipped values, deck size, cap and the adversary policy', () => {
     expect(doc).toMatch(/10–15/);
     expect(doc).toMatch(/1–2/);
     expect(doc).toMatch(/one moment per figure/);
     expect(doc).toMatch(/adversary moment policy detail/);
-    expect(doc).toMatch(/open \(design intent\)/);
+    expect(doc).toMatch(/mirrored polarity/);
+    expect(doc).toMatch(/weighted-score judgement/);
+    expect(doc).toMatch(/rung below the winning rung/);
+  });
+
+  it('pins the shipped adversary moment rule (mirrored polarity, weighted score, rung position)', () => {
+    // The design page must state the shipped decision rule so it cannot
+    // contradict the README's shipped copy: mirrored polarity read from the
+    // card as written, the weighted-score judgement with its documented
+    // threshold, and the rung position strictly below the winning-placement
+    // rung.
+    expect(doc).toMatch(/mirrored polarity read from the card as written/);
+    expect(doc).toMatch(/weighted-score judgement/);
+    expect(doc).toMatch(/moment_net_threshold/);
+    expect(doc).toMatch(/strictly below the winning-placement rung/);
+    expect(doc).toMatch(/directly below the winning-placement rung/);
+    expect(doc).toMatch(/denial \/ sacrifice \/ draw \/ retire \/ discard/);
   });
 
   it('records at least three worked face-off arithmetic examples', () => {
@@ -2944,7 +2969,7 @@ describe('key-moments design doc (RISE-0MWEZ0CMM0077MKM)', () => {
   it('names its relationship to the shipped rules', () => {
     expect(doc).toMatch(/relationship to the shipped rules/);
     expect(doc).toMatch(/shipped and delivered/);
-    expect(doc).toMatch(/design intent only/);
+    expect(doc).toMatch(/previously design intent/);
   });
 });
 

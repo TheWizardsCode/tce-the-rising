@@ -541,7 +541,7 @@ its **own moments deck**, and drawing from your deck may yield **either a
 figure or a moment** (see
 [`docs/key-moments-design.md`](docs/key-moments-design.md) for the mechanic's
 full design, its card anatomy, the worked arithmetic and the adversary's
-moment-aware judgement, which remains design intent).
+moment judgement).
 
 Playing a moment is the turn's **single action** — it replaces draw, play or
 discard — and it may target a figure on **either side** of the board. A figure
@@ -560,7 +560,11 @@ is played on. A **two-person** moment is played on **either participant** at
 the player's choice — `+N` strength on the spirit participant, `−N` on the
 adversary participant — so the same moment can help one side of a face-off or
 hurt the other. The adversary plays moments too, under its existing win-first
-deterministic policy.
+deterministic policy: it never passes over a winning placement to play a
+moment, and otherwise it plays the moment its **weighted-score judgement**
+prices highest, with the moment's **mirrored polarity** read from the card as
+written (`+N` on the adversary participant, `−N` on the spirit participant of
+a two-person moment, positive-only for a single-person moment).
 
 **The shipped decks.** Each side's moments deck ships a curated 10–15 sourced
 moment cards (24 in total) spanning all seven era chapters — see

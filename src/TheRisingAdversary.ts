@@ -222,6 +222,18 @@
  * shipped mechanics keep their documented ladder byte-identical
  * ({@link scoreSacrificePlacement} / {@link adversaryChooseSacrifice}).
  *
+ * **The moment rung (RISE-0MWJHR4IQ000MHPU).** Directly below the
+ * winning-placement rung and above the denial / sacrifice / draw / retire /
+ * discard rungs, the adversary may **play a moment** when one improves a
+ * slot's outcome: {@link adversaryChooseMoment} enumerates each held moment
+ * crossed with each of its participant figures already on the board, prices
+ * it with {@link scoreMomentPlay} — a weighted score over the **verdict
+ * flip**, the **strength delta** and the **denial-like value**, reading the
+ * moment's **mirrored polarity as written** — and the best admissible play
+ * (`net > {@link MOMENT_NET_THRESHOLD}`) becomes the turn's single action.
+ * A moment in hand is never a placement candidate, and a winning placement
+ * is never passed over for a moment.
+ *
  * **Unplayable classification (RISE-0MVWIDZ70009USUN).**
  * {@link isAdversaryCardUnplayable} / {@link classifyUnplayableAdversaryCards}
  * answer the per-card question the discard policy consumes: a hand card is
