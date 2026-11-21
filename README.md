@@ -585,7 +585,8 @@ written into it. Resting the pointer on the card (or pressing and holding, on
 touch) shows the card tooltip after the shared hover-intent dwell — 1.5 s with a
 mouse, 0.5 s for a touch hold, so sweeping across faces never flashes tooltip
 text (RISE-0MWNEACUU009KOTH): the full historical text, the figures involved and
-the polarity rule. The
+the polarity rule. Once it is up, the tooltip keeps following the pointer across
+the same card while the pointer stays on it. The
 shared metrics live in `src/scenes/TheRisingCardFace.ts` and the tooltip
 composition in `src/TheRisingCardTooltip.ts`.
 

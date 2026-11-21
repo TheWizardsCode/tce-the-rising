@@ -5380,6 +5380,63 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
       expect(liveLeft).toBeGreaterThan(leftEdgeLeft);
     });
 
+    it('AC3 — after the dwell the shown tooltip keeps following the pointer within the face', async () => {
+      localStorage.removeItem('tce-show-tooltips');
+      const scene = await bootScene();
+      const renderer = scene.boardRenderer;
+      // A single card in the **leftmost** board slot. A hand card sits against
+      // the viewport's bottom-right, where the engine's clamp pins the overlay
+      // in place, so following would not be observable there; this face has
+      // room on screen for the overlay to move.
+      const board: BoardSlot[] = Array.from(
+        { length: BOARD_SLOT_COUNT },
+        () => ({ player: [], adversary: [] }),
+      );
+      board[0] = {
+        player: [{ spiritId: 'john-de-courcy', eraId: 'norman-lordship', year: 1150 }],
+        adversary: [],
+      };
+      scene.risingState = sessionState({ board });
+      scene.turnController.uiPhase = 'idle';
+      scene.turnController.selectedHandIndex = null;
+      scene.turnController.refresh();
+      await settlePointer();
+
+      const member = renderer.findBoardStack('player', 0)[0]!;
+      const node = tooltipNode();
+      const left = cardFacePoint(member, { x: -RISING_CARD_W / 4, y: 0 });
+      const right = cardFacePoint(member, { x: RISING_CARD_W / 4, y: 0 });
+
+      // Rest on the face until its dwell completes and the tooltip is up.
+      await movePointerTo(scene, left.x, left.y);
+      advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
+      expect(node!.style.display).toBe('block');
+      const shownText = node!.textContent;
+      const restedLeft = parseFloat(node!.style.left);
+
+      // Movement **after** the show moves the overlay with the pointer. No
+      // second dwell is armed, so the anchor moves on the next pointer event
+      // (no clock advance here) and the overlay never hides or re-renders.
+      await movePointerTo(scene, right.x, right.y);
+      expect(
+        node!.style.display,
+        'the shown tooltip must not hide while the pointer stays on the same face',
+      ).toBe('block');
+      expect(
+        parseFloat(node!.style.left),
+        'the shown tooltip must follow the pointer across the face',
+      ).toBeGreaterThan(restedLeft);
+      expect(node!.textContent, 'following must not re-render the content').toBe(shownText);
+
+      // Resting again changes nothing: no second dwell was armed, so advancing
+      // the clock re-renders nothing and the overlay stays exactly where it is.
+      const resting = { left: node!.style.left, top: node!.style.top };
+      advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS * 2);
+      expect(node!.style.display).toBe('block');
+      expect({ left: node!.style.left, top: node!.style.top }).toEqual(resting);
+      expect(node!.textContent).toBe(shownText);
+    });
+
     it('AC4 — a touch press-and-hold shows the tooltip after 0.5 s, not on the press', async () => {
       localStorage.removeItem('tce-show-tooltips');
       const scene = await bootScene();

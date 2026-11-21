@@ -316,8 +316,15 @@ What the dwell does **not** change:
   pointer-owning overlay, a play/discard, a repaint, a touch release) cancels a
   **pending** show as well as hiding a shown one, so no tooltip pops up after
   the interaction ended.
+- Movement inside the face **after** the tooltip is up moves the overlay with
+  the pointer: the delay gates *appearance*, not *following*, so the router
+  hands the live pointer to the engine's `TooltipManager.reanchor()` and the
+  shown overlay tracks it (no second dwell to wait out, no re-render). A
+  further `show()` would instead arm a fresh 1.5 s dwell and leave the overlay
+  frozen where it first appeared.
 - The overlay appears at the **live** pointer position at the moment the dwell
-  completes, not where the pointer entered the face.
+  completes, not where the pointer entered the face, and it keeps that live
+  anchor for as long as the pointer stays on the face.
 
 **Maintainer note — why the trigger is geometric, and what to keep.** The
 region is `risingCardFaceRect()` in `src/scenes/TheRisingRenderer.ts`: a

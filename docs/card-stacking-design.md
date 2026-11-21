@@ -560,7 +560,9 @@ decoupled in time (RISE-0MWNEACUU009KOTH).** The raise happens on the pointer
 event that enters the face, while the tooltip overlay waits out the hover-intent
 dwell — 1.5 s of resting on the same face with a mouse, 0.5 s for a touch
 press-and-hold (see `docs/spirit-strength-design.md` § "Card tooltip trigger
-(whole face)"). The two still share **one** owner — the card the router raises
+(whole face)"). Once the overlay is up it keeps following the pointer across
+the same face (`TooltipManager.reanchor()`), so the decoupling only delays
+*when* the tooltip appears, never how it tracks the card afterwards. The two still share **one** owner — the card the router raises
 is the card the tooltip describes — so a card can never be raised while a
 neighbour's tooltip shows. A pending tooltip is cancelled by exactly the same
 dismissal paths that restore the raise (below): they all run through

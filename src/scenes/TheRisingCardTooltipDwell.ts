@@ -15,9 +15,11 @@
  *   refreshes the pending show's anchor (`'refresh'`), because the engine
  *   keeps a pending show's timer running across `show()` calls — so
  *   continuous movement inside one face can never postpone the tooltip;
- * - once the dwell has elapsed the tooltip is up and every further move is a
- *   no-op (`'hold'`): re-issuing `show()` then would schedule a **second**
- *   dwell and re-render the visible overlay;
+ * - once the dwell has elapsed the tooltip is up; every further move within
+ *   the face is a `'hold'` — the router hands the live pointer to the engine's
+ *   `reanchor()`, which moves the visible overlay in place. Re-issuing
+ *   `show()` there would schedule a **second** dwell and leave the overlay
+ *   frozen at its old anchor (the delay gates appearance, not following);
  * - {@link CardTooltipDwell.reset} clears the state for every dismissal path
  *   (leaving the face, `GAME_OUT`, `BLUR`, `HIDDEN`, a repaint, a
  *   pointer-owning overlay, a touch release), so a cancelled dwell can never
@@ -37,7 +39,7 @@ export type CardTooltipDwellDecision =
   | 'show'
   /** Same face, dwell still pending: re-issue `show()` to move the anchor. */
   | 'refresh'
-  /** Same face, dwell elapsed: the tooltip is up — leave it alone. */
+  /** Same face, dwell elapsed: the tooltip is up — re-anchor it, never re-show. */
   | 'hold';
 
 /**

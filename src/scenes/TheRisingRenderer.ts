@@ -2697,11 +2697,15 @@ export class TheRisingRenderer {
    *    `show()`, which the engine treats as "refresh the pending content and
    *    anchor" without restarting the dwell, so the overlay lands at the
    *    **live** pointer when the dwell completes;
-   * 4. stop at that point: once the dwell has elapsed (`'hold'`) the tooltip is
-   *    up and further `show()` calls would schedule a second dwell and
-   *    re-render the visible overlay. Moving *within* the face therefore never
-   *    hides, re-shows or re-arms anything (no flicker), and every dismissal
-   *    path ({@link hideCardTooltip}) cancels the pending show with the raise.
+   * 4. once the dwell has elapsed (`'hold'`) the tooltip is up, so further
+   *    movement is only an **anchor** update: the router hands the live pointer
+   *    to `reanchor()`, which moves the visible overlay in place. Re-issuing
+   *    `show()` here would schedule a second dwell and leave the overlay frozen
+   *    at its old anchor until it fired (RISE-0MWNEACUU009KOTH AC3 — the delay
+   *    gates *appearance*, not *following*). Moving *within* the face therefore
+   *    never hides, re-shows or re-arms anything (no flicker), and every
+   *    dismissal path ({@link hideCardTooltip}) cancels the pending show with
+   *    the raise.
    */
   private syncCardTooltip(
     pointer: Phaser.Input.Pointer,
@@ -2721,7 +2725,13 @@ export class TheRisingRenderer {
       cardTooltipDelayMs(inputType),
       nowMs,
     );
-    if (decision === 'hold') return;
+    if (decision === 'hold') {
+      // The dwell has elapsed and this face owns the tooltip: follow the
+      // pointer by moving the visible overlay. `show()` would arm a second
+      // dwell and leave the overlay frozen at its old anchor (AC3).
+      manager.reanchor(pointer.worldX, pointer.worldY);
+      return;
+    }
 
     if (decision === 'show') {
       // A new face owns the tooltip: drop the previous face's pending show (or
