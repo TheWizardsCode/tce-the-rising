@@ -1532,6 +1532,22 @@ enough that each stage can be followed:
   what the rules layer produced — the choreography never mutates them (the
   state-parity contract the unit tests pin).
 
+- **Exit beat** (RISE-0MWOW7KL1003UFAW) — every card a face-off removes leaves
+  with the same visible exit a paired duel defender plays, so no card ever just
+  blinks away. A card struck down in an exchange already **crumbles** (see
+  *The duel*); this beat covers the cards an exchange never reaches. On the
+  in-place cascade path `finishStepPresentation` fades each removed card that
+  has no disposal flight where it stood — notably a supporter the support-sweep
+  ruleset takes with the lost contest — through
+  `fadeFlightlessRemovedCards` and the shipped `crumbleCards` /
+  `RISING_CRUMBLE_DURATION` (500 ms), matching a duelled defender exactly. A
+  `discard`-destined disposal flight keeps its own pile exit, a tie keeps the
+  mutual-destruction beat, survivors are never faded, a card whose sprite cannot
+  be resolved is skipped gracefully, and under reduced motion the settled
+  repaint still paints the removal with no new travel. Presentation only: the
+  VP award, attrition, the clock, the settled board, the transcript and
+  save/load state are unchanged.
+
 - **The arena** (RISE-0MWER4KHI0004GF4) — every decided face-off is presented on
   a **full-screen stage** instead of in place on the board. The contesting cards
   — each side's entire stack **plus the supporting cards that contributed** —
@@ -1558,13 +1574,20 @@ enough that each stage can be followed:
     pair with the existing exchange/crumble beat (no new fight motion) and each
     victor's badge repaints to its **true** recorded strength
     (`arenaRowFinalStrength` reads the record's reduction; nothing is invented).
-    Ties keep the existing mutual-destruction beat.
+    Once the last pair resolves, every removed **straggler** — the surplus card
+    on the longer row that takes no part in an exchange — is consumed with that
+    same crumble beat where it stood, so it leaves exactly like a paired
+    defender instead of vanishing when the stage clears; a straggler the record
+    keeps is never faded, and one whose sprite cannot be resolved is skipped
+    gracefully. Ties keep the existing mutual-destruction beat.
   - **Clear** — `stageClear` fades the backdrop out over
     `RISING_ARENA_CLEAR_FADE_DURATION` (500 ms) while the **surviving** cards fly
     home to their timeline slots and depths over
     `RISING_ARENA_CARD_RETURN_DURATION` (600 ms), settling on
-    `RISING_ARENA_STAGE_CLEAR_MS` (600 ms). Cards the record removed never
-    return.
+    `RISING_ARENA_STAGE_CLEAR_MS` (600 ms). Only the survivors fly home — a card
+    the record removed never returns. It has already left with its exit beat
+    (the crumble above, or a disposal flight), so the clear reveals a tableau
+    with no silently-discarded card.
   - **Reduced motion** — the arena is still shown, statically: reveal, outcome,
     every strength value and the audio beats all present, with **no** fade,
     lift, slash, crumble or flight (`RISING_ARENA_REDUCED_MOTION_TRAVEL_MS` is 0
@@ -1578,10 +1601,12 @@ enough that each stage can be followed:
 
 With **reduced motion** enabled the resolution is instantaneous — no lunge and
 no slash stroke: the winner does not move, each loser disappears immediately
-and the beat completes at once, while the slash/impact SFX still plays so the
-outcome is never lost. All presentation is fire-and-forget on
-`SoundManager`/`safePlaySound` paths and never mutates rules state, so
-undo/redo (`ResolveBoardCommand`) replays deterministically.
+with no crumble/fade tween (the settled repaint paints the removal on the commit
+tick, exactly as for every other reduced-motion beat) and the beat completes at
+once, while the slash/impact SFX still plays so the outcome is never lost. All
+presentation is fire-and-forget on `SoundManager`/`safePlaySound` paths and
+never mutates rules state, so undo/redo (`ResolveBoardCommand`) replays
+deterministically.
 
 **Content and sourcing.**
 

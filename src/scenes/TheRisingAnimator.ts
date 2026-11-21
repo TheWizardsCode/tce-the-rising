@@ -863,7 +863,12 @@ export interface ArenaRowCard {
   /** The board slot the card left (the contested slot for a contesting member,
    * the supporter's own slot for a supporting card). */
   readonly slotIndex: number;
-  /** Whether the recorded resolution removes the card, so it never returns. */
+  /**
+   * Whether the recorded resolution removes the card, so it never returns.
+   *
+   * A removed card still leaves visibly: it plays the shared crumble exit beat
+   * where it stood, never a silent drop (RISE-0MWOW7KL1003UFAW AC2/AC3).
+   */
   readonly removed: boolean;
   /** The arena row seat the card lifts to (from the layout anchors). */
   readonly seat: { readonly x: number; readonly y: number };
@@ -891,7 +896,9 @@ interface ArenaRowCandidate {
  * The row holds the side's **entire** contesting stack (both the winning and the
  * losing stack — the row *is* the contest) plus the supporting cards that
  * contributed, minus any supporter the contest removed (parent AC4: a swept
- * supporter does not return, so it is not staged). The cards are ordered
+ * supporter does not return, so it is not staged — the in-place exit beat
+ * fades it where it stood instead, RISE-0MWOW7KL1003UFAW AC2/AC3). The cards
+ * are ordered
  * weakest → strongest, weakest at the left; the record's own order (contest
  * stack bottom → top, then supporters left → right) breaks equal-strength ties,
  * keeping the row deterministic. Seats come from the row band's anchors
@@ -918,8 +925,9 @@ function composeArenaSideRow(
     });
   }
   // Supporting cards: only the survivors are staged. A supporter the record
-  // removed (a support-sweep sweep, or a reduction to zero) is already gone, so
-  // it neither appears in the row nor returns (parent AC4).
+  // removed (a support-sweep sweep, or a reduction to zero) is presented by the
+  // in-place exit beat instead, so it neither appears in the row nor returns
+  // (parent AC4, RISE-0MWOW7KL1003UFAW AC2/AC3).
   for (const helper of support.helpers) {
     if (removed.has(helper.cardId)) {
       continue;
@@ -1032,7 +1040,9 @@ export interface ArenaDuelPair {
  * A composed row card with no opponent left to face it (parent AC3).
  *
  * When one row is longer than the other, the extra cards still settle: they
- * keep their truthful final strength and are never given an invented duel.
+ * keep their truthful final strength and are never given an invented duel. A
+ * removed straggler leaves with the shared crumble exit beat where it stood, so
+ * it never vanishes from the stage (RISE-0MWOW7KL1003UFAW AC2/AC3).
  */
 export interface ArenaDuelStraggler {
   /** The unpaired card. */
@@ -2892,6 +2902,12 @@ export class TheRisingAnimator {
    * (AC5). A tied step keeps the existing mutual-destruction beat:
    * {@link TheRisingAnimator.playTieRemoval} strikes both tied cards together
    * when the caller supplies their strike points (AC4).
+   *
+   * The straggler exit beat is documented here and on the in-place tail
+   * (`TheRisingTurnController.finishStepPresentation`) under
+   * RISE-0MWOW7KL1003UFAW AC2/AC3, so every removed card — a duelled defender, a
+   * straggler or a swept supporter — has a named exit and no comment claims one
+   * simply vanishes.
    *
    * Presentation only: nothing here reads or writes rules state, so the sequence
    * is undo/redo-safe like every other presentation beat.

@@ -2950,8 +2950,19 @@ export class TheRisingTurnController {
   /**
    * The shared cascade-step tail for a step without a duel (a tie, or a
    * decided step whose loser has no staged sprite): the disposal flights leave
-   * on this same beat and the support helpers tuck behind the contested card
-   * with their auto-return beat (parent AC6/AC7, unchanged behaviour).
+   * on this same beat, every removed card with no flight fades out where it
+   * stood, and the support helpers tuck behind the contested card with their
+   * auto-return beat (parent AC6/AC7).
+   *
+   * That fade is the new exit beat (RISE-0MWOW7KL1003UFAW AC2/AC3): a card the
+   * record removed without a disposal flight — notably the support-swept
+   * supporter that `composeArenaSideRow` deliberately never stages on the arena
+   * path — leaves with the same crumble a paired duel defender plays
+   * ({@link TheRisingTurnController.fadeFlightlessRemovedCards}), so no removed
+   * card blinks away when the stage clears. Disposal flights keep their own
+   * exit, a tie keeps its mutual-destruction beat, survivors are untouched, and
+   * reduced motion keeps the settled repaint; the fade only fills the gap the
+   * report named.
    */
   private finishStepPresentation(
     step: ImmediateFaceOffStep,
@@ -2965,7 +2976,8 @@ export class TheRisingTurnController {
 
     // Every remaining card the record removed leaves with the paired
     // defender's crumble instead of blinking away when the stage clears
-    // (RISE-0MWOW79BQ009FSCQ, parent AC1/AC2).
+    // (RISE-0MWOW79BQ009FSCQ, parent AC1/AC2; documented by
+    // RISE-0MWOW7KL1003UFAW AC2/AC3).
     this.fadeFlightlessRemovedCards(step, disposalFlights);
 
     // The support helpers step in behind the contested card on this same beat
@@ -2983,7 +2995,8 @@ export class TheRisingTurnController {
 
   /**
    * Fade every card the step removed that no other presentation beat already
-   * consumes (RISE-0MWOW79BQ009FSCQ, parent AC1–AC5).
+   * consumes (RISE-0MWOW79BQ009FSCQ, parent AC1–AC5; documented by
+   * RISE-0MWOW7KL1003UFAW AC2/AC3).
    *
    * The in-place cascade repaints the settled board **before** any beat runs, so
    * a removed card is already gone from the renderer's tracked sprites by the
