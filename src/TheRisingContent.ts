@@ -517,6 +517,34 @@ export function momentSignedValue(moment: MomentCard, targetSide: MomentSide): n
 }
 
 /**
+ * The base-strength change a moment applies to a target figure, read **from the
+ * card's own side** (its {@link MomentCard.side} tag).
+ *
+ * A moment's polarity is written as the **spirit-facing** reading
+ * ({@link momentSignedValue}): `+value` on the spirit participant, `−value` on
+ * the adversary participant of a two-person moment. The adversary's moments
+ * deck carries the **mirror** (producer Q1 = A): an `side: 'adversary'`
+ * two-person moment reads `+value` on the **adversary** participant and
+ * `−value` on the spirit participant, while a single-person moment stays
+ * positive-only on either side. This helper collapses both readings into one
+ * by honouring the card's own side, so the rules layer and both sides'
+ * play-moment transitions fold one consistent value.
+ *
+ * @param moment     The moment card being played.
+ * @param targetSide Which side the target figure sits on (`spirit` for the
+ *   player's side, `adversary` for the adversary's).
+ * @returns `+moment.value` for a single-person moment or when the target sits
+ *   on the card's own side; `−moment.value` for a two-person moment played on
+ *   the card's opposing side.
+ */
+export function momentSignedValueForCard(moment: MomentCard, targetSide: MomentSide): number {
+  if (moment.polarity === 'single') {
+    return moment.value;
+  }
+  return moment.side === targetSide ? moment.value : -moment.value;
+}
+
+/**
  * The display name of a figure id, falling back to the raw id.
  *
  * Used by the moment tooltip's "figures involved" line. An unknown id renders

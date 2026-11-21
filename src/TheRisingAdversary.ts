@@ -276,6 +276,7 @@ import {
   deathYear,
   findMomentById,
   isMomentId,
+  momentSignedValueForCard,
   type Adversary,
   type AdversaryDeck,
   type MomentCard,
@@ -2041,13 +2042,12 @@ export interface MomentPlayScore {
  * participant and `−value` on the spirit participant of a two-person moment,
  * while a single-person moment is positive-only (`+value` on any target). The
  * value always comes from the card's authored {@link MomentCard.value} (the
- * 1–2 range), never a hard-coded strength.
+ * 1–2 range), never a hard-coded strength. Delegated to the shared
+ * {@link momentSignedValueForCard} — for an `side: 'adversary'` card that is
+ * exactly the mirrored reading, and a single source of truth.
  */
 function momentAdversarySignedValue(moment: MomentCard, targetSide: MomentSide): number {
-  if (moment.polarity === 'single') {
-    return moment.value;
-  }
-  return targetSide === 'adversary' ? moment.value : -moment.value;
+  return momentSignedValueForCard(moment, targetSide);
 }
 
 /** The verdict ladder a moment's flip is measured against. */

@@ -114,7 +114,7 @@ import {
   ROSTER,
   deathYear,
 } from '../../src/TheRisingContent';
-import type { Adversary, Seed, Spirit } from '../../src/TheRisingContent';
+import type { Adversary, MomentPolarity, MomentSide, Seed, Spirit } from '../../src/TheRisingContent';
 import { enumerateHandPlays, type HandPlay } from '../../src/TheRisingPlays';
 import type { StackFixture } from './stackFixtures';
 
@@ -785,6 +785,32 @@ export interface HarnessRetireRecord {
   readonly cardIds: readonly string[];
 }
 
+/**
+ * One **moment** the adversary played during a headless match
+ * (RISE-0MWJHR520002TK0S).
+ *
+ * Recorded on every moment-rung fire, so the sweep can measure the moment-play
+ * frequency — the total fire count and the split by polarity subtype
+ * (`single` / `two-person`) — straight off the actions the harness took rather
+ * than re-deriving intent from board state. The moment's signed value and
+ * target side are the chooser's own price read-out (`MomentPlayScore`), so the
+ * record matches what the policy decided.
+ */
+export interface MomentPlayRecord {
+  /** The moment card played. */
+  readonly momentId: string;
+  /** The figure the moment landed on. */
+  readonly targetFigureId: string;
+  /** The card's polarity subtype (`single` or `two-person`). */
+  readonly polarity: MomentPolarity;
+  /** The base-strength change the card applied, as the adversary reads it. */
+  readonly signedValue: number;
+  /** The board slot the target occupied. */
+  readonly slotIndex: number;
+  /** Which side the target sat on. */
+  readonly targetSide: MomentSide;
+}
+
 /** A complete, inspectable summary of one headless match. */
 export interface HeadlessMatchSummary {
   /** The seed the match was created with. */
@@ -933,6 +959,13 @@ export interface HeadlessMatchSummary {
    * once the retire fires.
    */
   readonly retires: Readonly<{ player: number; adversary: number }>;
+  /**
+   * Every **moment** the adversary played, in play order
+   * (RISE-0MWJHR520002TK0S). Empty for a match the moment rung never fired in.
+   * The per-polarity fire split and the total fire count are folded off this
+   * list, never re-derived from board state.
+   */
+  readonly momentPlays: readonly MomentPlayRecord[];
 }
 
 /**
@@ -1967,6 +2000,7 @@ function runProgressiveMatch(
   const retireRecords: HarnessRetireRecord[] = [];
   const faceOffs: HarnessFaceOffRecord[] = [];
   const winnerReentries: WinnerReentryRecord[] = [];
+  const momentPlays: MomentPlayRecord[] = [];
   /**
    * The `instantFaceOff` winners currently sitting at the bottom of their
    * owner's draw deck, keyed `<side>:<cardId>` and mapped to the index of the
@@ -2361,6 +2395,35 @@ function runProgressiveMatch(
       state = cascaded;
     }
 
+    // Record and apply the moment play (RISE-0MWJHR520002TK0S): the moment rung
+    // surfaced a play, so the harness applies the model's
+    // `adversary-play-moment` transition and records the fire for the sweep. The
+    // moment leaves the adversary's hand and folds its signed value into the
+    // target figure's base strength — the same arithmetic the chooser priced.
+    if (round.decision === 'moment' && round.moment !== null) {
+      const played = transition(state, {
+        type: 'adversary-play-moment',
+        momentId: round.moment.momentId,
+        targetFigureId: round.moment.targetFigureId,
+      });
+      if (!played.result.legal) {
+        illegalTransitions.push(
+          `adversary moment rejected: ${played.result.reason ?? 'unknown'}`,
+        );
+        endReason = 'stuck';
+        break;
+      }
+      momentPlays.push({
+        momentId: round.moment.momentId,
+        targetFigureId: round.moment.targetFigureId,
+        polarity: round.moment.polarity,
+        signedValue: round.moment.signedValue,
+        slotIndex: round.moment.slotIndex,
+        targetSide: round.moment.targetSide,
+      });
+      state = played.state;
+    }
+
     const roundEnd = checkProgressiveEnd(state);
     state = roundEnd.state;
     if (roundEnd.over) {
@@ -2416,6 +2479,7 @@ function runProgressiveMatch(
       player: retireRecords.filter((record) => record.side === 'player').length,
       adversary: retireRecords.filter((record) => record.side === 'adversary').length,
     },
+    momentPlays,
     immediateFaceOffs,
     timelineShifts,
   };

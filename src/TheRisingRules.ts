@@ -67,7 +67,7 @@ import {
   ROSTER,
   deathYear,
   findMomentById,
-  momentSignedValue,
+  momentSignedValueForCard,
   type Adversary,
   type AdversaryDeck,
   type MomentDeck,
@@ -805,7 +805,7 @@ function withMoment(
   if (moment === undefined) {
     return card;
   }
-  const signed = momentSignedValue(moment, side === 'player' ? 'spirit' : 'adversary');
+  const signed = momentSignedValueForCard(moment, side === 'player' ? 'spirit' : 'adversary');
   return {
     ...card,
     momentId,
