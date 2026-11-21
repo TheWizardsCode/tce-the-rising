@@ -111,6 +111,10 @@ import {
 } from '../../src/TheRisingTimelineVictory';
 import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
+import {
+  resetFaceOffSupportSweepOverride,
+  setFaceOffSupportSweepOverride,
+} from '../../src/TheRisingSupportSweep';
 import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 import {
   setSlot0ShiftOverride,
@@ -269,6 +273,242 @@ describe('arena controller orchestration (RISE-0MWGQMF08001EN5V, parent AC1/AC4)
       (harness.animator.duelExchange as unknown as ReturnType<typeof vi.fn>).mock.calls.length
       + (harness.animator.playCascadeStep as unknown as ReturnType<typeof vi.fn>).mock.calls.length,
     ).toBeGreaterThan(0);
+  });
+});
+
+describe('in-place removed-card exit beat (parent AC1/AC2/AC3/AC4, test slice RISE-0MWOW4QR5005JGXL)', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+    resetFaceOffSupportSweepOverride();
+  });
+
+  /**
+   * A slot-2 contest the player wins with a live winner and a removed loser:
+   * placing john-de-courcy (3) into slot 2 beats king-john (3) on support, so
+   * king-john leaves the board and john-de-courcy survives — a decided step
+   * the in-place path presents. henry-ii sits adjacent at slot 1, so turning
+   * the support-sweep ruleset on sweeps it with its losing champion.
+   */
+  function inPlaceLossState(): RisingState {
+    const base = createInitialState({
+      seed: 'in-place-exit-beat',
+      drawDeck: ['diarmait-mac-murchada'],
+      startingHand: [],
+      adversaryDeck: ['henry-ii'],
+      adversaryHand: [],
+    });
+    const board: BoardSlot[] = base.board.map((_slot, index) => {
+      if (index === 1) {
+        return { player: [], adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }] };
+      }
+      if (index === 2) {
+        return { player: [], adversary: [{ adversaryId: 'king-john', eraId: 'norman-lordship' }] };
+      }
+      if (index === 3) {
+        return {
+          player: [{ spiritId: 'richard-de-clare-strongbow', eraId: 'norman-lordship', year: 1150 }],
+          adversary: [],
+        };
+      }
+      return { player: [], adversary: [] };
+    });
+    return { ...base, board, hand: ['john-de-courcy'], playerVp: 0, adversaryVp: 0 };
+  }
+
+  /**
+   * A slot-2 `instantFaceOff` contest the player wins: the loser (strongbow)
+   * has a `discard` disposal and so gets a disposal flight, while the winner
+   * (richard-de-clare-strongbow) leaves for the deck bottom with no flight.
+   */
+  function disposalLossState(): RisingState {
+    const base = createInitialState({
+      seed: 'in-place-exit-beat-disposal',
+      drawDeck: ['diarmait-mac-murchada'],
+      startingHand: [],
+      adversaryDeck: ['henry-ii'],
+      adversaryHand: [],
+    });
+    const board: BoardSlot[] = base.board.map((_slot, index) => {
+      if (index === 2) {
+        return { player: [], adversary: [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }] };
+      }
+      if (index === 4) {
+        return { player: [], adversary: [{ adversaryId: 'king-john', eraId: 'norman-lordship' }] };
+      }
+      return { player: [], adversary: [] };
+    });
+    return {
+      ...base,
+      board,
+      hand: ['richard-de-clare-strongbow'],
+      playerVp: 0,
+      adversaryVp: 0,
+    };
+  }
+
+  /**
+   * A card the exit beat can fade: a plain transform with the pose writes the
+   * shipped crumble (and its reduced-motion hide) perform.
+   */
+  function exitCard(x: number, y: number): {
+    x: number;
+    y: number;
+    alpha: number;
+    setScale: ReturnType<typeof vi.fn>;
+    setVisible: ReturnType<typeof vi.fn>;
+  } {
+    return { x, y, alpha: 1, setScale: vi.fn(), setVisible: vi.fn() };
+  }
+
+  /** The `crumbleCards` targets the controller asked the animator to fade. */
+  function crumpledTargets(
+    harness: ReturnType<typeof makeProgressiveHarness>,
+  ): Array<{ x: number; y: number }> {
+    const mock = harness.animator.crumbleCards as unknown as ReturnType<typeof vi.fn>;
+    return mock.mock.calls.flatMap(
+      ([cards]) => cards as Array<{ x: number; y: number }>,
+    );
+  }
+
+  it.fails('fades the removed loser where it stood, and never the survivor (AC1/AC2/AC5)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const harness = makeProgressiveHarness(inPlaceLossState());
+    // No live winner sprite: the decided step degrades to the legacy beat and
+    // the shared `finishStepPresentation` tail — the in-place path the exit
+    // beat must cover.
+    harness.view.boardSprite = undefined;
+    const loser = exitCard(200, 340);
+    const survivor = exitCard(200, 260);
+    harness.view.cardSprites.set('adversary:king-john', loser);
+    harness.view.cardSprites.set('player:john-de-courcy', survivor);
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(2).legal).toBe(true);
+    const step = harness.controller.lastImmediateResolution?.steps[0];
+    // Fixture guard: the record removes the defender, not the winner.
+    expect(step?.outcome).toBe('player');
+    expect(step?.removedCardIds).toContain('king-john');
+    expect(step?.removedCardIds).not.toContain('john-de-courcy');
+    harness.fireBeats();
+
+    // The removed loser leaves with the paired defender's crumble …
+    expect(crumpledTargets(harness)).toEqual([loser]);
+    // … and a card the record keeps is never faded.
+    expect(crumpledTargets(harness)).not.toContain(survivor);
+  });
+
+  it.fails('only fades removed cards without a disposal flight; a flown loser is not also faded (AC3)', () => {
+    setProgressionMechanicOverride('instantFaceOff');
+    const harness = makeProgressiveHarness(disposalLossState());
+    // Both removed cards are resolvable — so a blanket fade would show — but
+    // only the loser receives a `discard` disposal flight. The winner's deck
+    // disposal has no flight, so it is the one the exit beat must cover.
+    const flown = exitCard(220, 340);
+    const deckWinner = exitCard(220, 260);
+    harness.view.disposable.set('adversary:strongbow', flown);
+    harness.view.cardSprites.set('adversary:strongbow', flown);
+    harness.view.cardSprites.set('player:richard-de-clare-strongbow', deckWinner);
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(2).legal).toBe(true);
+    const step = harness.controller.lastImmediateResolution?.steps[0];
+    // Fixture guard: the loser is the discarding side; the winner goes to deck.
+    expect(step?.disposals).toEqual([
+      { cardId: 'richard-de-clare-strongbow', side: 'player', destination: 'deck' },
+      { cardId: 'strongbow', side: 'adversary', destination: 'discard' },
+    ]);
+    harness.fireBeats();
+
+    // The loser leaves by flight, exactly as it does today …
+    expect(harness.animator.discardToPile).toHaveBeenCalledTimes(1);
+    // … and the exit beat covers only the flightless winner, never the flown
+    // card (one card, one exit — never both beats).
+    expect(crumpledTargets(harness)).toEqual([deckWinner]);
+    expect(crumpledTargets(harness)).not.toContain(flown);
+  });
+
+  it('keeps the tie\'s mutual-destruction beat and adds no fade to it (AC3)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const harness = makeProgressiveHarness(tiedContestState(2));
+    // Both tied cards are resolvable, so a blanket fade would be visible.
+    harness.view.cardSprites.set('player:john-de-courcy', exitCard(200, 260));
+    harness.view.cardSprites.set('adversary:william-de-burgh', exitCard(200, 340));
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(2).legal).toBe(true);
+    expect(harness.controller.lastImmediateResolution?.steps[0]?.outcome).toBe('tie');
+    harness.fireBeats();
+
+    // A drawn duel keeps today's beat: the mutual destruction, untouched by
+    // the new exit beat (the new beat only fills the decided-step gaps).
+    expect(harness.animator.playTieRemoval).toHaveBeenCalledTimes(1);
+    expect(harness.animator.crumbleCards).not.toHaveBeenCalled();
+  });
+
+  it.fails('fades a swept supporter on the decided duel path, but not the duel defender (AC1/AC2)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    // The producer's support-sweep ruleset removes the losing champion's
+    // contributing neighbour with it. The suite pins the legacy ruleset at
+    // module scope, so this nested block turns the sweep on for its specs.
+    setFaceOffSupportSweepOverride(true);
+    const harness = makeProgressiveHarness(inPlaceLossState());
+    // A live winner stages the duel; the loser's ghost is the duel defender.
+    harness.view.boardSprite = { x: 200, y: 260 };
+    const swept = exitCard(100, 300);
+    const defender = exitCard(200, 340);
+    harness.view.cardSprites.set('adversary:henry-ii', swept);
+    harness.view.cardSprites.set('adversary:king-john', defender);
+    // Deferred tucks report themselves so the duel starts, as the duel
+    // sequencing suite does.
+    const tuck = harness.animator.tuckHelpers as unknown as ReturnType<typeof vi.fn>;
+    tuck.mockImplementation((options: {
+      deferReturn?: boolean;
+      onTucked?: () => void;
+      onComplete?: () => void;
+    }) => {
+      if (options.deferReturn) {
+        options.onTucked?.();
+        return () => options.onComplete?.();
+      }
+      options.onComplete?.();
+      return undefined;
+    });
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(2).legal).toBe(true);
+    const step = harness.controller.lastImmediateResolution?.steps[0];
+    // Fixture guard: the sweep removes the losing champion **and** its
+    // contributing neighbour; the winner and its own supporter stay.
+    expect(step?.outcome).toBe('player');
+    expect(step?.removedCardIds).toEqual(
+      expect.arrayContaining(['king-john', 'henry-ii']),
+    );
+    expect(step?.removedCardIds).not.toContain('john-de-courcy');
+
+    harness.fireBeats();
+
+    // The duel itself crumbles its defender; the new beat adds only the swept
+    // supporter, so the defender is never double-faded.
+    expect(harness.animator.duelExchange).toHaveBeenCalledTimes(1);
+    expect(crumpledTargets(harness)).toEqual([swept]);
+    expect(crumpledTargets(harness)).not.toContain(defender);
+  });
+
+  it('adds no travel under reduced motion: the settled repaint carries the removal (AC4)', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const harness = makeProgressiveHarness(inPlaceLossState(), true);
+    harness.view.cardSprites.set('adversary:king-john', exitCard(200, 340));
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(2).legal).toBe(true);
+
+    // No beat is scheduled under reduced motion; the removal is painted by the
+    // settled repaint on the commit tick, so the new exit beat adds nothing
+    // that travels or tweens.
+    expect(harness.beats).toHaveLength(0);
+    expect(harness.animator.crumbleCards).not.toHaveBeenCalled();
+    expect(harness.animator.duelExchange).not.toHaveBeenCalled();
+    expect(topOfStack(harness.current.board, 2, 'adversary')).toBeFalsy();
   });
 });
 
@@ -850,7 +1090,23 @@ function makeProgressiveHarness(initial: RisingState, reducedMotion = false, are
      * nothing and no disposal flight is presented.
      */
     disposable: Map<string, { x: number; y: number }>;
-  } = { boardSprite: undefined, facesHidden: true, handSprite: undefined, disposable: new Map() };
+    /**
+     * Per-card sprites keyed `<side>:<cardId>`, for specs that pin a specific
+     * removed card's exit beat. `findBoardCardAtSlot` and
+     * `createDisposalFlightGhost` both resolve through this map first, so the
+     * in-place exit beat finds the same card whether it is still tracked (a
+     * survivor) or has already left the settled board (a removed card). Empty
+     * by default, so every other spec keeps its existing `boardSprite`
+     * behaviour.
+     */
+    cardSprites: Map<string, { x: number; y: number }>;
+  } = {
+    boardSprite: undefined,
+    facesHidden: true,
+    handSprite: undefined,
+    disposable: new Map(),
+    cardSprites: new Map(),
+  };
   // The disposable copy a discard flight animates, created by the renderer.
   const discardGhost = {
     x: 0, y: 0, alpha: 1, scaleX: 1, destroy: vi.fn(),
@@ -916,13 +1172,22 @@ function makeProgressiveHarness(initial: RisingState, reducedMotion = false, are
       _faceDown?: boolean,
     ) => discardGhost),
     findBoardCard: () => view.boardSprite,
-    findBoardCardAtSlot: () =>
-      view.boardSprite ? { slotIndex: 0, sprite: view.boardSprite } : undefined,
+    findBoardCardAtSlot: (side?: 'player' | 'adversary', cardId?: string) => {
+      const specific = side && cardId
+        ? view.cardSprites.get(`${side}:${cardId}`)
+        : undefined;
+      if (specific) return { slotIndex: 0, sprite: specific };
+      return view.boardSprite ? { slotIndex: 0, sprite: view.boardSprite } : undefined;
+    },
     detachBoardCard: () => undefined,
     // A `discard`-destination disposal with no captureable sprite falls back to
-    // a disposable copy at its slot cell; this harness renders nothing, so the
-    // settled repaint carries the card.
-    createDisposalFlightGhost: () => undefined,
+    // a disposable copy at its slot cell. Specs that stage a per-card sprite
+    // get that exact object; every other spec renders nothing, so the settled
+    // repaint carries the card.
+    createDisposalFlightGhost: (
+      side: 'player' | 'adversary',
+      cardId: string,
+    ) => view.cardSprites.get(`${side}:${cardId}`),
     repaintCardStrength: vi.fn(),
     getDuelCardStrength: vi.fn(() => undefined),
     detachBoardCardById: (side: 'player' | 'adversary', cardId: string) => {
@@ -985,6 +1250,13 @@ function makeProgressiveHarness(initial: RisingState, reducedMotion = false, are
     playTieRemoval: vi.fn(),
     shiftTimelineCards: vi.fn(),
     tuckHelpers: vi.fn(),
+    // The in-place exit beat (test slice RISE-0MWOW4QR5005JGXL): the
+    // controller asks for every removed card that has no disposal flight. The
+    // stub settles synchronously so a spec can observe the call; the real
+    // animator plays the shipped crumble.
+    crumbleCards: vi.fn((_cards: readonly unknown[], onComplete?: () => void) => {
+      onComplete?.();
+    }),
     duelExchange: vi.fn((options: {
       attacker?: unknown;
       defender?: unknown;

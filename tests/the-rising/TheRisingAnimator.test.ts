@@ -4649,3 +4649,116 @@ describe('face-off SFX key parity matrix (RISE-0MWMRBTHI007MRUS, parent AC3)', (
     expect(played.filter((key) => key === attack)).toHaveLength(2);
   });
 });
+
+// ── Removed-card exit beat (parent AC1/AC2, test slice RISE-0MWOW4QR5005JGXL) ──
+//
+// This test slice is written **before** the in-place exit beat exists
+// (RISE-0MWOW79BQ009FSCQ adds `crumbleCards` and calls it from the in-place
+// cascade path), so every spec below is marked `it.fails` — the repo's
+// test-first convention (RISE-0MV5QQZDD00112QN), exactly as the arena
+// straggler slice (RISE-0MWOW2JCL009K0WD) did. Keeping the suite green while
+// the beat is missing also means each spec turns red the moment it lands,
+// which is the implementer's signal to flip `it.fails` → `it`.
+//
+// The contract pinned here, from the parent ACs:
+//
+// - `crumbleCards` plays the **shipped** crumble once per card — the same
+//   visible exit a paired duel defender already plays (scale + alpha to zero
+//   over `RISING_CRUMBLE_DURATION`, `Sine.in`) — and settles once the last
+//   card has landed, so the in-place path can never invent a second style;
+// - under reduced motion nothing travels: each card is hidden on the commit
+//   tick and no tween is created (the settled repaint already paints removal);
+// - an empty set settles without scheduling anything, so a missing sprite can
+//   never stall the cascade.
+
+/**
+ * `crumbleCards` as RISE-0MWOW79BQ009FSCQ adds it: the batch exit beat the
+ * in-place path calls for every removed card that has no disposal flight. The
+ * cards are the live sprites/ghosts the caller resolved; the animator owns
+ * only the beat.
+ */
+interface CardExitAnimatorApi {
+  crumbleCards(cards: readonly RisingCardTarget[], onComplete?: () => void): void;
+}
+
+/** The animator as the exit-beat-bearing type (the method does not exist yet). */
+function asCardExitAnimator(animator: TheRisingAnimator): CardExitAnimatorApi {
+  return animator as unknown as CardExitAnimatorApi;
+}
+
+/** A minimal card target recording the pose writes the exit beat makes. */
+function makeExitCard(): {
+  alpha: number;
+  setScale: ReturnType<typeof vi.fn>;
+  setVisible: ReturnType<typeof vi.fn>;
+} {
+  return { alpha: 1, setScale: vi.fn(), setVisible: vi.fn() };
+}
+
+describe('removed-card exit beat (parent AC1/AC2, test slice RISE-0MWOW4QR5005JGXL)', () => {
+  it.fails('crumbles every card with the shipped beat and settles after the last one (AC1)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const first = makeExitCard();
+    const second = makeExitCard();
+    const onComplete = vi.fn();
+
+    asCardExitAnimator(animator).crumbleCards([first, second] as never, onComplete);
+
+    // One tween per card, each the paired defender's crumble — the same
+    // duration and ease, so no removed card exits differently from another.
+    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
+    const options = scene.tweens.add.mock.calls.map(
+      ([entry]) => entry as Record<string, unknown>,
+    );
+    expect(options.map((entry) => entry.targets)).toEqual([first, second]);
+    for (const entry of options) {
+      expect(entry).toMatchObject({
+        scale: 0,
+        alpha: 0,
+        duration: RISING_CRUMBLE_DURATION,
+        ease: 'Sine.in',
+      });
+    }
+    expect(onComplete).not.toHaveBeenCalled();
+
+    // The beat settles only once every card has landed, and each card is
+    // pinned at zero scale so a re-render cannot flicker it back.
+    (options[0]!.onComplete as () => void)();
+    expect(first.setScale).toHaveBeenCalledWith(0);
+    expect(onComplete).not.toHaveBeenCalled();
+    (options[1]!.onComplete as () => void)();
+    expect(second.setScale).toHaveBeenCalledWith(0);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it.fails('hides every card on the commit tick under reduced motion, with no tween (AC3)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const card = makeExitCard();
+    const onComplete = vi.fn();
+
+    asCardExitAnimator(animator).crumbleCards([card] as never, onComplete);
+
+    // Nothing travels and nothing is tweened: the card is simply hidden, which
+    // is what the settled repaint would have painted on this same tick.
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(card.setVisible).toHaveBeenCalledWith(false);
+    expect(card.alpha).toBe(0);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it.fails('settles an empty set without scheduling a tween (AC5)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+
+    asCardExitAnimator(animator).crumbleCards([], onComplete);
+
+    // No cards (every removed card flew, or none could be resolved): the beat
+    // is a no-op that still settles the caller rather than stalling it.
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+});
