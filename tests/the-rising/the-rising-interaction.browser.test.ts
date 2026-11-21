@@ -40,6 +40,8 @@ import {
   stackMembers,
   stackStrength,
   topOfStack,
+  serializeRisingState,
+  deserializeRisingState,
   type BoardSlot,
   type RisingState,
 } from '../../src/TheRisingState';
@@ -12544,5 +12546,108 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
     const survivor = scene.boardRenderer.findBoardCard('player', 2);
     expect(survivor).toBeTruthy();
     expect(crumbleTweenTargeting(addSpy, survivor)).toBeUndefined();
+  });
+
+  // ── Verification: seat truth, presentation-only, budget (RISE-0MWOW8KZG0083AIC) ──
+
+  it('AC3 — a re-staged removed card crumbles at its own seat, never the contested cell', async () => {
+    setFaceOffSupportSweepOverride(true);
+    const scene = await bootScene();
+    // The arena is the enrichment; disabling it forces the in-place path whose
+    // exit beat re-stages a removed card the settled board no longer holds.
+    (scene.boardRenderer as unknown as { revealArenaBackdrop?: unknown })
+      .revealArenaBackdrop = undefined;
+    setState(scene, inPlaceLossState());
+
+    const createGhost = scene.boardRenderer.createDisposalFlightGhost.bind(scene.boardRenderer);
+    /** Every ghost the presentation stages, with the seat it is staged at. */
+    const staged: Array<{ key: string; at: { x: number; y: number } }> = [];
+    vi.spyOn(scene.boardRenderer, 'createDisposalFlightGhost').mockImplementation(
+      (side, cardId, at, strength) => {
+        staged.push({ key: `${side}:${cardId}`, at: { x: at.x, y: at.y } });
+        return createGhost(side, cardId, at, strength);
+      },
+    );
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
+    const step = scene.turnController.lastImmediateResolution?.steps[0];
+    // Fixture guard: the sweep removes the losing champion (contested slot 2)
+    // **and** its contributing neighbour (own slot 1); the winner stays.
+    expect(step?.outcome).toBe('player');
+    expect(step?.removedCardIds).toEqual(expect.arrayContaining(['king-john', 'henry-ii']));
+    expect(step?.removedCardIds).not.toContain('john-de-courcy');
+
+    const slots = scene.boardRenderer.boardSlots();
+    const contested = slots[2]!;
+    const supporterSlot = slots[1]!;
+
+    expect(
+      await waitForCondition(
+        () => staged.some((entry) => entry.key === 'adversary:henry-ii'),
+        SCENE_WAIT_WALL_LIMIT_MS,
+      ),
+    ).toBe(true);
+
+    // Each removed card keeps its own truth: the swept supporter leaves from
+    // the slot it stood in (its own adjacent slot 1, offset to the
+    // adversary's side of the cell) and the contested champion leaves from the
+    // contested cell — never one seat for both.
+    const supporterSeat = staged.find((entry) => entry.key === 'adversary:henry-ii')!;
+    expect(supporterSeat.at.x).toBeCloseTo(supporterSlot.x, 3);
+    expect(supporterSeat.at.y).toBeCloseTo(supporterSlot.y - RISING_BOARD_CARD_OFFSET, 3);
+    expect(supporterSeat.at.x).not.toBeCloseTo(contested.x, 3);
+    const championSeat = staged.find((entry) => entry.key === 'adversary:king-john');
+    expect(championSeat).toBeTruthy();
+    expect(championSeat!.at.x).toBeCloseTo(contested.x, 3);
+    expect(championSeat!.at.y).toBeCloseTo(contested.y - RISING_BOARD_CARD_OFFSET, 3);
+    // A card the record keeps is never re-staged (so it can never be faded).
+    expect(staged.map((entry) => entry.key)).not.toContain('player:john-de-courcy');
+  });
+
+  it('AC1 — the exit beat writes no rules state, transcript or save payload', async () => {
+    setFaceOffSupportSweepOverride(true);
+    const scene = await bootScene();
+    (scene.boardRenderer as unknown as { revealArenaBackdrop?: unknown })
+      .revealArenaBackdrop = undefined;
+    setState(scene, inPlaceLossState());
+
+    /** What the record holds at the exact moment the exit beat is asked for. */
+    let atBeat: { serialized: string; events: unknown[]; awards: Record<string, unknown> } | undefined;
+    const recordNow = (): { serialized: string; events: unknown[]; awards: Record<string, unknown> } => ({
+      serialized: serializeRisingState(scene.risingState),
+      events: scene.transcriptRecorder.getTranscript().events.map((event) => ({ ...event })),
+      awards: {
+        playerVp: scene.risingState.playerVp,
+        adversaryVp: scene.risingState.adversaryVp,
+        turn: scene.risingState.turn,
+        gameOver: scene.risingState.gameOver,
+      },
+    });
+    const realCrumble = scene.animator.crumbleCards.bind(scene.animator);
+    vi.spyOn(scene.animator, 'crumbleCards').mockImplementation((cards, onComplete) => {
+      atBeat = recordNow();
+      realCrumble(cards, onComplete);
+    });
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
+
+    // The rules settled on the click; every award, the round count, the clock
+    // verdict and the transcript are already true before a single beat runs.
+    const settled = recordNow();
+    expect(settled.events.length).toBeGreaterThan(0);
+
+    expect(await waitForCondition(() => atBeat !== undefined, SCENE_WAIT_WALL_LIMIT_MS)).toBe(true);
+
+    // The beat presents the record; it never re-derives or writes it.
+    expect(atBeat!.serialized).toBe(settled.serialized);
+    expect(atBeat!.events).toEqual(settled.events);
+    expect(atBeat!.awards).toEqual(settled.awards);
+    // The saved payload round-trips unchanged, so a beat interrupted by a
+    // save/load resumes the same game the rules resolved.
+    expect(deserializeRisingState(atBeat!.serialized)).toEqual(
+      deserializeRisingState(settled.serialized),
+    );
   });
 });

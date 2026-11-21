@@ -1480,6 +1480,19 @@ describe('face-off duel cadence constants (AC4)', () => {
       expect(() => duelStepFitsBudget(20, 5)).toThrow();
       expect(() => duelStepFitsBudget(20, 5)).toThrow();
     });
+
+    it('keeps the reused crumble duration inside the step budget (AC6)', () => {
+      // The removed-card exit beat reuses RISING_CRUMBLE_DURATION (500 ms)
+      // instead of adding a second named beat, so the whole crumble is a
+      // fraction of the single-step budget and a one-crumble step still fits.
+      expect(RISING_CRUMBLE_DURATION).toBeLessThan(RISING_FACEOFF_STEP_BUDGET);
+      expect(duelStepTotal(1, 1)).toBeLessThanOrEqual(RISING_FACEOFF_STEP_BUDGET);
+      expect(duelStepFitsBudget(1, 1)).toBe(true);
+      // Even when both contestants crumble in the same step, the budget holds
+      // (600 + 420 + 294 + 2×150 + 2×500 = 2,614 ms).
+      expect(duelStepTotal(3, 2)).toBeLessThanOrEqual(RISING_FACEOFF_STEP_BUDGET);
+      expect(duelStepFitsBudget(3, 2)).toBe(true);
+    });
   });
 });
 
