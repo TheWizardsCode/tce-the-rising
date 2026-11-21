@@ -2361,6 +2361,54 @@ export class TheRisingAnimator {
   }
 
   /**
+   * Crumble a batch of cards the record removed **without** a disposal flight,
+   * where they stand (RISE-0MWOW79BQ009FSCQ, parent AC1/AC2).
+   *
+   * Every card plays the **shipped** {@link TheRisingAnimator.crumbleCard}
+   * beat — the same scale + alpha fall over {@link RISING_CRUMBLE_DURATION} with
+   * the same ease a paired duel defender already plays — so a card removed by
+   * the in-place cascade leaves with exactly the exit a duelled defender has.
+   * The beat settles once after the last card has landed (never per card), which
+   * lets the caller run its own tail on the same cadence as the existing
+   * disposal flights; the cascade's per-step budget is untouched because no new
+   * beat is scheduled.
+   *
+   * Under reduced motion nothing travels: each card is hidden outright on the
+   * commit tick (the settled repaint already paints the removal), with no tween
+   * (parent AC4). An empty set settles immediately rather than stalling the
+   * caller, so a missing sprite can never hang the cascade.
+   *
+   * Presentation only: the rules layer already removed every card; this method
+   * re-derives nothing and writes no state.
+   */
+  crumbleCards(cards: readonly RisingCardTarget[], onComplete?: () => void): void {
+    if (cards.length === 0) {
+      onComplete?.();
+      return;
+    }
+    if (this.reducedMotion) {
+      for (const card of cards) {
+        const target = card as unknown as {
+          alpha?: number;
+          setVisible?: (value: boolean) => void;
+        };
+        target.alpha = 0;
+        target.setVisible?.(false);
+      }
+      onComplete?.();
+      return;
+    }
+    let remaining = cards.length;
+    const settled = (): void => {
+      remaining -= 1;
+      if (remaining === 0) onComplete?.();
+    };
+    for (const card of cards) {
+      this.crumbleCard(card, settled);
+    }
+  }
+
+  /**
    * Crumble a card out of the duel: scale it down and fade it out over
    * {@link RISING_CRUMBLE_DURATION}, then run the completion callback
    * (RISE-0MWBX02H2005S77V, parent AC5).

@@ -2963,6 +2963,11 @@ export class TheRisingTurnController {
     // a `deck`-destination disposal keeps the existing settled repaint (AC5).
     this.flyDisposalFlights(disposalFlights);
 
+    // Every remaining card the record removed leaves with the paired
+    // defender's crumble instead of blinking away when the stage clears
+    // (RISE-0MWOW79BQ009FSCQ, parent AC1/AC2).
+    this.fadeFlightlessRemovedCards(step, disposalFlights);
+
     // The support helpers step in behind the contested card on this same beat
     // (parent AC6), for both sides, using the ids/strengths from the step's
     // record and the settled board for their positions. Helpers already gone
@@ -2974,6 +2979,127 @@ export class TheRisingTurnController {
         this.animator.tuckHelpers({ slotIndex: step.slotIndex, moves });
       }
     }
+  }
+
+  /**
+   * Fade every card the step removed that no other presentation beat already
+   * consumes (RISE-0MWOW79BQ009FSCQ, parent AC1–AC5).
+   *
+   * The in-place cascade repaints the settled board **before** any beat runs, so
+   * a removed card is already gone from the renderer's tracked sprites by the
+   * time its step presents: each card is resolved by id from the live board
+   * sprite, else re-staged as the disposable copy a disposal flight already
+   * uses — never invented from the settled board (parent AC2). The batch then
+   * plays the one shipped crumble per card
+   * ({@link TheRisingAnimator.crumbleCards}), so a flightless removed card exits
+   * exactly like a paired duel defender.
+   *
+   * Excluded, because their own beat already presents the removal:
+   *
+   * - **a captured disposal flight** — a `discard`-destined card flies to its
+   *   pile and is destroyed on landing; it is never also faded (parent AC3);
+   * - **the cards another beat consumed** (`alreadyPresented`) — the in-place
+   *   duel's own defender crumbles through `duelExchange`, so the new beat adds
+   *   only the swept supporters (parent AC1);
+   * - **a tie** — both tied cards keep the mutual-destruction beat unchanged
+   *   (parent AC3).
+   *
+   * Under reduced motion nothing new travels: the settled repaint paints the
+   * removal on the commit tick, so no crumble is scheduled (parent AC4). Every
+   * card keeps its own truth — the beat plays where it fought, and a card the
+   * record keeps is never in `removedCardIds` and so is never faded (parent
+   * AC2). A removed card whose sprite cannot be resolved is skipped, never
+   * invented (parent AC5).
+   *
+   * Presentation only: the rules layer already removed every card, so this
+   * reads the step record and writes no state.
+   */
+  private fadeFlightlessRemovedCards(
+    step: ImmediateFaceOffStep,
+    disposalFlights: readonly CapturedDisposal[],
+    alreadyPresented: readonly string[] = [],
+  ): void {
+    if (step.outcome === 'tie') return;
+    if (this.animator.reducedMotion) return;
+    const flown = new Set(disposalFlights.map((flight) => flight.cardId));
+    const presented = new Set(alreadyPresented);
+    const slots = this.renderer.boardSlots();
+    const targets: RisingCardTarget[] = [];
+    /** Stand-in copies the beat created; destroyed once the last card lands. */
+    const ghosts: Array<{ destroy?: () => void }> = [];
+    for (const cardId of step.removedCardIds) {
+      if (flown.has(cardId) || presented.has(cardId)) continue;
+      const seat = this.removedCardSeat(step, cardId);
+      if (!seat) continue;
+      const found = this.renderer.findBoardCardAtSlot(seat.side, cardId);
+      if (found) {
+        targets.push(found.sprite as unknown as RisingCardTarget);
+        continue;
+      }
+      const slotCentre = slots[seat.slotIndex];
+      if (!slotCentre) continue;
+      // The fought cell, offset to the card's side — the same geometry the duel
+      // and disposal staging use, so a re-staged card crumbles where it stood.
+      const fought = {
+        x: slotCentre.x,
+        y: slotCentre.y
+          + (seat.side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
+      };
+      const ghost = this.renderer.createDisposalFlightGhost(
+        seat.side,
+        cardId,
+        fought,
+        seat.displayedStrength,
+      );
+      if (!ghost) continue;
+      ghosts.push(ghost as unknown as { destroy?: () => void });
+      targets.push(ghost as unknown as RisingCardTarget);
+    }
+    if (targets.length === 0) return;
+    this.animator.crumbleCards(targets, () => {
+      for (const ghost of ghosts) ghost.destroy?.();
+    });
+  }
+
+  /**
+   * Resolve one removed card's side, fought slot and displayed strength from
+   * the step record alone (RISE-0MWOW79BQ009FSCQ, parent AC2).
+   *
+   * The record names no side for `removedCardIds`, so the side is read from the
+   * places that do: a recorded disposal (every `instantFaceOff` removal carries
+   * its owner's destination), the contested stacks, or a contributing
+   * supporter (whose own adjacent slot the record names, so a swept supporter
+   * leaves from where it stood rather than from the contested cell). Returns
+   * `undefined` for a card the record cannot place — the caller skips it rather
+   * than inventing a sprite.
+   */
+  private removedCardSeat(
+    step: ImmediateFaceOffStep,
+    cardId: string,
+  ): { readonly side: BoardSide; readonly slotIndex: number; readonly displayedStrength?: number } | undefined {
+    const disposal = step.disposals.find((entry) => entry.cardId === cardId);
+    for (const side of ['player', 'adversary'] as const) {
+      const members = side === 'player' ? step.playerMembers : step.adversaryMembers;
+      const member = members.find((entry) => entry.cardId === cardId);
+      if (member) {
+        return {
+          side,
+          slotIndex: step.slotIndex,
+          displayedStrength: member.strength,
+        };
+      }
+      const support = side === 'player' ? step.playerSupport : step.adversarySupport;
+      const helper = support.helpers.find((entry) => entry.cardId === cardId);
+      if (helper) {
+        return {
+          side,
+          slotIndex: helper.slotIndex,
+          displayedStrength: helper.strength,
+        };
+      }
+    }
+    if (disposal) return { side: disposal.side, slotIndex: step.slotIndex };
+    return undefined;
   }
 
   /**
@@ -3066,9 +3192,14 @@ export class TheRisingTurnController {
           this.renderer.repaintCardStrength(cardId, side, slotIndex, strength);
         },
         onComplete: () => {
-          // The duel has settled: the disposed losers leave for their piles and
-          // the surviving supporters animate back to their slots and depths.
+          // The duel has settled: the disposed losers leave for their piles, the
+          // removed cards the duel itself did not consume (a swept supporter)
+          // crumble where they stood, and the surviving supporters animate back
+          // to their slots and depths.
           this.flyDisposalFlights(disposalFlights);
+          this.fadeFlightlessRemovedCards(step, disposalFlights, [
+            combatants!.defender.cardId,
+          ]);
           for (const returnHelpersEntry of returnHelpers) returnHelpersEntry();
         },
       });

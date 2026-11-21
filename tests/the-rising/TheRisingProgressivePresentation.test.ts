@@ -370,7 +370,7 @@ describe('in-place removed-card exit beat (parent AC1/AC2/AC3/AC4, test slice RI
     );
   }
 
-  it.fails('fades the removed loser where it stood, and never the survivor (AC1/AC2/AC5)', () => {
+  it('fades the removed loser where it stood, and never the survivor (AC1/AC2/AC5)', () => {
     setProgressionMechanicOverride('progressiveFaceOff');
     const harness = makeProgressiveHarness(inPlaceLossState());
     // No live winner sprite: the decided step degrades to the legacy beat and
@@ -397,7 +397,7 @@ describe('in-place removed-card exit beat (parent AC1/AC2/AC3/AC4, test slice RI
     expect(crumpledTargets(harness)).not.toContain(survivor);
   });
 
-  it.fails('only fades removed cards without a disposal flight; a flown loser is not also faded (AC3)', () => {
+  it('only fades removed cards without a disposal flight; a flown loser is not also faded (AC3)', () => {
     setProgressionMechanicOverride('instantFaceOff');
     const harness = makeProgressiveHarness(disposalLossState());
     // Both removed cards are resolvable — so a blanket fade would show — but
@@ -445,7 +445,7 @@ describe('in-place removed-card exit beat (parent AC1/AC2/AC3/AC4, test slice RI
     expect(harness.animator.crumbleCards).not.toHaveBeenCalled();
   });
 
-  it.fails('fades a swept supporter on the decided duel path, but not the duel defender (AC1/AC2)', () => {
+  it('fades a swept supporter on the decided duel path, but not the duel defender (AC1/AC2)', () => {
     setProgressionMechanicOverride('progressiveFaceOff');
     // The producer's support-sweep ruleset removes the losing champion's
     // contributing neighbour with it. The suite pins the legacy ruleset at

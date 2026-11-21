@@ -4652,13 +4652,12 @@ describe('face-off SFX key parity matrix (RISE-0MWMRBTHI007MRUS, parent AC3)', (
 
 // ── Removed-card exit beat (parent AC1/AC2, test slice RISE-0MWOW4QR5005JGXL) ──
 //
-// This test slice is written **before** the in-place exit beat exists
+// This test slice was written **before** the in-place exit beat existed
 // (RISE-0MWOW79BQ009FSCQ adds `crumbleCards` and calls it from the in-place
-// cascade path), so every spec below is marked `it.fails` — the repo's
+// cascade path), so every spec below started as `it.fails` — the repo's
 // test-first convention (RISE-0MV5QQZDD00112QN), exactly as the arena
-// straggler slice (RISE-0MWOW2JCL009K0WD) did. Keeping the suite green while
-// the beat is missing also means each spec turns red the moment it lands,
-// which is the implementer's signal to flip `it.fails` → `it`.
+// straggler slice (RISE-0MWOW2JCL009K0WD) did. RISE-0MWOW79BQ009FSCQ landed the
+// beat, so the specs are plain `it` again.
 //
 // The contract pinned here, from the parent ACs:
 //
@@ -4672,7 +4671,7 @@ describe('face-off SFX key parity matrix (RISE-0MWMRBTHI007MRUS, parent AC3)', (
 //   never stall the cascade.
 
 /**
- * `crumbleCards` as RISE-0MWOW79BQ009FSCQ adds it: the batch exit beat the
+ * `crumbleCards` as RISE-0MWOW79BQ009FSCQ added it: the batch exit beat the
  * in-place path calls for every removed card that has no disposal flight. The
  * cards are the live sprites/ghosts the caller resolved; the animator owns
  * only the beat.
@@ -4681,7 +4680,7 @@ interface CardExitAnimatorApi {
   crumbleCards(cards: readonly RisingCardTarget[], onComplete?: () => void): void;
 }
 
-/** The animator as the exit-beat-bearing type (the method does not exist yet). */
+/** The animator as the exit-beat-bearing type. */
 function asCardExitAnimator(animator: TheRisingAnimator): CardExitAnimatorApi {
   return animator as unknown as CardExitAnimatorApi;
 }
@@ -4696,7 +4695,7 @@ function makeExitCard(): {
 }
 
 describe('removed-card exit beat (parent AC1/AC2, test slice RISE-0MWOW4QR5005JGXL)', () => {
-  it.fails('crumbles every card with the shipped beat and settles after the last one (AC1)', () => {
+  it('crumbles every card with the shipped beat and settles after the last one (AC1)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
     const first = makeExitCard();
@@ -4732,7 +4731,7 @@ describe('removed-card exit beat (parent AC1/AC2, test slice RISE-0MWOW4QR5005JG
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it.fails('hides every card on the commit tick under reduced motion, with no tween (AC3)', () => {
+  it('hides every card on the commit tick under reduced motion, with no tween (AC3)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
     animator.reducedMotion = true;
@@ -4749,7 +4748,7 @@ describe('removed-card exit beat (parent AC1/AC2, test slice RISE-0MWOW4QR5005JG
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it.fails('settles an empty set without scheduling a tween (AC5)', () => {
+  it('settles an empty set without scheduling a tween (AC5)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
     const onComplete = vi.fn();
