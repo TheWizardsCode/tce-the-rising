@@ -804,3 +804,20 @@ describe('The Rising — support-sweep help copy (RISE-0MW3FPNK60006WMY)', () =>
     expect(allHelpText()).not.toMatch(/\{\{\w+\}\}/);
   });
 });
+
+/**
+ * Face-off initiator parity in the in-game Help
+ * (RISE-0MWMRBVIJ005EGIA, parent RISE-0MWMPAW9P002DGZF AC6).
+ *
+ * The rules are symmetric, and the Help must say so in the face-off
+ * resolution copy: whoever starts the contest, it resolves the same way and
+ * the two initiators differ only in who is recorded as having struck first.
+ */
+describe('The Rising — face-off initiator parity help copy (RISE-0MWMRBVIJ005EGIA)', () => {
+  it('states that a face-off resolves the same way whichever side starts it', () => {
+    const howToPlay = helpSectionBody('How to Play');
+    expect(howToPlay).toMatch(/whoever starts it, the face-off resolves the same way/i);
+    expect(howToPlay).toMatch(/follows the same arithmetic, scoring and aftermath/i);
+    expect(howToPlay).toMatch(/differ only in who is recorded as having struck first/i);
+  });
+});

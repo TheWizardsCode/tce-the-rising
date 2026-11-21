@@ -606,15 +606,64 @@ describe('README card-animations copy for contested placements (RISE-0MVXBSRT700
     expect(animations).toMatch(/no added delay/);
   });
 
-  it("keeps the cascade motion with the player's placement, not the adversary's", () => {
-    expect(animations).toMatch(/player's own cascade-resolving placement/);
-    expect(animations).toMatch(/leaves the motion to the cascade/);
+  it('states that the face-off beat sequence is shared by both initiators', () => {
+    // The shared-sequencer refactor removed the per-initiator beat divergence:
+    // the player's contested placement runs the same sequencer as the
+    // adversary's, so its face-off beats are identical
+    // (RISE-0MWMRBVIJ005EGIA). The only per-initiator difference is the
+    // recorded direction; the placement flight is a separate, out-of-scope
+    // presentation item, never a hole in the face-off beat sequence.
+    expect(animations).toMatch(/player's contested placement joins the same sequencer/);
+    expect(animations).toMatch(/its face-off beats match the adversary's/);
   });
 
   it('pins the stale "not flown" claim absent from the README', () => {
     expect(README).not.toMatch(/not flown at all/i);
     expect(README).not.toMatch(/cascade owns the motion/i);
     expect(animations).not.toMatch(/not flown/);
+  });
+});
+
+/**
+ * The face-off initiator-parity contract in the README
+ * (RISE-0MWMRBVIJ005EGIA, parent RISE-0MWMPAW9P002DGZF AC1/AC2/AC3/AC6).
+ *
+ * An adversary-initiated face-off is presented and resolved exactly like the
+ * player's: the one shared sequencer drives the same beats and the same SFX,
+ * and the only difference is the recorded `direction`. The README's face-off
+ * presentation and SFX sections must state that contract, so the
+ * documentation cannot drift back to a "second, quieter class" of face-off.
+ */
+describe('README face-off initiator parity copy (RISE-0MWMRBVIJ005EGIA)', () => {
+  const animations = sectionOf(README, 'Card animations', 2).replace(/[*`]/g, '');
+  const sfx = sectionOf(README, 'Assets and attribution', 2);
+
+  it('states that both initiators share one presentation sequence', () => {
+    // One shared sequencer drives the same pairing repaint, hold and cascade
+    // beats for either initiator.
+    expect(animations).toMatch(/presented and resolved identically/);
+    expect(animations).toMatch(/one shared sequencer/);
+    expect(animations).toMatch(/pairing repaint/);
+    expect(animations).toMatch(/cascade beats/);
+  });
+
+  it('names the recorded direction as the only per-initiator difference', () => {
+    expect(animations).toMatch(/the only per-initiator\s+difference is the recorded direction/);
+    expect(animations).toMatch(/player-play/);
+    expect(animations).toMatch(/adversary-play/);
+    // The rules stay side-agnostic, so the difference is a transcript label
+    // and never an arithmetic one.
+    expect(animations).toMatch(/side-agnostic/);
+    expect(animations).toMatch(/immediateplacement\.side/);
+  });
+
+  it('names the face-off SFX keys in the README SFX list', () => {
+    for (const key of ['sfx-card-swap', 'sfx-slash-impact', 'sfx-card-discard']) {
+      expect(sfx).toContain(key);
+    }
+    // The sequence is stated per side, not per initiator.
+    expect(sfx).toMatch(/whichever side starts it/);
+    expect(sfx).toMatch(/never a\s+second, quieter class/);
   });
 });
 

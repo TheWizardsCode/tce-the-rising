@@ -1166,9 +1166,24 @@ VITE_RISING_SLOT0_SHIFT=true \
 The scene's animator (`src/scenes/TheRisingAnimator.ts`) drives every
 player-facing card action with the shared engine movement helpers
 (`dealCard`, `placeCard`, `discardCard`) so movement is both visible and
-audible. Five
+audible. Six
 game-specific notes:
 
+- **One fight, either initiator** — an adversary-initiated face-off is
+  presented and resolved **identically** to the player's
+  (RISE-0MWMPAW9P002DGZF, RISE-0MWMRBSHP003UMNO): both contested placements run
+  the **one shared sequencer**, so the pairing repaint, any placement flight
+  and hold, the settled repaint and the cascade beats play in the same order,
+  and the same `sfx-card-swap` / `sfx-slash-impact` / `sfx-card-discard` sound
+  beats fire (see [Audio](#assets-and-attribution)). The only per-initiator
+  difference is the **recorded** `direction` — `player-play` or
+  `adversary-play` — that the transcript carries; the rules arithmetic stays
+  side-agnostic (`ImmediatePlacement.side` is declared but deliberately never
+  read, RISE-0MWMRBQCM008VZC6). The adversary's hidden hand adds one prelude,
+  turning its card over in the hand before sliding it face-up, which is a
+  property of its hidden hand rather than a separate face-off beat; the
+  player's equivalent contested hand→slot flight is tracked separately
+  (RISE-0MWMCVM1E005MS54).
 - **Animated draw** — a drawn spirit flies **face-down** from the draw deck to
   its hand slot and then flips **face-up in place** (the reveal), while the
   adversary's drawn card flies face-down with no reveal. The flip is a
@@ -1199,8 +1214,12 @@ game-specific notes:
   `src/scenes/TheRisingAnimator.ts`) before the settled outcome repaints and
   the face-off beats play. Under reduced motion the attack snaps to the slot
   with no travel and the hold collapses — the settled outcome and the
-  face-off beats land on the same tick, with no added delay. The player's own
-  cascade-resolving placement still leaves the motion to the cascade
+  face-off beats land on the same tick, with no added delay. The player's
+  contested placement joins the **same** sequencer, so its face-off beats
+  match the adversary's; it simply has no placement flight of its own yet (tracked
+  separately, RISE-0MWMCVM1E005MS54), so it settles on the commit tick and
+  the cascade drives the motion rather than leaving a hole in the beat
+  sequence
   (RISE-0MVXBSR4I008N0PF,
   RISE-0MVXBSRH4005HTCD).
 - **Reduced motion** — the draw, the reveal, the placement and the discard
@@ -1387,6 +1406,13 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   beat); the other three stay in the catalogue — loaded by the scene and
   playable through `SoundManager` — but are no longer scheduled, because the
   board-end sequence that played them is gone (RISE-0MVPY83CA00335W3).
+
+  A face-off plays the same **face-off key sequence** whichever side starts it
+  (RISE-0MWMPAW9P002DGZF): `sfx-card-swap` on the placement,
+  `sfx-slash-impact` once per decided pair, `sfx-card-discard` on a discard or
+  an `instantFaceOff` disposal, and the shared VP-pop score reveal — so an
+  adversary-initiated fight is audible exactly like the player's, never a
+  second, quieter class.
 
   **Every asset is cached under its namespace-scoped key** —
   `the-rising:sfx-slash-impact`, not `sfx-slash-impact` — because
