@@ -89,6 +89,39 @@ export class PlaceSpiritCommand implements Command {
 }
 
 /**
+ * A reversible moment-play command (RISE-0MWR1A414003RSF3 AC4).
+ *
+ * Swaps the whole {@link RisingState} before/after a player moment play (a
+ * moment hand card → a board figure, with its base-strength change and any
+ * reduction-to-zero removal): `execute()` reapplies the play, `undo()` restores
+ * the previous hand, board and phase exactly. The state swap repaints the
+ * board and hand through {@link RisingCommandHost.applyState}, so the moment's
+ * attachment chip appears and disappears with the command — one undoable step,
+ * on the same footing as {@link PlaceSpiritCommand}.
+ */
+export class PlayMomentCommand implements Command {
+  readonly description: string;
+
+  constructor(
+    private readonly host: RisingCommandHost,
+    private readonly before: RisingState,
+    private readonly after: RisingState,
+    momentId: string,
+    targetFigureId: string,
+  ) {
+    this.description = `Play moment ${momentId} on ${targetFigureId}`;
+  }
+
+  execute(): void {
+    this.host.applyState(this.after);
+  }
+
+  undo(): void {
+    this.host.applyState(this.before);
+  }
+}
+
+/**
  * A reversible discard command (RISE-0MVLJDY46000S9I7 AC4).
  *
  * Swaps the whole {@link RisingState} before/after a hand-card discard

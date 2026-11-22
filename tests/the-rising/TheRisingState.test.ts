@@ -282,7 +282,10 @@ describe('TheRisingState — v5 initial state (AC1)', () => {
   });
 
   it('deals a starting hand of three from the draw deck and keeps the rest', () => {
-    const state = createInitialState({ seed: 'hand-deal' });
+    // Figure-only pin: the composed moment deck is covered by
+    // TheRisingMomentDeckWiring, so this historical invariant stays figures-only
+    // (RISE-0MWR1A414003RSF3).
+    const state = createInitialState({ seed: 'hand-deal', spiritMoments: [] });
     expect(state.hand).toHaveLength(STARTING_HAND_SIZE);
     expect(new Set(state.hand).size).toBe(STARTING_HAND_SIZE);
     expect(state.drawDeck.length + state.hand.length).toBe(ROSTER.spirits.length);
@@ -306,7 +309,7 @@ describe('TheRisingState — v5 initial state (AC1)', () => {
   });
 
   it('initialises the adversary hand and deck under the confirmed cap', () => {
-    const state = createInitialState({ seed: 'adversary-schema' });
+    const state = createInitialState({ seed: 'adversary-schema', adversaryMoments: [] });
     expect(state.adversaryDeck).toHaveLength(ADVERSARIES.length - STARTING_HAND_SIZE);
     expect(state.adversaryHand).toHaveLength(STARTING_HAND_SIZE);
     expect(state.activeAdversaryId).toBeNull();
@@ -428,12 +431,14 @@ describe('TheRisingState — fresh session seeds and decorrelated decks (RISE-0M
   it('AC3 — explicit-seed callers keep the historical shared mapping', () => {
     // The deterministic factory is unchanged, so the headless harness, the
     // seed sweeps and the replay tooling reproduce their committed figures.
-    expect(createInitialState({ seed: 0 }).adversaryDeck).toEqual(
+    // Figures-only pin: the historical adversary mapping is the figure shuffle
+    // (composition is the interactive-session feature, RISE-0MWR1A414003RSF3).
+    expect(createInitialState({ seed: 0, adversaryMoments: [] }).adversaryDeck).toEqual(
       createAdversaryDeck(0).slice(STARTING_HAND_SIZE),
     );
-    expect(createInitialState({ seed: 'adv-deck' }).adversaryDeck).toEqual(
-      createAdversaryDeck('adv-deck').slice(STARTING_HAND_SIZE),
-    );
+    expect(
+      createInitialState({ seed: 'adv-deck', adversaryMoments: [] }).adversaryDeck,
+    ).toEqual(createAdversaryDeck('adv-deck').slice(STARTING_HAND_SIZE));
   });
 
   it('AC3 — a save round-trip keeps the saved seed and both deck orders', () => {

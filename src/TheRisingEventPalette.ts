@@ -21,6 +21,7 @@
  * | Placement | `placement-attempted`, `adversary-played` | `PLACE` | `#169B62` (spirit green) | `#009E73` |
  * | Draw | `draw`, `adversary-draw` | `DRAW` | `#FFB347` (amber) | `#E69F00` |
  * | Discard | `discard`, `retire` | `DISCARD` | `#C792EA` | `#CC79A7` |
+ * | Moment | `moment-played` | `MOMENT` | `#26C6DA` | `#4DD0E1` |
  * | Contest | `face-off`, `immediate-face-off`, `attrition`, `both-card-vp`, `timeline-shift`, `attrition-wipe` | `CONTEST` | `#FF6B6B` | `#E76F00` |
  * | Score | `vp-awarded` | `SCORE` | `#4FC3F7` | `#56B4E9` |
  * | Lifecycle | `game-end` | `END` | `#FFD700` | `#F0E442` |
@@ -61,6 +62,7 @@ export type TheRisingEventCategory =
   | 'placement'
   | 'draw'
   | 'discard'
+  | 'moment'
   | 'contest'
   | 'score'
   | 'lifecycle'
@@ -125,6 +127,13 @@ export const THERISING_EVENT_CATEGORIES: readonly TheRisingEventCategorySpec[] =
     defaultColour: '#C792EA',
     colourBlindSafeColour: '#CC79A7',
     events: ['discard', 'retire'],
+  },
+  {
+    id: 'moment',
+    tag: 'MOMENT',
+    defaultColour: '#26C6DA',
+    colourBlindSafeColour: '#4DD0E1',
+    events: ['moment-played'],
   },
   {
     id: 'contest',

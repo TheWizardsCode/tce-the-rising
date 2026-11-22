@@ -158,8 +158,15 @@ export const THERISING_GAME_TYPE = 'the-rising';
  * transcript honest — a retired card came off the timeline, not out of the
  * hand — while the phase, the settle and the auto-save machinery are reused
  * verbatim.
+ *
+ * Bumped from `6` to `7` for key moments (RISE-0MWR1A414003RSF3): a moment in
+ * hand is now playable, so a new `moment-played` event records which moment
+ * landed on which board figure for which signed value. The marker names the
+ * meaning change (a transcript can now carry a moment play) while the added
+ * event stays purely additive — a transcript recorded before moments were
+ * playable simply contains no `moment-played` events.
  */
-export const THERISING_TRANSCRIPT_VERSION = 6;
+export const THERISING_TRANSCRIPT_VERSION = 7;
 
 /** The board snapshot captured before any action (the transcript's initial state). */
 export interface RisingTranscriptSnapshot {
@@ -300,6 +307,32 @@ export type RisingFaceOffInput = Omit<
   /** Which side's card left; `null` (or omitted with `playerWon: false`) means a tie. */
   readonly loserRemoved?: 'player' | 'adversary' | null;
 };
+
+/**
+ * A moment card was played onto a board figure (RISE-0MWR1A414003RSF3).
+ *
+ * A moment is not placed in a slot as its own board card; it attaches to a
+ * figure already on the board, so the record names the **target figure** (and
+ * the slot it sat in) rather than a slot the play created. `signedValue` is the
+ * base-strength change the play applied, read from the card's own side, so a
+ * balance pass can read the effect without re-deriving the polarity.
+ */
+export interface RisingMomentPlayedEvent {
+  readonly type: 'moment-played';
+  readonly turn: number;
+  /** Which side played the moment (`player` or `adversary`). */
+  readonly side: 'player' | 'adversary';
+  /** The moment card id. */
+  readonly momentId: string;
+  /** The moment card's title, for a readable transcript. */
+  readonly momentTitle: string;
+  /** The figure the moment landed on. */
+  readonly targetFigureId: string;
+  /** The board slot the target figure sat in. */
+  readonly targetSlotIndex: number;
+  /** The base-strength change the play applied (signed, from the card's side). */
+  readonly signedValue: number;
+}
 
 /** A hand card was discarded to its side's face-up discard pile (RISE-0MVLJDX0J0070QXV). */
 export interface RisingDiscardEvent {
@@ -667,6 +700,7 @@ export interface RisingGameEndEvent {
 export type TheRisingTranscriptEvent =
   | RisingDrawEvent
   | RisingPlacementAttemptedEvent
+  | RisingMomentPlayedEvent
   | RisingFaceOffEvent
   | RisingDiscardEvent
   | RisingRetireEvent
@@ -886,6 +920,28 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
         : {}),
     };
     return this.recordEvent(event) as RisingPlacementAttemptedEvent;
+  }
+
+  /** Record a moment played onto a board figure (RISE-0MWR1A414003RSF3). */
+  recordMomentPlayed(
+    turn: number,
+    side: 'player' | 'adversary',
+    momentId: string,
+    momentTitle: string,
+    targetFigureId: string,
+    targetSlotIndex: number,
+    signedValue: number,
+  ): RisingMomentPlayedEvent {
+    return this.recordEvent({
+      type: 'moment-played',
+      turn,
+      side,
+      momentId,
+      momentTitle,
+      targetFigureId,
+      targetSlotIndex,
+      signedValue,
+    }) as RisingMomentPlayedEvent;
   }
 
   /** Record a discard of one hand card to its side's face-up discard pile. */

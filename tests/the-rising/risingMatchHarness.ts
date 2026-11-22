@@ -1167,6 +1167,18 @@ export interface HeadlessMatchOptions {
   /** Explicit adversary starting hand (defaults to the first hand of the deck). */
   readonly adversaryHand?: readonly string[];
   /**
+   * Whether the harness composes the key-moment cards into both decks
+   * (RISE-0MWR1A414003RSF3).
+   *
+   * Defaults to `false`: every committed headless baseline (cadence, evidence,
+   * legacy, weight sensitivity) was measured on **figures-only** decks, so the
+   * historical reproduction keeps those baselines byte-for-byte stable until the
+   * balance sweep (RISE-0MWJ74OJI001RR53) re-baselines them **with** moments.
+   * The interactive game composes the moments by default through
+   * `createFreshSessionState`; a future moment-aware sweep opts in here.
+   */
+  readonly composeMoments?: boolean;
+  /**
    * The progression mechanic to play (RISE-0MVM8CU5F00909WK).
    *
    * Defaults to the build-resolved mechanic (`getProgressionMechanic()`), so a
@@ -1988,6 +2000,10 @@ function runProgressiveMatch(
   const retireParity = options.retire ?? policy !== 'legacy-single';
   let state = createInitialState({
     seed,
+    // Figures-only by default so the committed baselines stay reproducible; the
+    // interactive game composes moments through `createFreshSessionState`
+    // (RISE-0MWR1A414003RSF3).
+    ...(options.composeMoments ? {} : { spiritMoments: [], adversaryMoments: [] }),
     ...(options.drawDeck !== undefined ? { drawDeck: options.drawDeck } : {}),
     ...(options.startingHand !== undefined ? { startingHand: options.startingHand } : {}),
     ...(options.adversaryDeck !== undefined ? { adversaryDeck: options.adversaryDeck } : {}),

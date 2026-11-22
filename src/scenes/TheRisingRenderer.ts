@@ -46,7 +46,7 @@ import {
   RISING_PLAYER_BACK_KEY,
   deckBackKey,
 } from './TheRisingDeckAssets';
-import { ADVERSARIES, ROSTER, type Adversary, type MomentCard, type Spirit, figureNameById, figureSideById } from '../TheRisingContent';
+import { ADVERSARIES, ROSTER, type Adversary, type MomentCard, type Spirit, figureNameById, figureSideById, findMomentById, isMomentId } from '../TheRisingContent';
 import {
   ERA_BAND_DIVIDER_WIDTH,
   ERA_BAND_SEGMENT_COUNT,
@@ -440,6 +440,15 @@ interface FaceSurfacingOptions {
   readonly hideStrength?: boolean;
   /** The stack's tooltip summary, when the card sits in a multi-card stack. */
   readonly stackSummary?: CardStackSummary;
+  /**
+   * The moment attached to this board figure, when one is played onto it.
+   *
+   * A moment is not its own board card: it attaches to a figure (`momentId` on
+   * the placement) and leaves with it, so the figure face paints a small
+   * attachment chip naming the moment (RISE-0MWR1A414003RSF3 AC3). Absent on a
+   * figure with no moment (and on every hand card).
+   */
+  readonly momentId?: string;
 }
 
 /**
@@ -820,7 +829,7 @@ export class TheRisingRenderer {
     if (hidden === this._adversaryFacesHidden) return;
     this._adversaryFacesHidden = hidden;
     this.adversaryHandView.setCards(
-      this.toCards(this.resolveAdversaries(this.state.adversaryHand)),
+      this.toCards(this.resolveAdversaryHandCards(this.state.adversaryHand)),
     );
     // The rebuild reset every card to `depth = index`; restore the hand band.
     this.applyHandDepths(this.adversaryHandView);
@@ -1103,13 +1112,11 @@ export class TheRisingRenderer {
 
     this.handView = this.createRow(
       layout.hand,
-      (card) => this.renderSpiritFace('hand', card as unknown as Spirit),
+      (card) => this.renderHandCard('hand', card),
       { reorderEnabled: true },
     );
     this.adversaryHandView = this.createRow(layout.adversaryHand, (card) =>
-      this._adversaryFacesHidden
-        ? this.renderAdversaryCardBack(card as unknown as Adversary)
-        : this.renderAdversaryFace(card as unknown as Adversary),
+      this.renderAdversaryHandCard(card),
     );
 
     // The full-screen arena backdrop (parent AC1/AC4): a black + two-tone
@@ -1650,6 +1657,66 @@ export class TheRisingRenderer {
   }
 
   /**
+   * Paint one player hand card, branching on the card kind.
+   *
+   * A composed hand holds spirit ids and moment ids in one array; a moment
+   * paints through {@link renderMomentFace} (never as a figure face), every
+   * other id through {@link renderSpiritFace} (RISE-0MWR1A414003RSF3 AC3).
+   */
+  private renderHandCard(zone: 'hand' | 'board', card: Card): Phaser.GameObjects.Container {
+    const entity = card as unknown as Spirit | MomentCard;
+    if (isMomentId(entity.id)) {
+      const moment = findMomentById(entity.id);
+      if (moment) return this.renderMomentFace(zone, moment);
+    }
+    return this.renderSpiritFace(zone, entity as Spirit);
+  }
+
+  /**
+   * Paint one adversary hand card, honouring the hidden-hand mode.
+   *
+   * A moment in a face-down adversary hand paints the same deck back a figure
+   * would (it must give nothing away), and a face-up hand paints it through
+   * {@link renderMomentFace} — the moment twin of the figure treatment
+   * (RISE-0MWR1A414003RSF3 AC3).
+   */
+  private renderAdversaryHandCard(card: Card): Phaser.GameObjects.Container {
+    const entity = card as unknown as Adversary | MomentCard;
+    if (this._adversaryFacesHidden) {
+      return isMomentId(entity.id)
+        ? this.renderMomentCardBack(entity.id)
+        : this.renderAdversaryCardBack(entity as Adversary);
+    }
+    if (isMomentId(entity.id)) {
+      const moment = findMomentById(entity.id);
+      if (moment) return this.renderMomentFace('hand', moment);
+    }
+    return this.renderAdversaryFace(entity as Adversary);
+  }
+
+  /**
+   * Paint a hidden moment card back (the adversary's face-down hand).
+   *
+   * A moment has no portrait, so its face-down treatment is the adversary deck
+   * back a hidden figure shows, named after the moment id so the row's sprite
+   * lookup keeps working (RISE-0MWR1A414003RSF3 AC3).
+   */
+  private renderMomentCardBack(momentId: string): Phaser.GameObjects.Container {
+    const container = this.scene.add.container(0, 0);
+    container.setName(`adversary-${momentId}`);
+    container.setInteractive(
+      new Phaser.Geom.Rectangle(-RISING_CARD_W / 2, -RISING_CARD_H / 2, RISING_CARD_W, RISING_CARD_H),
+      Phaser.Geom.Rectangle.Contains,
+    );
+    const back = this.scene.add.image(0, 0, deckBackKey('adversary'));
+    back.setDisplaySize(RISING_CARD_W, RISING_CARD_H);
+    back.setOrigin(0.5);
+    back.setName(`adversary-card-back-${momentId}`);
+    container.add(back);
+    return container;
+  }
+
+  /**
    * Paint a spirit card face as a self-contained container.
    *
    * The face is built from the shared {@link CARD_*_REGION} metrics, in order:
@@ -1710,6 +1777,7 @@ export class TheRisingRenderer {
       ),
     );
     container.add(this.createStrengthBadge(spirit.strength, spirit.id, surfacing));
+    container.add(this.createMomentAttachmentChip(surfacing.momentId));
 
     this.attachCardTooltip(container, () =>
       this.cardTooltipText(spirit, surfacing.stackSummary, surfacing.strengthReduction),
@@ -1805,11 +1873,50 @@ export class TheRisingRenderer {
       ),
     );
     container.add(this.createStrengthBadge(adversary.strength, adversary.id, surfacing));
+    container.add(this.createMomentAttachmentChip(surfacing.momentId));
 
     this.attachCardTooltip(container, () =>
       this.cardTooltipText(adversary, surfacing.stackSummary, surfacing.strengthReduction),
     );
 
+    return container;
+  }
+
+  /**
+   * Paint the moment-attachment chip a board figure carries when a moment is
+   * played onto it (RISE-0MWR1A414003RSF3 AC3).
+   *
+   * Returns the container even when no moment is attached (an empty, zero-size
+   * holder named `moment-attachment-none`) so the face's add-order stays
+   * uniform; when a moment *is* attached the chip names it through the moment
+   * title and carries the `moment-attachment-<momentId>` name the renderer's
+   * board-attachment tests resolve.
+   */
+  private createMomentAttachmentChip(momentId: string | undefined): Phaser.GameObjects.Container {
+    const container = this.scene.add.container(0, RISING_CARD_H / 2 - 20);
+    if (!momentId) {
+      container.setName('moment-attachment-none');
+      container.setVisible(false);
+      return container;
+    }
+    container.setName(`moment-attachment-${momentId}`);
+    const moment = findMomentById(momentId);
+    const bg = this.scene.add.rectangle(0, 0, RISING_CARD_W - 16, 24, RISING_MOMENT_BG, 0.94);
+    bg.setStrokeStyle(1, RISING_MOMENT_BORDER);
+    bg.setName(`moment-attachment-bg-${momentId}`);
+    const label = moment ? moment.title : momentId;
+    const text = this.scene.add
+      .text(0, 0, label, {
+        fontSize: '11px',
+        color: '#efe6f7',
+        fontFamily: FONT_FAMILY,
+        align: 'center',
+        wordWrap: { width: RISING_CARD_W - 24 },
+        maxLines: 1,
+      })
+      .setOrigin(0.5);
+    text.setName(`moment-attachment-label-${momentId}`);
+    container.add([bg, text]);
     return container;
   }
 
@@ -2969,10 +3076,10 @@ export class TheRisingRenderer {
     this.refreshDiscardPile('player');
     this.adversaryDiscardModel.setSpirits(this.state.adversaryDiscard);
     this.refreshDiscardPile('adversary');
-    this.handView.setCards(this.toCards(this.resolveSpirits(this.state.hand)));
+    this.handView.setCards(this.toCards(this.resolveHandCards(this.state.hand)));
     this.applyHandDepths(this.handView);
     this.adversaryHandView.setCards(
-      this.toCards(this.resolveAdversaries(this.state.adversaryHand)),
+      this.toCards(this.resolveAdversaryHandCards(this.state.adversaryHand)),
     );
     this.applyHandDepths(this.adversaryHandView);
     this.rebuildBoard();
@@ -3017,16 +3124,48 @@ export class TheRisingRenderer {
     this.adversaryVpText.setText(`Adversary VP ${this.state.adversaryVp}`);
   }
 
-  private resolveSpirits(ids: readonly string[]): Spirit[] {
-    return ids
-      .map((id) => this.rosterById.get(id))
-      .filter((spirit): spirit is Spirit => spirit !== undefined);
+  /**
+   * Resolve the player hand's ids to their **card entities**, keeping moments.
+   *
+   * A composed draw stream holds figure ids and moment ids in one array, so the
+   * hand resolver keeps every moment (`findMomentById`) alongside the spirits
+   * (`rosterById`) — an unknown id contributes nothing (RISE-0MWR1A414003RSF3
+   * AC3). The render callback then branches on {@link isMomentId}.
+   */
+  private resolveHandCards(ids: readonly string[]): (Spirit | MomentCard)[] {
+    const cards: (Spirit | MomentCard)[] = [];
+    for (const id of ids) {
+      const spirit = this.rosterById.get(id);
+      if (spirit) {
+        cards.push(spirit);
+        continue;
+      }
+      const moment = findMomentById(id);
+      if (moment) cards.push(moment);
+    }
+    return cards;
   }
 
-  private resolveAdversaries(ids: readonly string[]): Adversary[] {
-    return ids
-      .map((id) => this.adversaryById.get(id))
-      .filter((adversary): adversary is Adversary => adversary !== undefined);
+  /**
+   * Resolve the adversary hand's ids to their card entities, keeping moments.
+   *
+   * The adversary hand's twin of {@link resolveHandCards}: a moment in the
+   * hidden adversary hand still resolves (so it can be painted face-down), and
+   * a face-up hand paints it through {@link renderMomentFace}
+   * (RISE-0MWR1A414003RSF3 AC3).
+   */
+  private resolveAdversaryHandCards(ids: readonly string[]): (Adversary | MomentCard)[] {
+    const cards: (Adversary | MomentCard)[] = [];
+    for (const id of ids) {
+      const adversary = this.adversaryById.get(id);
+      if (adversary) {
+        cards.push(adversary);
+        continue;
+      }
+      const moment = findMomentById(id);
+      if (moment) cards.push(moment);
+    }
+    return cards;
   }
 
   /**
@@ -3394,6 +3533,7 @@ export class TheRisingRenderer {
       const surfacing: FaceSurfacingOptions = {
         ...(authored === undefined ? {} : { strength: effective }),
         ...(strengthReduction === undefined ? {} : { strengthReduction }),
+        ...(member.momentId === undefined ? {} : { momentId: member.momentId }),
         // Every member — the top card included — shows its **own** strength
         // (RISE-0MW122SOF006HFB7 AC1); only the tooltip carries the stack
         // summary, so the summed total stays discoverable (AC4).
@@ -4556,7 +4696,7 @@ export class TheRisingRenderer {
    * passed back to the renderer. The cast is therefore safe and keeps the row
    * rendering on the shared component.
    */
-  private toCards(entries: readonly (Spirit | Adversary)[]): Card[] {
+  private toCards(entries: readonly (Spirit | Adversary | MomentCard)[]): Card[] {
     return entries as unknown as Card[];
   }
 

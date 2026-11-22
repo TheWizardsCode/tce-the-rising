@@ -43,7 +43,9 @@ function adversarySession(
 
 describe('The Rising — adversary hand and cap (F8 AC1)', () => {
   it('deals a starting hand of three under the cap of five', () => {
-    const state = createInitialState({ seed: 'adversary-hand-deal' });
+    // Figures-only deck-size pin (composition is covered by
+    // TheRisingMomentDeckWiring, RISE-0MWR1A414003RSF3).
+    const state = createInitialState({ seed: 'adversary-hand-deal', adversaryMoments: [] });
     expect(state.adversaryHand).toHaveLength(STARTING_HAND_SIZE);
     expect(state.adversaryHand.length).toBeLessThanOrEqual(HAND_CAP);
     expect(state.adversaryDeck.length + state.adversaryHand.length).toBe(ADVERSARIES.length);

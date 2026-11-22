@@ -98,9 +98,14 @@ import {
   ADVERSARIES,
   adultWindow,
   adultWindowsOverlap,
+  figureSideById,
+  findMomentById,
+  isMomentId,
+  momentSignedValueForCard,
   type AdultWindow,
   type Spirit,
   type Adversary,
+  type MomentCard,
 } from '../TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
@@ -113,7 +118,7 @@ import {
   type RisingState,
 } from '../TheRisingState';
 import { drawCard } from '../TheRisingEconomy';
-import { playAdversaryRound, type AdversaryRoundResult } from '../TheRisingAdversary';
+import { playAdversaryRound, type AdversaryRoundResult, type MomentPlayScore } from '../TheRisingAdversary';
 import {
   RISING_BOARD_CARD_OFFSET, RISING_CARD_H, RISING_CARD_W,
   TheRisingRenderer
@@ -144,12 +149,12 @@ import {
 import type { TheRisingTranscriptRecorder } from '../TheRisingTranscript';
 import { TheRisingEventLog } from '../TheRisingEvents';
 import type { GameEventEmitter } from '@core-engine/GameEventEmitter';
-import { DiscardSpiritCommand, MoveTimelineStackCommand, PlaceSpiritCommand, ReorderHandCommand, RetireSpiritCommand } from './TheRisingCommands';
+import { DiscardSpiritCommand, MoveTimelineStackCommand, PlaceSpiritCommand, PlayMomentCommand, ReorderHandCommand, RetireSpiritCommand } from './TheRisingCommands';
 
 // The turn's undo/redo commands live in a Phaser-free module
 // (`TheRisingCommands.ts`) so they can be unit-tested in Node; they are
 // re-exported here for callers that referenced them on the controller.
-export { DiscardSpiritCommand, MoveTimelineStackCommand, PlaceSpiritCommand, ReorderHandCommand, RetireSpiritCommand } from './TheRisingCommands';
+export { DiscardSpiritCommand, MoveTimelineStackCommand, PlaceSpiritCommand, PlayMomentCommand, ReorderHandCommand, RetireSpiritCommand } from './TheRisingCommands';
 
 /** The UI interaction mode (separate from the pure state-machine phase). */
 export type RisingUiPhase = 'idle' | 'placing';
@@ -1295,6 +1300,17 @@ export class TheRisingTurnController {
     if (handIndex < 0 || handIndex >= state.hand.length) {
       return illegalAction(`No card at hand slot ${handIndex}.`);
     }
+    const cardId = state.hand[handIndex]!;
+    if (isMomentId(cardId)) {
+      // A moment is its own single-card play (never stacked with figures):
+      // select it alone (or toggle it off), highlight the participant figures
+      // it can target, and skip the placement explanation — a moment is not
+      // placed into a slot (RISE-0MWR1A414003RSF3 AC4).
+      const alreadySelected =
+        this.selection.length === 1 && this.selection[0] === handIndex;
+      this.setSelection(alreadySelected ? [] : [handIndex]);
+      return legalAction();
+    }
     // Toggle: a card already in the pending play is removed from it, a new one
     // joins it. The list stays in hand order so it reads (and drags) in row
     // order regardless of the click sequence.
@@ -1329,6 +1345,10 @@ export class TheRisingTurnController {
     if (this.selection.length === 0) {
       return illegalAction('Select a card in hand before playing.');
     }
+    const momentId = this.selectedMomentId();
+    if (momentId !== null) {
+      return this.commitMomentPlayOnSlot(momentId, slotIndex);
+    }
     const play = this.selectionSpirits();
     if (play.length === 0) {
       return illegalAction('The selected hand card is no longer available.');
@@ -1351,6 +1371,12 @@ export class TheRisingTurnController {
     const spiritId = state.hand[handIndex];
     if (!spiritId) {
       return illegalAction(`No card at hand slot ${handIndex}.`);
+    }
+    if (isMomentId(spiritId)) {
+      // Dragging a moment onto a slot is the same play as clicking the slot: a
+      // moment is never placed as its own card (RISE-0MWR1A414003RSF3 AC4).
+      this.setSelection([handIndex]);
+      return this.commitMomentPlayOnSlot(spiritId, slotIndex);
     }
     const playIndexes = this.playHandIndexes(handIndex);
     const play = this.spiritsAt(playIndexes);
@@ -4094,10 +4120,68 @@ export class TheRisingTurnController {
       this.animateAdversaryRetire(flights, onLanding);
       return { ...result, state: retireResult.state };
     }
+    // A moment: the chooser surfaced the play, so apply the
+    // `adversary-play-moment` transition, present the target and settle the
+    // round — never dropping the decision silently (RISE-0MWR1A414003RSF3 AC5).
+    const momentChoice = result.decision === 'moment' ? result.moment : null;
+    if (momentChoice !== null) {
+      return this.presentAdversaryMomentRound(state, result, momentChoice);
+    }
     const checked = this.applyProgressiveEndCheck(result.state);
     this.applyState(checked.state);
     this.recordAdversaryRound(result);
     this.animateAdversaryDraw(result);
+    if (checked.over) {
+      this.finishProgressiveGame(checked.state);
+    } else {
+      this.onRoundCompleted?.(checked.state);
+    }
+    return { ...result, state: checked.state };
+  }
+
+  /**
+   * Present the adversary's moment round (RISE-0MWR1A414003RSF3 AC5).
+   *
+   * The chooser ({@link adversaryChooseMoment}) has surfaced which moment lands
+   * on which figure; this seam applies the `adversary-play-moment` transition,
+   * records and presents the play (the target figure and the signed value it
+   * changed), then settles the round through the shared end check — the same
+   * settle every other adversary decision uses. A defensive disagreement between
+   * chooser and transition settles the round with the rules reason rather than
+   * stranding the turn.
+   */
+  private presentAdversaryMomentRound(
+    state: RisingState,
+    result: AdversaryRoundResult,
+    moment: MomentPlayScore,
+  ): AdversaryRoundResult {
+    const played = transition(result.state, {
+      type: 'adversary-play-moment',
+      momentId: moment.momentId,
+      targetFigureId: moment.targetFigureId,
+    });
+    if (!played.result.legal) {
+      this.animator.rejectPlacement(null, played.result.reason);
+      const fallback = this.applyProgressiveEndCheck(result.state);
+      this.applyState(fallback.state);
+      this.recordAdversaryRound(result);
+      if (fallback.over) this.finishProgressiveGame(fallback.state);
+      else this.onRoundCompleted?.(fallback.state);
+      return { ...result, state: fallback.state };
+    }
+    const card = findMomentById(moment.momentId);
+    this.eventLog.momentPlayed(
+      state.turn,
+      'adversary',
+      moment.momentId,
+      card?.title ?? moment.momentId,
+      moment.targetFigureId,
+      moment.slotIndex,
+      moment.signedValue,
+    );
+    const checked = this.applyProgressiveEndCheck(played.state);
+    this.applyState(checked.state);
+    this.recordAdversaryRound(result, checked.state);
     if (checked.over) {
       this.finishProgressiveGame(checked.state);
     } else {
@@ -4222,7 +4306,20 @@ export class TheRisingTurnController {
         for (const card of renderer.findBoardStack(side, slot)) {
           card.on('pointerdown', () => {
             const live = renderer.boardCardSlotIndex(card);
-            if (live !== undefined) this.surfaceBoardSlotClick(live);
+            if (live === undefined) return;
+            // With a moment selected, a card click names the **figure** the
+            // moment lands on — the precise polarity choice for a two-person
+            // moment (RISE-0MWR1A414003RSF3 Q1). Otherwise the click is the
+            // ordinary slot gesture.
+            const momentId = this.selectedMomentId();
+            if (momentId !== null) {
+              const cardId = card.getData('cardId');
+              if (typeof cardId === 'string') {
+                this.commitMomentPlay(momentId, cardId);
+                return;
+              }
+            }
+            this.surfaceBoardSlotClick(live);
           });
         }
       }
@@ -5036,13 +5133,20 @@ export class TheRisingTurnController {
       return;
     }
     const pressed = this.selection[this.selection.length - 1]!;
-    const spiritId = this.getState().hand[pressed];
-    if (!spiritId) {
+    const cardId = this.getState().hand[pressed];
+    if (!cardId) {
       this.renderer.clearBoardSlotHighlights();
       return;
     }
+    if (isMomentId(cardId)) {
+      // A moment targets figures already on the board, so its highlights are
+      // the slots that hold one of its participants (RISE-0MWR1A414003RSF3
+      // AC4).
+      this.renderer.setBoardSlotHighlights(this.momentTargetSlots(cardId));
+      return;
+    }
     this.renderer.setBoardSlotHighlights(
-      this.getValidDropSlots({ kind: 'hand', handIndex: pressed, spiritId }),
+      this.getValidDropSlots({ kind: 'hand', handIndex: pressed, spiritId: cardId }),
     );
   }
 
@@ -5063,6 +5167,10 @@ export class TheRisingTurnController {
     const pressed = this.selection[this.selection.length - 1]!;
     const spiritId = this.getState().hand[pressed];
     if (!spiritId) return false;
+    // A moment is not placed into a slot, so the "no legal slot" explanation
+    // never applies to it: it explains its own rejection when a target is
+    // clicked (RISE-0MWR1A414003RSF3 AC4).
+    if (isMomentId(spiritId)) return false;
     const slots = this.getValidDropSlots({ kind: 'hand', handIndex: pressed, spiritId });
     if (slots.length > 0) return false;
     this.animator.rejectPlacement(null, this.noLegalSlotReasonForSelection());
@@ -5264,6 +5372,14 @@ export class TheRisingTurnController {
    * the painting. Presentation only: placement legality is untouched.
    */
   private repaintCompatibleHandHighlight(): void {
+    const pressed = this.selection[this.selection.length - 1];
+    const cardId = pressed === undefined ? undefined : this.getState().hand[pressed];
+    // A moment is not a placement: it has no compatible figures to co-place, so
+    // the co-placement highlight collapses to none (RISE-0MWR1A414003RSF3 AC4).
+    if (cardId !== undefined && isMomentId(cardId)) {
+      this.renderer.setCompatibleHandHighlight([]);
+      return;
+    }
     this.renderer.setCompatibleHandHighlight(
       compatibleHandIndexes(this.getState().hand, this.selection),
     );
@@ -5300,6 +5416,164 @@ export class TheRisingTurnController {
   /** The pending selection resolved to spirits, in hand order. */
   private selectionSpirits(): Spirit[] {
     return this.spiritsAt(this.selection);
+  }
+
+  /**
+   * The moment id selected in hand, or `null` when the selection is not exactly
+   * one moment (RISE-0MWR1A414003RSF3 AC4).
+   */
+  private selectedMomentId(): string | null {
+    if (this.selection.length !== 1) return null;
+    const cardId = this.getState().hand[this.selection[0]!];
+    return cardId !== undefined && isMomentId(cardId) ? cardId : null;
+  }
+
+  /**
+   * The board slots holding a targetable participant of a moment.
+   *
+   * A target is a figure already on either side of the board that the moment
+   * names and that does not already carry a moment (the one-moment-per-figure
+   * cap). A slot holding no such figure is not a target, so the highlight set
+   * and the click path share one source.
+   */
+  private momentTargetSlots(momentId: string): number[] {
+    const moment = findMomentById(momentId);
+    if (!moment) return [];
+    const state = this.getState();
+    const slots: number[] = [];
+    for (let slot = 0; slot < state.board.length; slot += 1) {
+      if (this.momentParticipantAtSlot(moment, slot) !== null) slots.push(slot);
+    }
+    return slots;
+  }
+
+  /**
+   * The first targetable participant of `moment` sitting at `slot`, or `null`.
+   *
+   * Player-side members are considered before adversary-side ones, so a slot
+   * that happens to hold both participants (a contested slot) resolves the
+   * spirit participant deterministically on a bare slot click; the precise
+   * polarity choice is made by clicking the participant **figure** (the card
+   * click path passes its id straight through).
+   */
+  private momentParticipantAtSlot(
+    moment: MomentCard,
+    slot: number,
+    ignoreCap = false,
+  ): string | null {
+    const state = this.getState();
+    const eligible = (alreadyCarriesMoment: boolean): boolean =>
+      ignoreCap || !alreadyCarriesMoment;
+    for (const member of stackMembers(state.board, slot, 'player')) {
+      if (
+        moment.figures.includes(member.spiritId) &&
+        eligible(member.momentId !== undefined)
+      ) {
+        return member.spiritId;
+      }
+    }
+    for (const member of stackMembers(state.board, slot, 'adversary')) {
+      if (
+        moment.figures.includes(member.adversaryId) &&
+        eligible(member.momentId !== undefined)
+      ) {
+        return member.adversaryId;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Play the selected moment onto a participant at a clicked slot.
+   *
+   * The slot resolves to the moment's participant sitting there; a slot with no
+   * target is refused with the rules layer's reason (so the feed and toast
+   * explain why), exactly like an illegal placement.
+   */
+  private commitMomentPlayOnSlot(momentId: string, slotIndex: number): LegalityResult {
+    const moment = findMomentById(momentId);
+    if (!moment) {
+      return illegalAction(`Moment "${momentId}" is not a known moment card.`);
+    }
+    // Resolve the participant even when it already carries a moment, so the
+    // rules layer's "already carries a moment" cap reason (not a generic
+    // "no participant" message) is what the player sees.
+    const targetFigureId = this.momentParticipantAtSlot(moment, slotIndex, true);
+    if (targetFigureId === null) {
+      const reason = `Moment "${momentId}" has no participant in slot ${slotIndex}.`;
+      this.animator.rejectPlacement(null, reason);
+      return illegalAction(reason);
+    }
+    return this.commitMomentPlay(momentId, targetFigureId);
+  }
+
+  /**
+   * Play a moment from the player's hand onto a board figure as the turn's
+   * single action (RISE-0MWR1A414003RSF3 AC4).
+   *
+   * The rules layer owns the arithmetic — find the target on either side,
+   * enforce the one-moment-per-figure cap, fold the signed value in and drop a
+   * figure reduced to zero — so this path is a thin seam around the
+   * `play-moment` transition: a rejection is explained verbatim, a legal play is
+   * committed as **one** {@link PlayMomentCommand} undo step, recorded in the
+   * transcript/live feed, and settled (with its end check) like a placement.
+   */
+  commitMomentPlay(momentId: string, targetFigureId: string): LegalityResult {
+    const state = this.getState();
+    const moment = findMomentById(momentId);
+    if (!moment) {
+      return illegalAction(`Moment "${momentId}" is not a known moment card.`);
+    }
+    const played = transition(state, { type: 'play-moment', momentId, targetFigureId });
+    if (!played.result.legal) {
+      this.animator.rejectPlacement(null, played.result.reason);
+      return played.result;
+    }
+    this.clearSelection();
+    this.uiPhase = 'idle';
+    // Read the target's side and slot from the **before** state: a reduction to
+    // zero removes the figure, so the after-state can no longer resolve it.
+    const targetSide = figureSideById(targetFigureId);
+    const targetSlot = this.momentSlotForFigure(state, targetFigureId);
+    const signedValue =
+      targetSide === null ? moment.value : momentSignedValueForCard(moment, targetSide);
+    if (targetSide !== null && targetSlot !== null) {
+      this.eventLog.momentPlayed(
+        state.turn,
+        'player',
+        momentId,
+        moment.title,
+        targetFigureId,
+        targetSlot,
+        signedValue,
+      );
+    }
+    // Settle the round (with its end check) before committing, so the one undo
+    // step carries the settled state a redo must restore — never stranding the
+    // game in the transient `place` phase.
+    const checked = this.applyProgressiveEndCheck(played.state);
+    const command = new PlayMomentCommand(this, state, checked.state, momentId, targetFigureId);
+    this.undoRedo.execute(command);
+    if (checked.over) {
+      this.finishProgressiveGame(checked.state);
+    } else {
+      this.notifyTurnSettled(checked.state, checked.state.phase);
+    }
+    return legalAction();
+  }
+
+  /** The board slot a figure currently occupies, or `null` when it is not on the board. */
+  private momentSlotForFigure(state: RisingState, figureId: string): number | null {
+    for (let slot = 0; slot < state.board.length; slot += 1) {
+      const onPlayer = stackMembers(state.board, slot, 'player').some(
+        (member) => member.spiritId === figureId,
+      );
+      const onAdversary = stackMembers(state.board, slot, 'adversary').some(
+        (member) => member.adversaryId === figureId,
+      );
+      if (onPlayer || onAdversary) return slot;
+    }
+    return null;
   }
 
   /** Each pending-selection card's resting hand position, keyed by card id. */

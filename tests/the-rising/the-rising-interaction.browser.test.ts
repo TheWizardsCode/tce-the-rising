@@ -45,7 +45,7 @@ import {
   type BoardSlot,
   type RisingState,
 } from '../../src/TheRisingState';
-import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
+import { ADVERSARIES, ROSTER, isMomentId } from '../../src/TheRisingContent';
 import {
   applyPlay,
   resolveImmediateFaceOffs,
@@ -739,9 +739,15 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
   it('AC1 — a fresh session deals a starting hand of three', async () => {
     const scene = await bootScene();
     expect(scene.risingState.hand).toHaveLength(STARTING_HAND_SIZE);
-    expect(scene.risingState.drawDeck.length + scene.risingState.hand.length).toBe(
-      ROSTER.spirits.length,
-    );
+    // The opening hand is figures-only; the deck carries the side's moments
+    // interleaved, so the combined figure count is still the roster size
+    // (RISE-0MWR1A414003RSF3).
+    expect(scene.risingState.hand.every((id) => !isMomentId(id))).toBe(true);
+    expect(
+      [...scene.risingState.hand, ...scene.risingState.drawDeck].filter(
+        (id) => !isMomentId(id),
+      ).length,
+    ).toBe(ROSTER.spirits.length);
   });
 
   it('AC1/AC2 — a fresh session draws a fresh seed and derives both decks from it', async () => {

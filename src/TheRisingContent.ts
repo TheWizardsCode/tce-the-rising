@@ -2724,6 +2724,28 @@ export const ADVERSARIES: AdversaryDeck = adversariesJson as unknown as Adversar
  */
 export const MOMENT_CARDS: MomentDeck = momentsJson as unknown as MomentDeck;
 
+/**
+ * The moment ids a side is dealt, in deck order.
+ *
+ * The **single** per-side moment-id selection the game, the deck constructors
+ * and the evidence tooling all read (RISE-0MWR1A414003RSF3): the composed draw
+ * stream for each side is built from that side's moments (`side: 'spirit'` for
+ * the player, `side: 'adversary'` for the adversary), so this helper is the one
+ * definition of "which moments belong to a side". Modeled on the evidence
+ * script's historical `adversaryMomentIds`, promoted into content so no caller
+ * re-filters inline.
+ *
+ * @param side  Which side's moments to select.
+ * @param cards The moment deck to filter (defaults to {@link MOMENT_CARDS}).
+ * @returns That side's moment ids, in the deck's authored order.
+ */
+export function momentIdsForSide(
+  side: MomentSide,
+  cards: MomentDeck = MOMENT_CARDS,
+): readonly string[] {
+  return cards.filter((moment) => moment.side === side).map((moment) => moment.id);
+}
+
 /** The shipped roster: {@link ERAS} plus {@link SPIRITS}. */
 export const ROSTER: Roster = { eras: ERAS, spirits: SPIRITS };
 

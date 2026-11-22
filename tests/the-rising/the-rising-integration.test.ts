@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ROSTER } from '../../src/TheRisingContent';
+import { ROSTER, isMomentId } from '../../src/TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
   RISING_STATE_VERSION,
@@ -147,7 +147,9 @@ describe('The Rising — confirmed full-board integration (AC1/AC4)', () => {
   });
 
   it('deals the starting hand of three at session creation', () => {
-    const state = createInitialState({ seed: 'hand-deal' });
+    // Figure-only deck size pin (composition is covered by
+    // TheRisingMomentDeckWiring, RISE-0MWR1A414003RSF3).
+    const state = createInitialState({ seed: 'hand-deal', spiritMoments: [] });
     expect(state.hand).toHaveLength(STARTING_HAND_SIZE);
     expect(state.drawDeck.length + state.hand.length).toBe(ROSTER.spirits.length);
   });
@@ -182,12 +184,14 @@ describe('The Rising — confirmed full-board integration (AC1/AC4)', () => {
         : [];
     });
     expect(collisions).toEqual([]);
-    expect(session.adversaryDeck).toEqual(
-      createDecorrelatedAdversaryDeck(session.seed).slice(STARTING_HAND_SIZE),
+    // Filtering the composed moments out of the fresh session restores the
+    // decorrelated figure order (RISE-0MWR1A414003RSF3 AC1).
+    expect(adversaryOrder.filter((id) => !isMomentId(id))).toEqual(
+      createDecorrelatedAdversaryDeck(session.seed),
     );
 
-    // Explicit-seed callers keep the historical deterministic mapping (AC3).
-    expect(createInitialState({ seed: 'adv-deck' }).adversaryDeck).toEqual(
+    // Explicit-seed callers keep the historical deterministic figure mapping (AC3).
+    expect(createInitialState({ seed: 'adv-deck', adversaryMoments: [] }).adversaryDeck).toEqual(
       createAdversaryDeck('adv-deck').slice(STARTING_HAND_SIZE),
     );
   });

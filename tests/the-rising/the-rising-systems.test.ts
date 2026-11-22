@@ -766,12 +766,14 @@ describe('The Rising — deterministic adversary round (AC4)', () => {
 // ── Transcript vocabulary ───────────────────────────────────
 
 describe('The Rising — transcript vocabulary', () => {
-  it('bumps the transcript version and captures the v6 snapshot', () => {
+  it('bumps the transcript version and captures the initial snapshot', () => {
     const state = sessionState();
     const recorder = new TheRisingTranscriptRecorder(state);
 
-    expect(THERISING_TRANSCRIPT_VERSION).toBe(6);
-    expect(recorder.getTranscript().version).toBe(6);
+    // v7 added the `moment-played` event when moments became playable
+    // (RISE-0MWR1A414003RSF3).
+    expect(THERISING_TRANSCRIPT_VERSION).toBe(7);
+    expect(recorder.getTranscript().version).toBe(7);
     expect(recorder.getTranscript().initialState).toMatchObject({
       drawDeck: [...TARGETS],
       playerHand: [],

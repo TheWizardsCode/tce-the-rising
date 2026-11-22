@@ -36,6 +36,7 @@ import { pathToFileURL } from 'node:url';
 import {
   ADVERSARIES,
   MOMENT_CARDS,
+  momentIdsForSide,
   type Seed,
 } from '../src/TheRisingContent';
 import {
@@ -114,11 +115,15 @@ function parseArgs(argv: readonly string[]): MomentReportOptions {
   return { seeds, seedPrefix, playerPolicy, writeDir, json };
 }
 
-/** The adversary's own moments deck: the shipped `side: 'adversary'` cards. */
+/**
+ * The adversary's own moments deck: the shipped `side: 'adversary'` cards.
+ *
+ * Delegates to the one per-side moment-id selection in content
+ * (`momentIdsForSide`) so the evidence tooling, the game's deck constructors
+ * and the tests share a single definition (RISE-0MWR1A414003RSF3).
+ */
 export function adversaryMomentIds(): readonly string[] {
-  return MOMENT_CARDS.filter((moment) => moment.side === 'adversary').map(
-    (moment) => moment.id,
-  );
+  return momentIdsForSide('adversary', MOMENT_CARDS);
 }
 
 /**

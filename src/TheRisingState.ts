@@ -75,6 +75,7 @@ import {
   deathYear,
   findMomentById,
   isMomentId,
+  momentIdsForSide,
   momentSignedValueForCard,
   seedToNumber,
   type Adversary,
@@ -835,6 +836,60 @@ export interface CreateInitialStateOptions {
   readonly adversaryDeck?: readonly string[];
   /** Explicit adversary starting hand (defaults to the first {@link STARTING_HAND_SIZE} of the deck). */
   readonly adversaryHand?: readonly string[];
+  /**
+   * Pre-shuffled player **figure** deck to compose the spirit moments into.
+   * Defaults to {@link createSpiritDrawDeck}. Only consulted when the final
+   * `drawDeck` is not supplied; lets a caller pin a figure order while still
+   * composing moments through {@link composeDrawStream}.
+   */
+  readonly spiritFigureDeck?: readonly string[];
+  /**
+   * Pre-shuffled adversary **figure** deck to compose the adversary moments
+   * into. Defaults to {@link createAdversaryDeck}. Only consulted when the
+   * final `adversaryDeck` is not supplied — this is the seam
+   * {@link createFreshSessionState} uses to compose moments into its
+   * decorrelated adversary order.
+   */
+  readonly adversaryFigureDeck?: readonly string[];
+  /**
+   * The moments composed into the player deck (defaults to the spirit side of
+   * {@link MOMENT_CARDS}). Pass `[]` for a figures-only player deck.
+   */
+  readonly spiritMoments?: readonly string[];
+  /**
+   * The moments composed into the adversary deck (defaults to the adversary
+   * side of {@link MOMENT_CARDS}). Pass `[]` for a figures-only adversary deck.
+   */
+  readonly adversaryMoments?: readonly string[];
+  /**
+   * The moment deck both default moment selections read (defaults to
+   * {@link MOMENT_CARDS}). Ignored when an explicit `spiritMoments` /
+   * `adversaryMoments` is supplied.
+   */
+  readonly momentDeck?: MomentDeck;
+}
+
+/**
+ * Deal the opening hand from the **figure front** of a composed draw stream.
+ *
+ * Moments keep their deterministic positions in the deck but are skipped while
+ * the opening hand is filled, so a fresh match always opens with a playable
+ * placement hand: a moment is inert until a figure is on the board, so a
+ * moment-heavy opening would offer fewer placement choices
+ * (RISE-0MWR1A414003RSF3; the moment cadence risk). The figure order is
+ * unchanged — the hand is simply the first `size` figures of the stream.
+ *
+ * @param deck The composed draw stream (figures and moments interleaved).
+ * @param size The number of figure cards to deal.
+ * @returns The figure ids to place in the opening hand, in stream order.
+ */
+function dealFigureOpeningHand(deck: readonly string[], size: number): string[] {
+  const hand: string[] = [];
+  for (const id of deck) {
+    if (hand.length >= size) break;
+    if (!isMomentId(id)) hand.push(id);
+  }
+  return hand;
 }
 
 /**
@@ -856,28 +911,60 @@ export interface CreateInitialStateOptions {
  */
 export function createInitialState(options: CreateInitialStateOptions = {}): RisingState {
   const roster = options.roster ?? ROSTER;
+  const seed = options.seed ?? 0;
+  const momentDeck = options.momentDeck ?? MOMENT_CARDS;
+  // Compose each side's moments into its figure stream through the single
+  // `composeDrawStream` definition (RISE-0MWR1A414003RSF3 AC1). An explicit
+  // `drawDeck` / `adversaryDeck` stays authoritative and bypasses composition
+  // exactly as before, so a figures-only test fixture keeps its bare deck.
   const deck =
-    options.drawDeck !== undefined ? [...options.drawDeck] : createSpiritDrawDeck(options.seed ?? 0, roster);
+    options.drawDeck !== undefined
+      ? [...options.drawDeck]
+      : composeDrawStream(
+          options.spiritFigureDeck ?? createSpiritDrawDeck(seed, roster),
+          options.spiritMoments ?? momentIdsForSide('spirit', momentDeck),
+          seed,
+        );
   // An explicit draw deck is authoritative: the starting hand is dealt from it
   // only when no explicit hand is supplied and the deck itself was derived
   // from the roster shuffle (so tests can supply a bare deck for drawing).
+  //
+  // The **default** opening hand is dealt from the figure front of the composed
+  // stream (moments skipped, keeping their deck positions): a moment is
+  // unplayable until a figure is on the board, so a figures-only opening hand
+  // gives every match a playable first turn, and moments reach the hand through
+  // the normal draw. An explicit `startingHand` still bypasses this and may
+  // contain moments (RISE-0MWR1A414003RSF3).
   const startingHand =
     options.startingHand !== undefined
       ? [...options.startingHand]
       : options.drawDeck !== undefined
         ? []
-        : deck.slice(0, STARTING_HAND_SIZE);
-  const remainingDeck = deck.slice(startingHand.length);
+        : dealFigureOpeningHand(deck, STARTING_HAND_SIZE);
+  const remainingDeck =
+    options.startingHand !== undefined || options.drawDeck !== undefined
+      ? deck.slice(startingHand.length)
+      : deck.filter((id) => !startingHand.includes(id));
 
   const adversaryDeck =
     options.adversaryDeck !== undefined
       ? [...options.adversaryDeck]
-      : createAdversaryDeck(options.seed ?? 0, options.adversaries ?? ADVERSARIES);
+      : composeDrawStream(
+          options.adversaryFigureDeck ??
+            createAdversaryDeck(seed, options.adversaries ?? ADVERSARIES),
+          options.adversaryMoments ?? momentIdsForSide('adversary', momentDeck),
+          seed,
+        );
   const adversaryHand =
     options.adversaryHand !== undefined
       ? [...options.adversaryHand]
-      : adversaryDeck.slice(0, STARTING_HAND_SIZE);
-  const remainingAdversaryDeck = adversaryDeck.slice(adversaryHand.length);
+      : options.adversaryDeck !== undefined
+        ? adversaryDeck.slice(0, STARTING_HAND_SIZE)
+        : dealFigureOpeningHand(adversaryDeck, STARTING_HAND_SIZE);
+  const remainingAdversaryDeck =
+    options.adversaryHand !== undefined || options.adversaryDeck !== undefined
+      ? adversaryDeck.slice(adversaryHand.length)
+      : adversaryDeck.filter((id) => !adversaryHand.includes(id));
 
   return {
     version: RISING_STATE_VERSION,
@@ -960,7 +1047,10 @@ export function createFreshSessionState(random: () => number = Math.random): Ris
   const seed = newSessionSeed(random);
   return createInitialState({
     seed,
-    adversaryDeck: createDecorrelatedAdversaryDeck(seed),
+    // The decorrelated figure order is composed with the adversary's moments by
+    // `createInitialState` itself (RISE-0MWR1A414003RSF3 AC1): pass the
+    // pre-shuffled figures through `adversaryFigureDeck`, not the final deck.
+    adversaryFigureDeck: createDecorrelatedAdversaryDeck(seed),
   });
 }
 

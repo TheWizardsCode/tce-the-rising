@@ -79,6 +79,7 @@ const DECLARED_NAMES: Record<TheRisingEventName, true> = {
   'placement-attempted': true,
   discard: true,
   retire: true,
+  'moment-played': true,
   'adversary-played': true,
   'face-off': true,
   'vp-awarded': true,
@@ -1632,6 +1633,13 @@ const PAYLOAD_SAMPLES: Record<
   retire: {
     sample: { turn: 0, side: 'player', cardId: 'a', cardName: 'A', slotIndex: 2 },
     required: ['turn', 'side', 'cardId', 'slotIndex'],
+  },
+  'moment-played': {
+    sample: {
+      turn: 0, side: 'player', momentId: 'moment-a', momentTitle: 'Moment A',
+      targetFigureId: 'a', targetSlotIndex: 2, signedValue: 1,
+    },
+    required: ['turn', 'side', 'momentId', 'targetFigureId', 'targetSlotIndex', 'signedValue'],
   },
   'adversary-played': {
     sample: {

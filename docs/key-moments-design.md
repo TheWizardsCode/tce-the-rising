@@ -123,6 +123,23 @@ moment deck is a **separate deck from the figures** — the two are not shuffled
 together — and its cards, like figure cards, are never shuffled back into the
 deck after discard.
 
+**Deck composition — shipped (RISE-0MWR1A414003RSF3).** Each playable session's
+deck is a **composed draw stream**: the side's seeded figure shuffle with that
+side's moment ids inserted at deterministic seeded positions by
+`composeDrawStream`. Filtering the moments out restores the figure order
+unchanged, so composition never reorders a figure, and the same session seed
+reproduces the same composed deck. Both sides compose independently (the
+player's `side: 'spirit'` moments, the adversary's `side: 'adversary'`), and
+explicit deck/hand overrides still bypass composition for a figures-only
+fixture. The **opening hand** is dealt from the figure front of the composed
+stream (moments skipped, keeping their deck positions), so the first turn is
+always a playable placement hand; a moment reaches the hand through the normal
+draw. With 67 figures and 12 moments per side, **roughly one draw in six is a
+moment** — the "scarcer than figures" cadence above. The historical headless
+balance baselines (cadence, evidence, legacy) are still measured on figures-only
+decks and are re-baselined **with** moments by the balance sweep
+(RISE-0MWJ74OJI001RR53).
+
 **Card counts and strength values — shipped.** Each side's moments deck ships
 **10–15** sourced moment cards (24 in total, `src/data/moments.json`), moments
 scarcer than the 67 figures per side. Strength values stay in the **1–2**

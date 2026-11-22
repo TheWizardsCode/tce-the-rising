@@ -101,6 +101,7 @@ import type {
   RisingFaceOffEvent,
   RisingGameEndEvent,
   RisingImmediateFaceOffEvent,
+  RisingMomentPlayedEvent,
   RisingPlacementAttemptedEvent,
   RisingRetireEvent,
   RisingTimelineShiftEvent,
@@ -189,6 +190,15 @@ export interface TheRisingRetirePayload
   readonly cardName: string;
 }
 
+/**
+ * A moment card was played onto a board figure (RISE-0MWR1A414003RSF3).
+ *
+ * Carries the moment, the target figure and the slot it sat in, plus the
+ * signed base-strength change, so the live feed can narrate the play.
+ */
+export interface TheRisingMomentPlayedPayload
+  extends Omit<RisingMomentPlayedEvent, 'type'> {}
+
 /** The adversary played its next card to a shared-board slot. */
 export interface TheRisingAdversaryPlayedPayload
   extends Omit<RisingAdversaryPlayedEvent, 'type'> {
@@ -245,6 +255,7 @@ export interface TheRisingEventMap {
   'placement-attempted': TheRisingPlacementAttemptedPayload;
   discard: TheRisingDiscardPayload;
   retire: TheRisingRetirePayload;
+  'moment-played': TheRisingMomentPlayedPayload;
   'adversary-played': TheRisingAdversaryPlayedPayload;
   'face-off': TheRisingFaceOffPayload;
   'vp-awarded': TheRisingVpAwardedPayload;
@@ -320,6 +331,12 @@ export const THERISING_EVENT_CATALOGUE: readonly TheRisingEventCatalogueEntry[] 
     name: 'retire',
     payload: 'turn, side, cardId, cardName, slotIndex',
     whenEmitted: 'A whole own stack is retired from an uncontested timeline slot to its side face-up discard pile.',
+    consumer: 'Dev "Game Events" overlay, replay',
+  },
+  {
+    name: 'moment-played',
+    payload: 'turn, side, momentId, momentTitle, targetFigureId, targetSlotIndex, signedValue',
+    whenEmitted: 'A moment card is played onto a board figure (either side).',
     consumer: 'Dev "Game Events" overlay, replay',
   },
   {
@@ -534,6 +551,51 @@ export class TheRisingEventLog {
       slotIndex,
     };
     this.emitter?.emit('retire', payload);
+  }
+
+  /**
+   * Record and emit a moment played onto a board figure (either side).
+   *
+   * Call at the **commit point** — after the moment-play transition, before its
+   * settle/presentation — so the play appears exactly once in both sinks
+   * (RISE-0MWR1A414003RSF3 AC4/AC5).
+   *
+   * @param turn             - The turn the moment was played on.
+   * @param side             - The playing side (`player` or `adversary`).
+   * @param momentId         - The played moment card's id.
+   * @param momentTitle      - The moment's title, for a readable feed.
+   * @param targetFigureId   - The figure the moment landed on.
+   * @param targetSlotIndex  - The board slot the target figure sat in.
+   * @param signedValue      - The base-strength change the play applied.
+   */
+  momentPlayed(
+    turn: number,
+    side: 'player' | 'adversary',
+    momentId: string,
+    momentTitle: string,
+    targetFigureId: string,
+    targetSlotIndex: number,
+    signedValue: number,
+  ): void {
+    this.recorder?.recordMomentPlayed(
+      turn,
+      side,
+      momentId,
+      momentTitle,
+      targetFigureId,
+      targetSlotIndex,
+      signedValue,
+    );
+    const payload: TheRisingMomentPlayedPayload = {
+      turn,
+      side,
+      momentId,
+      momentTitle,
+      targetFigureId,
+      targetSlotIndex,
+      signedValue,
+    };
+    this.emitter?.emit('moment-played', payload);
   }
 
   /**

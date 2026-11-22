@@ -574,6 +574,14 @@ the 67 figures per side: mostly single-person `+1` boosts, with a minority of
 `+2` and a few two-person `+N`/`−N` cards, and no figure appears on more than
 one card.
 
+**In play.** A session's deck is a composed draw stream: a side's seeded figure
+shuffle with that side's moments interleaved at deterministic seeded positions
+(`composeDrawStream`). Because the deck is 67 figures plus 12 moments per side,
+roughly **one draw in six** yields a moment, so the second card type is a real
+presence in every match rather than a rules-only concept. The same seed
+reproduces the same composed deck, and filtering the moments out restores the
+figure order unchanged.
+
 **The card face and tooltip.** A moment card reuses the figure card's 132×163
 face and badge/portrait/text-band anatomy, but has **no dates band** — a moment
 is an event, not a lifespan. Its top-left badge shows the signed value (`+N`,
