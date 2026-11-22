@@ -48,6 +48,8 @@ import {
 import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
 import {
   applyPlay,
+  resolveImmediateFaceOffs,
+  stateBoardToLoopBoard,
   type FaceOffStackMember,
   type ImmediateFaceOffStep,
   type SlotFaceOff,
@@ -178,6 +180,15 @@ import {
 import type { ArenaDuelSequence } from '../../src/scenes/TheRisingAnimator';
 import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 import { pinLegacySlotZeroShift } from './slot0ShiftConditioning';
+import {
+  ARENA_FIXTURE_SLOT,
+  arenaDecidedWithSupportState,
+  arenaLostState,
+  arenaRoleTieSlotZeroState,
+  arenaTieState,
+  arenaTieWithSupportState,
+  arenaWonState,
+} from './arenaStandOffFixtures';
 
 // The support-sweep ruleset (RISE-0MW0VQ6NL0017E5T) defaults **on**, but its
 // immediate-path fold lands in RISE-0MW3FPMTK004KAT5 (state layer), so this
@@ -3113,6 +3124,11 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
     // The full-screen arena presents each **won** step as one fight sequence
     // (reveal → weakest-first duels → clear), so a staged arena sequence is the
     // cascade's per-step fight beat (RISE-0MWGQMF08001EN5V).
+    // TODO(RISE-0MWR0QDFW002I4LZ, parent RISE-0MWQZDKGO003V7VD): this is the
+    // stale "arena presents won steps only" pin. Rewrite it so every step —
+    // including the tied second step — issues its own arena sequence (and the
+    // tie leaves through `duelPairs`' `tieRemoval`), using the outcome-class
+    // fixtures staged by RISE-0MWR0QCA6007ZCKL.
     const arenaDuels = scene.animator.duelPairs.bind(scene.animator);
     vi.spyOn(scene.animator, 'duelPairs').mockImplementation((options) => {
       steps.push({ at: performance.now(), gated: scene.turnController.isResolutionSequencePlaying });
@@ -3177,6 +3193,9 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
     // interval rather than fired on the commit frame. The tied second step has
     // no winner to lunge, so it gets the mutual-destruction beat instead
     // (RISE-0MVRMID1B0098HAY): two strike points, no winner flourish.
+    // TODO(RISE-0MWR0QDFW002I4LZ, parent RISE-0MWQZDKGO003V7VD): once the tie
+    // routes through the arena this in-place tie beat disappears — assert two
+    // arena sequences (one per step) and no `playTieRemoval` instead.
     expect(await waitUntil(() => steps.length === 1)).toBe(true);
     expect(steps.every((step) => step.gated)).toBe(true);
     expect(await waitUntil(() => ties.length === 1)).toBe(true);
@@ -3694,6 +3713,74 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
 // repainting to its truthful reduced value, the defender crumbles at zero, the
 // support helpers that tucked in for the duel return, and the settled board is
 // exactly the rules resolution (nothing the choreography does changes it).
+
+// ── Arena stand-off outcome-class fixtures (parent RISE-0MWQZDKGO003V7VD) ──
+//
+// The shared fixture module (`./arenaStandOffFixtures`) stages one state per
+// outcome class for the controller matrix. This browser-side slice proves the
+// same fixtures resolve the intended step through the pure rules — no scene
+// boot, no canvas — so the routing child (RISE-0MWR0QDFW002I4LZ) can drive
+// them through the real scene without re-deriving a seed, a role tie or a
+// support helper.
+
+describe('arena stand-off outcome-class fixtures (RISE-0MWR0QCA6007ZCKL)', () => {
+  /**
+   * Apply the fixture's play to its board, then resolve the step the pure rules
+   * see — the same conversion the controller runs before it presents.
+   */
+  function resolveFixture(
+    fixture: () => RisingState,
+    slotIndex: number,
+    playedCardId: string,
+  ): ImmediateFaceOffStep {
+    const state = fixture();
+    const placed: RisingState = {
+      ...state,
+      hand: state.hand.filter((cardId) => cardId !== playedCardId),
+      board: state.board.map((slot, index) =>
+        index === slotIndex
+          ? {
+              ...slot,
+              player: [
+                ...slot.player,
+                { spiritId: playedCardId, eraId: 'norman-lordship', year: 1150 },
+              ],
+            }
+          : slot,
+      ),
+    };
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(placed),
+      { side: 'player', slotIndex },
+    );
+    const step = resolution.steps[0];
+    expect(step, `${playedCardId} into slot ${slotIndex} resolved no step`).toBeTruthy();
+    return step!;
+  }
+
+  const ARENA_FIXTURE_MATRIX = [
+    { outcomeClass: 'won', fixture: arenaWonState, slotIndex: ARENA_FIXTURE_SLOT, playedCardId: 'john-de-courcy', outcome: 'player' },
+    { outcomeClass: 'lost', fixture: arenaLostState, slotIndex: ARENA_FIXTURE_SLOT, playedCardId: 'aoife-mac-murrough', outcome: 'adversary' },
+    { outcomeClass: 'decided-with-support', fixture: arenaDecidedWithSupportState, slotIndex: ARENA_FIXTURE_SLOT, playedCardId: 'john-de-courcy', outcome: 'player' },
+    { outcomeClass: 'tie', fixture: arenaTieState, slotIndex: ARENA_FIXTURE_SLOT, playedCardId: 'john-de-courcy', outcome: 'tie' },
+    { outcomeClass: 'tie-with-support', fixture: arenaTieWithSupportState, slotIndex: ARENA_FIXTURE_SLOT, playedCardId: 'john-de-courcy', outcome: 'tie' },
+    { outcomeClass: 'role-tie-slot-0', fixture: arenaRoleTieSlotZeroState, slotIndex: 0, playedCardId: 'john-de-courcy', outcome: 'tie' },
+  ] as const;
+
+  it.each(ARENA_FIXTURE_MATRIX)(
+    '$outcomeClass resolves its intended step',
+    ({ outcomeClass, fixture, slotIndex, playedCardId, outcome }) => {
+      const step = resolveFixture(fixture, slotIndex, playedCardId);
+      expect(step.outcome, outcomeClass).toBe(outcome);
+    },
+  );
+
+  it('stages both sides\' supporters on the tie-with-support fixture', () => {
+    const step = resolveFixture(arenaTieWithSupportState, ARENA_FIXTURE_SLOT, 'john-de-courcy');
+    expect(step.playerSupport.helperIds).toEqual(['diarmait-mac-murchada']);
+    expect(step.adversarySupport.helperIds).toEqual(['henry-ii']);
+  });
+});
 
 describe('TheRisingScene arena backdrop and stage reveal (parent AC1, RISE-0MWGQIB4L009YKLQ)', () => {
   let game: Phaser.Game | null = null;

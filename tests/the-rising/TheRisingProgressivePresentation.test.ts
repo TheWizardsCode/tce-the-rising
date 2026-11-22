@@ -120,6 +120,16 @@ import {
   setSlot0ShiftOverride,
 } from '../../src/TheRisingSlot0Shift';
 import { pinLegacySlotZeroShift } from './slot0ShiftConditioning';
+import {
+  ARENA_FIXTURE_SLOT,
+  arenaDecidedWithSupportState,
+  arenaLostState,
+  arenaRoleTieSlotZeroState,
+  arenaTieState,
+  arenaTieWithSupportState,
+  arenaWonState,
+  expectArenaStep,
+} from './arenaStandOffFixtures';
 
 // The support-sweep ruleset (RISE-0MW0VQ6NL0017E5T) defaults **on**, but its
 // immediate-path fold lands in RISE-0MW3FPMTK004KAT5 (state layer), so this
@@ -251,6 +261,9 @@ describe('arena controller orchestration (RISE-0MWGQMF08001EN5V, parent AC1/AC4)
 
     // The stage still presents (reveal + clear) and the sequence settles on the
     // same tick; the audio snap the previous contract provided still plays.
+    // TODO(RISE-0MWR0QDFW002I4LZ, parent RISE-0MWQZDKGO003V7VD): the routing
+    // child re-hosts the reduced-motion audio on `popVp` + `attackCard` once
+    // `playCascadeStep` stops being reachable; rewrite this pin with it.
     expect(harness.animator.stageReveal).toHaveBeenCalledTimes(1);
     expect(harness.animator.duelPairs).toHaveBeenCalledTimes(1);
     expect(harness.animator.stageClear).toHaveBeenCalledTimes(1);
@@ -266,6 +279,10 @@ describe('arena controller orchestration (RISE-0MWGQMF08001EN5V, parent AC1/AC4)
     harness.controller.handleBoardSlotClick(2);
     harness.beats.find((beat) => beat.offset === 0)!.fn();
 
+    // TODO(RISE-0MWR0QDFW002I4LZ, parent RISE-0MWQZDKGO003V7VD): rewrite this
+    // pin so a renderer that cannot stage the arena settles statically with no
+    // in-place beat; the routing child deletes the legacy fallback this spec
+    // currently asserts and reuses `expectNoInPlaceBeat` here.
     // No arena painted: the legacy in-place beat still presents the step (the
     // harness renders no duel sprites, so the legacy lunge beat carries it).
     expect(harness.animator.stageReveal).not.toHaveBeenCalled();
@@ -273,6 +290,158 @@ describe('arena controller orchestration (RISE-0MWGQMF08001EN5V, parent AC1/AC4)
       (harness.animator.duelExchange as unknown as ReturnType<typeof vi.fn>).mock.calls.length
       + (harness.animator.playCascadeStep as unknown as ReturnType<typeof vi.fn>).mock.calls.length,
     ).toBeGreaterThan(0);
+  });
+});
+
+// ── Arena stand-off outcome matrix (parent RISE-0MWQZDKGO003V7VD AC6) ────
+//
+// The parent item makes every stand-off present through the arena. This block
+// stages one fixture per outcome class (`./arenaStandOffFixtures`) and pins the
+// sequence the arena already routes today — reveal → weakest-first duels →
+// clear, with no in-place beat — for the decided classes (won, lost,
+// decided-with-support). The tie classes are staged and validated for their
+// draw semantics here; their arena routing lands with the routing child
+// `RISE-0MWR0QDFW002I4LZ`, which reuses `expectArenaStep` rather than copying
+// it.
+
+describe('arena stand-off outcome matrix (parent RISE-0MWQZDKGO003V7VD AC6, RISE-0MWR0QCA6007ZCKL)', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  /** The decided classes the arena routes today, with their expected winner. */
+  const DECIDED_CLASSES = [
+    { outcomeClass: 'won', fixture: arenaWonState, slotIndex: ARENA_FIXTURE_SLOT, outcome: 'player' },
+    { outcomeClass: 'lost', fixture: arenaLostState, slotIndex: ARENA_FIXTURE_SLOT, outcome: 'adversary' },
+    { outcomeClass: 'decided-with-support', fixture: arenaDecidedWithSupportState, slotIndex: ARENA_FIXTURE_SLOT, outcome: 'player' },
+  ] as const;
+
+  it.each(DECIDED_CLASSES)(
+    '$outcomeClass presents exactly one arena sequence and no in-place beat',
+    ({ outcomeClass, fixture, slotIndex, outcome }) => {
+      setProgressionMechanicOverride('progressiveFaceOff');
+      const harness = makeProgressiveHarness(fixture(), false, true);
+      harness.view.boardSprite = { x: 200, y: 300, setVisible: vi.fn() } as never;
+
+      expect(harness.controller.handleHandCardClick(0).legal, `${outcomeClass}: hand click`).toBe(true);
+      expect(harness.controller.handleBoardSlotClick(slotIndex).legal, `${outcomeClass}: slot click`).toBe(true);
+      const step = harness.controller.lastImmediateResolution?.steps[0];
+      expect(step?.outcome, `${outcomeClass}: resolved outcome`).toBe(outcome);
+
+      // Fire the step's beat: the arena sequence runs fire-and-forget inside it.
+      const stepBeat = harness.beats.find((beat) => beat.offset === cascadeStepOffset(0));
+      expect(stepBeat, `${outcomeClass}: step beat`).toBeTruthy();
+      stepBeat!.fn();
+
+      expectArenaStep(harness, outcomeClass);
+    },
+  );
+
+  it('stages both sides\' supporters in the rows for a decided-with-support step', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const harness = makeProgressiveHarness(arenaDecidedWithSupportState(), false, true);
+    harness.view.boardSprite = { x: 200, y: 300, setVisible: vi.fn() } as never;
+    harness.controller.handleHandCardClick(0);
+    harness.controller.handleBoardSlotClick(ARENA_FIXTURE_SLOT);
+    harness.beats.find((beat) => beat.offset === cascadeStepOffset(0))!.fn();
+
+    const reveal = (harness.animator.stageReveal as unknown as ReturnType<typeof vi.fn>)
+      .mock.calls[0]![0] as { lifts: Array<{ to: { x: number; y: number } }> };
+    // The contesting pair **and** both supporters lift into the rows, so the
+    // supported contest is never presented as a bare duel.
+    expect(reveal.lifts.length).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe('arena stand-off tie fixtures resolve their draw semantics (RISE-0MWR0QCA6007ZCKL)', () => {
+  pinLegacySlotZeroShift();
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  function resolveFixture(
+    fixture: () => RisingState,
+    slotIndex: number,
+  ): ReturnType<typeof makeProgressiveHarness> {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const harness = makeProgressiveHarness(fixture());
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(slotIndex).legal).toBe(true);
+    return harness;
+  }
+
+  it('resolves an exact tie that awards nobody', () => {
+    const harness = resolveFixture(arenaTieState, ARENA_FIXTURE_SLOT);
+    const step = harness.controller.lastImmediateResolution?.steps[0];
+    expect(step).toMatchObject({
+      outcome: 'tie',
+      winner: null,
+      loser: null,
+      shifted: false,
+      playerVp: 0,
+      adversaryVp: 0,
+    });
+    expect(harness.current.playerVp).toBe(0);
+    expect(harness.current.adversaryVp).toBe(0);
+  });
+
+  it('resolves a tie-with-support where both sides\' helpers contribute to a tied total', () => {
+    const harness = resolveFixture(arenaTieWithSupportState, ARENA_FIXTURE_SLOT);
+    const step = harness.controller.lastImmediateResolution?.steps[0];
+    expect(step?.outcome).toBe('tie');
+    expect(step?.playerSupport.helpers.map((helper) => helper.cardId))
+      .toEqual(['diarmait-mac-murchada']);
+    expect(step?.adversarySupport.helpers.map((helper) => helper.cardId))
+      .toEqual(['henry-ii']);
+    expect(step?.playerTotal).toBe(4);
+    expect(step?.playerTotal).toBe(step?.adversaryTotal);
+    expect(harness.current.playerVp).toBe(0);
+    expect(harness.current.adversaryVp).toBe(0);
+  });
+
+  it('resolves a role tie in slot 0 that also shifts', () => {
+    const harness = resolveFixture(arenaRoleTieSlotZeroState, 0);
+    const step = harness.controller.lastImmediateResolution?.steps[0];
+    expect(step).toMatchObject({ outcome: 'tie', slotIndex: 0, shifted: true });
+    expect(harness.current.playerVp).toBe(0);
+    expect(harness.current.adversaryVp).toBe(0);
+  });
+});
+
+describe('arena stand-off presentation fixtures — reduced motion and non-arena (RISE-0MWR0QCA6007ZCKL)', () => {
+  afterEach(() => {
+    resetProgressionMechanicOverride();
+  });
+
+  it('presents the arena statically for a decided-with-support step under reduced motion', () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    const harness = makeProgressiveHarness(arenaDecidedWithSupportState(), true, true);
+    harness.view.boardSprite = { x: 200, y: 300, setVisible: vi.fn() } as never;
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(ARENA_FIXTURE_SLOT).legal).toBe(true);
+
+    // Under reduced motion the whole sequence lands on the commit tick: no beat
+    // is scheduled, yet the arena still presents statically.
+    expect(harness.beats).toHaveLength(0);
+    expect(harness.animator.stageReveal).toHaveBeenCalledTimes(1);
+    expect(harness.animator.duelPairs).toHaveBeenCalledTimes(1);
+    expect(harness.animator.stageClear).toHaveBeenCalledTimes(1);
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+  });
+
+  it('stages a non-arena harness with no arena bands or backdrop hooks', () => {
+    const harness = makeProgressiveHarness(arenaDecidedWithSupportState());
+    const layout = harness.renderer.getLayout() as { arena?: unknown };
+    expect(layout.arena).toBeUndefined();
+    const renderer = harness.renderer as unknown as Record<string, unknown>;
+    expect(renderer.revealArenaBackdrop).toBeUndefined();
+    expect(renderer.hideArenaBackdrop).toBeUndefined();
+
+    // The non-arena harness still resolves; its no-in-place settlement lands
+    // with the routing child RISE-0MWR0QDFW002I4LZ once the legacy beat is gone.
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(ARENA_FIXTURE_SLOT).legal).toBe(true);
+    expect(harness.controller.lastImmediateResolution?.steps[0]?.outcome).toBe('player');
   });
 });
 
@@ -1431,6 +1600,10 @@ describe('progressiveFaceOff controller cascade (AC1/AC2/AC5)', () => {
     // One fight beat per **won** step: the tied second step has no winner to
     // lunge, so it plays the mutual-destruction beat instead
     // (RISE-0MVRMID1B0098HAY) and only step 0 plays a cascade fight beat.
+    // TODO(RISE-0MWR0QDFW002I4LZ, parent RISE-0MWQZDKGO003V7VD): once the tie
+    // routes through the arena, the tied step issues its own arena sequence
+    // (with `duelPairs`' tie removal) and neither in-place beat runs; rewrite
+    // this pin with `expectArenaStep` for both steps.
     expect(harness.animator.playCascadeStep).toHaveBeenCalledTimes(1);
     expect(harness.animator.playTieRemoval).toHaveBeenCalledTimes(1);
     expect(harness.animator.duelExchange).not.toHaveBeenCalled();
@@ -2866,6 +3039,10 @@ describe('tied slot presentation (RISE-0MVRMID1B0098HAY)', () => {
     // The animator gets the mutual-destruction beat — one strike per tied card
     // — and never the winner's fight beat or a duel (AC4: a tied step never
     // duels; it keeps the existing tie removal).
+    // TODO(RISE-0MWR0QDFW002I4LZ, parent RISE-0MWQZDKGO003V7VD): this is the
+    // stale "a tied step never duels" pin. Rewrite it to assert the arena
+    // sequence for the same step (`expectArenaStep`) and that the tie leaves
+    // through `duelPairs`' `tieRemoval`, not `playTieRemoval`.
     expect(harness.animator.playCascadeStep).not.toHaveBeenCalled();
     expect(harness.animator.duelExchange).not.toHaveBeenCalled();
     expect(harness.animator.playTieRemoval).toHaveBeenCalledTimes(1);
