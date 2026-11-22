@@ -2202,7 +2202,17 @@ function applyMomentPlay(
     target.side === 'player'
       ? ROSTER.spirits.find((candidate) => candidate.id === targetFigureId)?.strength
       : ADVERSARIES.find((candidate) => candidate.id === targetFigureId)?.strength;
-  const after = effectiveStrength(authored, target.placement.strengthReduction) + signed;
+  // The post-play effective strength follows the same model
+  // `stateBoardToLoopBoard` reads: a moment adds its signed value to the base
+  // strength **before** the persisted reduction applies, so the result is
+  // `max(0, authored + signed - reduction)` (RISE-0MWS1A1IJ0045391). The earlier
+  // `effectiveStrength(authored, reduction) + signed` order applied the moment
+  // after the reduction, which disagreed with the rules-board path once a
+  // moment and a persisted reduction coexisted.
+  const after = Math.max(
+    0,
+    (authored ?? 0) + signed - (target.placement.strengthReduction ?? 0),
+  );
   // The moment leaves the hand either way — playing it is the turn's action.
   const nextHand = hand.filter((id) => id !== momentId);
   const nextState = (board: RisingState['board']): RisingState =>

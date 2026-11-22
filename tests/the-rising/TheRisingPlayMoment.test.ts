@@ -544,3 +544,37 @@ describe('moment + accumulated reduction — effective-strength model (RISE-0MWS
     expect(summary.endReason).not.toBe('stuck');
   });
 });
+
+
+describe('play-moment — post-play strength model (RISE-0MWS1A1IJ0045391)', () => {
+  it('removes a heavily reduced figure when a -N moment takes it to zero', () => {
+    // william-marshal (authored 2) has already absorbed 1 point of attenuation,
+    // so its effective strength is 1. A -1 two-person moment moves it to
+    // max(0, 2 - 1 - 1) = 0, so it leaves the board with the moment.
+    const base = buildAttritionState([
+      {
+        side: 'adversary',
+        slotIndex: 2,
+        members: [{ cardId: REDUCED_ADVERSARY_ID, strength: 2, birthYear: 1146, deathYear: 1219 }],
+      },
+    ]);
+    const state: RisingState = {
+      ...base,
+      hand: [REDUCE_MOMENT.id],
+      board: base.board.map((slot, index) =>
+        index === 2
+          ? {
+              ...slot,
+              adversary: slot.adversary.map((member) => ({
+                ...member,
+                strengthReduction: 1,
+              })),
+            }
+          : slot,
+      ),
+    };
+    const folded = transition(state, playMoment(REDUCE_MOMENT.id, REDUCED_ADVERSARY_ID), FIXTURE_MOMENT_DECK);
+    expect(folded.result.legal).toBe(true);
+    expect(folded.state.board[2]?.adversary ?? []).toEqual([]);
+  });
+});
