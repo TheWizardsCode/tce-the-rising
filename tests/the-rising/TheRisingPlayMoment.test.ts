@@ -32,7 +32,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { transition, type RisingEvent, type RisingState } from '../../src/TheRisingState';
-import { loopBoardToStateBoard, resolveBoardFaceOffs, stateBoardToLoopBoard } from '../../src/TheRisingRules';
+import {
+  evaluateSupportBonus,
+  loopBoardToStateBoard,
+  resolveBoardFaceOffs,
+  stateBoardToLoopBoard,
+} from '../../src/TheRisingRules';
+import { runHeadlessMatch } from './risingMatchHarness';
+import { composeAdversaryMomentDeck } from '../../scripts/rising-moment-adversary-report';
 import { buildAttritionState } from './attritionFixtures';
 import {
   ADVERSARY_BOOST2_MOMENT,
@@ -381,5 +388,159 @@ describe('moment + accumulated reduction — effective strength (RISE-0MWS1745E0
       | undefined;
     expect(member?.momentId).toBe(ADVERSARY_BOOST2_MOMENT.id);
     expect(member?.strengthReduction).toBe(4);
+  });
+});
+
+
+describe('moment + accumulated reduction — effective-strength model (RISE-0MWS1745E00585IX, RISE-0MWS14P1U00693G6)', () => {
+  /** A single adversary figure on the board carrying an optional moment + reduction. */
+  function adversaryFigure(options: {
+    readonly cardId: string;
+    readonly authoredStrength: number;
+    readonly birthYear: number;
+    readonly deathYear: number;
+    readonly momentId?: string;
+    readonly strengthReduction?: number;
+  }): RisingState {
+    const base = buildAttritionState([
+      {
+        side: 'adversary',
+        slotIndex: 2,
+        members: [
+          {
+            cardId: options.cardId,
+            strength: options.authoredStrength,
+            birthYear: options.birthYear,
+            deathYear: options.deathYear,
+          },
+        ],
+      },
+    ]);
+    return {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index === 2
+          ? {
+              ...slot,
+              adversary: slot.adversary.map((member) => ({
+                ...member,
+                ...(options.momentId === undefined ? {} : { momentId: options.momentId }),
+                ...(options.strengthReduction === undefined
+                  ? {}
+                  : { strengthReduction: options.strengthReduction }),
+              })),
+            }
+          : slot,
+      ),
+    };
+  }
+
+  /** The effective strength `stateBoardToLoopBoard` reads for the figure. */
+  function effectiveOf(state: RisingState, deck: readonly (typeof ADVERSARY_BOOST2_MOMENT)[]): number {
+    return stateBoardToLoopBoard(state, undefined, undefined, deck).cards.find(
+      (card) => card.cardId === ADVERSARY_CHAMPION_ID,
+    )!.strength;
+  }
+
+  it('a +N moment raises the removal threshold by N', () => {
+    // king-john authored 3. Without a moment a persisted reduction of 2 leaves 1,
+    // the most it can absorb before removal. A +2 moment raises the base to 5, so
+    // the same figure absorbs 4 (S + N - 1) and still reads 1.
+    const unboosted = adversaryFigure({
+      cardId: ADVERSARY_CHAMPION_ID,
+      authoredStrength: 3,
+      birthYear: 1166,
+      deathYear: 1216,
+      strengthReduction: 2,
+    });
+    expect(effectiveOf(unboosted, [ADVERSARY_BOOST2_MOMENT])).toBe(1);
+
+    const boosted = adversaryFigure({
+      cardId: ADVERSARY_CHAMPION_ID,
+      authoredStrength: 3,
+      birthYear: 1166,
+      deathYear: 1216,
+      momentId: ADVERSARY_BOOST2_MOMENT.id,
+      strengthReduction: 4,
+    });
+    // max(0, 3 + 2 - 4) = 1. The previous floor-before-moment order read 2,
+    // leaving a phantom +1 of moment on a figure the reduction had taken to zero.
+    expect(effectiveOf(boosted, [ADVERSARY_BOOST2_MOMENT])).toBe(1);
+  });
+
+  it('a −N moment lowers the effective strength (one point from removal)', () => {
+    // william-marshal authored 2 under a −1 two-person moment reads 1 with no
+    // persisted reduction — the moment alone moved it to the removal edge.
+    const reduced = adversaryFigure({
+      cardId: REDUCED_ADVERSARY_ID,
+      authoredStrength: 2,
+      birthYear: 1146,
+      deathYear: 1219,
+      momentId: REDUCE_MOMENT.id,
+    });
+    expect(
+      stateBoardToLoopBoard(reduced, undefined, undefined, FIXTURE_MOMENT_DECK).cards.find(
+        (card) => card.cardId === REDUCED_ADVERSARY_ID,
+      )!.strength,
+    ).toBe(1);
+  });
+
+  it('round-trips an over-reduced, moment-carrying survivor (reduction + moment survive)', () => {
+    const state = adversaryFigure({
+      cardId: ADVERSARY_CHAMPION_ID,
+      authoredStrength: 3,
+      birthYear: 1166,
+      deathYear: 1216,
+      momentId: ADVERSARY_BOOST2_MOMENT.id,
+      strengthReduction: 4,
+    });
+    const board = stateBoardToLoopBoard(state, undefined, undefined, [ADVERSARY_BOOST2_MOMENT]);
+    const restored = loopBoardToStateBoard(board, state.board);
+    const member = restored[2]?.adversary[0] as unknown as
+      | { readonly momentId?: string; readonly strengthReduction?: number }
+      | undefined;
+    expect(member?.momentId).toBe(ADVERSARY_BOOST2_MOMENT.id);
+    expect(member?.strengthReduction).toBe(4);
+  });
+
+  it('a moment-exclusive over-reduced helper contributes zero support, never negative', () => {
+    // A +2 moment on king-john (authored 3) reduced by 4 leaves effective 1, so
+    // strength - momentStrength = -1. The support read clamps it to 0: the
+    // helper has no intrinsic strength left to lend, and never lends negative.
+    // The champion sits at slot 0; the over-reduced, moment-carrying helper at
+    // slot 1 is what slot 0's support read sums.
+    const base = buildAttritionState([
+      { side: 'adversary', slotIndex: 0, members: [{ cardId: ADVERSARY_HELPER_ID, strength: 3, birthYear: 1160, deathYear: 1206 }] },
+      { side: 'adversary', slotIndex: 1, members: [{ cardId: ADVERSARY_CHAMPION_ID, strength: 3, birthYear: 1166, deathYear: 1216 }] },
+    ]);
+    const state: RisingState = {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index === 1
+          ? {
+              ...slot,
+              adversary: slot.adversary.map((member) => ({
+                ...member,
+                momentId: ADVERSARY_BOOST2_MOMENT.id,
+                strengthReduction: 4,
+              })),
+            }
+          : slot,
+      ),
+    };
+    const board = stateBoardToLoopBoard(state, undefined, undefined, [ADVERSARY_BOOST2_MOMENT]);
+    const support = evaluateSupportBonus(board, 'adversary', 0);
+    const helper = support.helpers.find((candidate) => candidate.cardId === ADVERSARY_CHAMPION_ID);
+    expect(helper?.strength).toBe(0);
+    expect(support.bonus).toBeGreaterThanOrEqual(0);
+  });
+
+  it('resolves the reproduce seed rising-sweep-9 with no illegal transition (end-to-end)', () => {
+    const summary = runHeadlessMatch('rising-sweep-9', {
+      playerPolicy: 'strategic',
+      adversaryDeck: composeAdversaryMomentDeck('rising-sweep-9'),
+    });
+    expect(summary.illegalTransitions).toEqual([]);
+    expect(summary.endReason).not.toBe('stuck');
   });
 });
