@@ -558,7 +558,7 @@ depth fans one card either side of the centre. Every member is **tilted** in
   describes the card the player is looking at. **Raise and overlay are
 decoupled in time (RISE-0MWNEACUU009KOTH).** The raise happens on the pointer
 event that enters the face, while the tooltip overlay waits out the hover-intent
-dwell — 1.5 s of resting on the same face with a mouse, 0.5 s for a touch
+dwell — 1 s of resting on the same face with a mouse, 0.5 s for a touch
 press-and-hold (see `docs/spirit-strength-design.md` § "Card tooltip trigger
 (whole face)"). Once the overlay is up it keeps following the pointer across
 the same face (`TooltipManager.reanchor()`), so the decoupling only delays

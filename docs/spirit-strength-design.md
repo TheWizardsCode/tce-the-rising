@@ -296,7 +296,7 @@ text for cards the player is merely passing over.
 
 | Input | Dwell before the tooltip appears |
 |---|---|
-| Mouse hover | **1500 ms** (`RISING_CARD_TOOLTIP_HOVER_DELAY_MS`) |
+| Mouse hover | **1000 ms** (`RISING_CARD_TOOLTIP_HOVER_DELAY_MS`) |
 | Touch press-and-hold | **500 ms** (`RISING_CARD_TOOLTIP_TOUCH_DELAY_MS`) |
 
 Both durations are host configuration handed to the engine manager when the
@@ -320,7 +320,7 @@ What the dwell does **not** change:
   the pointer: the delay gates *appearance*, not *following*, so the router
   hands the live pointer to the engine's `TooltipManager.reanchor()` and the
   shown overlay tracks it (no second dwell to wait out, no re-render). A
-  further `show()` would instead arm a fresh 1.5 s dwell and leave the overlay
+  further `show()` would instead arm a fresh 1 s dwell and leave the overlay
   frozen where it first appeared.
 - The overlay appears at the **live** pointer position at the moment the dwell
   completes, not where the pointer entered the face, and it keeps that live

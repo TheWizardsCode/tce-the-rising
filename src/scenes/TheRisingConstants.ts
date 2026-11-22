@@ -283,15 +283,16 @@ export const RISING_CARD_RAISE_DEPTH = RISING_FACE_OFF_DEPTH - 0.5;
 // {@link CardTooltipDwell}.
 
 /**
- * Mouse hover dwell before a card tooltip appears (1.5 s).
+ * Mouse hover dwell before a card tooltip appears (1 s).
  *
- * The producer's explicit choice (2026-11-19): long enough that sweeping the
- * pointer across a fan of faces never flashes a tooltip, short enough that a
- * deliberate rest still feels like a response. Hovering a covered stack card
- * still pops that card to the front **immediately** — only the overlay waits
+ * The producer's explicit choice, revised on 2026-11-21 after review shortened
+ * the original 1.5 s as too long: long enough that sweeping the pointer across
+ * a fan of faces never flashes a tooltip, short enough that a deliberate rest
+ * still feels like a response. Hovering a covered stack card still pops that
+ * card to the front **immediately** — only the overlay waits
  * (`RISING_CARD_RAISE_DEPTH`), so the readability affordance is unchanged.
  */
-export const RISING_CARD_TOOLTIP_HOVER_DELAY_MS = 1500;
+export const RISING_CARD_TOOLTIP_HOVER_DELAY_MS = 1000;
 
 /**
  * Touch press-and-hold dwell before a card tooltip appears (0.5 s).

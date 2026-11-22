@@ -2197,7 +2197,7 @@ export class TheRisingRenderer {
    * Attach the shared card tooltip to an interactive card container.
    *
    * Pointer devices: the tooltip appears once the pointer has rested on the
-   * **same** face for the configured hover dwell (1.5 s), and hides on leaving
+   * **same** face for the configured hover dwell (1 s), and hides on leaving
    * the card — sweeping the pointer across a fan of faces therefore never
    * flashes tooltip text (RISE-0MWNEACUU009KOTH). Touch: a finger held down on
    * the card earns the shorter touch dwell (0.5 s) and a release dismisses it

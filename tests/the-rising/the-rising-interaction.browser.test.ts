@@ -318,8 +318,8 @@ async function movePointerTo(
 /**
  * Advance the scene's *real* Phaser clock deterministically.
  *
- * Holding the pointer still and waiting 1.5 s for real would cost the suite
- * 1.5 s per assertion, so the dwell is driven by advancing Phaser's own clock
+ * Holding the pointer still and waiting 1 s for real would cost the suite
+ * 1 s per assertion, so the dwell is driven by advancing Phaser's own clock
  * instead: `preUpdate()` promotes a freshly scheduled timer into the active
  * list (normally done at the start of the next frame) and `update()` then
  * advances the clock by `byMs` and fires every timer that is due — including
@@ -336,7 +336,7 @@ function advanceSceneClock(scene: TheRisingScene, byMs: number): void {
 /**
  * Move the real pointer onto a point of a card face and let the mouse hover
  * **settle**: the pointer rests there for the configured hover dwell, so the
- * card tooltip has had its 1.5 s and the overlay is up.
+ * card tooltip has had its 1 s and the overlay is up.
  *
  * Card tooltips are gated on hover intent (RISE-0MWNEACUU009KOTH), so every
  * spec that asserts a tooltip *is* showing after a hover uses this helper;
@@ -4997,7 +4997,7 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
 
     // A real pointer at the card's portrait drives the trigger; a synthetic
     // `emit` would bypass Phaser's hit test (RISE-0MVRM9RQA00247DK). The
-    // overlay waits out the 1.5 s hover-intent dwell, so the pointer rests
+    // overlay waits out the 1 s hover-intent dwell, so the pointer rests
     // there for the configured delay before the tooltip is expected
     // (RISE-0MWNEACUU009KOTH).
     const portrait = cardFacePoint(face, toCardRelative(regionCentre(CARD_ART_REGION)));
@@ -5088,7 +5088,7 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
 
     expect(scene.settingsPanel.showTooltips).toBe(false);
     // Hover for longer than the dwell: a suppressed tooltip must never appear,
-    // not even once the 1.5 s has elapsed (RISE-0MWNEACUU009KOTH).
+    // not even once the 1 s has elapsed (RISE-0MWNEACUU009KOTH).
     await hoverPointerTo(scene, face.x, face.y);
 
     const node = tooltipNode();
@@ -5148,7 +5148,7 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     // Moving within the face keeps the same tooltip shown — no hide/re-show
     // flicker as the pointer crosses from the portrait to the name band — and
     // does not re-arm the dwell: the tooltip is already up, so it must still be
-    // up without waiting out a second 1.5 s (RISE-0MWNEACUU009KOTH AC3).
+    // up without waiting out a second 1 s (RISE-0MWNEACUU009KOTH AC3).
     const manager = scene.tooltipManager!;
     const hide = vi.spyOn(manager, 'hide');
     const portrait = cardFacePoint(face, toCardRelative(regionCentre(CARD_ART_REGION)));
@@ -5246,7 +5246,7 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
   // ── Hover intent (RISE-0MWNEACUU009KOTH) ──
   //
   // A card tooltip appears only after the pointer has rested on the **same**
-  // face for the configured dwell — 1.5 s with a mouse, 0.5 s for a touch
+  // face for the configured dwell — 1 s with a mouse, 0.5 s for a touch
   // press-and-hold — so sweeping the pointer across a fan of faces never
   // flashes tooltip text for cards the player is merely passing over. The
   // dwell is always driven by advancing Phaser's own clock
@@ -5267,7 +5267,7 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
       return cardFacePoint(handFace(scene), local);
     }
 
-    it('AC1/AC8 — nothing appears before the 1.5 s mouse dwell, and the tooltip appears once it elapses', async () => {
+    it('AC1/AC8 — nothing appears before the 1 s mouse dwell, and the tooltip appears once it elapses', async () => {
       localStorage.removeItem('tce-show-tooltips');
       const scene = await bootScene();
       const renderer = scene.boardRenderer;
@@ -5284,7 +5284,7 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
       ).toBe('none');
 
       // Well inside the dwell: still nothing — no partial or placeholder text.
-      advanceSceneClock(scene, 1300);
+      advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS - 200);
       expect(node!.style.display).toBe('none');
       expect(node!.textContent).toBe('');
 
@@ -5308,7 +5308,7 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
       await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
 
       // The rest of the dwell passing must not resurrect the tooltip.
-      advanceSceneClock(scene, 1500);
+      advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
       expect(node!.style.display, 'a cancelled dwell must never surface a tooltip').toBe('none');
     });
 
@@ -5325,14 +5325,14 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
         new MouseEvent('mouseout', { bubbles: true, cancelable: true, view: window }),
       );
       await settlePointer();
-      advanceSceneClock(scene, 1500);
+      advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
       expect(node!.style.display, 'GAME_OUT must cancel the pending tooltip').toBe('none');
 
       // Losing focus (Phaser's Core BLUR event).
       await movePointerTo(scene, point.x, point.y);
       window.dispatchEvent(new Event('blur'));
       await settlePointer();
-      advanceSceneClock(scene, 1500);
+      advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
       expect(node!.style.display, 'BLUR must cancel the pending tooltip').toBe('none');
 
       // A pointer-owning overlay gaining the pointer with no further pointer
@@ -5340,7 +5340,7 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
       await movePointerTo(scene, point.x, point.y);
       scene.settingsPanel.open();
       await settlePointer();
-      advanceSceneClock(scene, 1500);
+      advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
       expect(node!.style.display, 'a pointer-owning overlay must cancel the pending tooltip').toBe('none');
       scene.settingsPanel.close();
       await settlePointer();
@@ -5352,7 +5352,7 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
       scene.turnController.uiPhase = 'idle';
       scene.turnController.selectedHandIndex = null;
       scene.turnController.refresh();
-      advanceSceneClock(scene, 1500);
+      advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
       expect(node!.style.display, 'a repaint must cancel the pending tooltip').toBe('none');
     });
 
@@ -6047,7 +6047,7 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
     expect(covered.rotation).toBeCloseTo(raise.raised.angle, 9);
 
     // The raise is immediate; the overlay is not. A tooltip appears only
-    // after the 1.5 s hover-intent dwell, so nothing is visible yet
+    // after the 1 s hover-intent dwell, so nothing is visible yet
     // (RISE-0MWNEACUU009KOTH AC5).
     expect(
       tooltipNode()!.style.display,

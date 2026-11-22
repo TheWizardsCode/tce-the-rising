@@ -301,7 +301,7 @@ export class TheRisingScene extends CardGameScene {
     // too (replay has no settings panel; the manager tolerates that).
     //
     // Hover intent (RISE-0MWNEACUU009KOTH): a tooltip appears only after the
-    // pointer has rested on the same card face for the configured dwell — 1.5 s
+    // pointer has rested on the same card face for the configured dwell — 1 s
     // with a mouse, 0.5 s for a touch press-and-hold — instead of flashing up
     // as the pointer sweeps across the hand or the board. Both values are host
     // configuration on the shared engine manager (whose own defaults stay 0 ms,

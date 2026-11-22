@@ -3,14 +3,14 @@
  * (RISE-0MWNEACUU009KOTH).
  *
  * A card tooltip appears only after the pointer has rested on the **same**
- * card face for a configured dwell: 1.5 s with a mouse, 0.5 s for a touch
+ * card face for a configured dwell: 1 s with a mouse, 0.5 s for a touch
  * press-and-hold. The engine's `TooltipManager` owns the timer; the router's
  * half of the rule — when a dwell starts, when it is only refreshed and when
  * an already-shown tooltip must be left alone — is the pure
  * {@link CardTooltipDwell} module tested here.
  *
  * Every assertion drives an **injected** clock reading (`nowMs`), so the
- * 1.5 s and 0.5 s dwells are exercised with no real-time sleep:
+ * 1 s and 0.5 s dwells are exercised with no real-time sleep:
  *
  *   - no show before the delay, a show once it elapses;
  *   - a move within one face refreshes the pending anchor instead of
@@ -48,13 +48,13 @@ describe('CardTooltipDwell — hover intent (RISE-0MWNEACUU009KOTH)', () => {
     expect(dwell.decide(CARD_A, HOVER, 0)).toBe('show');
     expect(dwell.face).toBe(CARD_A);
 
-    // Nothing is rendered before 1.5 s: every pointer move in the meantime
+    // Nothing is rendered before 1 s: every pointer move in the meantime
     // only refreshes the pending show's anchor.
     expect(dwell.decide(CARD_A, HOVER, 1)).toBe('refresh');
     expect(dwell.decide(CARD_A, HOVER, 750)).toBe('refresh');
     expect(dwell.decide(CARD_A, HOVER, HOVER - 1)).toBe('refresh');
 
-    // The dwell completes at exactly 1.5 s and the tooltip is up.
+    // The dwell completes at exactly 1 s and the tooltip is up.
     expect(dwell.decide(CARD_A, HOVER, HOVER)).toBe('hold');
     expect(dwell.decide(CARD_A, HOVER, HOVER + 5000)).toBe('hold');
   });
@@ -70,7 +70,7 @@ describe('CardTooltipDwell — hover intent (RISE-0MWNEACUU009KOTH)', () => {
       decision = dwell.decide(CARD_A, HOVER, now);
       expect(decision).toBe('refresh');
     }
-    // The very next reading of the clock after 1.5 s shows it, proving the
+    // The very next reading of the clock after 1 s shows it, proving the
     // 100 ms moves never restarted the countdown.
     expect(dwell.decide(CARD_A, HOVER, HOVER)).toBe('hold');
   });
@@ -122,7 +122,7 @@ describe('CardTooltipDwell — hover intent (RISE-0MWNEACUU009KOTH)', () => {
   });
 
   it('AC8 — selects the configured host delay for each input type', () => {
-    expect(cardTooltipDelayMs('hover')).toBe(1500);
+    expect(cardTooltipDelayMs('hover')).toBe(1000);
     expect(cardTooltipDelayMs('touch')).toBe(500);
   });
 });
