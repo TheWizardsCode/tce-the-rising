@@ -115,6 +115,13 @@ import {
   deathYear,
 } from '../../src/TheRisingContent';
 import type { Adversary, MomentPolarity, MomentSide, Seed, Spirit } from '../../src/TheRisingContent';
+import {
+  MOMENT_CARDS,
+  findMomentById,
+  isMomentId,
+  momentSignedValueForCard,
+  type MomentDeck,
+} from '../../src/TheRisingContent';
 import { enumerateHandPlays, type HandPlay } from '../../src/TheRisingPlays';
 import type { StackFixture } from './stackFixtures';
 
@@ -809,6 +816,12 @@ export interface MomentPlayRecord {
   readonly slotIndex: number;
   /** Which side the target sat on. */
   readonly targetSide: MomentSide;
+  /**
+   * Whether the moment reduced the target figure to zero so it left the board
+   * (RISE-0MWJ74OJI001RR53). Recorded on every fire so the sweep can measure the
+   * removal rate of `-N` reductions without re-deriving it from board state.
+   */
+  readonly removedFigure: boolean;
 }
 
 /** A complete, inspectable summary of one headless match. */
@@ -966,6 +979,13 @@ export interface HeadlessMatchSummary {
    * list, never re-derived from board state.
    */
   readonly momentPlays: readonly MomentPlayRecord[];
+  /**
+   * Every **moment** the player played, in play order (RISE-0MWJ74OJI001RR53).
+   * Populated only when the harness is run with `playerMoments` on (the balance
+   * sweep's moments arm); empty otherwise, so every committed figure-only batch
+   * and the adversary-only moment measurement are unchanged.
+   */
+  readonly playerMomentPlays: readonly MomentPlayRecord[];
 }
 
 /**
@@ -1249,6 +1269,19 @@ export interface HeadlessMatchOptions {
    * policies, which do not score.
    */
   readonly playerWeights?: Partial<StrategicPlayerWeights>;
+  /**
+   * Whether the **reference player** plays key-moment cards (RISE-0MWJ74OJI001RR53).
+   *
+   * Defaults to `false`, so every committed cadence/balance batch and the
+   * adversary-only moment measurement stay byte-for-byte reproducible and the
+   * historical figure-only player is unchanged. When `true` — and the policy is
+   * `'strategic'` — the player is dealt a composed moments stream by the caller
+   * and, on its turn, plays the best strictly-improving moment as its single
+   * action whenever it has no placement that wins its slot's VP (the same
+   * win-first precedence the adversary's moment rung uses). The balance sweep
+   * turns this on to measure what `-N` moments do to adversary figures.
+   */
+  readonly playerMoments?: boolean;
 }
 
 /**
@@ -1399,6 +1432,11 @@ function hasOrderedLegalPlayerPlacement(state: RisingState): boolean {
     }
   }
   for (const spiritId of state.hand) {
+    // A moment is not a placement candidate: it plays onto an on-board figure,
+    // never into a slot (RISE-0MWJ74OJI001RR53).
+    if (isMomentId(spiritId)) {
+      continue;
+    }
     const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
     if (!spirit) {
       return true;
@@ -1478,6 +1516,7 @@ function playerOrderedChoice(state: RisingState): { spiritId: string; slotIndex:
     }
   }
   const hand = state.hand
+    .filter((spiritId) => !isMomentId(spiritId))
     .map((spiritId, handIndex) => {
       const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
       return {
@@ -1623,9 +1662,14 @@ function playerPlayGateLegal(
  */
 function playerPlayCandidates(state: RisingState): readonly HandPlay[] {
   const board = stateBoardToLoopBoard(state);
-  return enumerateHandPlays(state.hand).filter((play) =>
-    playerPlayGateLegal(state, board, play.slotIndex, play.cardIds),
-  );
+  return enumerateHandPlays(state.hand)
+    // A moment is never a placement: it plays onto an on-board figure as the
+    // turn's single action, so exclude any play that would treat a moment id as
+    // a figure (RISE-0MWJ74OJI001RR53).
+    .filter((play) => play.cardIds.every((cardId) => !isMomentId(cardId)))
+    .filter((play) =>
+      playerPlayGateLegal(state, board, play.slotIndex, play.cardIds),
+    );
 }
 
 /** `Σ` base strength of a side's stack at a slot, read off the rules' board. */
@@ -1885,6 +1929,212 @@ export function stackMaxPlayerChoice(state: RisingState): HandPlay | null {
   return best;
 }
 
+// ── Reference player moment policy (RISE-0MWJ74OJI001RR53) ──
+
+/** One moment the reference player can play, priced from the player's side. */
+export interface PlayerMomentChoice {
+  readonly momentId: string;
+  readonly targetFigureId: string;
+  readonly polarity: MomentPolarity;
+  readonly signedValue: number;
+  readonly slotIndex: number;
+  readonly targetSide: MomentSide;
+  readonly net: number;
+}
+
+/** Player-perspective verdict rank: a win `2`, a tie `1`, a loss / uncontested `0`. */
+function playerVerdictRank(outcome: 'player' | 'adversary' | 'tie' | null): number {
+  if (outcome === 'player') {
+    return 2;
+  }
+  if (outcome === 'tie') {
+    return 1;
+  }
+  return 0;
+}
+
+/** The resolved totals and verdict at one slot, read the way the resolver reads them. */
+function playerMomentSlotTotals(
+  board: LoopBoard,
+  slotIndex: number,
+): { playerTotal: number; adversaryTotal: number; outcome: 'player' | 'adversary' | 'tie' | null } {
+  const playerCards = board.cards.filter(
+    (card) => card.side === 'player' && card.slotIndex === slotIndex,
+  );
+  const adversaryCards = board.cards.filter(
+    (card) => card.side === 'adversary' && card.slotIndex === slotIndex,
+  );
+  const playerTotal =
+    playerCards.reduce((total, card) => total + card.strength, 0)
+    + evaluateSupportBonus(board, 'player', slotIndex).bonus;
+  const adversaryTotal =
+    adversaryCards.reduce((total, card) => total + card.strength, 0)
+    + evaluateSupportBonus(board, 'adversary', slotIndex).bonus;
+  const outcome =
+    playerCards.length === 0
+      ? null
+      : adversaryTotal > playerTotal
+        ? 'adversary'
+        : adversaryTotal < playerTotal
+          ? 'player'
+          : 'tie';
+  return { playerTotal, adversaryTotal, outcome };
+}
+
+/**
+ * Price one hypothetical **player** moment play — the player-perspective mirror
+ * of the adversary's `scoreMomentPlay` (RISE-0MWJ74OJI001RR53).
+ *
+ * The score is `2 × verdictSteps + marginDelta + denial`, all read from the
+ * player's side: a verdict flip toward the player, the movement in the player's
+ * margin across the slot, and the adversary base strength a two-person `-N`
+ * reduction shaves. The moment must be in the player's hand, resolve through
+ * `momentDeck`, target one of its own participants already on the board (either
+ * side) and carry no existing moment (the one-per-figure cap). Pure and
+ * deterministic; returns `null` for an illegal candidate.
+ */
+export function scorePlayerMoment(
+  state: RisingState,
+  momentId: string,
+  targetFigureId: string,
+  momentDeck: MomentDeck = MOMENT_CARDS,
+): PlayerMomentChoice | null {
+  if (!state.hand.includes(momentId) || !isMomentId(momentId)) {
+    return null;
+  }
+  const moment = findMomentById(momentId, momentDeck);
+  if (moment === undefined) {
+    return null;
+  }
+  let target:
+    | { readonly slotIndex: number; readonly side: 'player' | 'adversary'; readonly momentId?: string }
+    | null = null;
+  for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+    const spirit = stackMembers(state.board, slot, 'player').find(
+      (member) => member.spiritId === targetFigureId,
+    );
+    if (spirit) {
+      target = { slotIndex: slot, side: 'player', momentId: spirit.momentId };
+      break;
+    }
+    const adversary = stackMembers(state.board, slot, 'adversary').find(
+      (member) => member.adversaryId === targetFigureId,
+    );
+    if (adversary) {
+      target = { slotIndex: slot, side: 'adversary', momentId: adversary.momentId };
+      break;
+    }
+  }
+  if (target === null) {
+    return null;
+  }
+  if (!moment.figures.includes(targetFigureId)) {
+    return null;
+  }
+  if (target.momentId !== undefined) {
+    return null;
+  }
+  const resolvedTarget = target;
+  const targetSide: MomentSide = resolvedTarget.side === 'player' ? 'spirit' : 'adversary';
+  const signedValue = momentSignedValueForCard(moment, targetSide);
+  const board = stateBoardToLoopBoard(state, undefined, undefined, momentDeck);
+  const targetCard = board.cards.find(
+    (card) => card.cardId === targetFigureId && card.slotIndex === resolvedTarget.slotIndex,
+  );
+  if (targetCard === undefined) {
+    return null;
+  }
+  const before = playerMomentSlotTotals(board, resolvedTarget.slotIndex);
+  const removedFigure = targetCard.strength + signedValue <= 0;
+  const delta = removedFigure ? -targetCard.strength : signedValue;
+  const afterPlayerTotal = before.playerTotal + (resolvedTarget.side === 'player' ? delta : 0);
+  const afterAdversaryTotal = before.adversaryTotal + (resolvedTarget.side === 'adversary' ? delta : 0);
+  const playerCount =
+    board.cards.filter((card) => card.side === 'player' && card.slotIndex === resolvedTarget.slotIndex).length
+    - (removedFigure && resolvedTarget.side === 'player' ? 1 : 0);
+  const adversaryCount =
+    board.cards.filter((card) => card.side === 'adversary' && card.slotIndex === resolvedTarget.slotIndex).length
+    - (removedFigure && resolvedTarget.side === 'adversary' ? 1 : 0);
+  const afterOutcome: 'player' | 'adversary' | 'tie' | null =
+    playerCount === 0
+      ? (adversaryCount === 0 ? null : 'adversary')
+      : adversaryCount === 0
+        ? 'player'
+        : afterAdversaryTotal > afterPlayerTotal
+          ? 'adversary'
+          : afterAdversaryTotal < afterPlayerTotal
+            ? 'player'
+            : 'tie';
+  const verdictSteps = Math.max(
+    0,
+    playerVerdictRank(afterOutcome) - playerVerdictRank(before.outcome),
+  );
+  const marginDelta =
+    afterPlayerTotal - afterAdversaryTotal - (before.playerTotal - before.adversaryTotal);
+  const denial = Math.max(0, -signedValue);
+  const net = 2 * verdictSteps + marginDelta + denial;
+  return {
+    momentId,
+    targetFigureId,
+    polarity: moment.polarity,
+    signedValue,
+    slotIndex: resolvedTarget.slotIndex,
+    targetSide,
+    net,
+  };
+}
+
+/** `a` vs `b` for the player-moment tie-break key (descending net, then the rest). */
+function comparePlayerMomentKey(a: readonly number[], b: readonly number[]): number {
+  for (let index = 0; index < a.length; index += 1) {
+    if (a[index]! !== b[index]!) {
+      return a[index]! - b[index]!;
+    }
+  }
+  return 0;
+}
+
+/**
+ * The best strictly-improving moment the reference player can play, or `null`.
+ *
+ * Enumerates every held moment crossed with each of its own participant figures
+ * already on the board that carries no moment, prices each with
+ * {@link scorePlayerMoment}, and returns the best play with `net > 0` (a
+ * strictly player-favouring moment). Deterministic: highest net, then earliest
+ * hand position, then lowest slot, then the moment's own figure order. The
+ * harness plays it only when no placement wins the slot's VP (win-first), so a
+ * winning placement is never passed over for a moment.
+ */
+export function playerChooseMoment(
+  state: RisingState,
+  momentDeck: MomentDeck = MOMENT_CARDS,
+): PlayerMomentChoice | null {
+  const momentIds = state.hand.filter((id) => isMomentId(id));
+  if (momentIds.length === 0) {
+    return null;
+  }
+  let best: PlayerMomentChoice | null = null;
+  let bestKey: readonly number[] | null = null;
+  momentIds.forEach((momentId, handIndex) => {
+    const moment = findMomentById(momentId, momentDeck);
+    if (moment === undefined) {
+      return;
+    }
+    moment.figures.forEach((figureId, figureIndex) => {
+      const choice = scorePlayerMoment(state, momentId, figureId, momentDeck);
+      if (choice === null || choice.net <= 0) {
+        return;
+      }
+      const key = [choice.net, -handIndex, -choice.slotIndex, -figureIndex];
+      if (best === null || bestKey === null || comparePlayerMomentKey(key, bestKey) > 0) {
+        best = choice;
+        bestKey = key;
+      }
+    });
+  });
+  return best;
+}
+
 /** Copy one immediate `ImmediateFaceOffStep` into the harness's shared record shape. */
 function recordImmediateFaceOff(step: ImmediateFaceOffStep): HarnessFaceOffRecord {
   return {
@@ -2017,6 +2267,8 @@ function runProgressiveMatch(
   const faceOffs: HarnessFaceOffRecord[] = [];
   const winnerReentries: WinnerReentryRecord[] = [];
   const momentPlays: MomentPlayRecord[] = [];
+  /** The player's moment plays (RISE-0MWJ74OJI001RR53); empty unless `playerMoments` is on. */
+  const playerMomentPlays: MomentPlayRecord[] = [];
   /**
    * The `instantFaceOff` winners currently sitting at the bottom of their
    * owner's draw deck, keyed `<side>:<cardId>` and mapped to the index of the
@@ -2131,14 +2383,62 @@ function runProgressiveMatch(
       candidates === null ? undefined : candidates.length > 0,
       retireChoice,
     );
-    if (decision === 'stuck') {
+    // Gated reference player moment play (RISE-0MWJ74OJI001RR53). Off by
+    // default; only the strategic policy plays moments, and only when no
+    // placement wins its slot's VP (win-first, mirroring the adversary rung).
+    const strategicChoice =
+      options.playerMoments === true && policy === 'strategic'
+        ? strategicPlayerChoice(state, weights)
+        : null;
+    const candidateMoment =
+      options.playerMoments === true && policy === 'strategic'
+        ? playerChooseMoment(state)
+        : null;
+    const momentToPlay =
+      candidateMoment !== null
+      && (strategicChoice === null || strategicChoice.terms.vpSwing <= 0)
+        ? candidateMoment
+        : null;
+    if (decision === 'stuck' && momentToPlay === null) {
       // The hand and the deck are both spent: no card is left to draw, place or
       // discard. The only honest report is deck exhaustion — the confirmed
       // "deck runs out" rule-end the interactive loop reaches.
       endReason = 'deck-exhausted';
       break;
     }
-    if (decision === 'draw') {
+    if (momentToPlay !== null) {
+      // The moment is the turn's single action: it leaves the hand and folds its
+      // signed value into the target figure's base strength (RISE-0MWJ74OJI001RR53).
+      const played = transition(state, {
+        type: 'play-moment',
+        momentId: momentToPlay.momentId,
+        targetFigureId: momentToPlay.targetFigureId,
+      });
+      if (!played.result.legal) {
+        illegalTransitions.push(
+          `player moment rejected: ${played.result.reason ?? 'unknown'}`,
+        );
+        endReason = 'stuck';
+        break;
+      }
+      const removedFigure = !played.state.board.some(
+        (slot) =>
+          slot.player.some((member) => member.spiritId === momentToPlay.targetFigureId)
+          || slot.adversary.some(
+            (member) => member.adversaryId === momentToPlay.targetFigureId,
+          ),
+      );
+      playerMomentPlays.push({
+        momentId: momentToPlay.momentId,
+        targetFigureId: momentToPlay.targetFigureId,
+        polarity: momentToPlay.polarity,
+        signedValue: momentToPlay.signedValue,
+        slotIndex: momentToPlay.slotIndex,
+        targetSide: momentToPlay.targetSide,
+        removedFigure,
+      });
+      state = played.state;
+    } else if (decision === 'draw') {
       const drawn = drawCard(state);
       if (!drawn.result.legal) {
         illegalTransitions.push(`player draw rejected: ${drawn.result.reason ?? 'unknown'}`);
@@ -2219,7 +2519,7 @@ function runProgressiveMatch(
       const choice =
         policy === 'stack-max'
           ? stackMaxPlayerChoice(state)
-          : strategicPlayerChoice(state, weights);
+          : (strategicChoice ?? strategicPlayerChoice(state, weights));
       if (choice === null) {
         maskedStalls.push({ side: 'player', turn: state.turn });
         endReason = 'masked-stall';
@@ -2429,6 +2729,13 @@ function runProgressiveMatch(
         endReason = 'stuck';
         break;
       }
+      const removedFigure = !played.state.board.some(
+        (slot) =>
+          slot.player.some((member) => member.spiritId === round.moment!.targetFigureId)
+          || slot.adversary.some(
+            (member) => member.adversaryId === round.moment!.targetFigureId,
+          ),
+      );
       momentPlays.push({
         momentId: round.moment.momentId,
         targetFigureId: round.moment.targetFigureId,
@@ -2436,6 +2743,7 @@ function runProgressiveMatch(
         signedValue: round.moment.signedValue,
         slotIndex: round.moment.slotIndex,
         targetSide: round.moment.targetSide,
+        removedFigure,
       });
       state = played.state;
     }
@@ -2496,6 +2804,7 @@ function runProgressiveMatch(
       adversary: retireRecords.filter((record) => record.side === 'adversary').length,
     },
     momentPlays,
+    playerMomentPlays,
     immediateFaceOffs,
     timelineShifts,
   };

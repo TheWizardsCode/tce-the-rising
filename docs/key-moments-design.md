@@ -293,9 +293,11 @@ attenuation/attrition on the same terms.
   judgement** — the concrete decision rule for which moment the adversary
   plays, on which target and when — is now shipped by RISE-0MWJHR4IQ000MHPU,
   alongside the deck composition, the 1–2 value range, the per-figure cap and
-  the card face/tooltip fields before it. The remaining follow-up is the
-  balance sweep (RISE-0MWJ74OJI001RR53); see the status banner at the top of
-  this page.
+  the card face/tooltip fields before it. The balance sweep for the 1–2 range
+  has run (RISE-0MWJ74OJI001RR53): its baseline-comparison evidence lives in
+  [`docs/balance/rising-sweep-250-key-moments/`](balance/rising-sweep-250-key-moments/key-moments.md).
+  The remaining player-facing follow-up is the in-game help copy
+  (RISE-0MWJ74O1E009NYXW); see the status banner at the top of this page.
 
 ## Where the mechanic lives (shipped vs remaining follow-up)
 
@@ -312,4 +314,4 @@ balance sweep.
 | Play-moment transition | The play action, polarity, one-moment cap and base-strength arithmetic (RISE-0MWJH85S0002N6J3) | Shipped |
 | Adversary (AI) moment policy | The win-first, deterministic moment judgement (RISE-0MWJHR4IQ000MHPU) | Shipped |
 | In-game Help → Key Moments copy | Player-facing help section mirroring this design (RISE-0MWJ74O1E009NYXW) | Shipped |
-| Balance sweeps for the 1–2 range | Measure ties, VP inflation and adversary fairness (RISE-0MWJ74OJI001RR53) | Blocked on this epic |
+| Balance sweeps for the 1–2 range | Measure ties, attrition/attenuation, VP inflation, removal rate and adversary fairness (RISE-0MWJ74OJI001RR53) | Shipped — [`rising-sweep-250-key-moments`](balance/rising-sweep-250-key-moments/key-moments.md) |
