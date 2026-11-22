@@ -590,6 +590,9 @@ the same card while the pointer stays on it. The
 shared metrics live in `src/scenes/TheRisingCardFace.ts` and the tooltip
 composition in `src/TheRisingCardTooltip.ts`.
 
+The in-game **Help → Key Moments** page states the same rule in player-facing
+language (RISE-0MWJ74O1E009NYXW).
+
 ### Victory and defeat
 
 How a match ends is the same under both shipped mechanics —

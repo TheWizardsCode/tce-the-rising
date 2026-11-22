@@ -476,6 +476,7 @@ describe('The Rising — help content (AC6)', () => {
       'How to Play',
       'Supporting Actors',
       'Stacking',
+      'Key Moments',
       'Moving or Retiring a Stack',
       'Progression Mechanics',
       'Face-off Attrition',

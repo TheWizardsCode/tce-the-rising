@@ -12,11 +12,12 @@
 > the one-moment-per-figure cap, and the v6→v7 save migration —
 > RISE-0MWJ74HWP002J54C), and the **adversary's moment-aware judgement**
 > ships (the weighted-score moment chooser in `src/TheRisingAdversary.ts`,
-> RISE-0MWJHR4IQ000MHPU). The in-game help entry remains a follow-up. The
-> shipped rules are the README's § *The game* (see the
-> [Key moments](#relationship-to-the-shipped-rules) section below); this page
-> records the shipped decision rule an implementing work item promoted from
-> design intent.
+> RISE-0MWJHR4IQ000MHPU), and the **in-game help entry** ships (a **Key
+> Moments** section in `src/help-content.json` mirroring this page's confirmed
+> rule, RISE-0MWJ74O1E009NYXW). The shipped rules are the README's § *The game*
+> (see the [Key moments](#relationship-to-the-shipped-rules) section below);
+> this page records the shipped decision rule an implementing work item
+> promoted from design intent.
 
 A **moment** is a second, narrative card type that records *something a person
 did*: a point in time at which a figure acted. It is played onto a figure
@@ -264,16 +265,16 @@ attenuation/attrition on the same terms.
   judgement** — the concrete decision rule for which moment the adversary
   plays, on which target and when — is now shipped by RISE-0MWJHR4IQ000MHPU,
   alongside the deck composition, the 1–2 value range, the per-figure cap and
-  the card face/tooltip fields before it. The remaining follow-ups are the
-  in-game help copy (RISE-0MWJ74O1E009NYXW) and the balance sweep
-  (RISE-0MWJ74OJI001RR53); see the status banner at the top of this page.
+  the card face/tooltip fields before it. The remaining follow-up is the
+  balance sweep (RISE-0MWJ74OJI001RR53); see the status banner at the top of
+  this page.
 
 ## Where the mechanic lives (shipped vs remaining follow-up)
 
 The work items that implement this GDD expansion are tracked from
 RISE-0MWEZ0CMM0077MKM and reference this page as the design source of truth.
-The shipped slices are listed with their item; the remaining follow-ups are the
-in-game help copy and the balance sweep.
+The shipped slices are listed with their item; the remaining follow-up is the
+balance sweep.
 
 | Follow-up | Scope | Status |
 |---|---|---|
@@ -282,5 +283,5 @@ in-game help copy and the balance sweep.
 | Deck plumbing | A draw may yield either a figure or a moment; per-side moments decks (RISE-0MWJH83S10088RXN) | Shipped |
 | Play-moment transition | The play action, polarity, one-moment cap and base-strength arithmetic (RISE-0MWJH85S0002N6J3) | Shipped |
 | Adversary (AI) moment policy | The win-first, deterministic moment judgement (RISE-0MWJHR4IQ000MHPU) | Shipped |
-| In-game Help → Key Moments copy | Player-facing help section mirroring this design (RISE-0MWJ74O1E009NYXW) | Blocked on this epic |
+| In-game Help → Key Moments copy | Player-facing help section mirroring this design (RISE-0MWJ74O1E009NYXW) | Shipped |
 | Balance sweeps for the 1–2 range | Measure ties, VP inflation and adversary fairness (RISE-0MWJ74OJI001RR53) | Blocked on this epic |

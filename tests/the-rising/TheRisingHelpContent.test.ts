@@ -220,13 +220,15 @@ describe('The Rising — progression help copy (RISE-0MVM8CU5F00909WK)', () => {
  * interpolated from the live constants, never hard-coded.
  */
 describe('The Rising — stacking help copy (RISE-0MVSRUGLB001KNO4)', () => {
-  it('places a Stacking section between Supporting Actors and Moving or Retiring a Stack', () => {
+  it('places a Stacking section between Supporting Actors and Key Moments', () => {
     expect(THERISING_HELP_HEADINGS).toContain('Stacking');
     const index = THERISING_HELP_HEADINGS.indexOf('Stacking');
     expect(THERISING_HELP_HEADINGS[index - 1]).toBe('Supporting Actors');
-    // The stack-gesture section follows Stacking (RISE-0MWJNMYZ4002CK5V,
-    // RISE-0MWKLL30H008RCHX).
-    expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Moving or Retiring a Stack');
+    // The Key Moments section follows Stacking (RISE-0MWJ74O1E009NYXW, producer
+    // decision Q2=c: grouped with the strength-affecting rules); the
+    // stack-gesture section (RISE-0MWJNMYZ4002CK5V, RISE-0MWKLL30H008RCHX)
+    // follows it.
+    expect(THERISING_HELP_HEADINGS[index + 1]).toBe('Key Moments');
   });
 
   it('states the stacking rule, the eligibility window and no depth cap', () => {
@@ -819,5 +821,119 @@ describe('The Rising — face-off initiator parity help copy (RISE-0MWMRBVIJ005E
     expect(howToPlay).toMatch(/whoever starts it, the face-off resolves the same way/i);
     expect(howToPlay).toMatch(/follows the same arithmetic, scoring and aftermath/i);
     expect(howToPlay).toMatch(/differ only in who is recorded as having struck first/i);
+  });
+});
+
+/**
+ * The key-moments card type in the in-game Help (RISE-0MWJ74O1E009NYXW, parent
+ * RISE-0MWEZ0CMM0077MKM).
+ *
+ * The shipped rulebook (README § *The game* → **Key moments**) describes a
+ * second card type: each side has its own moments deck, a draw may yield either
+ * a figure or a moment, playing a moment is the turn's single action, a moment
+ * is played onto a figure already on the board (either side's) and adds to that
+ * figure's base strength, it is never a face-off modifier, a single-person
+ * moment is positive-only, a two-person moment is played on either participant
+ * at the player's choice, and the adversary plays moments too.
+ *
+ * The Help must state that shipped rule and nothing more: the moment strength
+ * values, the deck card counts and the per-figure cap stay open design
+ * decisions in `docs/key-moments-design.md` (producer decision Q3=a), so the
+ * copy quotes no value of its own beyond the shipped `+2` support cap its
+ * not-a-modifier invariant names. Moments are a confirmed core rule rather than
+ * a build-time flag, so the section needs no interpolation value.
+ */
+describe('The Rising — key-moments help copy (RISE-0MWJ74O1E009NYXW)', () => {
+  it('places a Key Moments section immediately after Stacking and before Progression Mechanics', () => {
+    expect(THERISING_HELP_HEADINGS).toContain('Key Moments');
+    const index = THERISING_HELP_HEADINGS.indexOf('Key Moments');
+    // Producer decision Q2=c: grouped with the strength-affecting rules, right
+    // after Stacking.
+    expect(THERISING_HELP_HEADINGS[index - 1]).toBe('Stacking');
+    expect(index).toBeLessThan(
+      THERISING_HELP_HEADINGS.indexOf('Progression Mechanics'),
+    );
+  });
+
+  it('bumps the help JSON version', () => {
+    // The previous copy was version 10; the new section ships as version 11 so
+    // an older help payload is distinguishable.
+    expect((helpContentJson as { version: number }).version).toBeGreaterThanOrEqual(11);
+  });
+
+  it('cross-references the new section from How to Play', () => {
+    const howToPlay = helpSectionBody('How to Play');
+    // Producer decision Q3=a: a short pointer, not a second copy of the rules.
+    expect(howToPlay).toMatch(/either a figure or a moment/i);
+    expect(howToPlay).toMatch(/Key Moments section/i);
+  });
+
+  it('states the card type, the per-side moments deck and the draw that may yield either', () => {
+    const body = helpSectionBody('Key Moments');
+    expect(body).toMatch(/second card type/i);
+    expect(body).toMatch(/own moments deck/i);
+    expect(body).toMatch(/either a figure or a moment/i);
+  });
+
+  it("states that playing a moment is the turn's single action", () => {
+    const body = helpSectionBody('Key Moments');
+    expect(body).toMatch(/turn's single action/i);
+    expect(body).toMatch(/replaces drawing, playing or discarding/);
+    expect(body).toMatch(/never plays a moment and does something else/);
+  });
+
+  it('states the target: a figure already on the board, on either side', () => {
+    const body = helpSectionBody('Key Moments');
+    expect(body).toMatch(/already on the board/i);
+    expect(body).toMatch(/either side/i);
+    expect(body).toMatch(/cannot open an empty slot/i);
+  });
+
+  it('states the base-strength addition and that attenuation and attrition consume it', () => {
+    const body = helpSectionBody('Key Moments');
+    expect(body).toMatch(/added to that figure's base strength/i);
+    expect(body).toMatch(/raises the victory points a losing card concedes/i);
+    expect(body).toMatch(/loser attenuation and attrition consume it/i);
+    expect(body).toMatch(/reduced to zero by a moment leaves the board/i);
+  });
+
+  it('states that a moment is not a face-off modifier and never enters the support bonus or its cap', () => {
+    const body = helpSectionBody('Key Moments');
+    expect(body).toMatch(/not a face-off modifier/i);
+    expect(body).toMatch(/never enters the support bonus/i);
+    expect(body).toMatch(/\+2 per side per slot cap/i);
+    // The support bonus stays the only face-off modifier.
+    expect(body).toMatch(/only face-off modifier/i);
+  });
+
+  it('states the polarity rules: single-person positive-only, two-person on either participant', () => {
+    const body = helpSectionBody('Key Moments');
+    expect(body).toMatch(/single-person moment is positive-only/i);
+    expect(body).toMatch(/two-person moment is played on either participant/i);
+    expect(body).toMatch(/\+N strength on the spirit participant/);
+    expect(body).toMatch(/−N on the adversary participant/);
+  });
+
+  it('states that the adversary plays moments too under its win-first deterministic policy', () => {
+    const body = helpSectionBody('Key Moments');
+    expect(body).toMatch(/adversary plays moments too/i);
+    expect(body).toMatch(/win-first, deterministic policy/i);
+  });
+
+  it('states no open design value: no strength range, deck count or per-figure cap', () => {
+    const body = helpSectionBody('Key Moments');
+    // The 1–2 strength range, the 10–15 card deck counts and the per-figure cap
+    // stay design intent in `docs/key-moments-design.md` (Q3=a), so the help
+    // must never present them as shipped rules.
+    expect(body).not.toMatch(/1–2|1-2/);
+    expect(body).not.toMatch(/10–15|10-15/);
+    expect(body).not.toMatch(/one moment per figure|at most one moment|per-figure cap/i);
+    // No authored placeholder either: moments are not a build-time flag.
+    expect(body).not.toMatch(/\{\{\w+\}\}/);
+  });
+
+  it('renders with no placeholder left behind', () => {
+    expect(allHelpText()).not.toMatch(/\{\{\w+\}\}/);
+    expect(JSON.stringify(helpContentJson)).toContain('Key Moments');
   });
 });

@@ -2934,14 +2934,14 @@ describe('README key-moments copy (RISE-0MWEZ0CMM0077MKM)', () => {
 describe('key-moments design doc (RISE-0MWEZ0CMM0077MKM)', () => {
   const doc = collapse(KEY_MOMENTS_DESIGN_DOC);
 
-  it('marks the plumbing, data, face, tooltip and the adversary judgement shipped, leaving only the help copy as follow-up', () => {
+  it('marks the plumbing, data, face, tooltip, adversary judgement and the in-game help section shipped', () => {
     expect(KEY_MOMENTS_DESIGN_DOC.length).toBeGreaterThan(0);
     // The deck and play plumbing (RISE-0MWJ74HWP002J54C), the moment card data
     // (RISE-0MWJ74D7Z001TDJ3), the moment face and tooltip
-    // (RISE-0MWJ74HD700475S1) and the adversary's moment-aware judgement
-    // (RISE-0MWJHR4IQ000MHPU) all ship; only the help copy remains a
-    // follow-up, so the page says so explicitly rather than claiming the
-    // adversary policy is still design intent.
+    // (RISE-0MWJ74HD700475S1), the adversary's moment-aware judgement
+    // (RISE-0MWJHR4IQ000MHPU) and the in-game help copy
+    // (RISE-0MWJ74O1E009NYXW) all ship, so the page says so explicitly rather
+    // than claiming any of them is still design intent.
     expect(KEY_MOMENTS_DESIGN_DOC).toMatch(/key moments shipped/);
     expect(doc).toMatch(/moment card \*\*data and content\*\* ship/);
     expect(doc).toMatch(/moment \*\*card face and tooltip\*\* ship/);
@@ -2951,6 +2951,20 @@ describe('key-moments design doc (RISE-0MWEZ0CMM0077MKM)', () => {
     expect(KEY_MOMENTS_DESIGN_DOC).not.toMatch(/adversary's moment-aware judgement\s+remains design intent/i);
     // The face/tooltip design forks are recorded as implemented, not deferred.
     expect(doc).toMatch(/card face and tooltip \(implemented\)/);
+  });
+
+  it('reconciles the status banner with the shipped in-game help section', () => {
+    // The banner used to claim "the in-game help entry remains a follow-up";
+    // once the Key Moments help section ships (RISE-0MWJ74O1E009NYXW) the page
+    // must not contradict the shipped help.
+    expect(doc).toMatch(/in-game help entry\*\* ships/);
+    // The banner names the section header the help panel actually renders.
+    expect(doc).toMatch(/moments\*\* section in/);
+    expect(KEY_MOMENTS_DESIGN_DOC).not.toMatch(/in-game help entry remains a follow-up/i);
+    expect(KEY_MOMENTS_DESIGN_DOC).not.toMatch(/no in-game help entry describes/i);
+    // The help panel carries the section the page points at.
+    expect(helpSection('Key Moments')).toMatch(/own moments deck/);
+    expect(helpSection('Key Moments')).toMatch(/either a figure or a moment/);
   });
 
   it('states the agreed invariants', () => {
