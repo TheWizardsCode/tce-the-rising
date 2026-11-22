@@ -801,6 +801,13 @@ export function stateBoardToLoopBoard(
  * effective value (`strength − momentStrength`). An absent or unknown moment
  * id contributes nothing, the same tolerance `stateBoardToLoopBoard` applies
  * to unknown figures.
+ *
+ * **Ordering matters (RISE-0MWS1745E00585IX).** This helper adds the moment to
+ * the base strength **before** {@link withPersistedReduction} applies the
+ * persisted reduction in `stateBoardToLoopBoard`, so the effective value is
+ * `max(0, authored + signed - reduction)`. A moment adds base strength and every
+ * reduction reads the raised total, so the reduction must run against the
+ * moment-inclusive base, never the authored strength alone.
  */
 function withMoment(
   card: BoardCard,
@@ -834,6 +841,18 @@ function withMoment(
  * support bonus all use the reduced value without any consumer re-deriving it.
  * An undamaged card (absent/zero reduction) is returned as-is, so the flag-off
  * board is byte-identical to the pre-attrition one.
+ */
+/**
+ * Apply a persisted attrition / loser-attenuation reduction to a `BoardCard`.
+ *
+ * In `stateBoardToLoopBoard` this is the **outer** of the moment/reduction
+ * pair, so it reduces the moment-inclusive base strength `withMoment` already
+ * added: `strength = max(0, (authored + momentValue) - reduction)`. A moment
+ * raises the base total and every reduction reads the raised value
+ * (RISE-0MWS1745E00585IX); applying the reduction to the authored strength and
+ * then adding the moment would leave a phantom moment value on a figure the
+ * reduction had taken to zero. No reduction leaves the card byte-identical (the
+ * flag-off / undamaged baseline pin).
  */
 function withPersistedReduction(card: BoardCard, strengthReduction: number | undefined): BoardCard {
   if (strengthReduction === undefined || strengthReduction <= 0) {

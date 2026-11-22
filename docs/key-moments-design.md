@@ -239,7 +239,11 @@ attenuation/attrition on the same terms.
   raised value a loss concedes, and the support sweep (flag-off ruleset)
   sweeps supporters over the raised totals. The moment is consumed by these
   rulesets exactly like authored base strength; a moment never shields a
-  figure from attenuation or attrition.
+  figure from attenuation or attrition. Concretely, a figure's effective
+  strength is `max(0, authored + momentValue − totalReduction)`: the moment is
+  added to the base **first**, then the accumulated attrition / loser-
+  attenuation reduction is subtracted, so a moment raises the ceiling a figure
+  can absorb and a figure reduced to zero still leaves play.
 - **Per-figure cap.** Without a cap, a stack of moments on one champion could
   stack `+N` values without limit and inflate face-off totals far beyond the
   1–3 scale (up to `5 × 3 + moments` per resolved stack). The shipped cap of
