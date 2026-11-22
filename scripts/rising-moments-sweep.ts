@@ -472,6 +472,11 @@ export function buildSweepReport(
       script: 'scripts/rising-moments-sweep.ts',
       command: sweepReproduceCommand(options),
     },
+    // The cadence-corpus convention: a top-level `player.policy` block names
+    // the reference player that measured the figures, so the committed
+    // `opponent.json` label can be derived from the payload rather than asserted
+    // (RISE-0MW3N3KUR003RUD6 corpus label test).
+    player: { policy: options.playerPolicy },
     configuration: {
       playerPolicy: options.playerPolicy,
       baselineArm: 'figure-only decks; reference player without moments (re-run on the same seeds and tree as the baseline-drift mitigation)',
