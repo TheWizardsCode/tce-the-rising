@@ -89,6 +89,25 @@ export const ADVERSARY_BOOST_MOMENT: MomentCard = {
 };
 
 /**
+ * A single-person `+2` adversary-side moment played onto the adversary
+ * champion (authored strength 3, so the moment-inclusive base is 5). Used to
+ * pin the effective-strength model `max(0, authored + momentValue - reduction)`
+ * (RISE-0MWS1745E00585IX): a `+2` moment lets a persisted reduction sit between
+ * the authored and the moment-inclusive base, where the old floor-before-moment
+ * order and the correct moment-before-reduction order disagree.
+ */
+export const ADVERSARY_BOOST2_MOMENT: MomentCard = {
+  id: 'moment-fixture-adversary-boost2',
+  title: 'Fixture Adversary Boost 2',
+  text: 'A fixture single-person adversary moment that adds +2 to its figure.',
+  figures: ['king-john'],
+  value: 2,
+  polarity: 'single',
+  side: 'adversary',
+  primaryReference: { id: 'dib' },
+};
+
+/**
  * A two-person `+2 spirit / −2 adversary` spirit-side moment. Played on the
  * adversary participant (`william-marshal`, strength 2) it reduces that figure
  * to zero, which leaves the board — the "reduced to zero" rule the play-moment

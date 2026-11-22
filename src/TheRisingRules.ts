@@ -728,6 +728,16 @@ export {
  * (RISE-0MVSRU8Y3001CZGD). Unknown ids are skipped: a card outside the roster
  * cannot contribute a strength or death date, so it is left out of face-off
  * resolution. Pure — the input state is never mutated.
+ *
+ * **Moment before reduction.** The persisted reduction is applied to the
+ * **moment-inclusive** base strength, not the authored strength alone: the
+ * effective strength is `max(0, authored + momentValue - reduction)`
+ * (RISE-0MWS1745E00585IX). A moment adds its signed value to the base strength,
+ * so loser attenuation and winner-pays attrition reduce the raised total; the
+ * earlier `withMoment(withPersistedReduction(...))` order evaluated
+ * `max(0, authored - reduction) + momentValue`, which left a phantom moment
+ * value on a figure whose reduction had already exhausted its authored strength
+ * and made the `resolve-slot` fold reject the resulting reduction.
  */
 export function stateBoardToLoopBoard(
   state: RisingState,
@@ -745,14 +755,14 @@ export function stateBoardToLoopBoard(
       );
       if (spirit) {
         cards.push(
-          withMoment(
-            withPersistedReduction(
+          withPersistedReduction(
+            withMoment(
               figureToBoardCard(spirit, 'player', slot, stackIndex),
-              member.strengthReduction,
+              member.momentId,
+              'player',
+              momentDeck,
             ),
-            member.momentId,
-            'player',
-            momentDeck,
+            member.strengthReduction,
           ),
         );
       }
@@ -763,14 +773,14 @@ export function stateBoardToLoopBoard(
       );
       if (adversary) {
         cards.push(
-          withMoment(
-            withPersistedReduction(
+          withPersistedReduction(
+            withMoment(
               figureToBoardCard(adversary, 'adversary', slot, stackIndex),
-              member.strengthReduction,
+              member.momentId,
+              'adversary',
+              momentDeck,
             ),
-            member.momentId,
-            'adversary',
-            momentDeck,
+            member.strengthReduction,
           ),
         );
       }
@@ -1023,10 +1033,18 @@ function stackedBaseStrength(members: readonly FaceOffStackMember[]): number {
  * {@link faceOffStackMembers}), so a moment played onto a helper never enters
  * the support bonus or its `+2` per-side-per-slot cap
  * (RISE-0MWJH85S0002N6J3).
+ *
+ * Each member's moment-exclusive strength is clamped at zero
+ * (RISE-0MWS1745E00585IX): a moment raises the recorded `strength` above the
+ * authored value, so a reduction that has exhausted — or over-consumed — the
+ * authored strength leaves `strength − momentStrength` at or below zero. The
+ * member has no intrinsic strength left to lend, so it contributes `0`, never a
+ * negative support figure.
  */
 function stackedMomentExclusiveStrength(members: readonly BoardCard[]): number {
   return members.reduce(
-    (total, member) => total + member.strength - (member.momentStrength ?? 0),
+    (total, member) =>
+      total + Math.max(0, member.strength - (member.momentStrength ?? 0)),
     0,
   );
 }
@@ -1215,7 +1233,8 @@ export function evaluateSupportBonus(
       // (RISE-0MWJPCUQY001WV1G). The summed `strength` above stays
       // authoritative for the bonus and the totals.
       memberStrengths: neighbourMembers.map(
-        (member) => member.strength - (member.momentStrength ?? 0),
+        (member) =>
+          Math.max(0, member.strength - (member.momentStrength ?? 0)),
       ),
     });
   }

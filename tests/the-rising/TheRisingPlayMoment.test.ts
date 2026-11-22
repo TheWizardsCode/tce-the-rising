@@ -32,9 +32,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { transition, type RisingEvent, type RisingState } from '../../src/TheRisingState';
-import { resolveBoardFaceOffs, stateBoardToLoopBoard } from '../../src/TheRisingRules';
+import { loopBoardToStateBoard, resolveBoardFaceOffs, stateBoardToLoopBoard } from '../../src/TheRisingRules';
 import { buildAttritionState } from './attritionFixtures';
 import {
+  ADVERSARY_BOOST2_MOMENT,
   ADVERSARY_CHAMPION_ID,
   ADVERSARY_HELPER_ID,
   BOOST_MOMENT,
@@ -323,5 +324,62 @@ describe('play-moment — the three worked arithmetic examples (AC4)', () => {
     expect(faceOff.outcome).toBe('adversary');
     expect(resolution.adversaryVpGained).toBe(3);
     expect(resolution.playerVpGained).toBe(0);
+  });
+});
+
+
+describe('moment + accumulated reduction — effective strength (RISE-0MWS1745E00585IX)', () => {
+  /**
+   * `king-john` (authored 3) carrying a `+2` single-person moment and a persisted
+   * loser-attenuation reduction of 4 — a legal survivor at effective 1 once the
+   * reduction is applied to the moment-inclusive base (5).
+   */
+  function momentBoostedReducedAdversary(): RisingState {
+    const base = buildAttritionState([
+      {
+        side: 'adversary',
+        slotIndex: 2,
+        members: [{ cardId: ADVERSARY_CHAMPION_ID, strength: 3, birthYear: 1166, deathYear: 1216 }],
+      },
+    ]);
+    return {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index === 2
+          ? {
+              ...slot,
+              adversary: slot.adversary.map((member) => ({
+                ...member,
+                momentId: ADVERSARY_BOOST2_MOMENT.id,
+                strengthReduction: 4,
+              })),
+            }
+          : slot,
+      ),
+    };
+  }
+
+  it('applies the persisted reduction to the moment-inclusive base strength', () => {
+    // authored 3 + moment +2 = 5, minus reduction 4 = effective 1. The previous
+    // floor-before-moment order read max(0, 3 - 4) + 2 = 2, leaving a phantom
+    // moment value on a figure the reduction had already taken to zero.
+    const card = stateBoardToLoopBoard(
+      momentBoostedReducedAdversary(),
+      undefined,
+      undefined,
+      [ADVERSARY_BOOST2_MOMENT],
+    ).cards.find((candidate) => candidate.cardId === ADVERSARY_CHAMPION_ID);
+    expect(card?.strength).toBe(1);
+  });
+
+  it('round-trips the persisted reduction through loopBoardToStateBoard', () => {
+    const state = momentBoostedReducedAdversary();
+    const board = stateBoardToLoopBoard(state, undefined, undefined, [ADVERSARY_BOOST2_MOMENT]);
+    const restored = loopBoardToStateBoard(board, state.board);
+    const member = restored[2]?.adversary[0] as unknown as
+      | { readonly momentId?: string; readonly strengthReduction?: number }
+      | undefined;
+    expect(member?.momentId).toBe(ADVERSARY_BOOST2_MOMENT.id);
+    expect(member?.strengthReduction).toBe(4);
   });
 });
