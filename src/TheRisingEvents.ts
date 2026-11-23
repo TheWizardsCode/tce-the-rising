@@ -356,7 +356,7 @@ export const THERISING_EVENT_CATALOGUE: readonly TheRisingEventCatalogueEntry[] 
   {
     name: 'face-off',
     payload:
-      'slotIndex, both card ids, both totals, both supports (totalStrength, bonus, per-member memberStrengths), playerWon, loserRemoved, both VP totals, direction',
+      'slotIndex, both card ids, both totals, both supports (totalStrength, bonus, per-member memberStrengths), playerWon, loserRemoved, both VP totals, the symmetric exchange (per-side dealt/absorbed/discarded), direction',
     whenEmitted: 'One contested slot resolves (immediately, on the placement that forms it).',
     consumer: 'Dev "Game Events" overlay, replay',
   },
@@ -369,21 +369,23 @@ export const THERISING_EVENT_CATALOGUE: readonly TheRisingEventCatalogueEntry[] 
   {
     name: 'immediate-face-off',
     payload:
-      'slot, both card ids, both strengths/supports/totals, per-member support detail (memberStrengths beside totalStrength and bonus), winner, loser, both VP totals, cascadeStep',
+      'slot, both card ids, both strengths/supports/totals, per-member support detail (memberStrengths beside totalStrength and bonus), winner, loser, both VP totals, the symmetric exchange (per-side dealt/absorbed/discarded), cascadeStep',
     whenEmitted: 'One progressiveFaceOff cascade step resolves on placement.',
     consumer: 'Dev "Game Events" overlay, replay',
   },
   {
     name: 'attrition',
     payload: 'turn, slotIndex, cascadeStep, side, damage, absorbed[], removedCardIds[]',
-    whenEmitted: 'A won face-off under the attrition ruleset leaves its victor damaged but alive.',
-    consumer: 'Dev "Game Events" overlay, replay, balance analysis',
+    whenEmitted:
+      'Retired from new feeds: the symmetric exchange is carried on the face-off payload. Retained so an older feed/replay still parses.',
+    consumer: 'Dev "Game Events" overlay, replay',
   },
   {
     name: 'attrition-wipe',
     payload: 'turn, slotIndex, cascadeStep, side, damage, absorbed[], removedCardIds[], wiped',
-    whenEmitted: 'A won face-off under the attrition ruleset destroys its victor too (a mutual destruction).',
-    consumer: 'Dev "Game Events" overlay, replay, balance analysis',
+    whenEmitted:
+      'Retired from new feeds (see `attrition`); a mutual wipe is described by the exchange record.',
+    consumer: 'Dev "Game Events" overlay, replay',
   },
   {
     name: 'both-card-vp',
@@ -831,17 +833,21 @@ export class TheRisingEventLog {
         playerVp: step.playerVp,
         adversaryVp: step.adversaryVp,
         vpBasisCardIds: [...(step.vpBasisCardIds ?? [])],
+        // The slot's symmetric exchange rides on the battle payload (parent
+        // AC4): each side's dealt damage and every absorption, in absorption
+        // order, so the feed and the transcript cannot explain one duel
+        // differently.
+        exchange: step.exchange,
         bothCardVp: step.bothCardVp,
         shifted: step.shifted,
         cascadeStep,
         direction: options.direction,
       });
 
-      // The step's attrition aftermath (RISE-0MVXY8JUX004RBAK): the damage the
-      // victor paid, or the distinguishable wipe entry. Emitted straight after
-      // the battle it belongs to, from the same step record the transcript
-      // writes, so the feed and the transcript cannot disagree.
-      this.attritionSettled(turn, step, cascadeStep);
+      // The symmetric damage exchange is carried on the `immediate-face-off`
+      // payload above (its `exchange` field), so no winner-only attrition event
+      // is emitted any more. The retired `attritionSettled` emitter is retained
+      // only so an older feed consumer keeps working.
 
       const amount = step.outcome === 'player' ? step.playerVp : step.adversaryVp;
       if (amount > 0 && !isTie) {
@@ -885,6 +891,13 @@ export class TheRisingEventLog {
 
   /**
    * Emit one cascade step's attrition aftermath (RISE-0MVXY8JUX004RBAK).
+   *
+   * **Retired from the live feed.** The symmetric damage exchange is emitted on
+   * the `immediate-face-off` payload's `exchange` field, which describes
+   * **both** sides' dealt damage, absorptions and removals; no winner-only
+   * attrition event is emitted any more. This emitter is retained so an
+   * external consumer (or an older feed) that still listens for the channel
+   * works unchanged.
    *
    * The damage a **won** face-off cost its victor, with every member it touched:
    * who paid, how much, the strength each absorbed member fought at and kept, and

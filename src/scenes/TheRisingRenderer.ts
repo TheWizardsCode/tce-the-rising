@@ -66,7 +66,7 @@ import {
   type AdversaryPlacement,
   type SpiritPlacement,
 } from '../TheRisingState';
-import type { BoardSide, SlotFaceOff, SupportBonus, SupportHelper } from '../TheRisingRules';
+import type { BoardSide, SlotFaceOff } from '../TheRisingRules';
 import { evaluateMatchOutcome, evaluateProgressiveEndCondition } from '../TheRisingRules';
 import {
   boardSlotCellWidth,
@@ -121,7 +121,7 @@ import {
 } from '../TheRisingPortraits';
 import { ensureRisingArenaBackdrop } from './TheRisingArenaBackdrop';
 import { portraitAttribution } from '../TheRisingAttribution';
-import { formatDamageReadout, formatExchangeStrength } from '../TheRisingDamageReadout';
+import { formatDamageReadout, formatExchangeStrength, formatSupportReadOut } from '../TheRisingDamageReadout';
 import {
   adversaryTooltipSource,
   cardTooltipContent,
@@ -639,32 +639,10 @@ export interface TimelineShiftIndicationView {
 /**
  * Format a side's support read-out for the face-off panel (parent AC5).
  *
- * A compact `<bonus> (<strength>+<strength>…)` string built **only** from the
- * record's own fields — the helper strengths in left→right slot order and the
- * already-computed `ceil(sum / 2)` bonus — so the renderer re-derives nothing.
- * A side with no support reads as an empty string (no panel line added).
- *
- * **Per-member detail (RISE-0MWJPCUQY001WV1G).** A helper that carries
- * {@link SupportHelper.memberStrengths} names each of its stack's cards in
- * stack order (`+2 (3+3+1)` for a 3/3/1 stack) instead of one summed figure,
- * so the read-out matches the single representative card the helper-tuck beat
- * animates. The summed `strength` stays the fallback for a record without
- * per-member detail (a one-member stack still reads exactly its own strength),
- * and the bonus and totals are unchanged.
+ * **Moved** to `TheRisingDamageReadout` so the pure text builder can be
+ * unit-tested without Phaser; re-exported here for existing importers.
  */
-export function formatSupportReadOut(support: SupportBonus): string {
-  if (support.bonus <= 0 || support.helpers.length === 0) {
-    return '';
-  }
-  const strengths = support.helpers
-    .flatMap((helper) =>
-      helper.memberStrengths && helper.memberStrengths.length > 0
-        ? helper.memberStrengths
-        : [helper.strength],
-    )
-    .join('+');
-  return `+${support.bonus} (${strengths})`;
-}
+export { formatSupportReadOut } from '../TheRisingDamageReadout';
 
 /**
  * The display objects of one painted per-slot face-off indication (AC1).
@@ -707,14 +685,18 @@ export interface FaceOffIndicationView {
   /** The `+N VP` badge on the winning side (`face-off-vp-badge-<slot>`). */
   readonly vpBadge: Phaser.GameObjects.Text;
   /**
-   * The damage the victor paid (`face-off-attrition-<slot>`), painted on the
-   * winning side's row.
+   * The damage the **player** took (`face-off-player-damage-<slot>`), painted
+   * on the player's row.
    *
-   * Present only when the contest carried an attrition aftermath that took at
-   * least one point, so an attrition-off (or damage-free) panel is unchanged
-   * (parent RISE-0MVWWBT8Y009FMZ6).
+   * Present only when the symmetric exchange cost the player at least one
+   * point, so a damage-free panel paints no extra object.
    */
-  readonly attritionText?: Phaser.GameObjects.Text;
+  readonly playerDamageText?: Phaser.GameObjects.Text;
+  /**
+   * The damage the **adversary** took (`face-off-adversary-damage-<slot>`),
+   * painted on the adversary's row (see {@link playerDamageText}).
+   */
+  readonly adversaryDamageText?: Phaser.GameObjects.Text;
 }
 
 /**
@@ -4206,8 +4188,8 @@ export class TheRisingRenderer {
    * neither and shows the {@link RISING_TIE_LABEL} instead of a VP badge —
    * both tied cards left and nobody scored (RISE-0MVRMID1B0098HAY). Each side
    * that received **support** additionally gets a compact read-out line
-   * (`+bonus (helper+strengths)`) taken straight from the record's
-   * {@link SupportBonus} — the renderer never re-derives the support
+   * (`+contribution (helper+strengths)`) taken straight from the record's
+   * support bonus — the renderer never re-derives the support
    * arithmetic (parent AC5). The
    * layout mirrors the stacked cards: the adversary strength sits above the
    * divider, the player strength below it. The indication is presentation
@@ -4232,15 +4214,32 @@ export class TheRisingRenderer {
     const winner: BoardSide | null = tie ? null : battle.outcome;
     const gainedVp = winner === 'adversary' ? battle.adversaryVp : winner === 'player' ? battle.playerVp : 0;
     const slot = battle.slotIndex;
-    // Damage read-out (RISE-0MWKP0SOS003607R): the panel states what each side
-    // absorbed straight from the resolver's simultaneous exchange record, so the
-    // renderer derives nothing — a surviving card is the only one on screen that
-    // shows the cost, and under `instantFaceOff` it leaves the board before its
-    // reduced badge can be read at all.
+    // Damage read-out (RISE-0MWKP0SOS003607R): the panel states what **each**
+    // side took and the strength the exchange left it with, straight from the
+    // resolver's simultaneous exchange record, so the renderer derives nothing —
+    // a surviving card is the only one on screen that shows the cost, and under
+    // `instantFaceOff` it leaves the board before its reduced badge can be read
+    // at all. The losing side is shown too, because both sides deal and take
+    // damage on a win and on a loss alike.
     const highlightSide: BoardSide | null = tie ? null : winner;
     const highlightExchange =
       highlightSide === null ? undefined : battle.exchange?.[highlightSide];
-    const attritionReadout = formatDamageReadout(highlightExchange);
+    const playerExchange = battle.exchange?.player;
+    const adversaryExchange = battle.exchange?.adversary;
+    // The damage each side **took** (`-N STR`), on both rows because both sides
+    // deal and take damage. The **survivor's** reduced strength (`3 → 1`) is
+    // shown on the winning row; the losing contested stack leaves wholesale, so
+    // its row keeps the contest total that decided the slot.
+    const playerDamage = formatDamageReadout(playerExchange);
+    const adversaryDamage = formatDamageReadout(adversaryExchange);
+    const playerStrengthValue = formatExchangeStrength(
+      battle.playerTotal,
+      highlightSide === 'player' ? playerExchange : undefined,
+    );
+    const adversaryStrengthValue = formatExchangeStrength(
+      battle.adversaryTotal,
+      highlightSide === 'adversary' ? adversaryExchange : undefined,
+    );
     // A side whose contested stack the exchange removed entirely is shown as a
     // wiped victor even though it still won the totals comparison.
     const highlightMembers =
@@ -4261,16 +4260,6 @@ export class TheRisingRenderer {
             && entry.stackIndex === member.stackIndex,
         ),
       );
-    // The victor's row states what the damage did to it — `3 → 1` — because the
-    // row's bare number is the **pre-damage** contest total that decided the
-    // slot. Undamaged winners keep the bare number.
-    const winnerStrength =
-      highlightSide === null
-        ? null
-        : formatExchangeStrength(
-            highlightSide === 'adversary' ? battle.adversaryTotal : battle.playerTotal,
-            highlightExchange,
-          );
 
     const container = this.scene.add.container(centre.x, centre.y);
     container.setName(`face-off-indicator-${slot}`);
@@ -4298,7 +4287,7 @@ export class TheRisingRenderer {
       .text(
         0,
         -26,
-        `${highlightSide === 'adversary' && winnerStrength !== null ? winnerStrength : battle.adversaryTotal}`,
+        adversaryStrengthValue,
         {
           fontSize: '15px',
           fontStyle: 'bold',
@@ -4356,7 +4345,7 @@ export class TheRisingRenderer {
       .text(
         0,
         26,
-        `${highlightSide === 'player' && winnerStrength !== null ? winnerStrength : battle.playerTotal}`,
+        playerStrengthValue,
         {
           fontSize: '15px',
           fontStyle: 'bold',
@@ -4417,30 +4406,36 @@ export class TheRisingRenderer {
     vpBadge.setName(`face-off-vp-badge-${slot}`);
     container.add(vpBadge);
 
-    // The damage the victor paid, on the victor's own row — mirroring the member
-    // count on the other side of that row's total. Painted only when the contest
-    // took points, so a flag-off panel gains no object and stays
-    // byte-identical.
-    const attritionText =
-      attritionReadout === ''
-        ? undefined
-        : this.scene.add
-            .text(
-              -40,
-              highlightSide === 'adversary' ? -26 : 26,
-              attritionReadout,
-              {
-                fontSize: '11px',
-                fontStyle: 'bold',
-                color: '#ff9d5c',
-                fontFamily: FONT_FAMILY,
-              },
-            )
-            .setOrigin(0.5);
-    if (attritionText) {
-      attritionText.setName(`face-off-attrition-${slot}`);
-      container.add(attritionText);
-    }
+    // The damage **each side took**, on that side's own row — mirroring the
+    // member count on the other side of the row's total. Painted only for a
+    // side the exchange actually cost points, so a damage-free panel gains no
+    // object and stays byte-identical.
+    const damageText = (readout: string, y: number, name: string): Phaser.GameObjects.Text | undefined => {
+      if (readout === '') {
+        return undefined;
+      }
+      const text = this.scene.add
+        .text(-40, y, readout, {
+          fontSize: '11px',
+          fontStyle: 'bold',
+          color: '#ff9d5c',
+          fontFamily: FONT_FAMILY,
+        })
+        .setOrigin(0.5);
+      text.setName(name);
+      container.add(text);
+      return text;
+    };
+    const adversaryDamageText = damageText(
+      adversaryDamage,
+      -26,
+      `face-off-adversary-damage-${slot}`,
+    );
+    const playerDamageText = damageText(
+      playerDamage,
+      26,
+      `face-off-player-damage-${slot}`,
+    );
 
     const view: FaceOffIndicationView = {
       slotIndex: slot,
@@ -4454,7 +4449,8 @@ export class TheRisingRenderer {
       divider,
       winnerHighlight,
       vpBadge,
-      ...(attritionText ? { attritionText } : {}),
+      ...(playerDamageText ? { playerDamageText } : {}),
+      ...(adversaryDamageText ? { adversaryDamageText } : {}),
     };
     this.faceOffIndications.set(slot, view);
     return view;

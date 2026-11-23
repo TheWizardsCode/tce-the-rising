@@ -68,6 +68,7 @@ import {
   type ImmediateFaceOffResolution,
   type ImmediateFaceOffStep,
   type MatchDecisionReason,
+  type SlotDamageExchange,
   type SupportBonus,
 } from './TheRisingRules';
 
@@ -296,6 +297,13 @@ export interface RisingFaceOffEvent {
    * (RISE-0MWKP0U1U008KN6T AC5) — empty when the record scores nothing.
    */
   readonly vpBasisCardIds?: readonly string[];
+  /**
+   * The slot's **symmetric damage exchange** (parent AC2/AC4): each side's
+   * participating strength (damage dealt) and every member the opposing damage
+   * touched, in absorption order, plus any discarded remainder. Optional so a
+   * transcript written before the symmetric model still replays unchanged.
+   */
+  readonly exchange?: SlotDamageExchange;
 }
 
 /**
@@ -510,6 +518,13 @@ export interface RisingImmediateFaceOffEvent {
    * figure can always be re-derived from the record.
    */
   readonly vpBasisCardIds: readonly string[];
+  /**
+   * The slot's **symmetric damage exchange** (parent AC2/AC4): each side's
+   * participating strength (damage dealt) and every member the opposing damage
+   * touched, in absorption order, plus any discarded remainder. Optional so a
+   * transcript written before the symmetric model still replays unchanged.
+   */
+  readonly exchange?: SlotDamageExchange;
   /**
    * **Retired** (Q9/AC4): the legacy slot-0 both-card own-stack award is gone,
    * so this is always `false` and no `both-card-vp` event is recorded.
@@ -1115,6 +1130,11 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       playerVp: step.playerVp,
       adversaryVp: step.adversaryVp,
       vpBasisCardIds: [...(step.vpBasisCardIds ?? [])],
+      // The symmetric exchange rides on the entry itself (parent AC4): each
+      // side's dealt damage and every absorption, in absorption order, so a
+      // replayer reads one record instead of the retired winner-only attrition
+      // detail. Never re-derived here — copied verbatim from the step.
+      exchange: step.exchange,
       bothCardVp: step.bothCardVp,
       shifted: step.shifted,
       cascadeStep,
@@ -1124,6 +1144,13 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
 
   /**
    * Record one attrition aftermath of a cascade step (RISE-0MVXY8JUX004RBAK).
+   *
+   * **Retired from new transcripts.** The symmetric damage exchange is recorded
+   * on the `immediate-face-off` entry's `exchange` field
+   * ({@link RisingImmediateFaceOffEvent.exchange}), which describes **both**
+   * sides' dealt damage, absorptions and removals; no winner-only attrition
+   * entry is emitted any more. This method is retained so a consumer replaying
+   * an older transcript (and any external caller) still gets a coherent entry.
    *
    * A **won** face-off under the symmetric damage exchange costs the winner the
    * damage the losing side dealt: this records who paid, how much, and every
@@ -1302,10 +1329,11 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       playerVpTotal += step.playerVp;
       adversaryVpTotal += step.adversaryVp;
       this.recordImmediateFaceOff(turn, step, cascadeStep, options.direction);
-      // The step's attrition aftermath (RISE-0MVXY8JUX004RBAK): the damage its
-      // victor paid, or the distinguishable wipe entry. A flag-off (or tied)
-      // step records nothing, so its transcript is unchanged.
-      this.recordAttrition(turn, step, cascadeStep);
+      // The symmetric damage exchange is carried **on the entry itself** (the
+      // `immediate-face-off` event's `exchange` field), so no separate
+      // winner-only attrition entry is recorded. The retired `recordAttrition`
+      // recorder is retained only so a transcript written before the symmetric
+      // model still replays.
       // `outcome` is the branch key throughout (RISE-0MVRMID1B0098HAY): a
       // **tied** step has no winner, so both cards are disposed of as ties and
       // no VP/both-card award is recorded for it.
