@@ -1,7 +1,8 @@
 /**
  * 1916: The Rising — face-off arithmetic: full-strength support, the symmetric
  * damage exchange and the damage-based victory points
- * (RISE-0MWKP0N3Z008KVN9, parent RISE-0MWJO7YPR008DITC).
+ * (RISE-0MWKP0N3Z008KVN9 + RISE-0MWKP0U1U008KN6T, parent
+ * RISE-0MWJO7YPR008DITC).
  *
  * ## What supersedes what
  *
@@ -19,22 +20,24 @@
  *   strength, **whether it won or lost** the total comparison.
  * - **AC5 — damage-based VP.** The winning side scores the summed **base**
  *   strength of the opposing cards **actually removed** (champion + support).
- *   An exact tie scores nothing.
+ *   An exact tie scores nothing, the losing side always scores nothing, and a
+ *   **mutual wipe** — the exchange destroyed the winning side's own contested
+ *   stack too — scores nothing (Q8). Slot 0 scores identically: the legacy
+ *   own-stack both-card award is retired (Q9).
  * - **AC6 — both paths.** Every figure is asserted through
  *   {@link resolveBoardFaceOffs} *and* the immediate path
  *   ({@link resolveImmediateFaceOffs}), and the two records must agree.
  *
  * ## Red contract (AC7)
  *
- * Each new-contract spec is authored **red** with Vitest's `it.fails` — the
- * repo's test-first convention (RISE-0MV5QQZDD00112QN) — and flips to a plain
- * `it` when the implementation children land. Every pin is a number assertion,
- * so the red state is an assertion failure **naming the pinned figure**, never
- * an import or type error: the boards are real, the functions exist, and the
- * green `fixtures` block below proves each board resolves exactly as the pins
- * assume. With `it.fails` the suite stays green while the contract is red,
- * which is the only way a red contract may be committed (AC7: "nothing is
- * committed until the suite is green").
+ * Child 1 authored each new-contract spec **red** with Vitest's `it.fails` —
+ * the repo's test-first convention (RISE-0MV5QQZDD00112QN). Every pin was a
+ * number assertion, so the red state was an assertion failure **naming the
+ * pinned figure**, never an import or type error: the boards are real, the
+ * functions exist, and the green `fixtures` block below proves each board
+ * resolves exactly as the pins assume. This child (RISE-0MWKP0U1U008KN6T) flipped
+ * the VP pins to plain `it` specs once the damage-based award and the Q8 mutual
+ * wipe landed, adjusting the `7` fixture to a winner whose own stack survives.
  *
  * Boards come from the shared {@link buildAttritionBoard} fixture builder, so a
  * card's strength, years and stack position are stated here rather than read
@@ -43,11 +46,15 @@
  * @module tests/the-rising/TheRisingRules.face-off-support.test
  */
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   resolveBoardFaceOffs,
   resolveImmediateFaceOffs,
 } from '../../src/TheRisingRules';
+import {
+  resetSlot0ShiftOverride,
+  setSlot0ShiftOverride,
+} from '../../src/TheRisingSlot0Shift';
 import {
   buildAttritionBoard,
   type AttritionMember,
@@ -148,16 +155,36 @@ function symmetricDamageBoard(): AttritionStack[] {
 /**
  * AC5 — a win that removes the opponent's champion **and** supporter.
  *
- * Player: champion 7 + supporter 1 = 8. Adversary: champion 4 + supporter 3 = 7.
- * The player wins and removes the adversary's 4 + 3, so the damage-based VP is
- * **7** — not the champion-only base of 4 the retired rule scored.
+ * Player: champion 9 + supporter 1 = 10. Adversary: champion 4 + supporter
+ * 3 = 7. The player wins and removes the adversary's 4 + 3, so the damage-based
+ * VP is **7** — not the champion-only base of 4 the retired rule scored. The
+ * player champion (9) absorbs the adversary's 7 damage and survives at 2, so
+ * this is **not** a mutual wipe (Q8): the winner's own contested stack is still
+ * standing when the VP is awarded.
  */
 function vpBasisBoard(): AttritionStack[] {
   return [
     stack('player', 0, [member('p-sup', 1)]),
-    stack('player', CONTESTED_SLOT, [member('p-champ', 7)]),
+    stack('player', CONTESTED_SLOT, [member('p-champ', 9)]),
     stack('adversary', CONTESTED_SLOT, [member('a-champ', 4)]),
     stack('adversary', CONTESTED_SLOT + 1, [member('a-sup', 3)]),
+  ];
+}
+
+/**
+ * AC2/Q8 — a win the exchange turns into a **mutual wipe**.
+ *
+ * Player: champion stack `1 + 1` plus supporter 1 = 3. Adversary: champion
+ * 2. The player wins the total (3 > 2) and removes the adversary champion, but
+ * the adversary's 2 damage destroys **both** player champion members — the
+ * winning stack is wiped in its own win, so the damage-based award is `0`
+ * (only the player supporter, untouched by damage, survives).
+ */
+function mutualWipeBoard(): AttritionStack[] {
+  return [
+    stack('player', 0, [member('p-sup', 1)]),
+    stack('player', CONTESTED_SLOT, [member('p-champ-a', 1), member('p-champ-b', 1)]),
+    stack('adversary', CONTESTED_SLOT, [member('a-champ', 2)]),
   ];
 }
 
@@ -176,6 +203,7 @@ describe('face-off arithmetic — fixture sanity (green)', () => {
     ['full-strength totals', fullStrengthBoard],
     ['symmetric damage', symmetricDamageBoard],
     ['VP basis', vpBasisBoard],
+    ['mutual wipe', mutualWipeBoard],
     ['exact tie', exactTieBoard],
   ];
 
@@ -276,8 +304,15 @@ describe('face-off arithmetic — symmetric damage exchange (AC2)', () => {
 
 // ── AC5: damage-based victory points ────────────────────────
 
+/**
+ * The pins below were authored **red** by child 1
+ * (RISE-0MWKP0N3Z008KVN9) with Vitest's `it.fails`; this child flipped them to
+ * real assertions. The VP basis and the mutual-wipe rule (Q8) land together, so
+ * the fixture that carries the `7` award was adjusted to a winner whose own
+ * contested stack survives — the same board, with a stronger champion.
+ */
 describe('face-off arithmetic — damage-based victory points (AC5)', () => {
-  it.fails('scores the summed base strength of every opposing card actually removed (7)', () => {
+  it('scores the summed base strength of every opposing card actually removed (7)', () => {
     const { faceOff } = resolveBoth(vpBasisBoard());
 
     // The adversary loses its champion (4) and its supporter (3): the winner
@@ -286,19 +321,22 @@ describe('face-off arithmetic — damage-based victory points (AC5)', () => {
     expect(faceOff.removedCardIds).toContain('a-sup');
     expect(faceOff.playerVp).toBe(7);
     expect(faceOff.adversaryVp).toBe(0);
+    // The award's basis names exactly the removed opposing cards (AC5).
+    expect([...faceOff.vpBasisCardIds!].sort()).toEqual(['a-champ', 'a-sup']);
     // The winner still pays the loser's participating strength (the loser's
-    // full 7 removes the player champion of 7); the supporter survives at 1.
+    // full 7 leaves the player champion of 9 standing at 2).
     expect(faceOff.adversaryTotal).toBe(7);
   });
 
-  it.fails('scores the same 7 on the immediate path (AC5, AC6)', () => {
+  it('scores the same 7 on the immediate path (AC5, AC6)', () => {
     const { step, immediate } = resolveBoth(vpBasisBoard());
 
     expect(step.playerVp).toBe(7);
     expect(step.adversaryVp).toBe(0);
+    expect([...step.vpBasisCardIds!].sort()).toEqual(['a-champ', 'a-sup']);
     expect(step.removedCardIds).toContain('a-champ');
     expect(step.removedCardIds).toContain('a-sup');
-    expect(boardShape(immediate.board.cards)).toEqual(['p-sup:1']);
+    expect(boardShape(immediate.board.cards)).toEqual(['p-champ:2', 'p-sup:1']);
   });
 
   it('scores nothing on an exact tie (AC5) — preserved, not red', () => {
@@ -309,8 +347,100 @@ describe('face-off arithmetic — damage-based victory points (AC5)', () => {
     expect(faceOff.outcome).toBe('tie');
     expect(faceOff.playerVp).toBe(0);
     expect(faceOff.adversaryVp).toBe(0);
+    expect(faceOff.vpBasisCardIds).toEqual([]);
     expect(step.outcome).toBe('tie');
     expect(step.playerVp).toBe(0);
     expect(step.adversaryVp).toBe(0);
+    expect(step.vpBasisCardIds).toEqual([]);
+  });
+});
+
+// ── AC2/Q8: a mutual wipe scores nothing ────────────────────
+
+describe('face-off arithmetic — mutual wipe scores nothing (AC2, Q8)', () => {
+  it('awards no VP when the exchange destroys the winning stack too (shared path)', () => {
+    const { faceOff } = resolveBoth(mutualWipeBoard());
+
+    // The player wins the total 3 > 2, so only the player could score — but the
+    // adversary's 2 damage destroyed both members of the winning champion
+    // stack, so the win is a mutual wipe and scores nothing (Q8).
+    expect(faceOff.outcome).toBe('player');
+    expect(faceOff.playerVp).toBe(0);
+    expect(faceOff.adversaryVp).toBe(0);
+    expect(faceOff.vpBasisCardIds).toEqual([]);
+    // The removed opposing card is still recorded — the award is what vanishes.
+    expect(faceOff.removedCardIds).toContain('a-champ');
+    expect(faceOff.removedCardIds).toContain('p-champ-a');
+    expect(faceOff.removedCardIds).toContain('p-champ-b');
+  });
+
+  it('awards no VP on the immediate path either (AC2, AC6)', () => {
+    const { step, immediate } = resolveBoth(mutualWipeBoard());
+
+    expect(step.outcome).toBe('player');
+    expect(step.playerVp).toBe(0);
+    expect(step.adversaryVp).toBe(0);
+    expect(step.vpBasisCardIds).toEqual([]);
+    expect(immediate.playerVpGained).toBe(0);
+    expect(immediate.adversaryVpGained).toBe(0);
+    // Only the winning side's untouched supporter is left on the board.
+    expect(boardShape(immediate.board.cards)).toEqual(['p-sup:1']);
+  });
+
+  it('awards the loser nothing even when it destroyed the winning champion (AC2)', () => {
+    // Player loses 5 < 6: it removes the adversary champion (5), but the losing
+    // side never scores — only the total-comparison winner has a VP award.
+    const { faceOff } = resolveBoth(symmetricDamageBoard());
+
+    expect(faceOff.outcome).toBe('adversary');
+    expect(faceOff.playerVp).toBe(0);
+    // The adversary also lost its own champion to the losing side's damage, so
+    // its win is a mutual wipe and it scores nothing either (Q8).
+    expect(faceOff.adversaryVp).toBe(0);
+  });
+});
+
+// ── AC4/Q9: slot 0 scores exactly like every other slot ─────
+
+describe('face-off arithmetic — slot 0 has no own-stack award (AC4, Q9)', () => {
+  afterEach(() => {
+    resetSlot0ShiftOverride();
+  });
+
+  it('scores the ordinary damage-based award at slot 0, never the winner\'s own stack', () => {
+    // Flag off (the shipped default): slot 0 is an ordinary slot. Player 3
+    // removes the adversary champion (1) and keeps its own stack, so the award
+    // is the removed opposing base strength — 1 — with no own-stack addition.
+    const board = buildAttritionBoard([
+      stack('player', 0, [member('p-champ', 3)]),
+      stack('adversary', 0, [member('a-champ', 1)]),
+    ]);
+    const step = resolveImmediateFaceOffs(board, { side: 'player', slotIndex: 0 }).steps[0]!;
+
+    expect(step.winner).toBe('player');
+    expect(step.playerVp).toBe(1);
+    expect(step.ownStrengthVp).toBe(0);
+    expect(step.bothCardVp).toBe(false);
+    expect(step.vpBasisCardIds).toEqual(['a-champ']);
+  });
+
+  it('awards no own-stack VP even when the slot-0 shift clears both stacks', () => {
+    // Flag on: a slot-0 shift clears both contested stacks. The winning player
+    // stack is destroyed by the exchange (a mutual wipe, Q8), so the step scores
+    // nothing — and never the retired own-stack both-card award.
+    setSlot0ShiftOverride(true);
+    const board = buildAttritionBoard([
+      stack('player', 0, [member('p-champ-a', 1), member('p-champ-b', 1)]),
+      stack('player', 1, [member('p-sup', 2)]),
+      stack('adversary', 0, [member('a-champ', 3)]),
+    ]);
+    const step = resolveImmediateFaceOffs(board, { side: 'player', slotIndex: 0 }).steps[0]!;
+
+    expect(step.winner).toBe('player');
+    expect(step.shifted).toBe(true);
+    expect(step.playerVp).toBe(0);
+    expect(step.ownStrengthVp).toBe(0);
+    expect(step.bothCardVp).toBe(false);
+    expect(step.vpBasisCardIds).toEqual([]);
   });
 });

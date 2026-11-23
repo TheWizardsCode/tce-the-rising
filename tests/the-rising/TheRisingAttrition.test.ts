@@ -373,11 +373,16 @@ describe('damage-exchange aftermath — slot-0 survival decisions (AC5)', () => 
 
     // Player 3 + support 2 = 5 beats the adversary's 3, but the adversary's 3
     // damage removes the whole winning champion stack: neither contested side
-    // survives, so the both-card rule clears the slot and shifts.
+    // survives, so the slot-0 rule clears both stacks and shifts.
     expect(step.outcome).toBe('player');
     expect(step.shifted).toBe(true);
-    expect(step.bothCardVp).toBe(true);
-    expect(step.ownStrengthVp).toBe(3);
+    // The own-stack (both-card) award is retired (Q9/AC4): a shifting win scores
+    // the ordinary damage-based award, which here is a **mutual wipe**'s 0 — the
+    // winning champion stack was destroyed by the exchange (Q8).
+    expect(step.bothCardVp).toBe(false);
+    expect(step.ownStrengthVp).toBe(0);
+    expect(step.playerVp).toBe(0);
+    expect(step.vpBasisCardIds).toEqual([]);
     // The uncontested supporter slides into the slot the cleared contest left.
     expect(boardShape(immediate.board.cards)).toEqual(['p-sup:2']);
     // The immediate path copies the shared exchange verbatim — it never

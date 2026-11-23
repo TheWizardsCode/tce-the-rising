@@ -39,7 +39,10 @@
  *    {@link resolveBoardFaceOffs}; this module also keeps the pure single-slot
  *    {@link resolveFaceOff} for legacy callers. An **exact-strength tie** is a
  *    mutual destruction on **every** resolution path: both cards leave the
- *    board and neither side scores (RISE-0MVRMI9F0007HXBW). A contested pair
+ *    board and neither side scores (RISE-0MVRMI9F0007HXBW). Victory points are
+ *    **damage-based** (RISE-0MWKP0U1U008KN6T): the winner scores the summed
+ *    base strength of the opposing cards the exchange actually removed, and a
+ *    mutual wipe scores nothing. A contested pair
  *    that could not have coexisted (a legacy save or hand-built board
  *    predating the coexistence gate) resolves **void** — no battle, no victory
  *    points and no removal — as the defensive guard.
@@ -581,6 +584,13 @@ export function applyFaceOffOutcome(
     }
     return { ...slot, player: [], adversary: [] };
   });
+  // The cards this face-off removed: the losing card, or both tied cards.
+  const removedCardIds =
+    resolution.loserRemoved === 'adversary'
+      ? [resolution.adversaryId]
+      : resolution.loserRemoved === 'player'
+        ? [resolution.spiritId]
+        : [resolution.spiritId, resolution.adversaryId];
   const next = {
     ...state,
     board,
@@ -603,6 +613,14 @@ export function applyFaceOffOutcome(
     playerVp: resolution.playerVp,
     adversaryVp: resolution.adversaryVp,
     direction,
+    // The removal set and the VP basis ride on the record so a consumer can
+    // re-derive the award (RISE-0MWKP0U1U008KN6T AC5). A tie removes both
+    // cards but scores nothing, so it carries no basis.
+    removedCardIds: removedCardIds,
+    vpBasisCardIds:
+      resolution.outcome === 'tie'
+        ? []
+        : [resolution.outcome === 'player' ? resolution.adversaryId : resolution.spiritId],
   };
   void opponentPlacement;
   return next;
@@ -1698,10 +1716,32 @@ export interface SlotFaceOff {
    * {@link BoardFaceOffResolution.removedCardIds}).
    */
   readonly removedCardIds: readonly string[];
-  /** The winner's side gains the losing stack's **summed base strength** in VP (0 on a tie). */
+  /**
+   * The winning side's victory points from **this slot** (0 on a tie, and 0 on
+   * a **mutual wipe**) — {@link SlotFaceOff.vpBasisCardIds} ×
+   * {@link FACE_OFF_VP_PER_STRENGTH}.
+   *
+   * Damage-based (RISE-0MWKP0U1U008KN6T AC1/AC2): the winner scores what the
+   * exchange actually destroyed. Only the side that won the total comparison
+   * scores — the losing side always scores nothing — and when the exchange also
+   * destroyed the winning side's own contested stack (a **mutual wipe**, Q8)
+   * neither side scores. Slot 0 scores exactly like every other slot: the
+   * legacy own-stack both-card award is retired (Q9/AC4).
+   */
   readonly playerVp: number;
-  /** The losing stack's **summed base strength** in VP for the adversary (0 on a tie). */
+  /** The adversary's victory points from **this slot** (see {@link playerVp}). */
   readonly adversaryVp: number;
+  /**
+   * The ids of the opposing cards whose **base strengths** produced this slot's
+   * VP award (RISE-0MWKP0U1U008KN6T AC5): the losing side's champion/support
+   * members the exchange removed, plus its contributing supporters the support
+   * sweep removed. Empty when the slot scores nothing (a tie, a mutual wipe or
+   * a loss), so the record never implies a basis for a zero award. A subset of
+   * {@link removedCardIds} — the removals on the losing side only. Always
+   * populated by the resolver; optional so a record written before the
+   * damage-based award still type-checks.
+   */
+  readonly vpBasisCardIds?: readonly string[];
   /**
    * The slot's **simultaneous damage exchange** (parent AC2/AC4): each side's
    * participating strength (dealt damage) and every member the opposing damage
@@ -1795,11 +1835,15 @@ export interface BoardFaceOffResolution {
  *
  * Per slot: total strength = the side's **summed base strength** + the **full**
  * summed support strength ({@link evaluateSupportBonus}, RISE-0MWKP0SOS003607R
- * AC1); the **higher total wins**; the winner's side **scores the losing stack's
- * summed base strength** in VP, as today (the damage-based VP basis is a
- * follow-up item). An **exact-strength tie** is a mutual destruction: **both**
- * stacks are removed, neither side scores and the slot contributes no winning
- * death year ({@link BoardFaceOffResolution.tiedSlots}, RISE-0MVRMI7GR006QH44).
+ * AC1); the **higher total wins**; the winner's side scores the **summed base
+ * strength of the opposing cards the exchange actually removed** (champion +
+ * support), at {@link FACE_OFF_VP_PER_STRENGTH} per point
+ * (RISE-0MWKP0U1U008KN6T AC1). An **exact-strength tie** is a mutual
+ * destruction: **both** stacks are removed, neither side scores and the slot
+ * contributes no winning death year ({@link BoardFaceOffResolution.tiedSlots},
+ * RISE-0MVRMI7GR006QH44). A **mutual wipe** — the exchange destroyed the
+ * winning side's own contested stack too — scores nothing either (AC2/Q8); slot
+ * 0 scores exactly like every other slot, with no own-stack award (AC4/Q9).
  * Produces an inspectable per-slot record carrying each side's stack membership,
  * summed base strength, {@link SupportBonus} and damage exchange.
  *
@@ -1860,6 +1904,21 @@ export function resolveBoardFaceOffs(
   // same way as `removedCardKeys` so a same-id card elsewhere is never touched.
   const damagedStrength = new Map<string, number>();
   /**
+   * One slot's removal accumulator: the ids it removed (in absorption order)
+   * and, **per side**, the summed base strength those removals were worth and
+   * the ids that produced it — the damage-based VP basis
+   * (RISE-0MWKP0U1U008KN6T AC1/AC5).
+   */
+  const emptySlotRemovals = (): {
+    ids: string[];
+    strength: Record<BoardSide, number>;
+    basis: Record<BoardSide, string[]>;
+  } => ({
+    ids: [],
+    strength: { player: 0, adversary: 0 },
+    basis: { player: [], adversary: [] },
+  });
+  /**
    * Record one card's removal **exactly once** across the whole resolution.
    *
    * The key is `side:slot:cardId:stackIndex`, so a same-id card on the other
@@ -1869,13 +1928,18 @@ export function resolveBoardFaceOffs(
    * stack swept as a supporter must not be recorded again when its own slot
    * resolves later (slots are visited left → right, so the earlier slot owns
    * the entry).
+   *
+   * `cardStrength` is the member's **base strength** at this face-off — the
+   * figure the damage-based VP award sums (AC1). A member may be reached only
+   * once, so its strength is never counted twice.
    */
   const recordRemoval = (
     side: BoardSide,
     cardSlot: number,
     cardId: string,
     stackIndex: number,
-    slotRecord: string[] | null,
+    cardStrength: number,
+    slotRecord: { ids: string[]; strength: Record<BoardSide, number>; basis: Record<BoardSide, string[]> } | null,
   ): void => {
     const key = `${side}:${cardSlot}:${cardId}:${stackIndex}`;
     if (removedCardKeys.has(key)) {
@@ -1883,7 +1947,11 @@ export function resolveBoardFaceOffs(
     }
     removedCardKeys.add(key);
     removedCardIds.push(cardId);
-    slotRecord?.push(cardId);
+    if (slotRecord !== null) {
+      slotRecord.ids.push(cardId);
+      slotRecord.strength[side] += cardStrength;
+      slotRecord.basis[side].push(cardId);
+    }
   };
   /** `side:slot:cardId:stackIndex` — the identity of one board member. */
   const memberKey = (
@@ -1942,7 +2010,7 @@ export function resolveBoardFaceOffs(
 
     // The slot's own removals, in absorption order (a tie removes the stacks in
     // member order instead).
-    const slotRemovedCardIds: string[] = [];
+    const slotRemovals = emptySlotRemovals();
     // The simultaneous exchange: both halves are computed from the **pre-damage**
     // totals before either side's removals are applied (AC2/AC4).
     let playerDamage: SlotSideDamage = { dealt: 0, absorbed: [], discarded: 0 };
@@ -1957,7 +2025,7 @@ export function resolveBoardFaceOffs(
         ['adversary', adversaryMembers],
       ] as const) {
         for (const member of members) {
-          recordRemoval(side, slot, member.cardId, member.stackIndex, slotRemovedCardIds);
+          recordRemoval(side, slot, member.cardId, member.stackIndex, member.strength, slotRemovals);
         }
       }
     } else {
@@ -1974,7 +2042,8 @@ export function resolveBoardFaceOffs(
           slot,
           member.cardId,
           member.stackIndex,
-          slotRemovedCardIds,
+          member.strength,
+          slotRemovals,
         );
       }
       // Each side absorbs the opposing side's **dealt** damage — the opposing
@@ -2005,7 +2074,14 @@ export function resolveBoardFaceOffs(
       };
       for (const entry of [...playerAbsorption.absorbed, ...adversaryAbsorption.absorbed]) {
         if (entry.removed) {
-          recordRemoval(entry.side, entry.slotIndex, entry.cardId, entry.stackIndex, slotRemovedCardIds);
+          recordRemoval(
+            entry.side,
+            entry.slotIndex,
+            entry.cardId,
+            entry.stackIndex,
+            entry.strengthBefore,
+            slotRemovals,
+          );
         } else if (!(entry.side === losingSide && entry.slotIndex === slot)) {
           // A defeated contested member leaves whole above; only the winning
           // survivors (and any supporter survivor) keep a reduced strength.
@@ -2036,15 +2112,44 @@ export function resolveBoardFaceOffs(
             helperSlot,
             member.cardId,
             member.stackIndex,
-            slotRemovedCardIds,
+            member.strength,
+            slotRemovals,
           );
         }
       }
     }
 
-    const playerVp = successor === 'player' ? adversaryBaseStrength * FACE_OFF_VP_PER_STRENGTH : 0;
+    // Damage-based victory points (RISE-0MWKP0U1U008KN6T AC1/AC2): the winning
+    // side scores what the exchange **actually removed** on the opposing side —
+    // the whole losing stack plus any supporter the damage or the sweep took —
+    // at FACE_OFF_VP_PER_STRENGTH. A tie scores nothing, and a **mutual wipe**
+    // (the exchange destroyed the winning side's own contested stack too, Q8)
+    // scores nothing either. The loser never scores: only the total-comparison
+    // winner has a VP award at all. Slot 0 is identical — no own-stack award
+    // (Q9/AC4).
+    const winnerMembers =
+      successor === 'player'
+        ? playerMembers
+        : successor === 'adversary'
+          ? adversaryMembers
+          : [];
+    let winnerStackWiped = false;
+    if (successor !== null) {
+      winnerStackWiped = winnerMembers.every((member) =>
+        removedCardKeys.has(memberKey(successor, slot, member.cardId, member.stackIndex)));
+    }
+    const vpBasisCardIds: readonly string[] =
+      successor === null || winnerStackWiped
+        ? []
+        : slotRemovals.basis[successor === 'player' ? 'adversary' : 'player'];
+    const playerVp =
+      successor === 'player' && !winnerStackWiped
+        ? slotRemovals.strength.adversary * FACE_OFF_VP_PER_STRENGTH
+        : 0;
     const adversaryVp =
-      successor === 'adversary' ? playerBaseStrength * FACE_OFF_VP_PER_STRENGTH : 0;
+      successor === 'adversary' && !winnerStackWiped
+        ? slotRemovals.strength.player * FACE_OFF_VP_PER_STRENGTH
+        : 0;
 
     faceOffs.push({
       slotIndex: slot,
@@ -2066,9 +2171,10 @@ export function resolveBoardFaceOffs(
       loser,
       loserCardId:
         successor === 'player' ? adversary.cardId : successor === 'adversary' ? player.cardId : null,
-      removedCardIds: slotRemovedCardIds,
+      removedCardIds: slotRemovals.ids,
       playerVp,
       adversaryVp,
+      vpBasisCardIds,
       exchange: { player: playerDamage, adversary: adversaryDamage },
     });
     // Positional: a tied slot pushes `null` at its own index.
@@ -2121,18 +2227,19 @@ export function resolveBoardFaceOffs(
 // 1. **Immediate face-off** — the just-completed placement's contested slot
 //    resolves with the existing arithmetic (summed base strength + the
 //    supporting-actors bonus, higher total wins, the losing **stack** leaves
-//    whole, the winner scores the losing stack's summed base strength in VP).
-//    An **exact-strength tie** removes **both** stacks and scores nothing
-//    (RISE-0MVRMI9F0007HXBW).
-// 2. **Slot-0 conveyor shift** — when the resolving slot is **slot 0** the
-//    winner additionally scores its **own** stack's summed base strength (VP
-//    for both sides, intake Q6 A), **both** slot-0 stacks are removed (intake
-//    Q7 A), and the remaining cards shift towards the present by the whole
+//    whole, the winner scores the summed base strength of the opposing cards
+//    the exchange actually removed). An **exact-strength tie** removes **both**
+//    stacks and scores nothing (RISE-0MVRMI9F0007HXBW); a **mutual wipe** also
+//    scores nothing (RISE-0MWKP0U1U008KN6T AC2).
+// 2. **Slot-0 conveyor shift** — when the resolving slot is **slot 0** and
+//    neither contested side survives the exchange, **both** slot-0 stacks are
+//    removed and the remaining cards shift towards the present by the whole
 //    leading gap (the lowest occupied slot becomes slot 0, so slot 4 empties).
-//    A slot-0 winner the exchange leaves **alive** is exempt: it holds slot 0 at
-//    its (possibly reduced) strength, neither the both-card VP nor the shift
-//    applies, and the cascade terminates because slot 0 stays occupied
-//    (RISE-0MW6MIT3K006ODLN).
+//    The legacy own-stack (both-card) VP award is **retired** (Q9/AC4): slot 0
+//    scores the identical damage-based award as every other slot. A slot-0
+//    winner the exchange leaves **alive** holds slot 0 at its (possibly
+//    reduced) strength, nothing shifts, and the cascade terminates because slot
+//    0 stays occupied (RISE-0MW6MIT3K006ODLN).
 //    If the shift re-contests slot 0 the resolution cascades in the same call
 //    (intake Q9 A) until slot 0 is uncontested or empty.
 
@@ -2231,17 +2338,34 @@ export interface ImmediateFaceOffStep {
   readonly loser: BoardSide | null;
   /** The losing **stack**'s representative member id, or `null` on a tie. */
   readonly loserCardId: string | null;
-  /** Victory points the player gains this step (includes both-card VP at slot 0). */
+  /**
+   * Victory points the player gains this step — the shared resolver's
+   * damage-based award, verbatim (RISE-0MWKP0U1U008KN6T AC1). `0` when the
+   * player did not win the total comparison, on a tie, and on a **mutual
+   * wipe** (the step also destroyed the player's own contested stack, Q8).
+   */
   readonly playerVp: number;
-  /** Victory points the adversary gains this step (includes both-card VP at slot 0). */
+  /** Victory points the adversary gains this step (see {@link playerVp}). */
   readonly adversaryVp: number;
-  /** Whether the slot-0 both-card scoring rule applied (the winner scored its
-   * own stack's summed base strength as well). */
+  /**
+   * The ids of the opposing cards whose base strengths produced this step's VP
+   * award (RISE-0MWKP0U1U008KN6T AC5) — copied from the shared resolver, empty
+   * when the step scores nothing. A subset of {@link removedCardIds} (the
+   * losing side's removals). Always populated by the resolver.
+   */
+  readonly vpBasisCardIds?: readonly string[];
+  /**
+   * **Retired** (Q9/AC4): the legacy slot-0 both-card own-stack award no longer
+   * exists, so this is always `false`. Kept so a consumer written against the
+   * old record shape reads a falsy flag rather than a missing field; no
+   * `both-card-vp` event is ever emitted.
+   */
   readonly bothCardVp: boolean;
-  /** Victory points the winner gained for **its own** stack on a slot-0
-   * both-card resolution (`0` on every non-slot-0 step). Exposed so the
-   * transcript and the renderer can present the both-card award without
-   * re-deriving the scoring rule. */
+  /**
+   * **Retired** (Q9/AC4): the own-stack award this guided is gone, so this is
+   * always `0`. Slot 0 uses the identical damage-based VP rule as every other
+   * slot.
+   */
   readonly ownStrengthVp: number;
   /** Every card id removed from the board this step: every member the damage
    * took to zero (on **either** side, in the contested slot or a contributing
@@ -2391,14 +2515,15 @@ function isContestedSlot(board: LoopBoard, slotIndex: number): boolean {
  * Resolve one contested slot and produce the step record plus the next board.
  *
  * Reuses {@link resolveBoardFaceOffs} for the arithmetic — the same full-strength
- * totals, tie rule, winner, loser, symmetric damage exchange and
- * losing-stack summed-base VP as the shared board resolver — so the immediate
- * path cannot drift from it. The contested **champion stack** leaves whole and
- * its supporters are swept on a defeat; a slot-0 resolution (`shiftTimeline`,
- * the build-time slot-0 shift flag {@link getSlot0Shift},
- * RISE-0MWJ8K6TZ006UY94) normally adds the both-card own-strength VP, clears
- * **both** slot-0 stacks and compacts the remaining timeline to the front (the
- * whole leading gap closes, not a fixed one slot). Neither stack shifting while
+ * totals, tie rule, winner, loser, symmetric damage exchange and damage-based VP
+ * as the shared board resolver — so the immediate path cannot drift from it. The
+ * contested **champion stack** leaves whole and its supporters are swept on a
+ * defeat; a slot-0 resolution (`shiftTimeline`, the build-time slot-0 shift flag
+ * {@link getSlot0Shift}, RISE-0MWJ8K6TZ006UY94) adds **no** own-stack award
+ * (Q9/AC4), clears **both** slot-0 stacks and compacts the remaining timeline to
+ * the front (the whole leading gap closes, not a fixed one slot) — which only
+ * happens after the exchange destroyed both contested stacks, so the step's
+ * shared award is already a mutual wipe's `0` (Q8). Neither stack shifting while
  * a side still occupies slot 0 is the containment rule the presentation item
  * documents. With the flag **off** — the shipped default — slot 0 resolves
  * exactly like a non-zero slot: a win leaves whatever the exchange left standing
@@ -2611,21 +2736,15 @@ function resolveImmediateSlot(
     }
   }
 
-  // Slot 0 scores the winner its **own** stack's summed base strength in
-  // addition to the losing stack's summed base strength, but only on a
-  // both-card resolution (a shift) that is not a tie.
-  const winnerBaseStrength =
-    winner === 'player'
-      ? faceOff.playerBaseStrength
-      : winner === 'adversary'
-        ? faceOff.adversaryBaseStrength
-        : 0;
-  const ownStrengthVp = shifts && !isTie
-    ? winnerBaseStrength * FACE_OFF_VP_PER_STRENGTH
-    : 0;
-  const playerVp = faceOff.playerVp + (winner === 'player' ? ownStrengthVp : 0);
-  const adversaryVp =
-    faceOff.adversaryVp + (winner === 'adversary' ? ownStrengthVp : 0);
+  // Victory points are the shared resolver's **damage-based** award, verbatim
+  // (RISE-0MWKP0U1U008KN6T AC1/AC2). Slot 0 adds **no** own-stack award: the
+  // legacy both-card VP is retired (Q9/AC4), so `ownStrengthVp` stays `0` and
+  // `bothCardVp` is never set. A slot-0 shift only happens when the exchange
+  // destroyed **both** contested stacks, which the shared resolver already
+  // scored as a mutual wipe (Q8) — so a shifting step awards nothing.
+  const ownStrengthVp = 0;
+  const playerVp = faceOff.playerVp;
+  const adversaryVp = faceOff.adversaryVp;
 
   const survivors = board.cards.filter(
     (card) => !removedKeys.has(removalKey(card.side, card.slotIndex, card.cardId, card.stackIndex)),
@@ -2671,7 +2790,8 @@ function resolveImmediateSlot(
       loserCardId: faceOff.loserCardId,
       playerVp,
       adversaryVp,
-      bothCardVp: shifts && !isTie,
+      vpBasisCardIds: faceOff.vpBasisCardIds,
+      bothCardVp: false,
       ownStrengthVp,
       removedCardIds,
       disposals,
@@ -2727,28 +2847,29 @@ export interface ResolveImmediateFaceOffsOptions extends ResolveBoardFaceOffsOpt
  * - A contested **non-zero** slot resolves immediately with the shared
  *   arithmetic; both sides exchange full-strength damage, the cards it took to
  *   zero leave play (supporters individually) and survivors keep their reduced
- *   strength. The winner scores the losing stack's **summed base strength**.
- *   There is no shift. An **exact-strength tie** is a mutual destruction:
- *   **both** stacks leave, `winner`/`loser` are `null`, `outcome` is `'tie'`,
- *   `shifted` and `bothCardVp` are `false`, and neither side scores
- *   (RISE-0MVRMI9F0007HXBW).
+ *   strength. The winner scores the summed base strength of the opposing cards
+ *   the exchange actually removed (champion + support) — and **nothing** on a
+ *   mutual wipe (RISE-0MWKP0U1U008KN6T AC1/AC2). There is no shift. An
+ *   **exact-strength tie** is a mutual destruction: **both** stacks leave,
+ *   `winner`/`loser` are `null`, `outcome` is `'tie'`, `shifted` and
+ *   `bothCardVp` are `false`, and neither side scores (RISE-0MVRMI9F0007HXBW).
  * - A contested **slot 0** plays as an ordinary slot unless the build-time
  *   slot-0 shift flag ({@link getSlot0Shift}) is on. Flag **off** (the shipped
- *   default): a slot-0 win scores only the losing stack's summed base strength
- *   and leaves the winner holding slot 0, and a slot-0 tie still removes both
- *   stacks but shifts nothing. Flag **on**: a slot-0 resolution additionally
- *   scores the winner its own stack's
- *   summed base strength, removes **both** slot-0 stacks (every member) and
- *   compacts every remaining card to the front by the whole leading gap (the
- *   lowest occupied slot becomes slot 0, so slot 4 empties). A slot-0
- *   **tie** still removes both stacks and still shifts, but awards `0` to both
- *   sides (`ownStrengthVp: 0`, `bothCardVp: false`). A slot-0 **win the winner
- *   survives** is the exception: the winner holds slot 0 at its (possibly
- *   reduced) strength, `shifted` and `bothCardVp` are `false`,
- *   `ownStrengthVp` is `0`, and the winner still scores the losing stack's
- *   summed base strength (RISE-0MW6MIT3K006ODLN). The shift can re-contest
- *   slot 0, which resolves again in the same call — a **cascade** — and a
- *   cascaded contest that ties follows the same mutual-destruction rule.
+ *   default): a slot-0 win scores the identical damage-based award and leaves
+ *   the winner holding slot 0, and a slot-0 tie still removes both stacks but
+ *   shifts nothing. Flag **on**: a slot-0 resolution still adds **no** own-stack
+ *   award — the legacy both-card VP is retired (Q9/AC4), so `ownStrengthVp` and
+ *   `bothCardVp` are always `0`/`false` — but it removes **both** slot-0 stacks
+ *   (every member) and compacts every remaining card to the front by the whole
+ *   leading gap (the lowest occupied slot becomes slot 0, so slot 4 empties). A
+ *   slot-0 **tie** still removes both stacks and still shifts, awarding `0` to
+ *   both sides. A slot-0 **win the winner survives** keeps slot 0 at the
+ *   winner's (possibly reduced) strength, shifts nothing, and still scores the
+ *   damage-based award (RISE-0MW6MIT3K006ODLN). Because a shift requires that
+ *   the exchange destroyed **both** contested stacks, a shifting step's shared
+ *   award is already the mutual wipe's `0` (Q8). The shift can re-contest slot
+ *   0, which resolves again in the same call — a **cascade** — and a cascaded
+ *   contest that ties follows the same mutual-destruction rule.
  * - The cascade is bounded by {@link BOARD_SLOT_COUNT}: every step strictly
  *   drains two cards from slot 0, so at most five steps can run on a ten-card
  *   board. It only exists when the slot-0 shift flag is on — a flag-off

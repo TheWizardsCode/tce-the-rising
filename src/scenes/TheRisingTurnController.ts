@@ -2922,8 +2922,9 @@ export class TheRisingTurnController {
       this.animator.revealFaceOffIndication(indication.container);
     }
 
-    // The both-card award belongs to a **won** slot-0 battle: a tied step has
-    // no winner, so there is no own-strength award to present.
+    // The both-card award belonged to the legacy slot-0 own-stack rule, retired
+    // by Q9/AC4 (RISE-0MWKP0U1U008KN6T): `step.bothCardVp` is always `false`, so
+    // this presentation branch is retained only for older records.
     if (step.bothCardVp && step.outcome !== 'tie') {
       const bothCard = this.renderer.showBothCardVpIndication(
         step.slotIndex,

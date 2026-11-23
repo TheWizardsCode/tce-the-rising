@@ -441,6 +441,18 @@ export interface FaceOffRecord {
   readonly spiritBaseStrength?: number;
   /** The adversary stack's summed base strength (`Σ adversaryMembers[].strength`). */
   readonly adversaryBaseStrength?: number;
+  /**
+   * Every card id this face-off removed from the board (RISE-0MWKP0U1U008KN6T
+   * AC5). Optional so a record written before the damage-based award loads
+   * unchanged; the current rules layer always populates it.
+   */
+  readonly removedCardIds?: readonly string[];
+  /**
+   * The opposing cards whose base strengths produced
+   * {@link FaceOffRecord.playerVp} / {@link FaceOffRecord.adversaryVp}
+   * (RISE-0MWKP0U1U008KN6T AC5) — empty when the record scores nothing.
+   */
+  readonly vpBasisCardIds?: readonly string[];
 }
 
 /**
@@ -517,11 +529,24 @@ export interface SlotResolution {
   readonly winner: BoardSide | null;
   /** The losing **stack**'s representative member id, or `null` on a tie. */
   readonly loserCardId: string | null;
-  /** Victory points the player gains this step (includes the slot-0 both-card VP when the slot-0 shift flag is on; `0` on a tie). */
+  /** Victory points the player gains this step — the damage-based award (RISE-0MWKP0U1U008KN6T AC1; `0` on a tie, on a loss and on a mutual wipe). */
   readonly playerVp: number;
-  /** Victory points the adversary gains this step (includes the slot-0 both-card VP when the slot-0 shift flag is on; `0` on a tie). */
+  /** Victory points the adversary gains this step (see {@link SlotResolution.playerVp}). */
   readonly adversaryVp: number;
-  /** Whether the slot-0 both-card scoring rule applied (the winner scored its own stack too; `false` on a tie — and always `false` when the slot-0 shift flag is off, since slot 0 then resolves like any other slot). */
+  /**
+   * The opposing cards whose base strengths produced this step's VP award
+   * (RISE-0MWKP0U1U008KN6T AC5), empty when the step scores nothing.
+   *
+   * Optional so a persisted record written before the damage-based award folds
+   * unchanged; the rules layer always populates it.
+   */
+  readonly vpBasisCardIds?: readonly string[];
+  /**
+   * **Retired** (Q9/AC4): the legacy slot-0 both-card own-stack award no longer
+   * exists, so the rules layer always reports `false`. Kept in the fold input
+   * so an older record still parses; a `true` value is still validated against
+   * the shift it used to require.
+   */
   readonly bothCardVp: boolean;
   /** Every card id this step removes from the board (every member of both
    * slot-0 stacks on a shift, **both** stacks on a tie, every member of the
@@ -2691,9 +2716,9 @@ export function transition(
       if (resolution.shifted && resolution.slotIndex !== 0) {
         return reject(state, 'Only a slot-0 resolution shifts the timeline.');
       }
-      if (resolution.shifted && !resolution.bothCardVp && !isTie) {
-        return reject(state, 'Only a slot-0 both-card resolution or a slot-0 tie shifts the timeline.');
-      }
+      // The own-stack (both-card) award is retired (Q9/AC4): a slot-0 win that
+      // clears both contested stacks still shifts the timeline, it simply scores
+      // the ordinary damage-based award (a mutual wipe's `0`, Q8).
       if (isTie && (resolution.playerVp !== 0 || resolution.adversaryVp !== 0)) {
         return reject(state, 'A tied immediate face-off awards no victory points to either side.');
       }
@@ -3007,6 +3032,10 @@ export function transition(
           adversaryMembers: resolution.adversaryMembers,
           spiritBaseStrength: resolution.playerBaseStrength,
           adversaryBaseStrength: resolution.adversaryBaseStrength,
+          // The removals and the VP basis ride on the record so a consumer never
+          // re-derives why a side scored (RISE-0MWKP0U1U008KN6T AC5).
+          removedCardIds: [...resolution.removedCardIds],
+          vpBasisCardIds: [...(resolution.vpBasisCardIds ?? [])],
         },
         // The cadence is an event inside an existing phase: the phase is
         // deliberately left unchanged so the outer loop continues with the

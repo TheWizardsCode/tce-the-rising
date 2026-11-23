@@ -237,6 +237,14 @@ describe('face-off entries expose the stacks (AC2)', () => {
     expect(event.spiritBaseStrength).toBe(step.playerBaseStrength);
     expect(event.adversaryBaseStrength).toBe(step.adversaryBaseStrength);
     expect(event.spiritBaseStrength).toBe(3);
+    // The damage-based award and the removal ids it was derived from ride on the
+    // same entry (RISE-0MWKP0U1U008KN6T AC5), copied from the resolution step.
+    expect(event.playerVp).toBe(step.playerVp);
+    expect(event.adversaryVp).toBe(step.adversaryVp);
+    expect(event.removedCardIds).toEqual([...step.removedCardIds]);
+    expect(event.vpBasisCardIds).toEqual([...(step.vpBasisCardIds ?? [])]);
+    // No own-stack (both-card) award exists any more (Q9/AC4).
+    expect(event.bothCardVp).toBe(false);
   });
 
   it('keeps a pre-stacking face-off entry readable: the stack fields are simply absent', () => {

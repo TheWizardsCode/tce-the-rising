@@ -284,6 +284,18 @@ export interface RisingFaceOffEvent {
   readonly spiritBaseStrength?: number;
   /** The adversary stack's summed base strength (`Σ adversaryMembers[].strength`). */
   readonly adversaryBaseStrength?: number;
+  /**
+   * Every card id this face-off removed from the board
+   * (RISE-0MWKP0U1U008KN6T AC5). Optional so a transcript written before the
+   * damage-based award still reads unchanged.
+   */
+  readonly removedCardIds?: readonly string[];
+  /**
+   * The opposing cards whose base strengths produced
+   * {@link RisingFaceOffEvent.playerVp} / {@link RisingFaceOffEvent.adversaryVp}
+   * (RISE-0MWKP0U1U008KN6T AC5) — empty when the record scores nothing.
+   */
+  readonly vpBasisCardIds?: readonly string[];
 }
 
 /**
@@ -419,8 +431,9 @@ export interface RisingVpAwardedEvent {
  * recorded for it, so a drawn duel reads as a stalemate rather than as a win
  * (RISE-0MVRMID1B0098HAY). A **slot-0** step clears both cards and compacts
  * the timeline to the front — the shift itself is recorded separately as a
- * {@link RisingTimelineShiftEvent} (the `both-card-vp` detail is recorded as
- * a {@link RisingBothCardVpEvent}). Victory points are recorded through the
+ * {@link RisingTimelineShiftEvent}; the own-stack `both-card-vp` detail is
+ * **retired** (Q9/AC4), so no such event is ever recorded. Victory points are
+ * recorded through the
  * existing {@link RisingVpAwardedEvent} with the `immediate-face-off` or
  * `slot-0-both-card` source, so the single-source `vp-awarded` shape stays
  * compatible.
@@ -481,7 +494,26 @@ export interface RisingImmediateFaceOffEvent {
    * recorded as two removals with no VP award (RISE-0MVRMID1B0098HAY AC1).
    */
   readonly removedCardIds: readonly string[];
-  /** Whether this step applied the slot-0 both-card scoring rule. */
+  /**
+   * The damage-based victory points this step awarded (RISE-0MWKP0U1U008KN6T
+   * AC1/AC5): the winner's side scores the summed base strength of the opposing
+   * cards the exchange actually removed. `0` on a tie, on a loss and on a
+   * **mutual wipe** (the step destroyed the winning side's own contested stack
+   * too, Q8).
+   */
+  readonly playerVp: number;
+  /** The adversary's damage-based victory points for this step (see `playerVp`). */
+  readonly adversaryVp: number;
+  /**
+   * The opposing cards whose base strengths produced this step's VP award
+   * (RISE-0MWKP0U1U008KN6T AC5) — empty when the step scores nothing, so the
+   * figure can always be re-derived from the record.
+   */
+  readonly vpBasisCardIds: readonly string[];
+  /**
+   * **Retired** (Q9/AC4): the legacy slot-0 both-card own-stack award is gone,
+   * so this is always `false` and no `both-card-vp` event is recorded.
+   */
   readonly bothCardVp: boolean;
   /** Whether this step's resolution compacted the timeline to the front. */
   readonly shifted: boolean;
@@ -612,11 +644,9 @@ export interface RisingCardDisposalEvent {
  * The slot-0 both-card victory-point award of one cascade step
  * (`progressiveFaceOff`, RISE-0MVM8CS9S004ADDS AC3).
  *
- * On a slot-0 resolution the winner scores **its own** card's strength in VP
- * as well as the loser's — the conveyor-shift detail that makes the slot-0
- * battle distinct from a normal face-off. The running totals follow the award;
- * the `vp-awarded` event with source `slot-0-both-card` carries the step's
- * full amount.
+ * **Retired** (Q9/AC4, RISE-0MWKP0U1U008KN6T): the winner's own-stack award no
+ * longer exists, so this event is never recorded. The type and the recorder are
+ * retained so a transcript written while the award existed still parses.
  */
 export interface RisingBothCardVpEvent {
   readonly type: 'both-card-vp';
@@ -1082,6 +1112,9 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       loserRemoved: isTie ? null : step.outcome === 'player' ? 'adversary' : 'player',
       loserCardId: step.loserCardId,
       removedCardIds: [...step.removedCardIds],
+      playerVp: step.playerVp,
+      adversaryVp: step.adversaryVp,
+      vpBasisCardIds: [...(step.vpBasisCardIds ?? [])],
       bothCardVp: step.bothCardVp,
       shifted: step.shifted,
       cascadeStep,
@@ -1181,8 +1214,10 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
   /**
    * Record the slot-0 both-card VP detail of one cascade step.
    *
-   * Non-slot-0 steps score only the loser's strength, so they are a no-op and
-   * return `null` — the both-card rule belongs to the conveyor shift alone.
+   * **Retired** (Q9/AC4, RISE-0MWKP0U1U008KN6T): the own-stack both-card award
+   * no longer exists, so `step.bothCardVp` is always `false` and this recorder
+   * always returns `null`. Kept so an older record with the flag still yields a
+   * coherent entry rather than a shape error.
    */
   recordBothCardVp(
     turn: number,

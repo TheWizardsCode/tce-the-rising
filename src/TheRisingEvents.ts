@@ -32,7 +32,7 @@
  * | `immediate-face-off`  | {@link TheRisingImmediateFaceOffPayload}           | One `progressiveFaceOff` cascade step resolves on placement          | Dev overlay, replay |
  * | `attrition`           | {@link TheRisingAttritionPayload}                  | A won face-off's victor survives the damage it paid                  | Dev overlay, replay |
  * | `attrition-wipe`      | {@link TheRisingAttritionWipePayload}              | A won face-off's victor is wiped out by the damage it paid           | Dev overlay, replay |
- * | `both-card-vp`        | {@link TheRisingBothCardVpPayload}                 | A slot-0 resolution scores the winner for **both** cards             | Dev overlay, replay |
+ * | `both-card-vp`        | {@link TheRisingBothCardVpPayload}                 | Retired (own-stack VP removed, Q9/AC4) — never emitted                  | Dev overlay, replay |
  * | `timeline-shift`      | {@link TheRisingTimelineShiftPayload}              | A slot-0 resolution clears both cards and slides the timeline left   | Dev overlay, replay |
  * | `game-end`            | {@link TheRisingGameEndPayload}                    | The session ends (a side can make no legal action)                   | Dev overlay, replay |
  * | `undo` / `redo`       | engine {@link UndoPayload} / {@link RedoPayload}   | The player undoes or redoes an action (engine names reused)          | Dev overlay, replay |
@@ -236,7 +236,7 @@ export interface TheRisingAttritionPayload
 export interface TheRisingAttritionWipePayload
   extends Omit<RisingAttritionWipeEvent, 'type'> {}
 
-/** A slot-0 resolution scored the winner for both cards. */
+/** A slot-0 resolution scored the winner for both cards. Retired (Q9/AC4). */
 export interface TheRisingBothCardVpPayload
   extends Omit<RisingBothCardVpEvent, 'type'> {}
 
@@ -828,6 +828,9 @@ export class TheRisingEventLog {
         loserRemoved: isTie ? null : step.outcome === 'player' ? 'adversary' : 'player',
         loserCardId: step.loserCardId,
         removedCardIds: [...step.removedCardIds],
+        playerVp: step.playerVp,
+        adversaryVp: step.adversaryVp,
+        vpBasisCardIds: [...(step.vpBasisCardIds ?? [])],
         bothCardVp: step.bothCardVp,
         shifted: step.shifted,
         cascadeStep,
@@ -848,7 +851,9 @@ export class TheRisingEventLog {
           amount,
           playerVpTotal,
           adversaryVpTotal,
-          source: step.bothCardVp ? 'slot-0-both-card' : 'immediate-face-off',
+          // The own-stack (both-card) award is retired (Q9/AC4), so every
+          // immediate award is the damage-based face-off award.
+          source: 'immediate-face-off',
         });
       }
 
