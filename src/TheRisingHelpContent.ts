@@ -46,7 +46,7 @@
  * sweeps a losing or tieing side's contributing supporters through
  * `{{faceOffSupportSweep}}` (interpolated from
  * {@link ./TheRisingSupportSweep.getFaceOffSupportSweep}), exactly as the
- * attrition and timeline-victory copy name theirs, so it never claims the
+ * timeline-victory copy names its ruleset, so it never claims the
  * unconditional "helpers are never removed" legacy rule a sweeping build does
  * not play
  * (RISE-0MW0VQ6NL0017E5T, docs slice RISE-0MW3FPNK60006WMY).
@@ -58,7 +58,7 @@
  * helper-tuck beat animates, while the bonus still reads the stack's summed
  * strength once and a one-member helper still reads its own figure. It also
  * states that support never decides the aftermath — a supported 4 beating an
- * unsupported 3 can still end in a **wipe** under the default attrition
+ * unsupported 3 can still lose its whole force to the damage it absorbed
  * ruleset — so the copy never implies the support bonus rescues the champion.
  *
  * The **Stacking** section (RISE-0MVSRUGLB001KNO4, the documentation slice of
@@ -88,7 +88,7 @@
  * figure or a moment**, playing a moment as the turn's **single action** onto a
  * figure **already on the board** (either side's), the moment's strength being
  * **added to that figure's base strength** — so it raises the victory points a
- * losing card concedes and is consumed by loser attenuation and attrition like
+ * losing card concedes and is consumed by the face-off damage exchange like
  * authored base strength, and a figure reduced to zero leaves the board — the
  * **not-a-face-off-modifier** invariant (it never enters the support bonus or
  * its `+2` per side per slot cap, the only face-off modifier), the
@@ -126,17 +126,16 @@
  * current build resolves (RISE-0MVM8CU5F00909WK, RISE-0MVPXOG5S007Y1SS), so the
  * copy states only behaviour the build can actually play.
  *
- * The **Face-off Attrition** section (parent RISE-0MVWWBT8Y009FMZ6, docs slice
- * RISE-0MVXY8LN2001657F) documents the attrition aftermath, which is **on by
- * default**: the build-time `VITE_RISING_FACE_OFF_ATTRITION` flag, the winner
- * absorbing the losing stack's summed base strength, weakest-first absorption
- * with removal at zero, the seeded equal-strength tie-break, the mutual wipe,
- * the slot-0 winner that survives and holds the slot, and the two worked
- * examples. It names whether this build plays the ruleset
- * (`{{faceOffAttrition}}`, interpolated from {@link getFaceOffAttrition}) and
- * states that there is no in-game switch, so the copy never invents a Settings
- * toggle and never claims the victor is always untouched. Every rule it states
- * is the arithmetic {@link ./TheRisingRules.resolveBoardFaceOffs} applies.
+ * The **Face-off Damage Exchange** section (parent RISE-0MWKP0SOS003607R)
+ * documents the symmetric aftermath, which is the same in every build: both
+ * sides deal their participating strength, incoming damage is absorbed by the
+ * contested champion stack first and then spills to contributing supporters,
+ * a member reduced to zero leaves play (a supporter individually) and a
+ * survivor keeps its reduced strength, with a seeded equal-strength tie-break.
+ * It states that there is no in-game switch, so the copy never invents a
+ * Settings toggle and never claims the winner is always untouched. Every rule
+ * it states is the arithmetic
+ * {@link ./TheRisingRules.resolveBoardFaceOffs} applies.
  *
  * The **Timeline Victory** section (parent RISE-0MW12YSRB007979Y, docs slice
  * RISE-0MW2AYXJZ005NT97) documents the second win condition: the build-time
@@ -176,10 +175,8 @@ import helpContentJson from './help-content.json';
 import { ADULT_AGE_MIN } from './TheRisingContent';
 import { BOARD_SLOT_COUNT, HAND_CAP } from './TheRisingState';
 import { FACE_OFF_VP_PER_STRENGTH } from './TheRisingRules';
-import { getFaceOffAttrition } from './TheRisingAttrition';
 import { getTimelineVictory } from './TheRisingTimelineVictory';
 import { getFaceOffSupportSweep } from './TheRisingSupportSweep';
-import { getFaceOffLoserAttenuation } from './TheRisingLoserAttenuation';
 import {
   getProgressionMechanic,
   type ProgressionMechanic,
@@ -207,44 +204,24 @@ export interface RisingHelpValues {
   /** The progression mechanic this build plays (the resolved build-time flag). */
   readonly progressionMechanic: ProgressionMechanic;
   /**
-   * Whether this build plays the attrition face-off ruleset.
-   *
-   * Resolved from {@link getFaceOffAttrition} so the copy names the ruleset the
-   * build actually plays, exactly as the progression copy names its mechanic
-   * (parent RISE-0MVWWBT8Y009FMZ6, docs slice RISE-0MVXY8LN2001657F).
-   */
-  readonly faceOffAttrition: 'enabled' | 'disabled';
-  /**
    * Whether this build plays the timeline-victory win condition.
    *
    * Resolved from {@link getTimelineVictory} so the copy names the ruleset the
-   * build actually plays, exactly as the attrition copy names its ruleset
-   * (parent RISE-0MW12YSRB007979Y, docs slice RISE-0MW2AYXJZ005NT97).
+   * build actually plays (parent RISE-0MW12YSRB007979Y, docs slice
+   * RISE-0MW2AYXJZ005NT97).
    */
   readonly timelineVictory: 'enabled' | 'disabled';
   /**
    * Whether this build sweeps a defeated side's contributing supporters.
    *
    * Resolved from {@link getFaceOffSupportSweep} so the copy names the ruleset
-   * the build actually plays, exactly as the attrition and timeline-victory copy
-   * name theirs (parent RISE-0MW0VQ6NL0017E5T, docs slice
+   * the build actually plays, exactly as the timeline-victory copy names its
+   * ruleset (parent RISE-0MW0VQ6NL0017E5T, docs slice
    * RISE-0MW3FPNK60006WMY). With it on (the default) a losing or tieing side's
    * contributing adjacent-slot supporters leave with the champion; with it off
    * the legacy ruleset keeps them.
    */
   readonly faceOffSupportSweep: 'enabled' | 'disabled';
-  /**
-   * Whether this build attenuates a defeated side's participating cards instead
-   * of sweeping them.
-   *
-   * Resolved from {@link getFaceOffLoserAttenuation} so the copy names the
-   * ruleset the build actually plays, exactly as the attrition, timeline-victory
-   * and support-sweep copy name theirs (parent RISE-0MW7VGD1X0024R2X). With it
-   * on (the default) a lost face-off reduces the losing side's participating
-   * cards rather than removing them; with it off the legacy whole-stack removal
-   * and support sweep apply.
-   */
-  readonly faceOffLoserAttenuation: 'enabled' | 'disabled';
 }
 
 /** A value that can be interpolated into the help copy. */
@@ -270,10 +247,8 @@ export function defaultRisingHelpValues(): RisingHelpValues {
     boardSlotCount: BOARD_SLOT_COUNT,
     handCap: HAND_CAP,
     progressionMechanic: getProgressionMechanic(),
-    faceOffAttrition: getFaceOffAttrition() ? 'enabled' : 'disabled',
     timelineVictory: getTimelineVictory() ? 'enabled' : 'disabled',
     faceOffSupportSweep: getFaceOffSupportSweep() ? 'enabled' : 'disabled',
-    faceOffLoserAttenuation: getFaceOffLoserAttenuation() ? 'enabled' : 'disabled',
   };
 }
 

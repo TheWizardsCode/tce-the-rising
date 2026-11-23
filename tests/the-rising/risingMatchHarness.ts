@@ -75,7 +75,6 @@ import {
 } from '../../src/TheRisingAdversary';
 import {
   FACE_OFF_VP_PER_STRENGTH,
-  SUPPORT_BONUS_PER_SLOT_CAP,
   canPlaceInOrder,
   evaluatePlacementGate,
   evaluateProgressiveEndCondition,
@@ -124,6 +123,8 @@ import {
 } from '../../src/TheRisingContent';
 import { enumerateHandPlays, type HandPlay } from '../../src/TheRisingPlays';
 import type { StackFixture } from './stackFixtures';
+
+const SUPPORT_BONUS_PER_SLOT_CAP = 2; // retired cap, pinned by legacy assertions
 
 // ── Stacked-board builder (RISE-0MVSRU8FA008O1W4) ───────────
 //

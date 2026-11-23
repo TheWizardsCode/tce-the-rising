@@ -121,8 +121,6 @@ import {
   TIMELINE_COVERAGE_WEIGHT,
 } from '../src/TheRisingAdversary';
 import { ROSTER, type Seed } from '../src/TheRisingContent';
-import { getFaceOffAttrition } from '../src/TheRisingAttrition';
-import { getFaceOffLoserAttenuation } from '../src/TheRisingLoserAttenuation';
 import { getFaceOffSupportSweep } from '../src/TheRisingSupportSweep';
 import { getTimelineVictory } from '../src/TheRisingTimelineVictory';
 import {
@@ -780,10 +778,8 @@ export function matchDigest(summary: HeadlessMatchSummary): ReproductionMatchDig
 function rulesetCommandPrefix(mechanic: ProgressionMechanic): string[] {
   return [
     `VITE_RISING_PROGRESSION_MECHANIC=${mechanic}`,
-    `VITE_RISING_FACE_OFF_ATTRITION=${getFaceOffAttrition()}`,
     `VITE_RISING_FACE_OFF_SUPPORT_SWEEP=${getFaceOffSupportSweep()}`,
     `VITE_RISING_TIMELINE_VICTORY=${getTimelineVictory()}`,
-    `VITE_RISING_FACE_OFF_LOSER_ATTENUATION=${getFaceOffLoserAttenuation()}`,
     'npx vite-node --script scripts/rising-cadence-report.ts',
   ];
 }
@@ -960,10 +956,8 @@ export function buildReport(
       command: reproduceCommand(options, measuredMechanic),
       ruleset: {
         progressionMechanic: measuredMechanic,
-        attrition: getFaceOffAttrition(),
         supportSweep: getFaceOffSupportSweep(),
         timelineVictory: getTimelineVictory(),
-        loserAttenuation: getFaceOffLoserAttenuation(),
       },
     },
     /**
@@ -1663,10 +1657,8 @@ export interface WeightSensitivityReport {
     readonly command: string;
     readonly ruleset: {
       readonly progressionMechanic: ProgressionMechanic;
-      readonly attrition: boolean;
       readonly supportSweep: boolean;
       readonly timelineVictory: boolean;
-      readonly loserAttenuation: boolean;
     };
   };
   readonly seeds: number;
@@ -1860,10 +1852,8 @@ export function buildWeightSensitivityReport(
       command: weightSensitivityReproduceCommand(options, mechanic),
       ruleset: {
         progressionMechanic: mechanic,
-        attrition: getFaceOffAttrition(),
         supportSweep: getFaceOffSupportSweep(),
         timelineVictory: getTimelineVictory(),
-        loserAttenuation: getFaceOffLoserAttenuation(),
       },
     },
     seeds: options.seeds,

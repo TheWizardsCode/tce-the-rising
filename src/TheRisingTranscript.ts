@@ -1092,18 +1092,16 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
   /**
    * Record one attrition aftermath of a cascade step (RISE-0MVXY8JUX004RBAK).
    *
-   * A **won** face-off under the attrition ruleset costs the victor the losing
-   * stack's summed base strength: this records who paid, how much, and every
+   * A **won** face-off under the symmetric damage exchange costs the winner the
+   * damage the losing side dealt: this records who paid, how much, and every
    * member the damage touched (its strength before and after, and whether it
-   * left play). A victor the damage **wiped out** is recorded as the
-   * distinguishable `attrition-wipe` entry — the slot itself is tie-equivalent,
-   * so this is the only record that names the side that won and was destroyed.
+   * left play). A victor whose contested stack the damage destroyed entirely is
+   * recorded as the distinguishable `attrition-wipe` entry.
    *
-   * Returns `null` — recording nothing — when the step carries no attrition
-   * record: the ruleset is off, the slot tied, or a survivor lost no strength.
-   * A flag-off transcript therefore contains no attrition entry at all.
+   * Returns `null` — recording nothing — when the slot tied, or the winner
+   * absorbed no damage at all.
    *
-   * The figures come straight from the rules resolution (`step.attrition`), so
+   * The figures come straight from the rules resolution (`step.exchange`), so
    * the transcript never re-derives the damage and the same seed always records
    * the same absorption order.
    */
@@ -1112,15 +1110,30 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
     step: ImmediateFaceOffStep,
     cascadeStep: number,
   ): RisingAttritionEvent | RisingAttritionWipeEvent | null {
-    const attrition = step.attrition;
-    if (!attrition) return null;
+    const side = step.winner;
+    if (side === null) return null;
+    const half = step.exchange[side];
+    if (half.absorbed.length === 0) return null;
+    const members = side === 'player' ? step.playerMembers : step.adversaryMembers;
+    const wiped = members.length > 0 && members.every((member) =>
+      half.absorbed.some(
+        (entry) =>
+          entry.removed
+          && entry.slotIndex === step.slotIndex
+          && entry.cardId === member.cardId
+          && entry.stackIndex === member.stackIndex,
+      ),
+    );
     const record: RisingAttritionRecord = {
       turn,
       slotIndex: step.slotIndex,
       cascadeStep,
-      side: attrition.winner,
-      damage: attrition.damage,
-      absorbed: attrition.absorbed.map((entry) => ({
+      side,
+      damage: half.absorbed.reduce(
+        (total, entry) => total + (entry.strengthBefore - entry.strengthAfter),
+        half.discarded,
+      ),
+      absorbed: half.absorbed.map((entry) => ({
         cardId: entry.cardId,
         side: entry.side,
         stackIndex: entry.stackIndex,
@@ -1128,11 +1141,11 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
         strengthAfter: entry.strengthAfter,
         removed: entry.removed,
       })),
-      removedCardIds: attrition.absorbed
+      removedCardIds: half.absorbed
         .filter((entry) => entry.removed)
         .map((entry) => entry.cardId),
     };
-    return attrition.wiped
+    return wiped
       ? (this.recordEvent({ type: 'attrition-wipe', ...record, wiped: true }) as RisingAttritionWipeEvent)
       : (this.recordEvent({ type: 'attrition', ...record }) as RisingAttritionEvent);
   }

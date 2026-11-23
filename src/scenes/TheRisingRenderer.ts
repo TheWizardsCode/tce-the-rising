@@ -121,7 +121,7 @@ import {
 } from '../TheRisingPortraits';
 import { ensureRisingArenaBackdrop } from './TheRisingArenaBackdrop';
 import { portraitAttribution } from '../TheRisingAttribution';
-import { formatAttritionReadout, formatAttritionVictoryStrength } from '../TheRisingAttrition';
+import { formatDamageReadout, formatExchangeStrength } from '../TheRisingDamageReadout';
 import {
   adversaryTooltipSource,
   cardTooltipContent,
@@ -4201,36 +4201,44 @@ export class TheRisingRenderer {
     const winner: BoardSide | null = tie ? null : battle.outcome;
     const gainedVp = winner === 'adversary' ? battle.adversaryVp : winner === 'player' ? battle.playerVp : 0;
     const slot = battle.slotIndex;
-    // Attrition aftermath (parent RISE-0MVWWBT8Y009FMZ6): the victor paid the
-    // losing stack's summed base strength as damage. The panel states that
-    // damage on the winning side's row — both read-outs come straight from the
-    // resolver's record, so the renderer derives nothing — because a surviving
-    // victor is the only card on screen that shows the cost, and under
-    // `instantFaceOff` the victor leaves the board before its reduced badge can
-    // be read at all.
-    const attritionReadout = formatAttritionReadout(battle.attrition);
-    const wiped = battle.attrition?.wiped === true;
-    // A wipe is a mutual destruction: no side *scores*, but the contest had a
-    // winner and the panel names it — with the `WIPED` label — so the draw it
-    // resolves as is never mistaken for a level contest (AC5).
-    const highlightSide: BoardSide | null = tie
-      ? wiped
-        ? (battle.attrition?.winner ?? null)
-        : null
-      : winner;
+    // Damage read-out (RISE-0MWKP0SOS003607R): the panel states what each side
+    // absorbed straight from the resolver's simultaneous exchange record, so the
+    // renderer derives nothing — a surviving card is the only one on screen that
+    // shows the cost, and under `instantFaceOff` it leaves the board before its
+    // reduced badge can be read at all.
+    const highlightSide: BoardSide | null = tie ? null : winner;
+    const highlightExchange =
+      highlightSide === null ? undefined : battle.exchange?.[highlightSide];
+    const attritionReadout = formatDamageReadout(highlightExchange);
+    // A side whose contested stack the exchange removed entirely is shown as a
+    // wiped victor even though it still won the totals comparison.
+    const highlightMembers =
+      highlightSide === 'player'
+        ? battle.playerMembers
+        : highlightSide === 'adversary'
+          ? battle.adversaryMembers
+          : [];
+    const wiped =
+      highlightSide !== null
+      && highlightMembers.length > 0
+      && highlightMembers.every((member) =>
+        highlightExchange?.absorbed.some(
+          (entry) =>
+            entry.removed
+            && entry.slotIndex === slot
+            && entry.cardId === member.cardId
+            && entry.stackIndex === member.stackIndex,
+        ),
+      );
     // The victor's row states what the damage did to it — `3 → 1` — because the
     // row's bare number is the **pre-damage** contest total that decided the
-    // slot. A reviewer read that `3` as "the victor was not reduced"; the
-    // two-value form makes the aftermath explicit wherever the panel is read
-    // (and it is the only surface left under `instantFaceOff`, where the
-    // victor leaves the board on the same beat). Undamaged winners keep the
-    // bare number, so a flag-off panel is byte-identical.
+    // slot. Undamaged winners keep the bare number.
     const winnerStrength =
       highlightSide === null
         ? null
-        : formatAttritionVictoryStrength(
+        : formatExchangeStrength(
             highlightSide === 'adversary' ? battle.adversaryTotal : battle.playerTotal,
-            battle.attrition,
+            highlightExchange,
           );
 
     const container = this.scene.add.container(centre.x, centre.y);

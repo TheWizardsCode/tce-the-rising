@@ -321,7 +321,7 @@ import {
   boardCardsCoexist,
   evaluatePlacementGate,
   evaluateSupportBonus,
-  applyAttritionDamage,
+  absorbFaceOffDamage,
   evaluateTimelineControl,
   figureToBoardCard,
   FACE_OFF_VP_PER_STRENGTH,
@@ -340,7 +340,6 @@ import {
   isImmediateFaceOffMechanic,
   type ProgressionMechanic,
 } from './TheRisingProgression';
-import { getFaceOffAttrition } from './TheRisingAttrition';
 /** Options accepted by the adversary-turn helpers. */
 export interface AdversaryTurnOptions {
   /** Deck to resolve adversary strengths from (defaults to {@link ADVERSARIES}). */
@@ -378,9 +377,9 @@ export interface AdversaryTurnOptions {
    * Ignored under the shipped mechanics. */
   readonly sacrificeThreshold?: number;
   /** Value per point of effective strength the adversary's own stack would
-   * lose to a won contest under the attrition ruleset (defaults to
+   * lose to a won contest's symmetric damage exchange (defaults to
    * {@link ATTRITION_LOSS_WEIGHT}). Ignored while
-   * {@link getFaceOffAttrition} is off. */
+   * the shipped pricing). */
   readonly attritionLossWeight?: number;
   /**
    * Value per point of own stack strength an **`instantFaceOff` contest** sends
@@ -1059,7 +1058,11 @@ function attritionOutcomeFor(board: LoopBoard, slotIndex: number): AttritionOutc
     (total, card) => total + card.strength,
     0,
   );
-  const absorbed = applyAttritionDamage(members, damage);
+  const absorbed = absorbFaceOffDamage(
+    { contested: members, supporters: [] },
+    damage,
+    slotIndex,
+  ).absorbed;
   const loss = absorbed.reduce(
     (total, entry) => total + (entry.strengthBefore - entry.strengthAfter),
     0,
@@ -1142,7 +1145,7 @@ export function scoreTimelinePlacement(
  * priced term.
  *
  * **Attrition (parent AC7, RISE-0MVXY8KRE0021XKE).** While
- * {@link getFaceOffAttrition} is on, a **winning** placement also pays the
+ * the shipped rules, a **winning** placement also pays the
  * effective strength its own resulting stack would lose to the contest's
  * damage: `ATTRITION_LOSS_WEIGHT × lostStrength`, computed with the shared
  * absorption helper (`applyAttritionDamage`) over the same board the resolver
@@ -1271,7 +1274,7 @@ export function scoreTimelinePlay(
   // an uncontested slot pays nothing.
   let attritionLoss = 0;
   let attritionWipe = false;
-  if (getFaceOffAttrition() && evaluation.winning && contestLoss === 0) {
+  if (evaluation.winning && contestLoss === 0) {
     const attrition = attritionOutcomeFor(board, slotIndex);
     attritionLoss = attrition.loss;
     attritionWipe = attrition.wiped;
@@ -1833,7 +1836,7 @@ export function scoreDenialAttack(
     weightOption(options.denialCommitCostWeight, DENIAL_COMMIT_COST_WEIGHT) * committedCards;
 
   let attritionDamage = 0;
-  if (getFaceOffAttrition() && evaluation.winning) {
+  if (evaluation.winning) {
     const boardWithPlay = loopBoardWithPlay(
       state,
       slotIndex,
@@ -3948,7 +3951,7 @@ function suppressNoOps(
   options: AdversaryTurnOptions,
   candidates: readonly RankedPlacement[],
 ): RankedPlacement[] {
-  const attritionOn = getFaceOffAttrition();
+  const attritionOn = true;
   // The slot's existing stack (no new cards) is the baseline an extension must
   // improve on; `null` for a slot with no adversary stack (an ordinary play).
   const baselines = new Map<number, AdversaryPlayEvaluation>();

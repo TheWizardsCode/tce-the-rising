@@ -525,8 +525,8 @@ export interface SlotResolution {
   readonly bothCardVp: boolean;
   /** Every card id this step removes from the board (every member of both
    * slot-0 stacks on a shift, **both** stacks on a tie, every member of the
-   * losing stack otherwise, plus — under attrition — any **winning** member the
-   * damage reduced to zero, which {@link SlotResolution.attrition} must name)
+   * losing stack otherwise, plus any member the damage exchange reduced to
+   * zero on either side, which {@link SlotResolution.exchange} must name)
    * **and**, when the support-sweep ruleset is on, every member of the
    * contributing adjacent-slot supporter stacks of the swept side(s)
    * (RISE-0MW3FPMTK004KAT5). A swept supporter is removed from **its own** slot,
@@ -567,13 +567,11 @@ export interface SlotResolution {
    */
   readonly disposals?: readonly SlotDisposal[];
   /**
-   * The surviving members of the **winning** stack that absorbed attrition
-   * damage this step (RISE-0MVXY8I670004VOV).
+   * The surviving members that absorbed face-off damage this step
+   * (RISE-0MVXY8I670004VOV), on either side.
    *
-   * Absent when the attrition ruleset is off, on an exact tie / attrition
-   * wipe (no winner survives) and whenever no surviving member lost strength —
-   * so a resolution written before the field existed, and every flag-off
-   * resolution, folds exactly as before. Each entry names the member by side,
+   * Absent on an exact tie and whenever no surviving member lost strength, so
+   * a resolution written before the field existed folds exactly as before. Each entry names the member by side,
    * id and stack position, and the fold adds
    * `strengthBefore − strengthAfter` to that member's persisted
    * {@link SpiritPlacement.strengthReduction} /
@@ -583,91 +581,31 @@ export interface SlotResolution {
    */
   readonly strengthReductions?: readonly StackMemberReduction[];
   /**
-   * The attrition aftermath of a **won** contest this step records
-   * (`RISE-0MVWWBT8Y009FMZ6`).
+   * The step's **simultaneous damage exchange**, as the `resolve-slot` fold
+   * accepts it ({@link SlotExchangeAftermath}).
    *
-   * A structural mirror of the rules layer's `SlotAttrition` (the state module
-   * cannot import the rules layer — a cycle), so an `ImmediateFaceOffStep`
-   * satisfies it as-is. The fold reads it to justify a removal of a **winning**
-   * member (the damage reduced it to zero) and refuses a step that removes a
-   * winning member the record does not account for. Absent when the attrition
-   * ruleset is off, so a flag-off resolution folds exactly as before.
+   * A structural mirror of the rules layer's `SlotDamageExchange` (the state
+   * module cannot import the rules layer — a cycle), so an
+   * `ImmediateFaceOffStep` satisfies it as-is. The fold reads it to account for
+   * every card the damage took to zero on **either** side (contested slot or a
+   * contributing supporter slot) and every survivor it left reduced.
    */
-  readonly attrition?: SlotAttritionAftermath;
-  /**
-   * The loser-attenuation aftermath of a **lost** contest this step records
-   * (RISE-0MW7VGD1X0024R2X).
-   *
-   * A structural mirror of the rules layer's `SlotLoserAttenuation` (the state
-   * module cannot import the rules layer — a cycle), so an `ImmediateFaceOffStep`
-   * satisfies it as-is. The fold reads it to (a) justify the removals of the
-   * losing members it took to zero (contested stack or a contributing supporter),
-   * and (b) accept the surviving members' reductions. Absent on a tie, a wipe,
-   * with the flag off and on a voided slot, so a flag-off resolution folds
-   * exactly as before.
-   */
-  readonly loserAttenuation?: SlotLoserAttenuationAftermath;
+  readonly exchange?: SlotExchangeAftermath;
 }
 
 /**
- * One member the attrition damage touched, as the `resolve-slot` fold accepts
- * it (`RISE-0MVWWBT8Y009FMZ6`).
+ * One member the face-off damage touched, as the `resolve-slot` fold accepts it
+ * ({@link SlotSideExchangeAftermath.absorbed}).
  *
- * A structural mirror of the rules layer's `AttritionAbsorption`: the member's
- * stack position and its effective strength before and after the damage, plus
- * the {@link SlotAttritionAbsorption.removed} marker (`true` exactly when the
- * damage took the member to zero, so it leaves play).
+ * A structural mirror of the rules layer's `DamageAbsorption`: the member's
+ * slot, stack position and effective strength before and after the damage, plus
+ * the `removed` marker (`true` exactly when the damage took the member to zero,
+ * so it leaves play).
  */
-export interface SlotAttritionAbsorption {
+export interface SlotDamageAbsorption {
   /** The absorbed member's spirit or adversary id. */
   readonly cardId: string;
-  /** The side that owns the member — the side that won the contest. */
-  readonly side: BoardSide;
-  /** The member's position within its stack (`0` = bottom, ascending). */
-  readonly stackIndex: number;
-  /** The member's effective strength as the damage reached it. */
-  readonly strengthBefore: number;
-  /** The strength left after absorption (`0` exactly when removed). */
-  readonly strengthAfter: number;
-  /** Whether the member was removed from play (`strengthAfter === 0`). */
-  readonly removed: boolean;
-}
-
-/**
- * The attrition aftermath of one **won** face-off, as the `resolve-slot` fold
- * accepts it (`RISE-0MVWWBT8Y009FMZ6`).
- *
- * A structural mirror of the rules layer's `SlotAttrition`. `winner` names the
- * side that won on totals and paid the damage — on an attrition **wipe** that
- * side is the destroyed victor even though the step's `winner` is `null` (a
- * wipe reports the tie-equivalent outcome). `absorbed` names every member the
- * damage touched, in absorption order, so the fold removes exactly the winning
- * members the record marks `removed`.
- */
-export interface SlotAttritionAftermath {
-  /** The damage absorbed: the losing stack's summed base strength. */
-  readonly damage: number;
-  /** The side that won the contest on totals and paid the damage. */
-  readonly winner: BoardSide;
-  /** Whether the damage also destroyed the victor (a mutual destruction). */
-  readonly wiped: boolean;
-  /** Every member the damage touched, in absorption order. */
-  readonly absorbed: readonly SlotAttritionAbsorption[];
-}
-
-/**
- * One member the loser-attenuation reduction touched, as the `resolve-slot`
- * fold accepts it (RISE-0MW7VGD1X0024R2X).
- *
- * A structural mirror of the rules layer's `LoserAttenuationAbsorption`. Unlike
- * the winner-pays {@link SlotAttritionAbsorption} it carries the member's
- * **slot**, because the reduction can spill from the contested slot into an
- * adjacent supporter stack.
- */
-export interface SlotLoserAttenuationAbsorption {
-  /** The affected member's spirit or adversary id. */
-  readonly cardId: string;
-  /** The side that owns the member (the losing side). */
+  /** The side that owns the member (the absorbing side). */
   readonly side: BoardSide;
   /** The slot the member occupies — the contested slot or a supporter slot. */
   readonly slotIndex: number;
@@ -682,23 +620,34 @@ export interface SlotLoserAttenuationAbsorption {
 }
 
 /**
- * The loser-attenuation aftermath of one **lost** face-off, as the `resolve-slot`
- * fold accepts it (RISE-0MW7VGD1X0024R2X).
+ * One side's half of a contested slot's exchange, as the `resolve-slot` fold
+ * accepts it.
  *
- * A structural mirror of the rules layer's `SlotLoserAttenuation`. `loser` names
- * the side that lost and absorbed the reduction; `absorbed` names every
- * participating member the reduction touched, in absorption order (contested
- * stack first, then supporters in seeded-random order).
+ * A structural mirror of the rules layer's `SlotSideDamage`: the side's
+ * participating strength (`dealt`), every member the opposing damage touched in
+ * absorption order, and any discarded remainder.
  */
-export interface SlotLoserAttenuationAftermath {
-  /** The total strength the losing side absorbed (the winner's summed base strength). */
-  readonly damage: number;
-  /** The side that lost the contest and absorbed the reduction. */
-  readonly loser: BoardSide;
-  /** Every participating member the reduction touched, in absorption order. */
-  readonly absorbed: readonly SlotLoserAttenuationAbsorption[];
-  /** Damage left after every participating card was exhausted (discarded). */
+export interface SlotSideExchangeAftermath {
+  /** The side's participating strength, dealt as damage to the opponent. */
+  readonly dealt: number;
+  /** The opposing damage this side absorbed, in absorption order. */
+  readonly absorbed: readonly SlotDamageAbsorption[];
+  /** Damage left once every participating card was exhausted (discarded). */
   readonly discarded: number;
+}
+
+/**
+ * The full simultaneous exchange of one contested slot, as the `resolve-slot`
+ * fold accepts it.
+ *
+ * A structural mirror of the rules layer's `SlotDamageExchange`: both halves are
+ * reported, so the fold can validate removals and reductions on either side.
+ */
+export interface SlotExchangeAftermath {
+  /** The player's exchange: what it dealt and what it absorbed. */
+  readonly player: SlotSideExchangeAftermath;
+  /** The adversary's exchange: what it dealt and what it absorbed. */
+  readonly adversary: SlotSideExchangeAftermath;
 }
 
 /**
@@ -723,7 +672,7 @@ export interface ResolvedStackMember {
 }
 
 /**
- * One surviving member's attrition damage, as the `resolve-slot` fold accepts
+ * One surviving member's face-off damage, as the `resolve-slot` fold accepts
  * it (RISE-0MVXY8I670004VOV).
  *
  * A structural mirror of the rules layer's `StackStrengthReduction` — the state
@@ -740,16 +689,14 @@ export interface StackMemberReduction {
   /** The absorbed member's spirit or adversary id. */
   readonly cardId: string;
   /**
-   * The side that owns the member. It is the **winning** side for a winner-pays
-   * attrition reduction and the **losing** side for a loser-attenuation
-   * reduction (RISE-0MW7VGD1X0024R2X).
+   * The side that owns the member — either side can absorb face-off damage, so
+   * the record names it explicitly.
    */
   readonly side: BoardSide;
   /**
-   * The slot the reduced member occupies. Omitted for a winner-pays reduction at
-   * the resolving slot; present for a loser-attenuation reduction, whose
-   * survivor can sit in a supporter slot beside the contest. The fold defaults
-   * an absent value to the resolving slot.
+   * The slot the reduced member occupies. Omitted for a reduction at the
+   * resolving slot; present for a reduction in a supporter slot beside the
+   * contest. The fold defaults an absent value to the resolving slot.
    */
   readonly slotIndex?: number;
   /** The member's position within its stack (`0` = bottom, ascending). */
@@ -1071,7 +1018,7 @@ export function createSpiritDrawDeck(seed: Seed = 0, roster: Roster = ROSTER): s
  * The golden-ratio 32-bit constant mixed into the session seed to derive the
  * interactive session's adversary-deck shuffle sub-seed.
  *
- * Mirrors the seed-mixing precedent in `src/TheRisingAttrition.ts`
+ * Mirrors the seed-mixing precedent in `src/TheRisingFaceOffRng.ts`
  * (`0x9e3779b9`): XORing a distinct constant gives the adversary deck its own
  * RNG stream, so a fresh session no longer reuses the spirit deck's index
  * permutation.
@@ -2659,24 +2606,14 @@ export function transition(
       // ── Support sweep (RISE-0MW3FPMTK004KAT5) ────────────────────────────
       // A defeat does not only cost the contested slot: it also sweeps the
       // contributing adjacent-slot supporter stacks of the **swept** side(s) —
-      // the loser's on a win, **both** sides' on a tie or an attrition wipe —
-      // and a swept stack leaves from **its own** slot, never the resolving one
-      // (parent AC1/AC2/AC3). Which stacks a defeat costs is decided once in
-      // the rules layer (`sweptSupporterStacks`); the state module cannot
-      // import it (a cycle), so the fold re-derives the same set from the
-      // record it is handed: the per-side support read-out names every
-      // contributing helper and the slot it occupies, so a removal is
-      // accounted for exactly when it is a member of one of those stacks. A
-      // removal the record does not account for is still refused (parent AC6),
-      // and a flag-off step never names one, so the legacy fold is unchanged.
-      const sweptSides: readonly BoardSide[] =
-        resolution.loserAttenuation !== undefined
-          ? []
-          : isTie
-            ? ['player', 'adversary']
-            : loserSide === null
-              ? []
-              : [loserSide];
+      // the loser's on a win, **both** sides' on a tie — and a swept stack
+      // leaves from **its own** slot, never the resolving one (parent
+      // AC1/AC2/AC3). The damage exchange can also remove a supporter on
+      // **either** side individually, so the fold reads both sides' contributing
+      // helpers from the per-side support read-out and accounts for a removal
+      // exactly when it is a member of one of those stacks. A removal the record
+      // does not account for is still refused (parent AC6).
+      const sweptSides: readonly BoardSide[] = ['player', 'adversary'];
       /** The swept supporter members, keyed `side:cardId`, each with its own slot. */
       const sweptSupporters = new Map<
         string,
@@ -2765,11 +2702,9 @@ export function transition(
       }
       // The removals are checked structurally so a persisted resolution can
       // never clear a card the rules did not actually remove: the loser's
-      // representative must belong to the losing stack, a **tie** clears every
-      // member of both stacks, a slot-0 shift clears every member of both
-      // stacks, and every other step clears every member of the losing stack
-      // plus every disposed card and every winning member the attrition damage
-      // took to zero (which the step's attrition record must name).
+      // representative must belong to the losing stack, a **tie** and a slot-0
+      // shift clear every member of both stacks, and every other step clears
+      // only cards the damage exchange or the support sweep accounts for.
       if (resolution.loserCardId !== null && !losingStackIds.includes(resolution.loserCardId)) {
         return reject(
           state,
@@ -2777,287 +2712,60 @@ export function transition(
         );
       }
       const removed = new Set(resolution.removedCardIds);
-      // A swept supporter stack leaves **whole**: the support read-out sums the
-      // stack, so a record that names some of its members must name every one.
-      // A partial sweep is not a shape the rules can produce, and removing half
-      // a contributing stack would silently change the board (no partial
-      // application). A flag-off step names none of them and is unaffected.
-      const sweptStacks = new Map<
-        string,
-        { readonly side: BoardSide; readonly slotIndex: number; readonly cardIds: string[] }
-      >();
-      for (const supporter of sweptSupporters.values()) {
-        const key = `${supporter.side}:${supporter.slotIndex}`;
-        const stack = sweptStacks.get(key);
-        if (stack === undefined) {
-          sweptStacks.set(key, {
-            side: supporter.side,
-            slotIndex: supporter.slotIndex,
-            cardIds: [supporter.cardId],
-          });
-        } else {
-          stack.cardIds.push(supporter.cardId);
-        }
+      // Every removal the record names must be a card the step can actually
+      // clear: a member of either contested stack, a contributing supporter of
+      // either side (the damage exchange can spill into an adjacent supporter
+      // slot), or a card this step disposes of. Nothing else may leave play.
+      const removableCardIds = new Set<string>([
+        ...playerStackIds,
+        ...adversaryStackIds,
+        ...[...sweptSupporters.values()].map((supporter) => supporter.cardId),
+      ]);
+      for (const disposal of disposals) {
+        removableCardIds.add(disposal.cardId);
       }
-      for (const stack of sweptStacks.values()) {
-        const sweptMembers = stack.cardIds.filter((cardId) => removed.has(cardId));
-        if (sweptMembers.length === 0 || sweptMembers.length === stack.cardIds.length) {
-          continue;
-        }
+      const unaccountedRemovals = [...removed].filter((cardId) => !removableCardIds.has(cardId));
+      if (unaccountedRemovals.length > 0) {
         return reject(
           state,
-          `The swept ${stack.side} supporter stack in slot ${stack.slotIndex} leaves whole: a face-off sweeps every member of a contributing stack, not ${sweptMembers.length} of ${stack.cardIds.length}.`,
+          `An immediate face-off may only remove cards in slot ${resolution.slotIndex}, its contributing supporter stacks and the cards it disposes of; "${unaccountedRemovals[0]}" is none of those.`,
         );
       }
-      // Every removal the record names must be one the step **accounts for**:
-      // the resolving slot's mandatory removals (below) plus the swept supporter
-      // stacks the support read-out names. A swept supporter is *permitted*, not
-      // required — a flag-off step never names one — so the check is a subset
-      // test in both directions: nothing mandatory may be missing and nothing
-      // unaccounted for may appear (parent AC6).
-      const sweptSupporterCardIds = new Set(
-        [...sweptSupporters.values()].map((supporter) => supporter.cardId),
-      );
-      const unaccountedRemovals = (required: ReadonlySet<string>): readonly string[] =>
-        [...removed].filter(
-          (cardId) => !required.has(cardId) && !sweptSupporterCardIds.has(cardId),
-        );
-      const missingRemovals = (required: ReadonlySet<string>): readonly string[] =>
-        [...required].filter((cardId) => !removed.has(cardId));
-      if (isTie) {
-        const attenuation = resolution.loserAttenuation;
-        if (attenuation !== undefined) {
-          // An **attenuated wipe**: the tie-shaped step keeps the wiped slot's
-          // no-winner / no-VP presentation (outcome 'tie', winner null) but the
-          // losing side was reduced rather than mutual-destroyed, so the
-          // expected removals are the winner's whole stack — every member the
-          // wipe absorbed, which the attrition record must name — plus the
-          // losing side's zero-reduced members, and nothing else. The losing
-          // side is the complement of the side the wipe absorbed.
-          const wipeWinner = resolution.attrition?.winner ?? null;
-          if (wipeWinner === null) {
-            return reject(
-              state,
-              'An attenuated wipe must name the side the winner absorbed in its attrition record.',
-            );
-          }
-          const attenuatedLoser = wipeWinner === 'player' ? 'adversary' as const : 'player' as const;
-          if (attenuation.loser !== attenuatedLoser) {
-            return reject(
-              state,
-              `An attenuated wipe's loser-attenuation record must name the side that lost to the wiped winner (“${attenuatedLoser}”).`,
-            );
-          }
-          const expected = new Set<string>();
-          for (const absorbed of resolution.attrition?.absorbed ?? []) {
-            if (absorbed.removed) {
-              expected.add(absorbed.cardId);
-            }
-          }
-          for (const entry of attenuation.absorbed) {
-            if (entry.removed) {
-              expected.add(entry.cardId);
-            }
-          }
-          for (const disposal of disposals) {
-            expected.add(disposal.cardId);
-          }
-          const attenuationMissing = [...expected].filter((id) => !removed.has(id));
-          const attenuationExtra = [...removed].filter(
-            (id) =>
-              !expected.has(id)
-              && !sweptSupporterCardIds.has(id),
-          );
-          if (attenuationMissing.length > 0 || attenuationExtra.length > 0) {
-            return reject(
-              state,
-              `An attenuated wipe removes the wiped winner's whole stack plus the losing side's zero-reduced members, and nothing else.`,
-            );
-          }
-        } else {
-          const bothStacks = new Set<string>([...playerStackIds, ...adversaryStackIds]);
-          if (
-            missingRemovals(bothStacks).length > 0
-            || unaccountedRemovals(bothStacks).length > 0
-          ) {
-            return reject(
-              state,
-              `A tied face-off removes both cards in slot ${resolution.slotIndex} — every member of both stacks — plus the swept supporter stacks, and nothing else.`,
-            );
-          }
-        }
-      } else if (resolution.shifted) {
-        const bothStacks = new Set<string>([...playerStackIds, ...adversaryStackIds]);
-        // A loser-attenuation reduction that took a supporter in an adjacent
-        // slot to zero also removes that card on a shifted slot-0 step; it is
-        // not a swept supporter (the sweep stands down under attenuation), so
-        // account for it explicitly.
-        for (const entry of resolution.loserAttenuation?.absorbed ?? []) {
-          if (entry.removed) {
-            bothStacks.add(entry.cardId);
-          }
-        }
-        if (
-          missingRemovals(bothStacks).length > 0
-          || unaccountedRemovals(bothStacks).length > 0
-        ) {
+      // A **tie** and a slot-0 **shift** both remove every member of both
+      // contested stacks (mutual destruction / the both-card rule); the
+      // damage exchange may also remove supporters individually, which the
+      // per-card accounting above already permits.
+      if (isTie || resolution.shifted) {
+        const bothStacks = [...playerStackIds, ...adversaryStackIds];
+        const missing = bothStacks.filter((cardId) => !removed.has(cardId));
+        if (missing.length > 0) {
           return reject(
             state,
-            `A slot-0 shift removes both cards in slot ${resolution.slotIndex} — every member of both stacks — plus the swept supporter stacks, and nothing else.`,
+            `${isTie ? 'A tied' : 'A slot-0 shift'} face-off removes both cards in slot ${resolution.slotIndex} — every member of both stacks; "${missing[0]}" is missing.`,
           );
         }
       } else {
-        // The losing stack always leaves whole; a disposing mechanic
-        // (`instantFaceOff`) also removes the winning stack, so the expected
-        // removals are the losing stack plus every card this step records a
-        // destination for. Under attrition the **winning** stack may also lose
-        // a member the damage took to zero (parent AC3), so the step's attrition
-        // record must name every such member: the fold accepts exactly the
-        // removals the record accounts for and nothing else
-        // (RISE-0MVWWBT8Y009FMZ6).
-        const winningStackIds = resolution.winner === 'player' ? playerStackIds : adversaryStackIds;
-        // Loser attenuation (RISE-0MW7VGD1X0024R2X): the losing stack is only
-        // removed when the reduction takes a member to zero, so the surviving
-        // members (the record's non-removed absorbptions on the losing side) are
-        // excluded from the required removals until the loser-attenuation block
-        // below re-adds the removed ones.
-        const attenuation = resolution.loserAttenuation;
-        const attenuationRemoved = new Set<string>();
-        if (attenuation !== undefined) {
-          if (attenuation.loser !== loserSide) {
-            return reject(
-              state,
-              'A loser-attenuation record must name the losing side of the contest.',
-            );
-          }
-          for (const entry of attenuation.absorbed) {
-            if (entry.side !== loserSide) {
-              return reject(
-                state,
-                'A loser-attenuation reduction may only touch the losing side.',
-              );
-            }
-            if (entry.removed) {
-              attenuationRemoved.add(entry.cardId);
-            }
-          }
-        }
-        // Under an attenuated loss only the losing members the reduction **took
-        // to zero** are removed; every other losing member (whether the
-        // reduction touched it or not) survives. Adding the disposals below
-        // re-covers a disposed loser under `instantFaceOff`.
-        const requiredRemovals = new Set<string>(
-          attenuation === undefined
-            ? losingStackIds
-            : losingStackIds.filter((cardId) => attenuationRemoved.has(cardId)),
-        );
-        for (const disposal of disposals) {
-          requiredRemovals.add(disposal.cardId);
-        }
-        for (const absorbed of resolution.attrition?.absorbed ?? []) {
-          if (!absorbed.removed) {
-            continue;
-          }
-          if (absorbed.side !== resolution.winner) {
-            return reject(
-              state,
-              'Only the winning stack absorbs face-off damage: a removed member may not name the losing stack.',
-            );
-          }
-          if (!winningStackIds.includes(absorbed.cardId)) {
-            return reject(
-              state,
-              `Removed card "${absorbed.cardId}" is not a member of the ${absorbed.side}'s stack at slot ${resolution.slotIndex}.`,
-            );
-          }
-          if (
-            !Number.isInteger(absorbed.stackIndex)
-            || absorbed.stackIndex < 0
-            || absorbed.stackIndex >= winningStackIds.length
-            || winningStackIds[absorbed.stackIndex] !== absorbed.cardId
-          ) {
-            return reject(
-              state,
-              `Removed card "${absorbed.cardId}" is not at stack position ${absorbed.stackIndex} of the ${absorbed.side}'s stack at slot ${resolution.slotIndex}.`,
-            );
-          }
-          if (
-            !Number.isInteger(absorbed.strengthBefore)
-            || !Number.isInteger(absorbed.strengthAfter)
-            || absorbed.strengthAfter !== 0
-            || absorbed.strengthAfter >= absorbed.strengthBefore
-          ) {
-            return reject(
-              state,
-              `A removed card must be at zero after the damage and its strengths whole numbers ("${absorbed.cardId}": ${absorbed.strengthBefore} → ${absorbed.strengthAfter}).`,
-            );
-          }
-          requiredRemovals.add(absorbed.cardId);
-        }
-        // The members the loser-attenuation reduction took to zero leave too —
-        // in the contested stack or an adjacent supporter slot. Adding them to
-        // the required set is what lets a reduced-to-zero supporter be accepted
-        // as a removal without the support sweep (which stands down under
-        // attenuation).
-        if (attenuation !== undefined) {
-          for (const entry of attenuation.absorbed) {
-            if (!entry.removed) {
-              continue;
-            }
-            if (!isValidSlotIndex(entry.slotIndex)) {
-              return reject(
-                state,
-                `Removed attenuated card "${entry.cardId}" names an invalid slot ${entry.slotIndex}.`,
-              );
-            }
-            if (Math.abs(entry.slotIndex - resolution.slotIndex) > 1) {
-              return reject(
-                state,
-                `Removed attenuated card "${entry.cardId}" is not in the contested slot or an adjacent supporter slot.`,
-              );
-            }
-            const stack = stackMembers(state.board, entry.slotIndex, entry.side);
-            if (!stack.some((member) => memberId(member) === entry.cardId)) {
-              return reject(
-                state,
-                `Removed card "${entry.cardId}" is not a member of the ${entry.side}'s stack at slot ${entry.slotIndex}.`,
-              );
-            }
-            if (
-              !Number.isInteger(entry.strengthBefore)
-              || !Number.isInteger(entry.strengthAfter)
-              || entry.strengthAfter !== 0
-              || entry.strengthAfter >= entry.strengthBefore
-            ) {
-              return reject(
-                state,
-                `A removed attenuated card must be at zero and its strengths whole numbers ("${entry.cardId}": ${entry.strengthBefore} → ${entry.strengthAfter}).`,
-              );
-            }
-            requiredRemovals.add(entry.cardId);
-          }
-        }
-        const matchesRemovals =
-          missingRemovals(requiredRemovals).length === 0
-          && unaccountedRemovals(requiredRemovals).length === 0;
-        if (!matchesRemovals) {
+        // A defeat clears the losing stack whole; the symmetric exchange may
+        // additionally remove winning members and supporters it took to zero.
+        const missing = losingStackIds.filter((cardId) => !removed.has(cardId));
+        if (missing.length > 0) {
           return reject(
             state,
-            `An immediate face-off removes exactly the losing card(s) — every member of the losing stack in slot ${resolution.slotIndex} — plus any disposed card, any winning member the attrition damage took to zero and the swept supporter stacks.`,
+            `A decided immediate face-off removes every member of the losing stack in slot ${resolution.slotIndex}; "${missing[0]}" is missing.`,
           );
         }
       }
-      // Attrition reductions (RISE-0MVXY8I670004VOV). A step may report the
-      // surviving members of the **winning** stack whose effective strength the
-      // damage lowered; the fold persists each reduction on the board placement
-      // so every later rules read (`stateBoardToLoopBoard`) sees the reduced
-      // strength. The re-checks are deliberately structural: a reduction must
-      // name a member of the resolving slot on the winning side, at its own
-      // stack position, take at least one whole point and leave at least one
-      // point (a member at zero is *removed*, which the removal fields already
-      // express), and never carry a member past its authored strength.
-      // A reduction that survives validation is added to the member's existing
-      // reduction, so a card damaged twice accumulates both points.
+      // Damage reductions (RISE-0MVXY8I670004VOV). A step may report the
+      // surviving members either side that the exchange lowered; the fold
+      // persists each reduction on the board placement so every later rules
+      // read (`stateBoardToLoopBoard`) sees the reduced strength. The re-checks
+      // are deliberately structural: a reduction must name a member of the
+      // resolving slot or a contributing supporter slot, at its own stack
+      // position, take at least one whole point and leave at least one point (a
+      // member at zero is *removed*, which the removal fields already express),
+      // and never carry a member past its authored strength. A reduction that
+      // survives validation is added to the member's existing reduction, so a
+      // card damaged twice accumulates both points.
       const reductions = resolution.strengthReductions ?? [];
       const reducedMembers = new Set<string>();
       for (const reduction of reductions) {
@@ -3067,32 +2775,15 @@ export function transition(
             `Reduced card "${reduction.cardId}" names an unknown side "${String(reduction.side)}".`,
           );
         }
-        // The reduction's slot defaults to the resolving slot (the legacy
-        // winner-pays shape); a loser-attenuation survivor carries its own slot,
-        // which may be an adjacent supporter slot.
+        // The reduction's slot defaults to the resolving slot; a survivor in a
+        // contributing supporter stack carries its own adjacent slot.
         const reductionSlot = reduction.slotIndex ?? resolution.slotIndex;
-        // On a tie-shaped **attenuated wipe** the public winner field is null
-        // (the presentation stays tie-equivalent), so the losing side is read
-        // from the shared record instead of from the winner field.
-        const attenuatedWipeLoser = resolution.attrition?.wiped
-          ? (resolution.loserAttenuation?.loser ?? null)
-          : null;
-        const wipeLoserSide = isTie
-          ? attenuatedWipeLoser
-          : loserSide;
-        const isWinnerReduction =
-          resolution.winner !== null
-          && reduction.side === resolution.winner
-          && reductionSlot === resolution.slotIndex;
-        const isLoserReduction =
-          resolution.loserAttenuation !== undefined
-          && wipeLoserSide !== null
-          && reduction.side === wipeLoserSide
-          && Math.abs(reductionSlot - resolution.slotIndex) <= 1;
-        if (!isWinnerReduction && !isLoserReduction) {
+        // Either side can absorb damage, at the contested slot or a contributing
+        // supporter slot beside it.
+        if (Math.abs(reductionSlot - resolution.slotIndex) > 1) {
           return reject(
             state,
-            'Only the winning stack absorbs face-off damage (or the losing side of an attenuated loss, at the contested or an adjacent supporter slot): a reduction may not name any other side or slot.',
+            `A reduced card "${reduction.cardId}" must sit in the contested slot or a contributing supporter slot beside it.`,
           );
         }
         if (!isValidSlotIndex(reductionSlot)) {
@@ -3183,7 +2874,7 @@ export function transition(
       // emptied at a slot when the resolution removes **every** member of it
       // (parent AC2/AC3, RISE-0MVSRU8Y3001CZGD): the losing stack, both stacks on
       // a tie / slot-0 shift / `instantFaceOff`, a swept supporter stack whole,
-      // or — under attrition — a winning member the damage took to zero while its
+      // or a member the damage took to zero while its
       // stack-mates survive (RISE-0MVWWBT8Y009FMZ6). Keying the side on the
       // **representative** id alone would empty a whole winning stack when the
       // damage happened to remove the top member. A removal keyed on the raw id
@@ -3256,7 +2947,7 @@ export function transition(
         board: state.board.map((slot, index) => {
           const playerRemovals = removalsBySideSlot.get(`player:${index}`);
           const adversaryRemovals = removalsBySideSlot.get(`adversary:${index}`);
-          // A reduction can name the resolving slot (winner attrition, or the
+          // A reduction can name the resolving slot or
           // contested loser) **or** an adjacent supporter slot (a loser-attenuation
           // spill), so apply the reductions whose effective slot is this one.
           const slotReductions = reductions.filter(
@@ -3279,7 +2970,7 @@ export function transition(
             : slot.adversary.filter((member) => !adversaryRemovals.has(memberId(member)));
           return {
             // Reductions are persisted on the surviving members of their own
-            // slot: the winner's attrition damage at the resolving slot, and a
+            // slot: the damage at the resolving slot, and a
             // loser-attenuation survivor (contested or supporter) at its slot.
             player: slotReductions.length === 0
               ? player

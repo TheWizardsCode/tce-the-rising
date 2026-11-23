@@ -2883,13 +2883,12 @@ export class TheRisingTurnController {
       removedCardIds: step.removedCardIds,
       playerVp: step.playerVp,
       adversaryVp: step.adversaryVp,
-      // The attrition aftermath rides along to the presentation layer
-      // (RISE-0MVXY8JUX004RBAK): the damage the victor paid, the members it
-      // touched and the wipe marker. The animator/renderer can animate the
+      // The symmetric exchange rides along to the presentation layer: each
+      // side's dealt damage and every absorption, so the renderer animates the
       // collapse from this record alone — the controller re-derives nothing.
       // The state fold receives the same step record, where the **persistable**
       // half is `strengthReductions` (the surviving members' reduced strength).
-      ...(step.attrition ? { attrition: step.attrition } : {}),
+      exchange: step.exchange,
     };
     const indication = this.renderer.showFaceOffIndication(battle);
     if (indication) {
@@ -3550,7 +3549,7 @@ export class TheRisingTurnController {
     // Truthful display: the attacker falls only by the attrition it actually
     // paid — the surviving member's recorded strength after absorption — and
     // holds its displayed value when the damage never touched it.
-    const paid = step.attrition?.absorbed.find(
+    const paid = step.exchange[duel.winner].absorbed.find(
       (member) => member.cardId === winnerCardId,
     )?.strengthAfter;
     const attackerFinal = paid !== undefined && paid >= 0 ? paid : winnerDisplayed;

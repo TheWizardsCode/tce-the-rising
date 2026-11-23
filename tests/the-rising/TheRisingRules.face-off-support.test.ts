@@ -216,7 +216,7 @@ describe('face-off arithmetic — fixture sanity (green)', () => {
 // ── AC1: full-strength totals (no +2 cap) ───────────────────
 
 describe('face-off arithmetic — full-strength support totals (AC1)', () => {
-  it.fails('totals the 3 + 1 + 1 side as 5 on the shared path, not the retired 4', () => {
+  it('totals the 3 + 1 + 1 side as 5 on the shared path, not the retired 4', () => {
     const { faceOff } = resolveBoth(fullStrengthBoard());
 
     // AC1: every contributing supporter adds its full base strength.
@@ -230,7 +230,7 @@ describe('face-off arithmetic — full-strength support totals (AC1)', () => {
     expect(faceOff.outcome).toBe('player');
   });
 
-  it.fails('totals the same 5 on the immediate path, so the paths cannot drift (AC1, AC6)', () => {
+  it('totals the same 5 on the immediate path, so the paths cannot drift (AC1, AC6)', () => {
     const { step } = resolveBoth(fullStrengthBoard());
 
     expect(step.playerSupport.bonus).toBe(2);
@@ -244,7 +244,7 @@ describe('face-off arithmetic — full-strength support totals (AC1)', () => {
 // ── AC2: the symmetric damage exchange ──────────────────────
 
 describe('face-off arithmetic — symmetric damage exchange (AC2)', () => {
-  it.fails('removes the winning champion too: the loser deals its participating strength', () => {
+  it('removes the winning champion too: the loser deals its participating strength', () => {
     const { faceOff, shared } = resolveBoth(symmetricDamageBoard());
 
     // The player loses the total (5 < 6) but still deals its 5: the adversary
@@ -260,7 +260,7 @@ describe('face-off arithmetic — symmetric damage exchange (AC2)', () => {
     expect(faceOff.removedCardIds).toContain('p-sup');
   });
 
-  it.fails('applies the same symmetric exchange on the immediate path (AC2, AC6)', () => {
+  it('applies the same symmetric exchange on the immediate path (AC2, AC6)', () => {
     const { step, immediate } = resolveBoth(symmetricDamageBoard());
 
     expect(step.playerTotal).toBe(5);

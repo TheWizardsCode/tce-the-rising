@@ -24,9 +24,8 @@
  *
  * The flag is deliberately **orthogonal** to every existing `VITE_RISING_*`
  * variable (`VITE_RISING_PROGRESSION_MECHANIC`,
- * `VITE_RISING_FACE_OFF_ATTRITION`, `VITE_RISING_TIMELINE_VICTORY`,
- * `VITE_RISING_FACE_OFF_SUPPORT_SWEEP` and
- * `VITE_RISING_FACE_OFF_LOSER_ATTENUATION`): each value is resolved
+ * `VITE_RISING_TIMELINE_VICTORY` and
+ * `VITE_RISING_FACE_OFF_SUPPORT_SWEEP`): each value is resolved
  * independently, so the shift composes with both progression mechanics and
  * every other ruleset. Only one module interprets this variable — the rules,
  * the adversary and the state read it through {@link getSlot0Shift}.

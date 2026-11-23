@@ -8,11 +8,6 @@ import {
   setFaceOffSupportSweepOverride,
 } from '../../src/TheRisingSupportSweep';
 import {
-  DEFAULT_FACE_OFF_ATTRITION,
-  getFaceOffAttrition,
-  resetFaceOffAttritionOverride,
-} from '../../src/TheRisingAttrition';
-import {
   DEFAULT_TIMELINE_VICTORY,
   getTimelineVictory,
   resetTimelineVictoryOverride,
@@ -20,7 +15,6 @@ import {
 
 afterEach(() => {
   resetFaceOffSupportSweepOverride();
-  resetFaceOffAttritionOverride();
   resetTimelineVictoryOverride();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
@@ -311,14 +305,13 @@ describe('setFaceOffSupportSweepOverride / resetFaceOffSupportSweepOverride', ()
     expect(getFaceOffSupportSweep()).toBe(DEFAULT_FACE_OFF_SUPPORT_SWEEP);
   });
 
-  it('leaves the attrition and timeline-victory flags untouched', () => {
-    // The flag composes with both other rulesets: overriding the sweep must not
-    // move the sibling resolvers' values.
+  it('leaves the timeline-victory flag untouched', () => {
+    // The flag composes with the other rulesets: overriding the sweep must not
+    // move the sibling resolver's value.
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     setFaceOffSupportSweepOverride(false);
 
     expect(getFaceOffSupportSweep()).toBe(false);
-    expect(getFaceOffAttrition()).toBe(DEFAULT_FACE_OFF_ATTRITION);
     expect(getTimelineVictory()).toBe(DEFAULT_TIMELINE_VICTORY);
   });
 });

@@ -879,24 +879,37 @@ export class TheRisingEventLog {
    * `both-card-vp` emissions rely on that one recording pass — so the two
    * channels cannot double-record or reorder.
    *
-   * A step with no attrition record (the ruleset is off, the slot was a tie, or
-   * a survivor lost no strength) emits nothing, so a flag-off feed is identical
-   * to the pre-attrition one.
+   * A step whose slot tied, or whose winner absorbed no damage, emits nothing.
    *
    * @param turn        - The turn the contest resolved on.
-   * @param step        - The resolved step whose `attrition` record to report.
+   * @param step        - The resolved step whose `exchange` record to report.
    * @param cascadeStep - The 0-based index of the step inside the cascade.
    */
   attritionSettled(turn: number, step: ImmediateFaceOffStep, cascadeStep: number): void {
-    const attrition = step.attrition;
-    if (!attrition) return;
+    const side = step.winner;
+    if (side === null) return;
+    const half = step.exchange[side];
+    if (half.absorbed.length === 0) return;
+    const members = side === 'player' ? step.playerMembers : step.adversaryMembers;
+    const wiped = members.length > 0 && members.every((member) =>
+      half.absorbed.some(
+        (entry) =>
+          entry.removed
+          && entry.slotIndex === step.slotIndex
+          && entry.cardId === member.cardId
+          && entry.stackIndex === member.stackIndex,
+      ),
+    );
     const record = {
       turn,
       slotIndex: step.slotIndex,
       cascadeStep,
-      side: attrition.winner,
-      damage: attrition.damage,
-      absorbed: attrition.absorbed.map((entry) => ({
+      side,
+      damage: half.absorbed.reduce(
+        (total, entry) => total + (entry.strengthBefore - entry.strengthAfter),
+        half.discarded,
+      ),
+      absorbed: half.absorbed.map((entry) => ({
         cardId: entry.cardId,
         side: entry.side,
         stackIndex: entry.stackIndex,
@@ -904,11 +917,11 @@ export class TheRisingEventLog {
         strengthAfter: entry.strengthAfter,
         removed: entry.removed,
       })),
-      removedCardIds: attrition.absorbed
+      removedCardIds: half.absorbed
         .filter((entry) => entry.removed)
         .map((entry) => entry.cardId),
     };
-    if (attrition.wiped) {
+    if (wiped) {
       this.emitter?.emit('attrition-wipe', { ...record, wiped: true });
       return;
     }

@@ -3498,6 +3498,10 @@ describe('arena row composition (parent AC2, RISE-0MWGQLV5R009KMA3)', () => {
       ownStrengthVp: 0,
       removedCardIds: [],
       disposals: [],
+      exchange: {
+        player: { dealt: 0, absorbed: [], discarded: 0 },
+        adversary: { dealt: 0, absorbed: [], discarded: 0 },
+      },
       shifted: false,
       ...overrides,
     };
@@ -3720,6 +3724,10 @@ describe('weakest-first arena duel sequencing (parent AC3, RISE-0MWGQM0BY0029RK1
       ownStrengthVp: 0,
       removedCardIds: [],
       disposals: [],
+      exchange: {
+        player: { dealt: 0, absorbed: [], discarded: 0 },
+        adversary: { dealt: 0, absorbed: [], discarded: 0 },
+      },
       shifted: false,
       ...overrides,
     };
@@ -4023,6 +4031,10 @@ describe('arena straggler exit beat (parent AC1/AC2, test slice RISE-0MWOW2JCL00
       ownStrengthVp: 0,
       removedCardIds: [],
       disposals: [],
+      exchange: {
+        player: { dealt: 0, absorbed: [], discarded: 0 },
+        adversary: { dealt: 0, absorbed: [], discarded: 0 },
+      },
       shifted: false,
       ...overrides,
     };
@@ -4281,6 +4293,10 @@ describe('reduced-motion arena presentation (parent AC5, RISE-0MWGQM9KB008WA6P)'
       ownStrengthVp: 0,
       removedCardIds: ['p-weak', 'p-strong'],
       disposals: [],
+      exchange: {
+        player: { dealt: 5, absorbed: [], discarded: 0 },
+        adversary: { dealt: 6, absorbed: [], discarded: 0 },
+      },
       shifted: false,
       ...overrides,
     };

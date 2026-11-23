@@ -24,15 +24,12 @@
  *   {@link resolveBoardFaceOffs} *and* the immediate path
  *   ({@link resolveImmediateFaceOffs}); the two records must agree.
  *
- * ## Red contract (AC7)
+ * ## Green contract
  *
- * Each new-contract spec is authored **red** with Vitest's `it.fails` — the
- * repo's test-first convention (RISE-0MV5QQZDD00112QN) — and flips to a plain
- * `it` when the implementation children land. Each pin is a number or board
- * assertion, so a red run fails with an assertion that names the pinned figure,
- * never an import or type error. The green `fixtures` block below resolves each
- * board through both paths first, so a fixture defect can never masquerade as a
- * red pin; with `it.fails` the suite stays green while the contract is red.
+ * The implementation landed in RISE-0MWKP0SOS003607R, so the pins are now plain
+ * `it` specs: the symmetric damage exchange absorbs champion-first, spills to
+ * the supporters and removes a zero-reduced supporter individually with the
+ * destination its champion would have had.
  *
  * Boards come from the shared {@link buildAttritionBoard} fixture builder.
  *
@@ -176,7 +173,7 @@ describe('damage-exchange aftermath — fixture sanity (green)', () => {
 // ── AC3: absorption order (champion first, then supporters) ──
 
 describe('damage-exchange aftermath — absorption order (AC3)', () => {
-  it.fails('consumes the champion stack weakest-first and spills nothing while it stands', () => {
+  it('consumes the champion stack weakest-first and spills nothing while it stands', () => {
     const { faceOff, shared } = resolveBoth(championWeakestFirstBoard());
 
     // Weakest-first inside the champion stack: the strength-1 member is gone and
@@ -190,7 +187,7 @@ describe('damage-exchange aftermath — absorption order (AC3)', () => {
     expect(faceOff.removedCardIds).not.toContain('p-sup');
   });
 
-  it.fails('spills to the supporters weakest-first only after the champion stack is removed', () => {
+  it('spills to the supporters weakest-first only after the champion stack is removed', () => {
     const { faceOff, shared } = resolveBoth(spillToSupportersBoard());
 
     // The champion stack takes the first four points (weak then strong), so both
@@ -204,7 +201,7 @@ describe('damage-exchange aftermath — absorption order (AC3)', () => {
     expect(boardShape(shared.swept.cards)).toEqual(['p-sup-strong:2']);
   });
 
-  it.fails('applies the same champion-first spill on the immediate path (AC3, AC6)', () => {
+  it('applies the same champion-first spill on the immediate path (AC3, AC6)', () => {
     const { immediate } = resolveBoth(spillToSupportersBoard());
 
     expect(boardShape(immediate.board.cards)).toEqual(['p-sup-strong:2']);
@@ -214,7 +211,7 @@ describe('damage-exchange aftermath — absorption order (AC3)', () => {
 // ── AC4: a supporter is removed individually, with the champion's destination ──
 
 describe('damage-exchange aftermath — support removal mirrors the champion (AC4)', () => {
-  it.fails('removes a zero-reduced supporter individually, leaving the rest of the stack', () => {
+  it('removes a zero-reduced supporter individually, leaving the rest of the stack', () => {
     const { faceOff, shared } = resolveBoth(spillToSupportersBoard());
 
     // The support **stack** is not swept whole: only the supporter the damage
@@ -224,7 +221,7 @@ describe('damage-exchange aftermath — support removal mirrors the champion (AC
     expect(shared.swept.cards.find((entry) => entry.cardId === 'p-sup-strong')?.strength).toBe(2);
   });
 
-  it.fails('sends a removed winning supporter to the deck, as a champion would be (AC4)', () => {
+  it('sends a removed winning supporter to the deck, as a champion would be (AC4)', () => {
     // Under `instantFaceOff` the disposed winner's cards leave to its draw deck.
     // A winning supporter the damage removed must follow the champion's
     // destination rather than being swept to the loser's discard pile.
@@ -238,7 +235,7 @@ describe('damage-exchange aftermath — support removal mirrors the champion (AC
     });
   });
 
-  it.fails('carries the supporter removal onto the immediate board (AC4, AC6)', () => {
+  it('carries the supporter removal onto the immediate board (AC4, AC6)', () => {
     const { step, immediate } = resolveBoth(spillToSupportersBoard());
 
     expect(step.removedCardIds).toContain('p-sup-weak');
