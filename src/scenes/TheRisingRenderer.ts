@@ -746,6 +746,25 @@ export function momentCardBackName(momentId: string): string {
 }
 
 /**
+ * The display name a card's painted **face** carries on one surface.
+ *
+ * A figure's face is `<zone>-spirit-<id>` (it needs nothing more than its own
+ * id); a moment's is its moment face (`hand-moment-<id>` / `board-moment-<id>`,
+ * {@link momentFaceName}). Both the painters ({@link TheRisingRenderer} builds
+ * a face through `renderSpiritFace` / `renderMomentFace`) and the row lookups
+ * ({@link TheRisingRenderer.findSpiritSprite}) name a card through this one
+ * function, so a lookup can never miss the face a repaint just painted — the
+ * drift that made a drawn moment unfindable and its flight a no-op
+ * (RISE-0MWT53JRE0080EAK AC3).
+ *
+ * @param zone Where the face is painted (`hand` or `board`).
+ * @param cardId The card id — a figure id or a moment id.
+ */
+export function cardFaceName(zone: 'hand' | 'board', cardId: string): string {
+  return isMomentId(cardId) ? momentFaceName(zone, cardId) : `${zone}-spirit-${cardId}`;
+}
+
+/**
  * The display name of the attachment chip a board figure paints for its moment.
  *
  * A moment is not its own board card: it attaches to a figure and leaves with
@@ -1219,19 +1238,28 @@ export class TheRisingRenderer {
   }
 
   /**
-   * Return the rendered display object for a spirit card in the hand, or on the
-   * shared board, or `undefined` when the spirit is not currently rendered there.
+   * Return the rendered display object for a card in the hand, or on the shared
+   * board, or `undefined` when it is not currently rendered there.
+   *
+   * A hand is a **composed** row: it holds figure ids and moment ids alike
+   * (RISE-0MWR1A414003RSF3), so the hand lookup resolves either kind through
+   * {@link cardFaceName} — a figure's `hand-spirit-<id>` face or a moment's
+   * `hand-moment-<id>` one (RISE-0MWT53JRE0080EAK AC3). The board lookup stays
+   * figure-only: a moment is not its own board card, it attaches to a figure
+   * (the figure's face carries the attachment chip).
    */
   findSpiritSprite(
     zone: 'hand' | 'board',
     spiritId: string,
   ): (Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform) | undefined {
     if (zone === 'hand') {
-      // A composed hand holds figure ids **and** moment ids; a moment's hand
-      // face is named `hand-moment-<id>` (`renderMomentFace`), so resolving
-      // both names keeps the rejection shake, the discard flight and every
-      // hand lookup working for either card type (RISE-0MWSJOXOJ004S00L AC1).
-      const names = [`hand-spirit-${spiritId}`, momentFaceName('hand', spiritId)];
+      // A composed hand holds figure ids **and** moment ids, so the lookup
+      // accepts both face names for any id: the kind-correct name
+      // (`{@link cardFaceName}` — `hand-spirit-<id>` / `hand-moment-<id>`) and
+      // the figure name, which keeps the rejection shake, the discard flight
+      // and the draw's deal flight working for either card type
+      // (RISE-0MWSJOXOJ004S00L AC1, RISE-0MWT53JRE0080EAK AC3).
+      const names = [cardFaceName('hand', spiritId), `hand-spirit-${spiritId}`];
       return (
         this.handView.getSprites() as Array<
           Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform
@@ -1824,7 +1852,7 @@ export class TheRisingRenderer {
     surfacing: FaceSurfacingOptions = {},
   ): Phaser.GameObjects.Container {
     const container = this.scene.add.container(0, 0);
-    container.setName(`${zone === 'hand' ? 'hand' : 'board'}-spirit-${spirit.id}`);
+    container.setName(cardFaceName(zone, spirit.id));
 
     container.setInteractive(
       new Phaser.Geom.Rectangle(-RISING_CARD_W / 2, -RISING_CARD_H / 2, RISING_CARD_W, RISING_CARD_H),
@@ -2020,8 +2048,11 @@ export class TheRisingRenderer {
    * disagree.
    *
    * The container is interactive across the whole face and carries the moment
-   * tooltip ({@link momentTooltipText}). Public so the deck-plumbing slice
-   * (RISE-0MWJ74HWP002J54C) can draw the moments it deals; until then the
+   * tooltip ({@link momentTooltipText}). It is named through
+   * {@link cardFaceName} — the same one naming function the hand lookup
+   * (`findSpiritSprite`) uses — so a moment painted into a hand is always
+   * findable there (RISE-0MWT53JRE0080EAK AC3). Public so the deck-plumbing
+   * slice (RISE-0MWJ74HWP002J54C) can draw the moments it deals; until then the
    * render path is exercised by the renderer-free unit suites.
    */
   renderMomentFace(
@@ -2030,7 +2061,7 @@ export class TheRisingRenderer {
     surfacing: FaceSurfacingOptions = {},
   ): Phaser.GameObjects.Container {
     const container = this.scene.add.container(0, 0);
-    container.setName(momentFaceName(zone, moment.id));
+    container.setName(cardFaceName(zone, moment.id));
 
     container.setInteractive(
       new Phaser.Geom.Rectangle(-RISING_CARD_W / 2, -RISING_CARD_H / 2, RISING_CARD_W, RISING_CARD_H),

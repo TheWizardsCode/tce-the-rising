@@ -1340,6 +1340,76 @@ describe('TheRisingScene animated draw (RISE-0MVCFRD8I007Z1W3)', () => {
     expect(sprite).toBeTruthy();
     expect(sprite!.getByName?.(`card-back-overlay-${EARLIEST}`)).toBeFalsy();
   });
+
+  it('AC1/AC3 — a moment at the front of the deck draws into the hand and paints its moment face', async () => {
+    const scene = await bootScene();
+    // A shipped spirit-side moment sits at the front of the draw deck, with a
+    // figure behind it (RISE-0MWT53JRE0080EAK).
+    const moment = MOMENT_CARDS.find((card) => card.side === 'spirit')!;
+    setState(
+      scene,
+      sessionState({ startingHand: [MIDDLE], drawDeck: [moment.id, LATEST] }),
+    );
+    const layout = scene.boardRenderer.getLayout();
+    const rejectSpy = vi.spyOn(scene.animator, 'rejectPlacement');
+
+    await dispatchClick(scene, layout.drawDeck.center.x, layout.drawDeck.center.y);
+
+    // The moment changed hands and the draw was never refused.
+    expect(scene.risingState.hand).toContain(moment.id);
+    expect(scene.risingState.drawDeck).not.toContain(moment.id);
+    expect(rejectSpy).not.toHaveBeenCalled();
+
+    // The hand paints the moment's own face and the draw's lookup finds it, so
+    // the deal flight had a card to fly (rather than silently no-opping).
+    const handSprite = handSpriteOf(scene, moment.id);
+    expect(handSprite).toBeTruthy();
+    expect(handSprite!.name).toBe(`hand-moment-${moment.id}`);
+
+    // Once the deal + flip has played, the moment rests face-up in the hand.
+    const deadline = Date.now() + RISING_DEAL_FLIP_MS + 8000;
+    while (Date.now() < deadline) {
+      const sprite = handSpriteOf(scene, moment.id);
+      if (sprite && !sprite.getByName?.(`card-back-overlay-${moment.id}`)) break;
+      await waitMs(50);
+    }
+    const settled = handSpriteOf(scene, moment.id);
+    expect(settled).toBeTruthy();
+    expect(settled!.getByName?.(`card-back-overlay-${moment.id}`)).toBeFalsy();
+  });
+
+  it('AC6 — a moment at the front of the adversary deck still draws and animates', async () => {
+    const scene = await bootScene();
+    const moment = MOMENT_CARDS.find((card) => card.side === 'adversary')!;
+    setState(
+      scene,
+      sessionState({ adversaryHand: [], adversaryDeck: [moment.id] }),
+    );
+    const dealSpy = vi.spyOn(scene.animator, 'dealAdversaryCard');
+
+    const result = scene.turnController.startAdversaryTurn();
+    expect(result.result.legal).toBe(true);
+    expect(result.decision).toBe('draw');
+    // The adversary records the raw drawn id — a moment id included.
+    expect(result.draw?.drawn).toBe(moment.id);
+
+    // The flight is started: a moment's hand back carries the
+    // `adversary-<id>` name the adversary lookup uses while the hand is hidden
+    // (the default), so the drawn card is found and flown.
+    expect(dealSpy).toHaveBeenCalledTimes(1);
+
+    const deadline = Date.now() + RISING_ANIM_DURATION + 5000;
+    while (Date.now() < deadline) {
+      const sprites = scene.boardRenderer.adversaryHandView.getSprites();
+      if (sprites.some((sprite) => sprite.name === `adversary-${moment.id}`)) break;
+      await waitMs(50);
+    }
+    const drawn = scene.boardRenderer.adversaryHandView
+      .getSprites()
+      .find((sprite) => sprite.name === `adversary-${moment.id}`);
+    expect(drawn).toBeTruthy();
+    expect(scene.boardRenderer.adversaryFacesHidden).toBe(true);
+  });
 });
 
 /** Sleep helper (browser-suite local; `sleep` is scoped to an earlier describe). */

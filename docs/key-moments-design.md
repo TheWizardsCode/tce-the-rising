@@ -140,6 +140,18 @@ balance baselines (cadence, evidence, legacy) are still measured on figures-only
 decks and are re-baselined **with** moments by the balance sweep
 (RISE-0MWJ74OJI001RR53).
 
+**Draw path — both kinds are drawable (RISE-0MWT53JRE0080EAK).** A draw yields
+**either** kind and the whole draw path understands that: a moment at the front
+of the deck is drawn into the hand under the same free, cap-gated rules as a
+figure, is presented the same way (the flight from the deck centre into the
+hand, then a reveal of its moment face, `hand-moment-<id>`), and is recorded in
+the `draw` event under its own id and title. "The draw deck is empty." is
+reported only for a genuinely empty deck; every refused draw is explained by a
+toast, so a click on the deck can never be silently swallowed. The adversary's
+draw path already handled both kinds (it records the raw drawn id and animates
+through `adversary-<id>`, which a moment's hand back uses) and is pinned by a
+regression test.
+
 **Discard surfaces — shipped (RISE-0MWSD32PZ002W1TY).** A moment that reaches a
 discard pile is legible there: the pile's top paints the **moment face** — the
 same `renderMomentFace` the hand and the board use — instead of the blank deck
@@ -327,6 +339,7 @@ balance sweep.
 | Moment card data and content | The concrete moment cards, their historical text, figures and values (RISE-0MWJ74D7Z001TDJ3) | Shipped |
 | Moment card face layout and art | The card face, strength presentation and tooltip fields (RISE-0MWJ74HD700475S1) | Shipped |
 | Deck plumbing | A draw may yield either a figure or a moment; per-side moments decks (RISE-0MWJH83S10088RXN) | Shipped |
+| Draw path for both kinds | A moment at the deck front draws, is presented and is recorded like a figure; every refusal is a toast (RISE-0MWT53JRE0080EAK) | Shipped |
 | Play-moment transition | The play action, polarity, one-moment cap and base-strength arithmetic (RISE-0MWJH85S0002N6J3) | Shipped |
 | Adversary (AI) moment policy | The win-first, deterministic moment judgement (RISE-0MWJHR4IQ000MHPU) | Shipped |
 | In-game Help → Key Moments copy | Player-facing help section mirroring this design (RISE-0MWJ74O1E009NYXW) | Shipped |

@@ -119,6 +119,14 @@ import type {
 /**
  * A player drew the front card of the spirit draw deck (free, no Memory).
  *
+ * The deck is a **composed stream** of figure ids and moment ids
+ * (RISE-0MWR1A414003RSF3), so the drawn card may be either kind: `spiritId`
+ * carries a moment id unchanged and `spiritName` carries that moment's title
+ * (resolved by the economy's `findMomentById`, RISE-0MWT53JRE0080EAK AC4). The
+ * field names stay figure-flavoured for schema stability — the transcript's
+ * `draw` event has always used them — while both kinds are recorded through
+ * them, so the dev feed and the balance analysis see a moment draw too.
+ *
  * Emitted at the draw commit point — after the state transition and **before**
  * the deal animation — never from the animation's completion callback.
  */
@@ -127,9 +135,9 @@ export interface TheRisingDrawPayload {
   readonly turn: number;
   /** The acting side (the free draw is always the player's). */
   readonly side: 'player';
-  /** The drawn spirit's id. */
+  /** The drawn card's id — a spirit (figure) id or a moment id. */
   readonly spiritId: string;
-  /** The drawn spirit's display name. */
+  /** The drawn card's display name — a spirit's name or a moment's title. */
   readonly spiritName: string;
   /** The Memory cost paid (`0` — the confirmed free draw). */
   readonly memoryCost: number;
@@ -457,12 +465,18 @@ export class TheRisingEventLog {
    *
    * Call this at the **commit point** — immediately after the rules transition
    * that moves the card into the hand, and before the deal animation — so the
-   * event fires exactly once and never from the animation's completion
-   * callback (parent AC3).
+   * event fires exactly once and never from the animation's completion callback
+   * (parent AC3).
+   *
+   * The deck is a composed stream of both card kinds, so the id and name may
+   * describe **a figure or a moment** (a moment arrives as its own id and its
+   * title); the recorder and the payload treat both identically
+   * (RISE-0MWT53JRE0080EAK AC4).
    *
    * @param turn         - The turn the draw was committed on.
-   * @param spiritId     - The drawn spirit's id.
-   * @param spiritName   - The drawn spirit's display name.
+   * @param spiritId     - The drawn card's id — a spirit (figure) or moment id.
+   * @param spiritName   - The drawn card's display name (a spirit's name or a
+   *                       moment's title).
    * @param memoryCost   - The Memory cost paid (always `0` in the confirmed loop).
    * @param handSize     - The player's hand size **after** the draw.
    * @param deckIndex    - The drawn card's 0-based deck position, when known.

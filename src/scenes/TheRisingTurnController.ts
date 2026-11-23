@@ -1067,19 +1067,24 @@ export class TheRisingTurnController {
   /**
    * Animate a drawn card being dealt from the draw deck into the hand.
    *
-   * The drawn spirit is presented face-down for the flight (a shared card-back
-   * overlay) and flips face-up in place once it lands, with the reveal beat
-   * playing at the flip's start (RISE-0MVCFRD8I007Z1W3 AC1). Under reduced
+   * The drawn card — **a figure or a moment**, both kinds fly — is presented
+   * face-down for the flight (a shared card-back overlay) and flips face-up in
+   * place once it lands, with the reveal beat playing at the flip's start
+   * (RISE-0MVCFRD8I007Z1W3 AC1). The hand sprite is located by id through
+   * {@link TheRisingRenderer.findSpiritSprite}, which resolves a moment's
+   * `hand-moment-<id>` face as well as a figure's `hand-spirit-<id>` one
+   * (RISE-0MWT53JRE0080EAK AC3); both are revealed by the same id-keyed
+   * overlay swap, so a moment needs no second reveal idiom. Under reduced
    * motion the card snaps — no flight and no flip — and the animator plays the
-   * deal + reveal beats itself. `onComplete` fires once the whole draw
-   * presentation (deal + flip, or the reduced snap) settles.
+   * deal + reveal beats itself. A missing hand sprite degrades to a no-op
+   * flight: `onComplete` fires immediately, so the state still settles.
    */
   animateDeal(
-    spiritId: string,
+    cardId: string,
     source: { x: number; y: number } | undefined,
     onComplete?: () => void,
   ): void {
-    const sprite = this.renderer.findSpiritSprite('hand', spiritId);
+    const sprite = this.renderer.findSpiritSprite('hand', cardId);
     if (!sprite) {
       onComplete?.();
       return;
@@ -1093,14 +1098,14 @@ export class TheRisingTurnController {
     // Face-down presentation for the flight only (the flip midpoint restores
     // the face). Reduced motion keeps the card face-up and never overlays it.
     if (!this.animator.reducedMotion) {
-      this.renderer.showSpiritCardBack(card, spiritId);
+      this.renderer.showSpiritCardBack(card, cardId);
     }
     this.animator.dealFromMarket({
       target: card,
       source: source ?? destination,
       destination,
       reveal: true,
-      onReveal: () => this.renderer.showSpiritFace(card, spiritId),
+      onReveal: () => this.renderer.showSpiritFace(card, cardId),
       onComplete,
     });
   }
@@ -1221,6 +1226,19 @@ export class TheRisingTurnController {
    * free (no Memory, no conversation). An illegal draw (wrong phase, empty
    * deck, hand at the cap) is rejected with container-safe feedback.
    *
+   * The front card may be **either kind** — a figure or a moment, because the
+   * deck is a composed stream of both (RISE-0MWT53JRE0080EAK). The draw is
+   * legal-or-not *before* the kind is consulted: a moment moves into the hand
+   * exactly like a figure, so the controller applies the drawn state for both
+   * kinds and never re-derives the drawn card from the spirit roster (a moment
+   * is not in that roster). The drawn id and display name come from
+   * {@link DrawResult}, which resolves a moment's title through
+   * `findMomentById`.
+   *
+   * Every player-facing refusal is reported through the **one** toast choke
+   * point ({@link TheRisingAnimator.rejectPlacement}), never a silent
+   * `illegalAction`: a swallowed click reads to the player as a dead deck.
+   *
    * The `draw` game event is emitted through the shared record-and-emit helper
    * at the **commit point** — immediately after the rules transition and
    * before the deal animation — never from the animation's completion callback
@@ -1245,31 +1263,40 @@ export class TheRisingTurnController {
       this.animator.rejectPlacement(null, drawn.result.reason);
       return drawn.result;
     }
-    if (drawn.spirit === null) {
-      return illegalAction('The draw deck is empty.');
+    const drawnId = drawn.drawnId;
+    if (drawnId === null) {
+      // A legal draw always names the card that changed hands, so this is
+      // unreachable — but a contradiction must still be audible rather than a
+      // silent no-op (AC2), so it is refused through the toast, not discarded.
+      const reason = 'The draw deck is empty.';
+      this.animator.rejectPlacement(null, reason);
+      return illegalAction(reason);
     }
+    // The drawn card's display name: a spirit's name, or a moment's title.
+    const drawnName = drawn.drawnName ?? drawnId;
 
     const layout = this.renderer.getLayout();
     const source = { x: layout.drawDeck.center.x, y: layout.drawDeck.center.y };
 
     this.applyState(drawn.state);
     // The drawn card's position in the pre-draw deck, when it can be resolved
-    // (always the front card, index 0, for the free draw).
-    const deckIndex = state.drawDeck.indexOf(drawn.spirit.id);
+    // (always the front card, index 0, for the free draw — whatever its kind).
+    const deckIndex = state.drawDeck.indexOf(drawnId);
     this.eventLog.draw(
       state.turn,
-      drawn.spirit.id,
-      drawn.spirit.name,
+      drawnId,
+      drawnName,
       drawn.cost,
       drawn.state.hand.length,
       deckIndex >= 0 ? deckIndex : undefined,
     );
-    // Present the drawn card (face-down flight + in-place reveal), then hand
-    // the turn to the adversary round. Deferring the settle until the whole
-    // draw presentation completes keeps the round from repainting over the
-    // in-flight card (RISE-0MVCFRD8I007Z1W3 AC1/AC3).
+    // Present the drawn card (face-down flight + in-place reveal of its own
+    // face — a figure's or a moment's), then hand the turn to the adversary
+    // round. Deferring the settle until the whole draw presentation completes
+    // keeps the round from repainting over the in-flight card
+    // (RISE-0MVCFRD8I007Z1W3 AC1/AC3).
     this.drawPresentationActive = true;
-    this.animateDeal(drawn.spirit.id, source, () => {
+    this.animateDeal(drawnId, source, () => {
       this.drawPresentationActive = false;
       // A draw can push the drawing side's hand to the cap while the
       // opponent holds the wall, so the end condition (immobility or a

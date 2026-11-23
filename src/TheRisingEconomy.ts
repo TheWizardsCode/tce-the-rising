@@ -17,7 +17,15 @@
  */
 
 import { illegalAction, legalAction, type LegalityResult } from '@rule-engine';
-import { ROSTER, isMomentId, type Roster, type Spirit, type Testimony } from './TheRisingContent';
+import {
+  ROSTER,
+  findMomentById,
+  isMomentId,
+  type MomentCard,
+  type Roster,
+  type Spirit,
+  type Testimony,
+} from './TheRisingContent';
 import {
   canDraw,
   drawCard as freeDrawCard,
@@ -78,7 +86,15 @@ export function canDrawCard(
   return canDraw(state.hand, state.drawDeck);
 }
 
-/** The outcome of attempting to draw the front card. */
+/**
+ * The outcome of attempting to draw the front card.
+ *
+ * The draw deck is a composed stream of **two card kinds** — figure ids and
+ * moment ids (RISE-0MWR1A414003RSF3) — so a result reports the kind, the drawn
+ * id and the card's display name. A rejection leaves every one of those
+ * "what changed hands" fields empty: nothing moved, so there is nothing to
+ * present or record.
+ */
 export interface DrawResult {
   /** The next state (unchanged when the draw is rejected). */
   readonly state: RisingState;
@@ -86,7 +102,10 @@ export interface DrawResult {
   readonly result: LegalityResult;
   /** The Memory cost that applied (always {@link SPIRIT_DRAW_MEMORY_COST} = 0). */
   readonly cost: number;
-  /** The spirit drawn, or `null` when the deck is empty or the draw was rejected. */
+  /**
+   * The spirit drawn, or `null` when the deck is empty, the draw was rejected,
+   * or the drawn card is a **moment** (see {@link DrawResult.drawnId}).
+   */
   readonly spirit: Spirit | null;
   /**
    * Which card kind was drawn: `figure` for a spirit or adversary id, `moment`
@@ -94,35 +113,75 @@ export interface DrawResult {
    * changes hands), so callers can branch on a stable value.
    */
   readonly kind: 'figure' | 'moment';
+  /**
+   * The drawn card's id — a figure id or a moment id — or `null` when the
+   * draw was rejected (nothing changed hands).
+   *
+   * This is the id the caller presents and records, so it deliberately does
+   * not depend on the card resolving in a roster: a moment is not a spirit, and
+   * {@link DrawResult.spirit} is `null` for it, while the drawn id is still the
+   * moment's own id (RISE-0MWT53JRE0080EAK AC1/AC4).
+   */
+  readonly drawnId: string | null;
+  /**
+   * The drawn card's display name: a spirit's `name`, or a moment's `title`
+   * (resolved through `findMomentById`). `null` when the draw was rejected, or
+   * when the drawn id resolves in neither deck (an unknown id).
+   */
+  readonly drawnName: string | null;
 }
 
 /**
  * Draw the front card of the draw deck for free.
  *
- * A legal draw moves the front card into hand via the state machine's `draw`
- * transition — the confirmed loop has no Memory cost and no conversation. An
- * illegal draw (empty deck, hand at the cap, or wrong phase) leaves the state
- * untouched.
+ * A legal draw moves the front card — **a figure or a moment**, the deck is a
+ * composed stream of both kinds — into hand via the state machine's `draw`
+ * transition. The confirmed loop has no Memory cost and no conversation, and
+ * the kind changes nothing about the draw's legality: both are drawn into the
+ * hand under the same deck-non-empty / hand-below-the-cap gate. An illegal draw
+ * (empty deck or a hand at the cap) leaves the state untouched.
+ *
+ * A moment has no spirit record, so {@link DrawResult.spirit} is `null` for it
+ * while {@link DrawResult.drawnId} and {@link DrawResult.drawnName} carry the
+ * moment's id and title — the fields the caller presents and records
+ * (RISE-0MWT53JRE0080EAK).
  */
 export function drawCard(
   state: RisingState,
   _options: EconomyOptions = {},
 ): DrawResult {
   const roster = _options.roster ?? ROSTER;
-  const [nextSpiritId] = state.drawDeck;
-  const spirit =
-    nextSpiritId === undefined ? null : resolveSpirit(nextSpiritId, roster) ?? null;
+  const [frontId] = state.drawDeck;
+  const spirit = frontId === undefined ? null : resolveSpirit(frontId, roster) ?? null;
+  const moment: MomentCard | null =
+    frontId !== undefined && isMomentId(frontId) ? findMomentById(frontId) ?? null : null;
   const kind: 'figure' | 'moment' =
-    nextSpiritId !== undefined && isMomentId(nextSpiritId) ? 'moment' : 'figure';
+    frontId !== undefined && isMomentId(frontId) ? 'moment' : 'figure';
 
   const result = canDrawCard(state, _options);
   if (!result.legal) {
-    return { state, result, cost: SPIRIT_DRAW_MEMORY_COST, spirit, kind };
+    return {
+      state,
+      result,
+      cost: SPIRIT_DRAW_MEMORY_COST,
+      spirit,
+      kind,
+      drawnId: null,
+      drawnName: null,
+    };
   }
 
   const drawn = freeDrawCard(state.hand, state.drawDeck);
   if (!drawn.result.legal) {
-    return { state, result: drawn.result, cost: SPIRIT_DRAW_MEMORY_COST, spirit, kind };
+    return {
+      state,
+      result: drawn.result,
+      cost: SPIRIT_DRAW_MEMORY_COST,
+      spirit,
+      kind,
+      drawnId: null,
+      drawnName: null,
+    };
   }
   return {
     state: { ...state, hand: drawn.hand, drawDeck: drawn.deck },
@@ -130,6 +189,8 @@ export function drawCard(
     cost: SPIRIT_DRAW_MEMORY_COST,
     spirit,
     kind,
+    drawnId: drawn.drawn,
+    drawnName: spirit?.name ?? moment?.title ?? null,
   };
 }
 
