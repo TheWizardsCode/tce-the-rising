@@ -140,6 +140,13 @@ balance baselines (cadence, evidence, legacy) are still measured on figures-only
 decks and are re-baselined **with** moments by the balance sweep
 (RISE-0MWJ74OJI001RR53).
 
+**Discard surfaces — shipped (RISE-0MWSD32PZ002W1TY).** A moment that reaches a
+discard pile is legible there: the pile's top paints the **moment face** — the
+same `renderMomentFace` the hand and the board use — instead of the blank deck
+back a moment id used to fall back to. The pile's count label and its
+hold-during-flight treatment are unchanged, so a moment only appears on the pile
+once its discard flight has landed, exactly as a figure does.
+
 **Card counts and strength values — shipped.** Each side's moments deck ships
 **10–15** sourced moment cards (24 in total, `src/data/moments.json`), moments
 scarcer than the 67 figures per side. Strength values stay in the **1–2**

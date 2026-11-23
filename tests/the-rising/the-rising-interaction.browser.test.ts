@@ -45,7 +45,7 @@ import {
   type BoardSlot,
   type RisingState,
 } from '../../src/TheRisingState';
-import { ADVERSARIES, ROSTER, isMomentId } from '../../src/TheRisingContent';
+import { ADVERSARIES, MOMENT_CARDS, ROSTER, isMomentId } from '../../src/TheRisingContent';
 import {
   applyPlay,
   resolveImmediateFaceOffs,
@@ -86,6 +86,7 @@ import {
   RISING_ARENA_STAGE_CLEAR_MS,
   RISING_ARENA_STAGE_REVEAL_MS,
   RISING_DISCARD_FLIGHT_DEPTH,
+  RISING_DISCARD_MOMENT_DEPTH,
   RISING_HAND_DEPTH,
   RISING_HAND_DEPTH_STEP,
   RISING_HAND_TURN_DEPTH,
@@ -2205,6 +2206,140 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
     expect(sprite.texture.key).toContain('strongbow');
     expect(sprite.texture.key).not.toBe('rising-card-back-adversary');
     expect(renderer.adversaryDiscardPile.getCountText().text).toBe('1');
+  });
+
+  // ── Moment faces on the discard tops (RISE-0MWSD32PZ002W1TY) ────────────
+  //
+  // A moment's face is a Container, so the shared `PileView` (which paints one
+  // texture) can never show it: before this item a discarded moment fell back
+  // to the deck back and the pile's top read as a blank card. These specs pin
+  // the overlay the renderer now paints, and the hold/release contract the
+  // discard flight already had.
+
+  /** A shipped spirit-side moment id — the player's pile carries this side. */
+  const SPIRIT_MOMENT = MOMENT_CARDS.find((moment) => moment.side === 'spirit')!.id;
+
+  /** A shipped adversary-side moment id. */
+  const ADVERSARY_MOMENT = MOMENT_CARDS.find((moment) => moment.side === 'adversary')!.id;
+
+  it('AC1 — a moment on top of the player discard pile paints its moment face', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState({ playerDiscard: [SPIRIT_MOMENT] }));
+    const renderer = scene.boardRenderer;
+    const layout = renderer.getLayout();
+
+    const face = renderer.discardMomentFace('player');
+    expect(face).toBeTruthy();
+    expect(face!.name).toBe(`discard-moment-player-${SPIRIT_MOMENT}`);
+    // Painted exactly over the pile, above the pile sprite but under every card
+    // band, flight and transient overlay.
+    expect(face!.x).toBeCloseTo(layout.discard.center.x, 5);
+    expect(face!.y).toBeCloseTo(layout.discard.center.y, 5);
+    expect(face!.depth).toBe(RISING_DISCARD_MOMENT_DEPTH);
+    // The pile's own back stays underneath as the substrate (and is what a
+    // moment id always resolved to before this item). No portrait texture is
+    // looked up for a moment, so an asset-less run can never paint Phaser's
+    // `__MISSING` placeholder in its place.
+    expect(renderer.playerDiscardPile.getSprite().texture.key).toBe(RISING_PLAYER_BACK_KEY);
+    expect(renderer.playerDiscardPile.getSprite().texture.key).not.toBe('__MISSING');
+    expect(renderer.playerDiscardPile.getCountText().text).toBe('1');
+    // The face must never swallow the pointer: the discard zone sits under it,
+    // and the pile is a drop target (the discard-flight ghost is disabled for
+    // the same reason).
+    expect(face!.input?.enabled ?? false).toBe(false);
+  });
+
+  it('AC1 — a moment on top of the adversary discard pile paints its moment face', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState({ adversaryDiscard: [ADVERSARY_MOMENT] }));
+    const renderer = scene.boardRenderer;
+    const layout = renderer.getLayout();
+
+    const face = renderer.discardMomentFace('adversary');
+    expect(face).toBeTruthy();
+    expect(face!.name).toBe(`discard-moment-adversary-${ADVERSARY_MOMENT}`);
+    expect(face!.x).toBeCloseTo(layout.adversaryDiscard.center.x, 5);
+    expect(face!.y).toBeCloseTo(layout.adversaryDiscard.center.y, 5);
+    expect(renderer.adversaryDiscardPile.getSprite().texture.key).toBe(
+      RISING_ADVERSARY_BACK_KEY,
+    );
+    expect(renderer.adversaryDiscardPile.getSprite().texture.key).not.toBe('__MISSING');
+    expect(renderer.adversaryDiscardPile.getCountText().text).toBe('1');
+  });
+
+  it('AC1/AC4 — a figure top keeps its portrait and destroys the moment face', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState({ playerDiscard: [SPIRIT_MOMENT] }));
+    const renderer = scene.boardRenderer;
+    const momentFace = renderer.discardMomentFace('player');
+    expect(momentFace).toBeTruthy();
+
+    setState(scene, discardableState({ playerDiscard: [EARLIEST] }));
+    expect(renderer.discardMomentFace('player')).toBeUndefined();
+    // The old face is destroyed, not merely hidden — a repaint must never stack
+    // a second overlay on the pile.
+    expect(momentFace!.active).toBe(false);
+    expect(renderer.playerDiscardPile.getSprite().texture.key).toContain(EARLIEST);
+
+    setState(scene, discardableState({ playerDiscard: [] }));
+    expect(renderer.discardMomentFace('player')).toBeUndefined();
+    expect(renderer.playerDiscardPile.getSprite().texture.key).toBe(RISING_PLAYER_BACK_KEY);
+  });
+
+  it('AC1 — the same moment top repaints without stacking a second face', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState({ playerDiscard: [SPIRIT_MOMENT] }));
+    const renderer = scene.boardRenderer;
+    const first = renderer.discardMomentFace('player');
+
+    setState(scene, discardableState({ playerDiscard: [SPIRIT_MOMENT] }));
+    const second = renderer.discardMomentFace('player');
+    expect(second).toBe(first);
+    expect(first!.active).toBe(true);
+  });
+
+  it('AC2 — a held pile keeps its pre-discard moment top until the flight lands', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState({ playerDiscard: [SPIRIT_MOMENT] }));
+    const renderer = scene.boardRenderer;
+    expect(renderer.discardMomentFace('player')?.name).toBe(
+      `discard-moment-player-${SPIRIT_MOMENT}`,
+    );
+
+    // Hold captures the moment that is painted right now, then the state moves
+    // on as the incoming figure joins the pile.
+    renderer.holdDiscardPile('player');
+    setState(scene, discardableState({ playerDiscard: [SPIRIT_MOMENT, EARLIEST] }));
+
+    // Held: the pile still reads as the moment (and the pre-discard count), and
+    // the incoming figure is not painted yet.
+    expect(renderer.discardMomentFace('player')?.name).toBe(
+      `discard-moment-player-${SPIRIT_MOMENT}`,
+    );
+    expect(renderer.playerDiscardPile.getCountText().text).toBe('1');
+
+    renderer.releaseDiscardPile('player');
+    expect(renderer.discardMomentFace('player')).toBeUndefined();
+    expect(renderer.playerDiscardPile.getSprite().texture.key).toContain(EARLIEST);
+    expect(renderer.playerDiscardPile.getCountText().text).toBe('2');
+  });
+
+  it('AC2 — a moment landing on a held figure pile appears only on release', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState({ playerDiscard: [EARLIEST] }));
+    const renderer = scene.boardRenderer;
+    renderer.holdDiscardPile('player');
+
+    setState(scene, discardableState({ playerDiscard: [EARLIEST, SPIRIT_MOMENT] }));
+    // Held: the figure still reads, and the moment must not appear early.
+    expect(renderer.discardMomentFace('player')).toBeUndefined();
+    expect(renderer.playerDiscardPile.getSprite().texture.key).toContain(EARLIEST);
+
+    renderer.releaseDiscardPile('player');
+    expect(renderer.discardMomentFace('player')?.name).toBe(
+      `discard-moment-player-${SPIRIT_MOMENT}`,
+    );
+    expect(renderer.playerDiscardPile.getCountText().text).toBe('2');
   });
 });
 

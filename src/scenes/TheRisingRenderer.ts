@@ -143,6 +143,7 @@ import {
   RISING_ARENA_ROW_DEPTH,
   RISING_CARD_RAISE_DEPTH,
   RISING_DISCARD_FLIGHT_DEPTH,
+  RISING_DISCARD_MOMENT_DEPTH,
   RISING_FACE_OFF_DEPTH,
   RISING_HAND_DEPTH,
   RISING_HAND_DEPTH_STEP,
@@ -717,6 +718,36 @@ export interface FaceOffIndicationView {
 }
 
 /**
+ * The moment id a discard pile's top card must paint.
+ *
+ * `PileView` paints a pile's top card from a **texture**, so a figure is
+ * always legible; a moment has no portrait texture and its face is a
+ * `Container` (`renderMomentFace`). This is the single decision that routes a
+ * discard top to the moment face, and it is deliberately pure so the routing
+ * can be pinned without Phaser: a figure id, an empty pile or an id that looks
+ * like a moment but has no moment card behind it all return `undefined` and
+ * keep the pile's existing texture treatment (RISE-0MWSD32PZ002W1TY AC1/AC3).
+ *
+ * @param topCardId The id on top of the pile, if any.
+ * @returns The moment id to paint, or `undefined` for a figure/empty top.
+ */
+export function discardTopMomentId(topCardId: string | undefined): string | undefined {
+  if (!topCardId || !isMomentId(topCardId)) return undefined;
+  return findMomentById(topCardId) ? topCardId : undefined;
+}
+
+/**
+ * The display name of the moment face painted over one side's discard pile.
+ *
+ * Stable so a spec can find the painted top by name (and so a regression that
+ * stops painting it fails loudly) — the same convention the hand and board
+ * moment faces use (`hand-moment-<id>`, `board-moment-<id>`).
+ */
+export function discardMomentFaceName(side: BoardSide, momentId: string): string {
+  return `discard-moment-${side}-${momentId}`;
+}
+
+/**
  * Renders the The Rising board and HUD.
  *
  * The renderer is a thin, state-driven view: call {@link setState} then
@@ -795,8 +826,19 @@ export class TheRisingRenderer {
    */
   private readonly discardPileHolds = new Map<
     BoardSide,
-    { textureKey: string; alpha: number; countText: string }
+    { textureKey: string; alpha: number; countText: string; momentId?: string }
   >();
+  /**
+   * The moment face painted over each side's discard pile, keyed by side.
+   *
+   * A moment's face is a `Container`, not a texture, so the shared `PileView`
+   * cannot paint one: the renderer overlays it on the pile and keeps the
+   * pile's own back texture underneath as the substrate (which already
+   * degrades gracefully in an asset-less run). Held while a discard flight is
+   * in the air and rebuilt on every repaint, so the entry never outlives the
+   * top face it belongs to (RISE-0MWSD32PZ002W1TY AC1/AC4).
+   */
+  private readonly discardMomentFaces = new Map<BoardSide, Phaser.GameObjects.Container>();
   /**
    * Whether the adversary's hand renders face-down (its own orange deck back).
    *
@@ -3181,6 +3223,19 @@ export class TheRisingRenderer {
   }
 
   /**
+   * The moment face currently painted over one side's discard pile.
+   *
+   * `undefined` when the painted top is a figure (which paints its own
+   * portrait texture) or the pile is empty. Public because the face is the
+   * pile's readable top: presentation code and the discard-pile specs both read
+   * it rather than reaching into the display list by name
+   * (RISE-0MWSD32PZ002W1TY AC1).
+   */
+  discardMomentFace(side: BoardSide): Phaser.GameObjects.Container | undefined {
+    return this.discardMomentFaces.get(side);
+  }
+
+  /**
    * Repaint one discard pile and keep its sprite at the shared card size.
    *
    * The top card paints a portrait texture (140×190), while the empty-state
@@ -3208,6 +3263,52 @@ export class TheRisingRenderer {
       // post-discard one; only the painted count is deferred.
       pile.getCountText().setText(hold.countText);
     }
+    // A moment's face is a Container, so the pile's texture slot can never show
+    // it: paint the moment face over the pile here. While the pile is held the
+    // overlay keeps the pre-flight top (the held moment, or nothing at all when
+    // the held top was a figure or the pile was empty), so the incoming card
+    // stays "in the air" exactly as the texture and the count do
+    // (RISE-0MWSD32PZ002W1TY AC1/AC2).
+    this.refreshDiscardMomentFace(
+      side,
+      hold ? hold.momentId : discardTopMomentId(this.discardTopId(side)),
+    );
+  }
+
+  /**
+   * Paint (or clear) the moment face over one side's discard pile.
+   *
+   * The overlay is rebuilt only when the moment on top changes, and it is
+   * always destroyed before a replacement, so a repaint can never stack a
+   * second face on the pile (RISE-0MWSD32PZ002W1TY AC4). It is **not**
+   * interactive: the discard zone sits underneath, and a face that swallowed
+   * the pointer would break the discard gesture the pile is a target for (the
+   * discard-flight ghost is disabled for the same reason).
+   */
+  private refreshDiscardMomentFace(side: BoardSide, momentId: string | undefined): void {
+    const existing = this.discardMomentFaces.get(side);
+    if (existing && momentId && existing.name === discardMomentFaceName(side, momentId)) return;
+    if (existing) {
+      existing.destroy();
+      this.discardMomentFaces.delete(side);
+    }
+    if (!momentId) return;
+    const moment = findMomentById(momentId);
+    if (!moment) return;
+    const centre =
+      side === 'player' ? this.layout.discard.center : this.layout.adversaryDiscard.center;
+    const face = this.renderMomentFace('board', moment);
+    face.setName(discardMomentFaceName(side, momentId));
+    face.setPosition(centre.x, centre.y);
+    face.setDepth(RISING_DISCARD_MOMENT_DEPTH);
+    face.disableInteractive();
+    this.discardMomentFaces.set(side, face);
+  }
+
+  /** The id on top of one side's discard pile, or `undefined` when it is empty. */
+  private discardTopId(side: BoardSide): string | undefined {
+    const model = side === 'player' ? this.playerDiscardModel : this.adversaryDiscardModel;
+    return model.peek();
   }
 
   /**
@@ -3230,6 +3331,10 @@ export class TheRisingRenderer {
       textureKey: sprite.texture.key,
       alpha: sprite.alpha,
       countText: this.discardPileFor(side).getCountText().text,
+      // The held top's moment (if it was one) is part of the pre-flight look:
+      // the overlay must keep painting that face until the flight lands
+      // (RISE-0MWSD32PZ002W1TY AC2).
+      momentId: discardTopMomentId(this.discardTopId(side)),
     });
   }
 
@@ -4715,6 +4820,10 @@ export class TheRisingRenderer {
     this.adversaryDeckPile.destroy();
     this.playerDiscardPile.destroy();
     this.adversaryDiscardPile.destroy();
+    for (const face of this.discardMomentFaces.values()) {
+      face.destroy();
+    }
+    this.discardMomentFaces.clear();
     this.discardPileHolds.clear();
     this.handView.destroy();
     this.adversaryHandView.destroy();

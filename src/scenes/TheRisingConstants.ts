@@ -80,6 +80,18 @@ export const RISING_FACE_OFF_DEPTH = 20;
  */
 export const RISING_DISCARD_FLIGHT_DEPTH = RISING_FACE_OFF_DEPTH + 2;
 
+/**
+ * Depth of the moment face painted on a discard pile's top card.
+ *
+ * The shared `PileView` paints one **texture**, so it can show a figure's
+ * portrait but never a moment (whose face is a `Container`). The renderer
+ * therefore overlays the moment face on the pile; this depth puts it above the
+ * pile sprite (whose default depth is `0`) and below every card band, flight
+ * and transient overlay, so the pile keeps reading as table furniture rather
+ * than as a card in play (RISE-0MWSD32PZ002W1TY AC1).
+ */
+export const RISING_DISCARD_MOMENT_DEPTH = 1;
+
 // ── Helper tuck beat (RISE-0MVPWP2LZ0094T7W, parent AC6) ──────
 //
 // A support helper visibly steps in during its champion's face-off: it slides
