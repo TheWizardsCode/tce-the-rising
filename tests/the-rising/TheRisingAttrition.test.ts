@@ -36,11 +36,16 @@
  * @module tests/the-rising/TheRisingAttrition.test
  */
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   resolveBoardFaceOffs,
   resolveImmediateFaceOffs,
 } from '../../src/TheRisingRules';
+import { createFaceOffRng } from '../../src/TheRisingFaceOffRng';
+import {
+  resetSlot0ShiftOverride,
+  setSlot0ShiftOverride,
+} from '../../src/TheRisingSlot0Shift';
 import {
   buildAttritionBoard,
   type AttritionMember,
@@ -146,6 +151,43 @@ function spillToSupportersBoard(): AttritionStack[] {
   ];
 }
 
+/**
+ * AC3 — the **losing** side's supporter is removed by the damage spill.
+ *
+ * Player (winner): champion 6. Adversary (loser): champion 1 + supporter 1.
+ * The player deals its 6: the adversary champion absorbs 1 (removing it) and
+ * the remaining 5 spills to the supporter, removing it too. The losing side's
+ * removed supporter must carry the destination its champion would get — the
+ * discard pile — rather than the winner's deck.
+ */
+function losingSupporterBoard(): AttritionStack[] {
+  return [
+    stack('player', CONTESTED_SLOT, [member('p-champ', 6)]),
+    stack('adversary', CONTESTED_SLOT, [member('a-champ', 1)]),
+    stack('adversary', CONTESTED_SLOT + 1, [member('a-sup', 1)]),
+  ];
+}
+
+/**
+ * AC6 — a champion stack of two equal strength-1 members takes one point of
+ * damage, so only the seeded tie-break decides **which** member leaves.
+ *
+ * Player: champion stack `[tie-a 1, tie-b 1]` (base 2). Adversary: champion 1.
+ * The player wins 2 > 1 and deals nothing that matters; the adversary deals its
+ * 1, which removes exactly one of the two equal-weakest members.
+ */
+function equalStrengthTieBoard(): AttritionStack[] {
+  return [
+    stack('player', CONTESTED_SLOT, [member('p-tie-a', 1), member('p-tie-b', 1)]),
+    stack('adversary', CONTESTED_SLOT, [member('a-champ', 1)]),
+  ];
+}
+
+/** How many times `cardId` appears in `ids` — the "removed exactly once" check. */
+function countOf(ids: readonly string[], cardId: string): number {
+  return ids.filter((id) => id === cardId).length;
+}
+
 // ── Green fixtures: the red pins can only fail on an assertion ──
 
 describe('damage-exchange aftermath — fixture sanity (green)', () => {
@@ -240,5 +282,149 @@ describe('damage-exchange aftermath — support removal mirrors the champion (AC
 
     expect(step.removedCardIds).toContain('p-sup-weak');
     expect(boardShape(immediate.board.cards)).toEqual(['p-sup-strong:2']);
+  });
+
+  it('reports a damaged supporter at its own slot with its reduced strength (AC2)', () => {
+    const { step } = resolveBoth(spillToSupportersBoard());
+
+    // The surviving supporter keeps the strength the spill left it with, and
+    // the record names its **own** adjacent slot so the fold persists the
+    // reduction where the card actually stands.
+    expect(step.strengthReductions).toContainEqual({
+      cardId: 'p-sup-strong',
+      side: 'player',
+      slotIndex: 0,
+      stackIndex: 1,
+      strengthBefore: 3,
+      strengthAfter: 2,
+    });
+  });
+});
+
+// ── AC3: disposal destinations for a removed supporter ──────
+
+describe('damage-exchange aftermath — disposal destinations (AC3)', () => {
+  it('sends a removed losing supporter to the discard pile, as its champion would', () => {
+    const { step } = resolveBoth(losingSupporterBoard(), 'instantFaceOff');
+
+    // The losing champion and its supporter both leave to the loser's discard
+    // pile; the removed supporter is recorded once and follows its champion.
+    expect(step.removedCardIds).toContain('a-sup');
+    expect(step.disposals).toContainEqual({
+      cardId: 'a-sup',
+      side: 'adversary',
+      destination: 'discard',
+    });
+    expect(step.disposals).toContainEqual({
+      cardId: 'a-champ',
+      side: 'adversary',
+      destination: 'discard',
+    });
+  });
+
+  it('records the losing supporter exactly once, even when damage and sweep both target it', () => {
+    const { faceOff, shared, step } = resolveBoth(losingSupporterBoard());
+
+    // The supporter is removed by the damage spill AND named by the losing
+    // side's support sweep; the removal set must still hold it once.
+    expect(countOf(faceOff.removedCardIds, 'a-sup')).toBe(1);
+    expect(countOf(shared.removedCardIds, 'a-sup')).toBe(1);
+    expect(countOf(step.removedCardIds, 'a-sup')).toBe(1);
+  });
+});
+
+// ── AC5: the slot-0 shift decision reads whichever stack survives ──
+
+describe('damage-exchange aftermath — slot-0 survival decisions (AC5)', () => {
+  afterEach(() => {
+    resetSlot0ShiftOverride();
+  });
+
+  it('holds slot 0 (no shift) when the winning stack survives the exchange', () => {
+    setSlot0ShiftOverride(true);
+    const board = buildAttritionBoard([
+      stack('player', 0, [member('p-champ', 2)]),
+      stack('adversary', 0, [member('a-champ', 1)]),
+    ]);
+
+    const immediate = resolveImmediateFaceOffs(board, { side: 'player', slotIndex: 0 });
+    const step = immediate.steps[0]!;
+
+    expect(step.outcome).toBe('player');
+    // The winner survives at reduced strength and keeps slot 0: no both-card VP,
+    // no shift, and no cascade re-resolves the same contest.
+    expect(step.shifted).toBe(false);
+    expect(step.bothCardVp).toBe(false);
+    expect(step.ownStrengthVp).toBe(0);
+    expect(boardShape(immediate.board.cards)).toEqual(['p-champ:1']);
+  });
+
+  it('shifts when the winning stack the damage left would not hold slot 0', () => {
+    setSlot0ShiftOverride(true);
+    const board = buildAttritionBoard([
+      stack('player', 0, [member('p-a', 1), member('p-b', 1), member('p-c', 1)]),
+      stack('player', 1, [member('p-sup', 2)]),
+      stack('adversary', 0, [member('a-champ', 3)]),
+    ]);
+
+    const shared = resolveBoardFaceOffs(board).faceOffs[0]!;
+    const immediate = resolveImmediateFaceOffs(board, { side: 'player', slotIndex: 0 });
+    const step = immediate.steps[0]!;
+
+    // Player 3 + support 2 = 5 beats the adversary's 3, but the adversary's 3
+    // damage removes the whole winning champion stack: neither contested side
+    // survives, so the both-card rule clears the slot and shifts.
+    expect(step.outcome).toBe('player');
+    expect(step.shifted).toBe(true);
+    expect(step.bothCardVp).toBe(true);
+    expect(step.ownStrengthVp).toBe(3);
+    // The uncontested supporter slides into the slot the cleared contest left.
+    expect(boardShape(immediate.board.cards)).toEqual(['p-sup:2']);
+    // The immediate path copies the shared exchange verbatim — it never
+    // re-derives absorption (AC5).
+    expect(step.exchange).toEqual(shared.exchange);
+  });
+});
+
+// ── AC6: seeded equal-strength tie-breaks ───────────────────
+
+describe('damage-exchange aftermath — seeded equal-strength tie-breaks (AC6)', () => {
+  it('chooses the same equal-strength member for the same seed on both paths', () => {
+    const board = buildAttritionBoard(equalStrengthTieBoard());
+
+    const shared = resolveBoardFaceOffs(board, {
+      rng: createFaceOffRng(0, CONTESTED_SLOT),
+    }).faceOffs[0]!;
+    const step = resolveImmediateFaceOffs(
+      board,
+      { side: 'player', slotIndex: CONTESTED_SLOT },
+      { seed: 0 },
+    ).steps[0]!;
+
+    const sharedChoice = shared.removedCardIds.filter((id) => id.startsWith('p-tie-'));
+    const stepChoice = step.removedCardIds.filter((id) => id.startsWith('p-tie-'));
+    expect(sharedChoice).toHaveLength(1);
+    expect(stepChoice).toEqual(sharedChoice);
+  });
+
+  it('replays the same removal for a repeated seed and lets the seed select either member', () => {
+    const board = buildAttritionBoard(equalStrengthTieBoard());
+    const chosen = new Set<string>();
+
+    for (let seed = 0; seed < 8; seed += 1) {
+      const resolve = () =>
+        resolveBoardFaceOffs(board, { rng: createFaceOffRng(seed, CONTESTED_SLOT) })
+          .faceOffs[0]!.removedCardIds.filter((id) => id.startsWith('p-tie-'));
+
+      const first = resolve();
+      expect(first).toHaveLength(1);
+      // Deterministic: the same board and seed replay the same tie-break.
+      expect(resolve()).toEqual(first);
+      chosen.add(first[0]!);
+    }
+
+    // The seed really is consulted: across seeds both equal members can be the
+    // one the exchange removes (neither is hard-coded as the favourite).
+    expect([...chosen].sort()).toEqual(['p-tie-a', 'p-tie-b']);
   });
 });
