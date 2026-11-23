@@ -294,6 +294,11 @@ function makeHarness(initial: RisingState) {
     clearCompatibleHandHighlight: vi.fn(),
     holdDiscardPile: vi.fn(),
     releaseDiscardPile: vi.fn(),
+    // Discard flights: the settled path returns no display object, which the
+    // controller treats as a headless render — the flight settles on the commit
+    // tick, so the discard batch completes inside the call.
+    createDiscardFlightGhost: vi.fn(() => undefined),
+    createMomentDiscardFlightGhost: vi.fn(() => undefined),
     findSpiritSprite: vi.fn(() => undefined),
     findBoardCardAtSlot: vi.fn(() => undefined),
   };
@@ -537,5 +542,94 @@ describe('moment content — one per-side selection definition', () => {
     expect(
       MOMENT_CARDS.filter((moment) => moment.side === 'spirit').map((moment) => moment.id),
     ).toEqual(SPIRIT_MOMENT_IDS);
+  });
+});
+
+describe('key moments — a moment can be discarded (RISE-0MWSJOXOJ004S00L)', () => {
+  it('discards a selected moment from hand into the player pile', () => {
+    const harness = makeHarness(boardState([], { hand: [SPIRIT_SINGLE_MOMENT] }));
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+
+    const result = harness.controller.handleDiscardZoneClick();
+
+    expect(result.legal).toBe(true);
+    const state = harness.state();
+    expect(state.hand).not.toContain(SPIRIT_SINGLE_MOMENT);
+    expect(state.playerDiscard).toContain(SPIRIT_SINGLE_MOMENT);
+    // The stub renderer returns no flight ghost, so the landing settles on the
+    // commit tick (the headless path): the discard has already settled back to
+    // `idle`, exactly as a figure discard does in the same harness.
+    expect(state.phase).toBe('idle');
+    // The pile's pre-discard top is held until the flight lands, exactly as for
+    // a figure, and the flight paints the **moment** face.
+    expect(harness.renderer.holdDiscardPile).toHaveBeenCalledWith('player');
+    expect(harness.renderer.createMomentDiscardFlightGhost).toHaveBeenCalledTimes(1);
+    expect(harness.renderer.createDiscardFlightGhost).not.toHaveBeenCalled();
+    expect(harness.renderer.releaseDiscardPile).toHaveBeenCalledWith('player');
+    // The escape hatch settles like any other action.
+    expect(harness.onSpiritTurnSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it('discards only the moment the click selects (a moment never joins a figure batch)', () => {
+    // A moment selects alone (`handleHandCardClick`), so the batch the discard
+    // commits is exactly that one moment — the figure beside it stays in hand.
+    const harness = makeHarness(
+      boardState([], { hand: [SPIRIT_SINGLE_FIGURE, SPIRIT_SINGLE_MOMENT] }),
+    );
+    harness.controller.handleHandCardClick(0);
+    harness.controller.handleHandCardClick(1);
+    expect(harness.controller.selectedHandIndexes).toEqual([1]);
+
+    expect(harness.controller.handleDiscardZoneClick().legal).toBe(true);
+    const state = harness.state();
+    expect(state.playerDiscard).toEqual([SPIRIT_SINGLE_MOMENT]);
+    expect(state.hand).toContain(SPIRIT_SINGLE_FIGURE);
+  });
+
+  it('discards a moment by the drag path too', () => {
+    const harness = makeHarness(boardState([], { hand: [SPIRIT_SINGLE_FIGURE, SPIRIT_SINGLE_MOMENT] }));
+    const result = harness.controller.handleDiscardDrop(1);
+
+    expect(result.legal).toBe(true);
+    const state = harness.state();
+    expect(state.hand).not.toContain(SPIRIT_SINGLE_MOMENT);
+    expect(state.playerDiscard).toContain(SPIRIT_SINGLE_MOMENT);
+  });
+
+  it('is one undo step: the moment returns to the hand and leaves the pile', () => {
+    const harness = makeHarness(boardState([], { hand: [SPIRIT_SINGLE_MOMENT] }));
+    harness.controller.handleHandCardClick(0);
+    expect(harness.controller.handleDiscardZoneClick().legal).toBe(true);
+    expect(harness.state().playerDiscard).toContain(SPIRIT_SINGLE_MOMENT);
+
+    expect(harness.controller.undo()).toBe(true);
+    const state = harness.state();
+    expect(state.hand).toContain(SPIRIT_SINGLE_MOMENT);
+    expect(state.playerDiscard).not.toContain(SPIRIT_SINGLE_MOMENT);
+  });
+
+  it('refuses a moment discard while the previous discard is still settling', () => {
+    const harness = makeHarness(boardState([], { hand: [SPIRIT_SINGLE_MOMENT] }));
+    // A flight in the air: the presentation guard refuses a second committed
+    // discard, and the rules reason names the real cause (never "no longer
+    // available" for a card that is in the hand).
+    (harness.controller as unknown as { discardPresentationActive: boolean }).discardPresentationActive = true;
+    harness.controller.handleHandCardClick(0);
+    const result = harness.controller.handleDiscardZoneClick();
+
+    expect(result.legal).toBe(false);
+    if (result.legal) throw new Error('expected a rejection');
+    expect(result.reason).toMatch(/still settling/);
+    expect(harness.state().hand).toContain(SPIRIT_SINGLE_MOMENT);
+  });
+
+  it('leaves a figure discard unchanged', () => {
+    const harness = makeHarness(boardState([], { hand: [SPIRIT_SINGLE_FIGURE] }));
+    harness.controller.handleHandCardClick(0);
+    expect(harness.controller.handleDiscardZoneClick().legal).toBe(true);
+
+    expect(harness.state().playerDiscard).toContain(SPIRIT_SINGLE_FIGURE);
+    expect(harness.renderer.createDiscardFlightGhost).toHaveBeenCalledTimes(1);
+    expect(harness.renderer.createMomentDiscardFlightGhost).not.toHaveBeenCalled();
   });
 });

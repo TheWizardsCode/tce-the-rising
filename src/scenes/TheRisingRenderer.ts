@@ -1227,12 +1227,16 @@ export class TheRisingRenderer {
     spiritId: string,
   ): (Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform) | undefined {
     if (zone === 'hand') {
-      const name = `hand-spirit-${spiritId}`;
+      // A composed hand holds figure ids **and** moment ids; a moment's hand
+      // face is named `hand-moment-<id>` (`renderMomentFace`), so resolving
+      // both names keeps the rejection shake, the discard flight and every
+      // hand lookup working for either card type (RISE-0MWSJOXOJ004S00L AC1).
+      const names = [`hand-spirit-${spiritId}`, momentFaceName('hand', spiritId)];
       return (
         this.handView.getSprites() as Array<
           Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform
         >
-      ).find((sprite) => sprite.name === name);
+      ).find((sprite) => names.includes(sprite.name));
     }
     const entry = this.boardSprites.find(
       (candidate) => candidate.cardId === spiritId && candidate.side === 'player',
@@ -3409,6 +3413,27 @@ export class TheRisingRenderer {
     return this.finishDiscardFlightGhost(
       this.renderSpiritFace('hand', spirit),
       spirit.id,
+      source,
+    );
+  }
+
+  /**
+   * Build a disposable **copy** of a moment card for its discard flight
+   * (RISE-0MWSJOXOJ004S00L AC1).
+   *
+   * The moment twin of {@link createDiscardFlightGhost}: a moment's face is a
+   * Container (`renderMomentFace`), not a texture, so the card the player sees
+   * leaving the hand is the moment face — never a figure face and never the
+   * deck back. Untracked, non-interactive and destroyed on landing exactly like
+   * the figure ghost.
+   */
+  createMomentDiscardFlightGhost(
+    moment: MomentCard,
+    source: { x: number; y: number },
+  ): Phaser.GameObjects.Container {
+    return this.finishDiscardFlightGhost(
+      this.renderMomentFace('hand', moment),
+      moment.id,
       source,
     );
   }

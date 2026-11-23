@@ -2473,6 +2473,79 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
     );
     expect(renderer.playerDiscardPile.getCountText().text).toBe('2');
   });
+
+  // ── Discarding a moment (RISE-0MWSJOXOJ004S00L) ──────────────────────────
+  //
+  // The discard escape hatch used to resolve the selection through the roster,
+  // so a moment in hand was refused with "The selected hand card is no longer
+  // available." — the one card a stuck hand most needs to discard. These specs
+  // drive the real gestures (click and drag) through the real discard zone.
+
+  it('AC1/AC3 — a selected moment is discarded by the discard zone and lands on the pile', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState({ hand: [EARLIEST, SPIRIT_MOMENT] }));
+    const layout = scene.boardRenderer.getLayout();
+
+    // Select the moment (a moment selects alone) and click the discard zone.
+    expect(scene.turnController.handleHandCardClick(1).legal).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    await dispatchClick(scene, layout.discard.center.x, layout.discard.center.y);
+
+    // It left the hand and joined the player's discard pile.
+    expect(scene.risingState.hand).not.toContain(SPIRIT_MOMENT);
+    expect(scene.risingState.hand).toContain(EARLIEST);
+    expect(scene.risingState.playerDiscard).toContain(SPIRIT_MOMENT);
+
+    // On landing the pile paints the moment face (never a blank back).
+    const landingDeadline = Date.now() + 5000;
+    while (!scene.boardRenderer.discardMomentFace('player') && Date.now() < landingDeadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(scene.boardRenderer.discardMomentFace('player')?.name).toBe(
+      `discard-moment-player-${SPIRIT_MOMENT}`,
+    );
+    expect(scene.boardRenderer.playerDiscardPile.getCountText().text).toBe('1');
+
+    // The rules layer recorded it as a discard of that card (and never refused
+    // it with the stale "no longer available" reason).
+    const events = scene.transcriptRecorder.getTranscript().events as ReadonlyArray<{
+      type: string;
+      cardId?: string;
+      side?: string;
+    }>;
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'discard', side: 'player', cardId: SPIRIT_MOMENT }),
+    );
+
+    // One undo returns it to the hand and clears the pile's moment face.
+    const settled = Date.now() + 5000;
+    while (scene.turnController.isResolutionSequencePlaying && Date.now() < settled) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(scene.turnController.undo()).toBe(true);
+    expect(scene.risingState.hand).toContain(SPIRIT_MOMENT);
+    expect(scene.risingState.playerDiscard).not.toContain(SPIRIT_MOMENT);
+    expect(scene.boardRenderer.discardMomentFace('player')).toBeUndefined();
+  });
+
+  it('AC2 — dragging a moment onto the discard zone discards it', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState({ hand: [SPIRIT_MOMENT] }));
+    const layout = scene.boardRenderer.getLayout();
+    const source = scene.boardRenderer.handView.getBasePosition(0);
+    expect(source).toBeTruthy();
+
+    await simulateDrag(
+      scene,
+      source!.x,
+      source!.y,
+      layout.discard.center.x,
+      layout.discard.center.y,
+    );
+
+    expect(scene.risingState.hand).not.toContain(SPIRIT_MOMENT);
+    expect(scene.risingState.playerDiscard).toContain(SPIRIT_MOMENT);
+  });
 });
 
 // ── Retire gesture: select a timeline stack, click or drag to the pile ──

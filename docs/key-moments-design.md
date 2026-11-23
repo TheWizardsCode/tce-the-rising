@@ -147,6 +147,13 @@ back a moment id used to fall back to. The pile's count label and its
 hold-during-flight treatment are unchanged, so a moment only appears on the pile
 once its discard flight has landed, exactly as a figure does.
 
+**A moment can be discarded — shipped (RISE-0MWSJOXOJ004S00L).** The discard
+escape hatch covers every card in hand, the moment included: selecting a moment
+and clicking the discard zone (or dragging it there) discards it through the
+same `discard-spirit` transition as a figure, as one undoable step, and its
+flight paints the moment face. A moment is unplayable until a figure stands on
+the board, so this is what keeps a moment-heavy hand from having no legal action.
+
 **Test coverage — shipped (RISE-0MWSD365I008AC70).** Every moment surface is
 pinned by a test, so a regression that paints a moment as a figure fails the
 suite: the hand face, the hidden adversary hand, the board attachment chip and

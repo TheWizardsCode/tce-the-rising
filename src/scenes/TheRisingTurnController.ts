@@ -173,6 +173,18 @@ export const HAND_SELECTION_LIFT = 20;
 const HAND_REORDER_BAND_PADDING = 24;
 
 /**
+ * The name a discard records for a card.
+ *
+ * A figure carries `name`; a moment carries `title` (a moment has no figure
+ * name). The transcript and the live feed read this, so a discarded moment
+ * reads as a moment rather than as a blank or an id
+ * (RISE-0MWSJOXOJ004S00L AC1).
+ */
+function discardableCardName(card: Spirit | MomentCard): string {
+  return 'title' in card ? card.title : card.name;
+}
+
+/**
  * The toast shown when a multi-card drag's fan straddles two timeline slots.
  *
  * One action lands in **one** slot (RISE-0MVOHRK1Z008MEN2): a play that would
@@ -1598,15 +1610,15 @@ export class TheRisingTurnController {
     if (this.selection.length === 0) {
       return illegalAction('Select a card in hand before discarding.');
     }
-    const spirits = this.selectionSpirits();
+    const cards = this.selectionDiscardables();
     // A selected card that no longer resolves refuses the **whole** batch
-    // (AC5): `spiritsAt` skips anything no longer in the hand, so a resolved
-    // set smaller than the selection means a selected card has gone — nothing
-    // is discarded and the selection survives.
-    if (spirits.length !== this.selection.length) {
+    // (AC5): `discardablesAt` skips anything no longer in the hand, so a
+    // resolved set smaller than the selection means a selected card has gone —
+    // nothing is discarded and the selection survives.
+    if (cards.length !== this.selection.length) {
       return illegalAction('The selected hand card is no longer available.');
     }
-    return this.commitDiscard(spirits);
+    return this.commitDiscard(cards);
   }
 
   /**
@@ -1642,29 +1654,35 @@ export class TheRisingTurnController {
     if (this.resolutionSequenceActive) {
       return illegalAction('The end-of-round resolution is still playing.');
     }
-    const spiritId = state.hand[handIndex];
-    if (!spiritId) {
+    const cardId = state.hand[handIndex];
+    if (!cardId) {
       return illegalAction(`No card at hand slot ${handIndex}.`);
     }
     const discardIndexes = this.playHandIndexes(handIndex);
-    const spirits = this.spiritsAt(discardIndexes);
-    if (spirits.length === 0) {
-      return illegalAction(`Unknown spirit "${spiritId}".`);
+    const cards = this.discardablesAt(discardIndexes);
+    if (cards.length === 0) {
+      return illegalAction(`Unknown card "${cardId}".`);
     }
     // A selected card that no longer resolves refuses the **whole** batch
-    // (AC5): `spiritsAt` skips anything no longer in the hand, so a resolved
-    // set smaller than the carried indexes means a selected card has gone —
-    // nothing is discarded and the selection survives.
-    if (spirits.length !== discardIndexes.length) {
+    // (AC5): `discardablesAt` skips anything no longer in the hand, so a
+    // resolved set smaller than the carried indexes means a selected card has
+    // gone — nothing is discarded and the selection survives.
+    if (cards.length !== discardIndexes.length) {
       return illegalAction('The selected hand card is no longer available.');
     }
-    return this.commitDiscard(spirits);
+    return this.commitDiscard(cards);
   }
 
   /**
    * Validate and commit a discard **batch** — one card, or the whole pending
    * selection — then present its flights and settle the player action when the
    * last card lands.
+   *
+   * The batch is a list of **cards**, not spirits: a moment is a card in the
+   * hand like any figure, and the escape hatch exists precisely to unstick a
+   * hand, so a moment is discarded exactly as a figure is — same transition,
+   * same atomic refusal, same one undo step, same flight and settle, with the
+   * moment face painted by its own ghost (RISE-0MWSJOXOJ004S00L AC1/AC4).
    *
    * The commit is unchanged in everything but cardinality (parent
    * RISE-0MW18M9NJ0094BUY AC1–AC5, RISE-0MW3UHO4M004BMET AC1–AC4): **one**
@@ -1685,26 +1703,23 @@ export class TheRisingTurnController {
    * the in-flight cards, and the settled state is folded into the same undo
    * step when it is applied.
    */
-  private commitDiscard(spirits: readonly Spirit[]): LegalityResult {
+  private commitDiscard(cards: readonly (Spirit | MomentCard)[]): LegalityResult {
     if (this.discardPresentationActive) {
       return illegalAction('The discarded card is still settling.');
     }
     const state = this.getState();
-    const spiritIds = spirits.map((spirit) => spirit.id);
-    const discarded = transition(state, { type: 'discard-spirit', spiritIds });
+    const cardIds = cards.map((card) => card.id);
+    const discarded = transition(state, { type: 'discard-spirit', spiritIds: cardIds });
     if (!discarded.result.legal) {
-      this.rejectSpirit(spirits[spirits.length - 1]!.id, discarded.result.reason);
+      this.rejectSpirit(cards[cards.length - 1]!.id, discarded.result.reason);
       return discarded.result;
     }
 
     // Capture every flight's start **before** the repaint destroys the hand
     // row (AC1): each card's hand slot, never its destination.
     const sources = new Map<string, { x: number; y: number }>();
-    for (const spirit of spirits) {
-      sources.set(
-        spirit.id,
-        this.captureDiscardSource(spirit.id, state.hand.indexOf(spirit.id)),
-      );
+    for (const card of cards) {
+      sources.set(card.id, this.captureDiscardSource(card.id, state.hand.indexOf(card.id)));
     }
 
     this.clearSelection();
@@ -1712,13 +1727,15 @@ export class TheRisingTurnController {
     // RISE-0MW3UHO4M004BMET AC4): each `discard` record carries the hand size
     // **after the whole batch** — the transition applies the batch at once, so
     // the post-batch hand size is the one `discarded.state.hand.length` for
-    // every record of the batch.
-    for (const spirit of spirits) {
+    // every record of the batch. A moment records its **title** (a moment has
+    // no figure name), so the transcript reads as a moment rather than as a
+    // blank id.
+    for (const card of cards) {
       this.eventLog.discard(
         state.turn,
         'player',
-        spirit.id,
-        spirit.name,
+        card.id,
+        discardableCardName(card),
         discarded.state.hand.length,
       );
     }
@@ -1731,7 +1748,7 @@ export class TheRisingTurnController {
     // application is transient (the round has not settled yet), so its settle
     // notification is deferred to the landing, keeping one autosave/one
     // `state-settled` per batch.
-    const command = new DiscardSpiritCommand(this, state, discarded.state, spiritIds);
+    const command = new DiscardSpiritCommand(this, state, discarded.state, cardIds);
     this.deferSettleNotification = true;
     try {
       this.undoRedo.execute(command);
@@ -1741,7 +1758,7 @@ export class TheRisingTurnController {
 
     this.discardPresentationActive = true;
     // Fly every card of the batch; settle once when the **last** one lands.
-    let pending = spirits.length;
+    let pending = cards.length;
     const settle = (): void => {
       pending -= 1;
       if (pending > 0) return;
@@ -1758,12 +1775,8 @@ export class TheRisingTurnController {
       }
       this.notifyTurnSettled(checked.state, checked.state.phase);
     };
-    for (const spirit of spirits) {
-      this.animateDiscard(
-        spirit,
-        sources.get(spirit.id) ?? { x: 0, y: 0 },
-        settle,
-      );
+    for (const card of cards) {
+      this.animateDiscard(card, sources.get(card.id) ?? { x: 0, y: 0 }, settle);
     }
     return legalAction();
   }
@@ -1808,13 +1821,18 @@ export class TheRisingTurnController {
    * strand the pile hold.
    */
   private animateDiscard(
-    spirit: Spirit,
+    card: Spirit | MomentCard,
     source: { x: number; y: number },
     onLanding: () => void,
   ): void {
     const layout = this.renderer.getLayout();
     const destination = { x: layout.discard.center.x, y: layout.discard.center.y };
-    const target = this.renderer.createDiscardFlightGhost(spirit, source);
+    // A moment flies as its own face — the card the player saw leaving the
+    // hand, never a figure face (RISE-0MWSJOXOJ004S00L AC1).
+    const target =
+      'title' in card
+        ? this.renderer.createMomentDiscardFlightGhost(card, source)
+        : this.renderer.createDiscardFlightGhost(card, source);
     if (!target) {
       // No display object to fly (a headless renderer): settle on the commit
       // tick, exactly like the pre-animation discard.
@@ -4678,7 +4696,7 @@ export class TheRisingTurnController {
         // to it, so the highlight accepts or refuses the **carried set** —
         // never just the pressed card — from the same set-level legality the
         // click path uses (RISE-0MW3UHNTF00958JQ AC4).
-        return this.canAcceptDiscardDrop(this.playSpiritIdsFor(dragged.spiritId));
+        return this.canAcceptDiscardDrop(this.discardIdsFor(dragged.spiritId));
       },
       // Explains a refused discard drop (the zone resolver wins over the
       // draggable's for dropped cards, see DragDropManager).
@@ -4689,7 +4707,7 @@ export class TheRisingTurnController {
           return this.retireRejectionReason(dragged.slotIndex);
         }
 
-        return this.discardRejectionReason(this.playSpiritIdsFor(dragged.spiritId));
+        return this.discardRejectionReason(this.discardIdsFor(dragged.spiritId));
       },
     });
     this.discardZone = zone;
@@ -5401,6 +5419,25 @@ export class TheRisingTurnController {
     return this.spiritsAt(this.playHandIndexes(handIndex)).map((spirit) => spirit.id);
   }
 
+  /**
+   * The discard's card ids for a gesture that pressed `cardId`.
+   *
+   * Unlike {@link playSpiritIdsFor} this is **type-agnostic**: the hand holds
+   * figure ids and moment ids in one array, and a discard may carry either, so
+   * the ids come straight from the hand. Resolving through the roster is what
+   * made a dragged moment look like an empty batch ("A discard must name at
+   * least one card") and refuse the drop zone
+   * (RISE-0MWSJOXOJ004S00L AC2).
+   */
+  private discardIdsFor(cardId: string): readonly string[] {
+    const state = this.getState();
+    const handIndex = state.hand.indexOf(cardId);
+    if (handIndex < 0) return [cardId];
+    return this.playHandIndexes(handIndex)
+      .map((index) => state.hand[index])
+      .filter((id): id is string => id !== undefined);
+  }
+
   /** Resolve hand positions to spirits, skipping anything no longer in hand. */
   private spiritsAt(handIndexes: readonly number[]): Spirit[] {
     const state = this.getState();
@@ -5411,6 +5448,39 @@ export class TheRisingTurnController {
       if (spirit) spirits.push(spirit);
     }
     return spirits;
+  }
+
+  /**
+   * The card a discard gesture may discard, resolved by id.
+   *
+   * A hand holds figure ids **and** moment ids in one array, and the discard
+   * escape hatch must cover both: a moment that cannot be placed (it targets a
+   * figure already on the board) is exactly the card a player needs to discard,
+   * so resolving only roster figures left a moment-heavy hand with no legal
+   * action at all (RISE-0MWSJOXOJ004S00L AC1).
+   *
+   * @returns The roster figure, else the moment card, else `undefined` for an
+   * id that resolves to neither (a stale hand entry).
+   */
+  private discardableCard(cardId: string | undefined): Spirit | MomentCard | undefined {
+    if (!cardId) return undefined;
+    return this.rosterById.get(cardId) ?? findMomentById(cardId);
+  }
+
+  /** Resolve hand positions to discardable cards, skipping anything gone. */
+  private discardablesAt(handIndexes: readonly number[]): (Spirit | MomentCard)[] {
+    const state = this.getState();
+    const cards: (Spirit | MomentCard)[] = [];
+    for (const handIndex of handIndexes) {
+      const card = this.discardableCard(state.hand[handIndex]);
+      if (card) cards.push(card);
+    }
+    return cards;
+  }
+
+  /** The pending selection resolved to discardable cards, in hand order. */
+  private selectionDiscardables(): (Spirit | MomentCard)[] {
+    return this.discardablesAt(this.selection);
   }
 
   /** The pending selection resolved to spirits, in hand order. */
