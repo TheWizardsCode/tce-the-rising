@@ -2910,6 +2910,8 @@ export class TheRisingTurnController {
       removedCardIds: step.removedCardIds,
       playerVp: step.playerVp,
       adversaryVp: step.adversaryVp,
+      playerRemovedStrength: step.playerRemovedStrength ?? 0,
+      adversaryRemovedStrength: step.adversaryRemovedStrength ?? 0,
       // The symmetric exchange rides along to the presentation layer: each
       // side's dealt damage and every absorption, so the renderer animates the
       // collapse from this record alone — the controller re-derives nothing.

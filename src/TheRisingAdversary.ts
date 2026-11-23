@@ -61,15 +61,16 @@
  *
  * **Denial pricing and the follow-up gate (RISE-0MW18TL9N000NHS2, producer Q1).**
  * Winning the slot is not the only reason to commit a contest stack. Removing
- * the player's stack denies its **VP source**, the **support** it lends its
- * neighbouring stacks and, under the attrition ruleset, the **damage it
- * sponges**; the producer's rule is that the AI may launch such an attack but
- * only when it has a **plan to follow up**. {@link scoreDenialAttack} prices a
- * hypothetical attack **net** — denial value
- * ({@link DENIAL_ENEMY_STACK_WEIGHT} × enemy base strength plus
- * {@link DENIAL_SUPPORT_WEIGHT} × the support the stack was lending) minus the
- * VP a lost play concedes, {@link DENIAL_COMMIT_COST_WEIGHT} × every own card
- * committed and the attrition damage a surviving winner absorbs — and admits it
+ * the player's force denies its **VP source**, the **support** it lends its
+ * neighbouring stacks and the **damage it sponges**; the producer's rule is
+ * that the AI may launch such an attack but only when it has a **plan to follow
+ * up**. {@link scoreDenialAttack} prices a hypothetical attack **net** — denial
+ * value ({@link DENIAL_ENEMY_STACK_WEIGHT} × the enemy cards the symmetric
+ * exchange **actually removes**, plus {@link DENIAL_SUPPORT_WEIGHT} × the
+ * support the stack was lending when it leaves) minus the VP a lost play
+ * concedes ({@link SlotFaceOff.playerVp}, the shared damage-based award),
+ * {@link DENIAL_COMMIT_COST_WEIGHT} × every own card committed and the
+ * symmetric own-side damage a surviving winner absorbs — and admits it
  * only when the net **exceeds** {@link DENIAL_NET_THRESHOLD} **and** a plan
  * exists. The plan is {@link evaluateFollowUpPlan} / {@link hasFollowUpPlan}: a
  * **held** card that could claim or win the affected slot (or the
@@ -321,11 +322,10 @@ import {
   boardCardsCoexist,
   evaluatePlacementGate,
   evaluateSupportBonus,
-  absorbFaceOffDamage,
   evaluateTimelineControl,
   figureToBoardCard,
-  FACE_OFF_VP_PER_STRENGTH,
   loopBoardToStateBoard,
+  resolveBoardFaceOffs,
   resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
   type FaceOffResolution,
@@ -376,10 +376,9 @@ export interface AdversaryTurnOptions {
    * taken under `instantFaceOff` (defaults to {@link SACRIFICE_THRESHOLD}).
    * Ignored under the shipped mechanics. */
   readonly sacrificeThreshold?: number;
-  /** Value per point of effective strength the adversary's own stack would
-   * lose to a won contest's symmetric damage exchange (defaults to
-   * {@link ATTRITION_LOSS_WEIGHT}). Ignored while
-   * the shipped pricing). */
+  /** Value per point of effective strength the adversary's own champion stack
+   * **and supporters** would lose to a won contest's symmetric damage exchange
+   * (defaults to {@link ATTRITION_LOSS_WEIGHT}). */
   readonly attritionLossWeight?: number;
   /**
    * Value per point of own stack strength an **`instantFaceOff` contest** sends
@@ -607,21 +606,24 @@ export const SACRIFICE_THRESHOLD = 0;
 export const BLOCK_FACEOFF_WEIGHT = 2;
 
 /**
- * Default cost per point of effective strength the adversary's own stack would
- * lose to a won contest under the attrition ruleset (parent AC7,
- * RISE-0MVXY8KRE0021XKE).
+ * Default cost per point of effective strength the adversary's own champion
+ * stack **and supporters** would lose to a won contest's symmetric damage
+ * exchange (parent AC2, RISE-0MWKP0VFI00569W9).
  *
- * Under attrition a winner absorbs damage equal to the losing stack's summed
- * base strength (parent decision D1), so a contest the adversary *wins* can
- * still cripple — or wipe — the very stack it won with. The policy prices that
- * cost by subtracting `ATTRITION_LOSS_WEIGHT × lostStrength` from the play's
- * timeline score, where `lostStrength` comes from the shared absorption helper
- * (`applyAttritionDamage`), never from re-implemented arithmetic. A wipe —
- * damage at least the winning stack's whole strength — loses the **whole**
- * stack, so its penalty is the full own strength: the floor below any survivable
- * outcome. The policy additionally treats a would-be wipe as tie-equivalent
- * (both stacks leave, nobody scores), so it can never outrank a safe
- * non-contest placement.
+ * Under the symmetric model a contested slot costs **both** sides cards: each
+ * side deals its full participating strength — champion stack plus uncapped
+ * support — and absorbs the opponent's, champion-first then into its
+ * supporters. A contest the adversary *wins* can therefore still cripple — or
+ * wipe — the very force it won with, and may damage its supporting neighbours
+ * too. The policy prices that cost by subtracting `ATTRITION_LOSS_WEIGHT ×
+ * lostStrength` from the play's timeline score, where `lostStrength` is read
+ * from the shared resolver's own absorption record
+ * (`resolveBoardFaceOffs(...).faceOffs[].exchange`), never from
+ * re-implemented arithmetic. A wipe — every contested own member removed —
+ * loses the **whole** stack, so its penalty is the full own strength: the floor
+ * below any survivable outcome. The policy additionally treats a would-be wipe
+ * as tie-equivalent (both stacks leave, nobody scores), so it can never outrank
+ * a safe non-contest placement.
  *
  * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
  */
@@ -719,15 +721,15 @@ export const DEEP_STACK_THRESHOLD = 2;
  * Value of one point of an enemy stack's **base strength** in the denial price
  * (defaults to `1`).
  *
- * What a denial attack removes is the **enemy stack** itself, and under the
- * shipped rules one quantity carries both of the things that stack is worth:
- * its base strength is the **VP it can score or deny** (the loser's summed base
- * strength is the winner's victory points, {@link FACE_OFF_VP_PER_STRENGTH})
- * **and** its **attrition sponge** (a stack absorbs damage up to its own
- * strength). Pricing the base strength once therefore reads both without
- * inventing a second unit; the support the stack lends its neighbours is a
- * separate term ({@link DENIAL_SUPPORT_WEIGHT}) because it is a separate
- * quantity on the board.
+ * What a denial attack removes is the force the symmetric exchange destroys,
+ * and under the shipped rules one quantity carries both of the things that
+ * force is worth: the summed base strength of the removed cards is the **VP it
+ * can score or deny** (the removed cards' strength is the winner's victory
+ * points, at one VP per point) **and** the **damage it sponges** (each card
+ * absorbs damage up to its own strength). Pricing the removed base strength
+ * once therefore reads both without inventing a second unit; the support the
+ * stack lends its neighbours is a separate term ({@link DENIAL_SUPPORT_WEIGHT})
+ * because it is a separate quantity on the board.
  *
  * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
  */
@@ -965,13 +967,14 @@ export interface TimelinePlacementScore {
   readonly mechanic: ProgressionMechanic;
   /** The weighted slot-0 contest/claim value — zero outside both immediate mechanics. */
   readonly slotZeroValue: number;
-  /** The effective strength the adversary's resulting stack would lose to the
-   * won contest's attrition damage — zero when the attrition flag is off or the
-   * placement does not win. A wipe reports the whole own stack strength. */
+  /** The effective strength the adversary's resulting stack **and supporters**
+   * would lose to the contest's symmetric damage exchange — `0` when the
+   * placement does not win (a loss or tie already spends the whole stack) or the
+   * stack absorbs nothing. A wipe reports the whole own contested stack. */
   readonly attritionLoss: number;
-  /** Whether the winning placement would wipe the adversary's own stack
-   * (damage at least its whole strength — a tie-equivalent mutual destruction,
-   * never a real win). Always `false` while the attrition flag is off. */
+  /** Whether the winning placement would wipe the adversary's own contested
+   * stack (every member removed — a tie-equivalent mutual destruction, never a
+   * real win). */
   readonly attritionWipe: boolean;
   /**
    * The own stack strength an **`instantFaceOff` contest** sends off the board —
@@ -1022,54 +1025,59 @@ function ownOrderViolations(board: LoopBoard): number {
   return violations;
 }
 
-/** The attrition aftermath of the adversary's stack at one slot of a board. */
+/** The adversary's expected own-side loss in one contested slot. */
 interface AttritionOutcome {
-  /** Effective strength the stack would lose to the contest's damage. */
+  /** Effective strength the adversary's champion stack and supporters would
+   * lose to the contest's symmetric damage exchange. */
   readonly loss: number;
-  /** Whether the damage would destroy the whole stack (a wipe). */
+  /** Whether the damage would destroy the whole contested champion stack (a wipe). */
   readonly wiped: boolean;
 }
 
 /**
- * The attrition aftermath of the adversary's stack at `slotIndex` on `board` —
- * the shared damage helper applied exactly as the resolver applies it.
+ * The adversary's expected **own-side** loss in the contest at `slotIndex` on
+ * `board`, read from the shared symmetric damage exchange.
  *
- * The damage is the **player** stack's summed base strength (the losing stack
- * under a win — parent decision D1, bonuses never add) and the absorption runs
- * through `applyAttritionDamage`, so the policy cannot drift from the resolver
- * (parent AC6, this item's single-source-of-truth AC). The wipe test is the
- * resolver's: damage at least the winning stack's own summed (effective)
- * strength destroys it, because a support bonus can win a contest but can never
- * absorb damage. Pure and total; an empty or zero-strength stack reports no
- * loss.
+ * The new model is symmetric: a contested slot costs **both** sides cards, so
+ * the policy must price the damage its own champion stack **and** its
+ * contributing supporters would absorb — not the retired winner-only attrition
+ * penalty (RISE-0MWKP0VFI00569W9 AC2). The exchange is the shared resolver's
+ * own arithmetic (`resolveBoardFaceOffs`), so the policy's expected loss can
+ * never drift from the resolution's: the player's full participating strength
+ * (champion stack plus uncapped support, AC1) is the damage dealt, absorbed
+ * champion-first then into the supporters.
+ *
+ * A wipe — every contested own member removed — reports the whole own stack's
+ * loss, the floor below any survivable outcome. Pure and deterministic: the
+ * resolver's default seeded stream is reused, so the price is replay-stable.
+ * An uncontested or non-coexisting slot resolves nothing and reports no loss.
  */
 function attritionOutcomeFor(board: LoopBoard, slotIndex: number): AttritionOutcome {
-  const members = boardCardsAt(board, 'adversary', slotIndex).map((card) => ({
-    cardId: card.cardId,
-    side: 'adversary' as const,
-    strength: card.strength,
-    stackIndex: card.stackIndex,
-  }));
-  if (members.length === 0) {
+  const faceOff = resolveBoardFaceOffs(board).faceOffs.find(
+    (candidate) => candidate.slotIndex === slotIndex,
+  );
+  if (!faceOff) {
     return { loss: 0, wiped: false };
   }
-  const ownStrength = members.reduce((total, member) => total + member.strength, 0);
-  const damage = boardCardsAt(board, 'player', slotIndex).reduce(
-    (total, card) => total + card.strength,
-    0,
-  );
-  const absorbed = absorbFaceOffDamage(
-    { contested: members, supporters: [] },
-    damage,
-    slotIndex,
-  ).absorbed;
+  const absorbed = faceOff.exchange.adversary.absorbed;
   const loss = absorbed.reduce(
     (total, entry) => total + (entry.strengthBefore - entry.strengthAfter),
     0,
   );
-  // A wipe loses the whole stack — the floor below every survivable outcome
-  // (a survivor always keeps at least one point of strength).
-  return { loss, wiped: damage >= ownStrength };
+  // A wipe removes the whole contested own stack. The exchange reports every
+  // member the opposing damage reached, so "all contested members removed" is
+  // exactly a wipe (a survivor keeps at least one point of strength).
+  const removedOwn = new Set(
+    absorbed
+      .filter((entry) => entry.removed && entry.slotIndex === slotIndex)
+      .map((entry) => `${entry.cardId}:${entry.stackIndex}`),
+  );
+  const wiped =
+    faceOff.adversaryMembers.length > 0 &&
+    faceOff.adversaryMembers.every((member) =>
+      removedOwn.has(`${member.cardId}:${member.stackIndex}`),
+    );
+  return { loss, wiped };
 }
 
 /**
@@ -1144,14 +1152,17 @@ export function scoreTimelinePlacement(
  * surface, one rung order, with the mechanic difference expressed as this
  * priced term.
  *
- * **Attrition (parent AC7, RISE-0MVXY8KRE0021XKE).** While
- * the shipped rules, a **winning** placement also pays the
- * effective strength its own resulting stack would lose to the contest's
- * damage: `ATTRITION_LOSS_WEIGHT × lostStrength`, computed with the shared
- * absorption helper (`applyAttritionDamage`) over the same board the resolver
- * reads. A wipe loses the whole stack, so its penalty is the full own strength
- * — the floor below any survivable outcome. Flag off: nothing is subtracted
- * and every score is unchanged.
+ * **Symmetric own-side loss (parent AC2, RISE-0MWKP0VFI00569W9).** A contest
+ * costs **both** sides cards, so a **winning** placement also pays the effective
+ * strength its own champion stack **and its contributing supporters** would
+ * lose to the exchange: `ATTRITION_LOSS_WEIGHT × lostStrength`, read from the
+ * shared resolver's own absorption record (`resolveBoardFaceOffs`) over the
+ * same board the resolver reads — never a re-implemented total or absorption
+ * (AC4). The player's full participating strength (champion stack plus uncapped
+ * support, AC1) is the damage absorbed. A wipe loses the whole contested stack,
+ * so its penalty is the full own strength — the floor below any survivable
+ * outcome. A loss or a tie already spends the whole stack, so the term is
+ * priced only on a win.
  *
  * **Timeline coverage (parent AC5, RISE-0MW2AYWRP009NR9X).** While
  * {@link getTimelineVictory} is on, a play that covers an **own-empty** slot
@@ -1266,12 +1277,12 @@ export function scoreTimelinePlay(
         ) * contestLoss
       : 0;
 
-  // Attrition (parent AC7): a *won* contest damages the victor's stack by the
-  // losing stack's summed base strength. Price that loss only when the flag is
-  // on, the placement actually wins and the stack is still on the board to
-  // absorb it — losses and ties already lose the whole stack through their
-  // ladder rungs, an `instantFaceOff` contest loses it whole (priced above), and
-  // an uncontested slot pays nothing.
+  // Symmetric own-side loss (parent AC2): a *won* contest still costs the
+  // victor's champion stack and supporters the damage the opponent dealt. Price
+  // that loss only when the placement actually wins and the stack is still on
+  // the board to absorb it — losses and ties already lose the whole stack
+  // through their ladder rungs, an `instantFaceOff` contest loses it whole
+  // (priced above), and an uncontested slot pays nothing.
   let attritionLoss = 0;
   let attritionWipe = false;
   if (evaluation.winning && contestLoss === 0) {
@@ -1687,15 +1698,18 @@ export interface DenialAttackScore {
   readonly supportLent: number;
   /**
    * What the attack removes, priced:
-   * `DENIAL_ENEMY_STACK_WEIGHT × enemyBaseStrength + DENIAL_SUPPORT_WEIGHT ×
-   * supportLent`, or `0` when the enemy stack would survive the play (a loss on
-   * a progressive mechanic).
+   * `DENIAL_ENEMY_STACK_WEIGHT ×` the enemy cards the symmetric exchange
+   * **actually removes** (champion, damaged supporters and swept supporters)
+   * plus `DENIAL_SUPPORT_WEIGHT × supportLent` when the enemy stack itself
+   * leaves (RISE-0MWKP0VFI00569W9 AC3). Zero when the exchange removes nothing
+   * on the enemy side.
    */
   readonly denialValue: number;
   /**
-   * The VP the **player** scores from the adversary’s lost stack
-   * (`FACE_OFF_VP_PER_STRENGTH × the play’s base strength`), or `0` on a win and
-   * on a tie (a tie awards no VP to either side — decision D4).
+   * The VP the **player** takes from this slot, verbatim from the shared
+   * damage-based resolver. A lost play concedes the summed strength of the
+   * adversary cards the exchange removed; a win and an exact tie concede
+   * nothing, and a **mutual wipe** awards nothing to either side (Q8).
    */
   readonly concededVp: number;
   /** How many own cards the play commits. */
@@ -1703,9 +1717,10 @@ export interface DenialAttackScore {
   /** `DENIAL_COMMIT_COST_WEIGHT × committedCards`. */
   readonly committedCost: number;
   /**
-   * The attrition damage a surviving winner absorbs, priced
-   * (`ATTRITION_LOSS_WEIGHT × lost strength`, the shared absorption helper), or
-   * `0` while the attrition ruleset is off or the play does not win.
+   * The own-side damage a **winning** play absorbs in the symmetric exchange
+   * (champion stack plus supporters), priced at
+   * `ATTRITION_LOSS_WEIGHT × lost strength` from the shared resolver, or `0`
+   * when the play does not win (a loss or tie already spends the whole stack).
    */
   readonly attritionDamage: number;
   /** `denialValue − concededVp − committedCost − attritionDamage`. */
@@ -1731,22 +1746,24 @@ export interface DenialAttackScore {
  * `net = denialValue − concededVp − committedCost − attritionDamage`, with
  * every term read from the shared rules helpers rather than re-implemented:
  *
- * - **denial value** — the enemy stack’s **base strength** (its VP source and
- *   its attrition sponge, one quantity under the shipped rules,
- *   {@link DENIAL_ENEMY_STACK_WEIGHT}) plus the **support bonus** it lends its
- *   neighbouring stacks ({@link evaluateSupportBonus} with and without it,
- *   {@link DENIAL_SUPPORT_WEIGHT}). Zero when the stack survives the play: on a
- *   progressive mechanic only a win or a mutual-destruction tie removes it,
- *   while under `instantFaceOff` every resolved contest empties both stacks;
- * - **conceded VP** — the player scores the losing stack’s base strength, so a
- *   losing play hands over its own base strength (`FACE_OFF_VP_PER_STRENGTH`).
- *   A win and an exact tie concede nothing (a tie awards no VP to either side —
- *   decision D4), which is exactly the case where an attack is worth launching;
+ * - **denial value** — the enemy cards the symmetric exchange **actually
+ *   removes**, summed by base strength ({@link DENIAL_ENEMY_STACK_WEIGHT}),
+ *   plus — only when the enemy stack itself leaves — the **support bonus** it
+ *   lent its neighbouring stacks ({@link evaluateSupportBonus} with and without
+ *   it, {@link DENIAL_SUPPORT_WEIGHT}). On a progressive mechanic only a win or
+ *   a mutual-destruction tie removes the stack; under `instantFaceOff` every
+ *   resolved contest empties both stacks, and in every case a supporter the
+ *   damage or the sweep took is priced too;
+ * - **conceded VP** — the shared damage-based award the player takes from the
+ *   slot, read verbatim from the resolver. A lost play concedes the summed
+ *   strength of the removed adversary cards; a win and an exact tie concede
+ *   nothing, and a mutual wipe awards nothing to either side (Q8);
  * - **committed cards** — one cost step per own card the play spends
  *   ({@link DENIAL_COMMIT_COST_WEIGHT});
- * - **attrition damage** — a **winning** play under the attrition ruleset
- *   absorbs the losing stack’s summed base strength; the loss is read from the
- *   shared absorption helper at {@link ATTRITION_LOSS_WEIGHT} exactly as the
+ * - **own damage** — a **winning** play still absorbs the opposing side's full
+ *   participating strength (champion plus support) in the symmetric exchange;
+ *   its champion stack and supporters absorb it champion-first. The loss is read
+ *   from the shared resolver at {@link ATTRITION_LOSS_WEIGHT} exactly as the
  *   timeline score reads it.
  *
  * The attack is **admissible** only when the net exceeds the documented
@@ -1816,20 +1833,36 @@ export function scoreDenialAttack(
     DENIAL_ENEMY_STACK_WEIGHT,
   );
   const supportWeight = weightOption(options.denialSupportWeight, DENIAL_SUPPORT_WEIGHT);
-  const denialValue = enemyStackLeaves
-    ? enemyStackWeight * enemyBaseStrength + supportWeight * supportLent
-    : 0;
 
-  // Conceded VP: the winner scores the loser’s summed base strength, so a lost
-  // play hands the player that many victory points. A tie awards none (D4).
-  const ownBaseStrength = evaluation.adversaryIds.reduce(
-    (total, adversaryId) =>
-      total + (deck.find((card) => card.id === adversaryId)?.strength ?? 0),
-    0,
+  // Price the contest on the **prospective** board with the play laid: the
+  // shared symmetric exchange decides what the play actually removes on each
+  // side and what VP it awards (RISE-0MWKP0VFI00569W9 AC3). Reading the
+  // resolver's own figures means the policy never re-derives removal totals or
+  // the damage-based VP basis.
+  const boardWithPlay = loopBoardWithPlay(
+    state,
+    slotIndex,
+    evaluation.adversaryIds,
+    deck,
+    roster,
   );
-  const concededVp = evaluation.losing
-    ? FACE_OFF_VP_PER_STRENGTH * ownBaseStrength
-    : 0;
+  const faceOff = resolveBoardFaceOffs(boardWithPlay).faceOffs.find(
+    (candidate) => candidate.slotIndex === slotIndex,
+  );
+  // Denial value: the enemy cards the exchange actually removes, at the enemy
+  // base-strength weight, plus (only when the stack itself leaves) the support
+  // it was lending its neighbours.
+  const enemyRemovedStrength = faceOff?.playerRemovedStrength ?? 0;
+  const denialValue =
+    enemyStackWeight * enemyRemovedStrength +
+    (enemyStackLeaves ? supportWeight * supportLent : 0);
+
+  // Conceded VP: the shared damage-based award the **player** takes from this
+  // slot, verbatim. A lost play hands over the removed adversary cards' summed
+  // strength; a win and an exact tie concede nothing, and a **mutual wipe**
+  // awards nothing to either side (Q8) even though the exchange destroyed the
+  // adversary's own stack.
+  const concededVp = faceOff?.playerVp ?? 0;
 
   const committedCards = evaluation.adversaryIds.length;
   const committedCost =
@@ -1837,13 +1870,6 @@ export function scoreDenialAttack(
 
   let attritionDamage = 0;
   if (evaluation.winning) {
-    const boardWithPlay = loopBoardWithPlay(
-      state,
-      slotIndex,
-      evaluation.adversaryIds,
-      deck,
-      roster,
-    );
     const absorbed = attritionOutcomeFor(boardWithPlay, slotIndex).loss;
     attritionDamage = weightOption(options.attritionLossWeight, ATTRITION_LOSS_WEIGHT) * absorbed;
   }

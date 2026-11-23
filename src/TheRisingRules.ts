@@ -1743,6 +1743,23 @@ export interface SlotFaceOff {
    */
   readonly vpBasisCardIds?: readonly string[];
   /**
+   * The summed **base strength** of the player's cards this slot's exchange
+   * removed — its contested members the damage took to zero, every contributing
+   * supporter the damage removed, and any swept supporter stack on a defeat or
+   * a tie (RISE-0MWKP0VFI00569W9 AC3).
+   *
+   * Exposed so a consumer that prices a contest's removals (the adversary
+   * policy's denial/vp terms) reads the same figures the resolver already
+   * recorded instead of re-summing card strengths itself. The value is the
+   * counterpart of {@link playerVp}'s basis on the other side of the exchange.
+   */
+  readonly playerRemovedStrength: number;
+  /**
+   * The summed **base strength** of the adversary's cards this slot's exchange
+   * removed (see {@link playerRemovedStrength}).
+   */
+  readonly adversaryRemovedStrength: number;
+  /**
    * The slot's **simultaneous damage exchange** (parent AC2/AC4): each side's
    * participating strength (dealt damage) and every member the opposing damage
    * touched, in absorption order, plus any discarded remainder.
@@ -2175,6 +2192,8 @@ export function resolveBoardFaceOffs(
       playerVp,
       adversaryVp,
       vpBasisCardIds,
+      playerRemovedStrength: slotRemovals.strength.player,
+      adversaryRemovedStrength: slotRemovals.strength.adversary,
       exchange: { player: playerDamage, adversary: adversaryDamage },
     });
     // Positional: a tied slot pushes `null` at its own index.
@@ -2354,6 +2373,17 @@ export interface ImmediateFaceOffStep {
    * losing side's removals). Always populated by the resolver.
    */
   readonly vpBasisCardIds?: readonly string[];
+  /**
+   * The summed **base strength** of the player's cards this step's exchange
+   * removed, copied from the shared resolver's slot record
+   * (RISE-0MWKP0VFI00569W9 AC3). Exposed so a consumer pricing the exchange's
+   * removals reads the same figures the resolver recorded. Optional so a step
+   * fixture written before the field still type-checks.
+   */
+  readonly playerRemovedStrength?: number;
+  /** The summed **base strength** of the adversary's cards this step's exchange
+   * removed (see {@link playerRemovedStrength}). */
+  readonly adversaryRemovedStrength?: number;
   /**
    * **Retired** (Q9/AC4): the legacy slot-0 both-card own-stack award no longer
    * exists, so this is always `false`. Kept so a consumer written against the
@@ -2791,6 +2821,8 @@ function resolveImmediateSlot(
       playerVp,
       adversaryVp,
       vpBasisCardIds: faceOff.vpBasisCardIds,
+      playerRemovedStrength: faceOff.playerRemovedStrength,
+      adversaryRemovedStrength: faceOff.adversaryRemovedStrength,
       bothCardVp: false,
       ownStrengthVp,
       removedCardIds,

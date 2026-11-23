@@ -321,6 +321,11 @@ describe('face-off arithmetic — damage-based victory points (AC5)', () => {
     expect(faceOff.removedCardIds).toContain('a-sup');
     expect(faceOff.playerVp).toBe(7);
     expect(faceOff.adversaryVp).toBe(0);
+    // The per-side removed-strength read-out the adversary policy prices its
+    // own loss and denial value from (RISE-0MWKP0VFI00569W9 AC3): the player
+    // removes nothing here, the adversary loses its 4 + 3.
+    expect(faceOff.playerRemovedStrength).toBe(0);
+    expect(faceOff.adversaryRemovedStrength).toBe(7);
     // The award's basis names exactly the removed opposing cards (AC5).
     expect([...faceOff.vpBasisCardIds!].sort()).toEqual(['a-champ', 'a-sup']);
     // The winner still pays the loser's participating strength (the loser's
