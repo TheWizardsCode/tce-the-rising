@@ -1,12 +1,15 @@
 {
-  "generatedAt": "2026-11-22T23:14:46.522Z",
-  "baseCommit": "09f4cb2",
+  "generatedAt": "2026-11-23T00:02:28.131Z",
+  "baseCommit": "e1f2e1e",
   "mechanic": "progressiveFaceOff",
   "seeds": 250,
   "seedPrefix": "rising-sweep",
   "generation": {
     "script": "scripts/rising-moments-sweep.ts",
     "command": "VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff npx vite-node --script scripts/rising-moments-sweep.ts --seeds 250 --seed-prefix rising-sweep --player-policy strategic --write docs/balance/rising-sweep-250-key-moments"
+  },
+  "player": {
+    "policy": "strategic"
   },
   "configuration": {
     "playerPolicy": "strategic",

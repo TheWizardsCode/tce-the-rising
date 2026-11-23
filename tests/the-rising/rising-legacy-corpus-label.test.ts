@@ -263,6 +263,11 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
     '20d70f2b5a0a0e6a857fb0448284459f108f16af2b887173a12d7357f3c61358',
   'docs/balance/rising-sweep-250-retire-parity-instantFaceOff/confirmed-clock-cadence.json':
     '396edce8b6f81834caf0a9afe1199aa5ff606526b562ddb2ff3bbae31e72070a',
+  // RISE-0MWJ74OJI001RR53: the key-moments 1-2 balance sweep — a new
+  // same-seed A/B evidence payload, added as deliberate corpus growth (pinned
+  // here per the AC3 note above), not a rewrite of a historical figure.
+  'docs/balance/rising-sweep-250-key-moments/key-moments.json':
+    'd198748c9d53792bb11fd98ea1758c44a143396aaf3d674882970589e78a3417',
 };
 
 /** The committed payload paths of every artefact (labelled or not). */

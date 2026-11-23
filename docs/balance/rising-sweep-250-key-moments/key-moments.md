@@ -1,6 +1,6 @@
 # Key-moments 1–2 strength-range balance sweep
 
-Generated 2026-11-22T23:14:46.522Z from base commit `09f4cb2` by `scripts/rising-moments-sweep.ts`.
+Generated 2026-11-23T00:02:28.131Z from base commit `e1f2e1e` by `scripts/rising-moments-sweep.ts`.
 
 ## Sample
 
