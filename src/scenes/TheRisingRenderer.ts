@@ -718,6 +718,44 @@ export interface FaceOffIndicationView {
 }
 
 /**
+ * The display name of a moment's face on one surface.
+ *
+ * The hand and the board paint the same {@link TheRisingRenderer.renderMomentFace}
+ * container, named by surface so a spec (or a debug session) can tell a moment
+ * the player is holding from one attached to a board figure — and so a
+ * regression that paints a moment as a figure fails on the name it looked for
+ * (RISE-0MWSD365I008AC70 AC1/AC5).
+ *
+ * @param zone Where the face is painted (`hand` or `board`).
+ * @param momentId The moment card id.
+ */
+export function momentFaceName(zone: 'hand' | 'board', momentId: string): string {
+  return `${zone}-moment-${momentId}`;
+}
+
+/**
+ * The display name of a hidden moment's card back.
+ *
+ * A moment has no portrait, so its face-down treatment is the adversary deck
+ * back a hidden figure shows; it is named after the **moment** id so the row's
+ * sprite lookup keeps working and a spec can prove the face is not painted
+ * (RISE-0MWSD365I008AC70 AC2/AC5).
+ */
+export function momentCardBackName(momentId: string): string {
+  return `adversary-${momentId}`;
+}
+
+/**
+ * The display name of the attachment chip a board figure paints for its moment.
+ *
+ * A moment is not its own board card: it attaches to a figure and leaves with
+ * it, so the figure's face carries this chip (RISE-0MWSD365I008AC70 AC3/AC5).
+ */
+export function momentAttachmentChipName(momentId: string): string {
+  return `moment-attachment-${momentId}`;
+}
+
+/**
  * The moment id a discard pile's top card must paint.
  *
  * `PileView` paints a pile's top card from a **texture**, so a figure is
@@ -1745,7 +1783,7 @@ export class TheRisingRenderer {
    */
   private renderMomentCardBack(momentId: string): Phaser.GameObjects.Container {
     const container = this.scene.add.container(0, 0);
-    container.setName(`adversary-${momentId}`);
+    container.setName(momentCardBackName(momentId));
     container.setInteractive(
       new Phaser.Geom.Rectangle(-RISING_CARD_W / 2, -RISING_CARD_H / 2, RISING_CARD_W, RISING_CARD_H),
       Phaser.Geom.Rectangle.Contains,
@@ -1941,7 +1979,7 @@ export class TheRisingRenderer {
       container.setVisible(false);
       return container;
     }
-    container.setName(`moment-attachment-${momentId}`);
+    container.setName(momentAttachmentChipName(momentId));
     const moment = findMomentById(momentId);
     const bg = this.scene.add.rectangle(0, 0, RISING_CARD_W - 16, 24, RISING_MOMENT_BG, 0.94);
     bg.setStrokeStyle(1, RISING_MOMENT_BORDER);
@@ -1988,7 +2026,7 @@ export class TheRisingRenderer {
     surfacing: FaceSurfacingOptions = {},
   ): Phaser.GameObjects.Container {
     const container = this.scene.add.container(0, 0);
-    container.setName(`${zone === 'hand' ? 'hand' : 'board'}-moment-${moment.id}`);
+    container.setName(momentFaceName(zone, moment.id));
 
     container.setInteractive(
       new Phaser.Geom.Rectangle(-RISING_CARD_W / 2, -RISING_CARD_H / 2, RISING_CARD_W, RISING_CARD_H),

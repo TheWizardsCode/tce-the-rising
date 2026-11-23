@@ -147,6 +147,15 @@ back a moment id used to fall back to. The pile's count label and its
 hold-during-flight treatment are unchanged, so a moment only appears on the pile
 once its discard flight has landed, exactly as a figure does.
 
+**Test coverage — shipped (RISE-0MWSD365I008AC70).** Every moment surface is
+pinned by a test, so a regression that paints a moment as a figure fails the
+suite: the hand face, the hidden adversary hand, the board attachment chip and
+the discard-pile top are covered by the browser interaction suite
+(`tests/the-rising/the-rising-interaction.browser.test.ts`, a live Phaser
+scene), and the renderer-free routing behind them — each surface's display name,
+`isMomentId`/`findMomentById` for every shipped card, and the discard-top
+routing — by `tests/the-rising/TheRisingMomentFaceRouting.test.ts`.
+
 **Card counts and strength values — shipped.** Each side's moments deck ships
 **10–15** sourced moment cards (24 in total, `src/data/moments.json`), moments
 scarcer than the 67 figures per side. Strength values stay in the **1–2**

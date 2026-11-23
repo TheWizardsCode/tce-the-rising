@@ -988,6 +988,138 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
     expect(numeral.text).toBe('1');
     expect(scene.boardRenderer.getDuelCardStrength(spirit.id, 'player', 0)).toBe(1);
   });
+
+  // ── Moment faces in play (RISE-0MWSD365I008AC70) ───────────────────────
+  //
+  // The audit of the parent epic (run_id 7b3fd8e63c2b471baf0a12d2cae75474)
+  // found `renderMomentFace` referenced by **no test at all**: the whole moment
+  // presentation layer could regress to figure faces and the suite stayed
+  // green. These specs pin the surfaces a player actually sees — hand, hidden
+  // hand and board attachment — and they live in the browser project because a
+  // real Phaser scene is required (the unit project mocks `phaser` to `{}`).
+
+  /** A shipped single-person spirit moment, and the figure it names. */
+  const SINGLE_MOMENT = 'moment-strongbow-waterford';
+  const SINGLE_MOMENT_FIGURE = 'richard-de-clare-strongbow';
+  /** A shipped adversary-side moment (the hidden hand must not leak it). */
+  const HIDDEN_MOMENT = 'moment-king-john-1210';
+
+  /** A valid player placement for a roster spirit (era and debut year). */
+  function placementOfSpirit(spiritId: string): { spiritId: string; eraId: string; year: number } {
+    const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+    if (!spirit) throw new Error(`roster is missing spirit ${spiritId}`);
+    return { spiritId, eraId: spirit.eraId, year: spirit.dateRange.from };
+  }
+
+  it('AC1 — a moment in hand paints the moment face, never a figure face', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({ hand: [EARLIEST, SINGLE_MOMENT] }));
+    const sprites = scene.boardRenderer.handView.getSprites() as Phaser.GameObjects.Container[];
+
+    expect(sprites).toHaveLength(2);
+    // The figure keeps its figure face; the moment paints the moment face.
+    expect(sprites[0]!.name).toBe(`hand-spirit-${EARLIEST}`);
+    expect(sprites[1]!.name).toBe(`hand-moment-${SINGLE_MOMENT}`);
+    // The defect this pins: the hand rows cast every id to a `Spirit`, so a
+    // moment in hand was painted as a figure face.
+    expect(scene.children.getByName(`hand-spirit-${SINGLE_MOMENT}`)).toBeNull();
+    // The moment face carries its own content, not a figure's dates band.
+    expect(sprites[1]!.getByName(`card-name-${SINGLE_MOMENT}`)).toBeTruthy();
+    expect(sprites[1]!.getByName(`card-dates-${SINGLE_MOMENT}`)).toBeNull();
+
+    // Selectable, and it selects alone (a moment never joins a figure play).
+    expect(scene.turnController.handleHandCardClick(1).legal).toBe(true);
+    expect(scene.turnController.selectedHandIndexes).toEqual([1]);
+  });
+
+  it('AC2 — the hidden adversary hand hides a moment, and a reveal paints its face', async () => {
+    const scene = await bootScene();
+    setState(
+      scene,
+      sessionState({ adversaryHand: [HIDDEN_MOMENT], adversaryDeck: ['robert-fitzstephen'] }),
+    );
+    const hidden = scene.boardRenderer.adversaryHandView.getSprites() as Phaser.GameObjects.Container[];
+    expect(hidden).toHaveLength(1);
+    // Face-down: the same adversary back a hidden figure shows, and the moment
+    // face is not painted at all (nothing is given away).
+    expect(hidden[0]!.name).toBe(`adversary-${HIDDEN_MOMENT}`);
+    expect(scene.children.getByName(`hand-moment-${HIDDEN_MOMENT}`)).toBeNull();
+
+    scene.boardRenderer.setAdversaryFacesHidden(false);
+    const revealed = scene.boardRenderer.adversaryHandView.getSprites() as Phaser.GameObjects.Container[];
+    expect(revealed[0]!.name).toBe(`hand-moment-${HIDDEN_MOMENT}`);
+  });
+
+  it('AC3 — a moment played onto a board figure attaches, is recorded and undoes', async () => {
+    const scene = await bootScene();
+    const board = sessionState().board.map((slot, index) =>
+      index === 0
+        ? { player: [placementOfSpirit(SINGLE_MOMENT_FIGURE)], adversary: [] }
+        : slot,
+    );
+    setState(
+      scene,
+      sessionState({
+        hand: [SINGLE_MOMENT],
+        drawDeck: [EARLIEST],
+        adversaryHand: [],
+        adversaryDeck: ['robert-fitzstephen'],
+        board,
+      }),
+    );
+
+    // Select the moment in hand, then click the slot holding the figure it names.
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    const play = scene.turnController.handleBoardSlotClick(0);
+    expect(play.legal).toBe(true);
+
+    const played = scene.risingState;
+    expect(played.hand).not.toContain(SINGLE_MOMENT);
+    expect(played.board[0]!.player[0]!.spiritId).toBe(SINGLE_MOMENT_FIGURE);
+    expect(played.board[0]!.player[0]!.momentId).toBe(SINGLE_MOMENT);
+
+    // The board figure paints the moment attachment chip with it.
+    const boardCard = scene.boardRenderer.findBoardCard('player', 0) as Phaser.GameObjects.Container;
+    expect(boardCard).toBeTruthy();
+    expect(boardCard.getByName(`moment-attachment-${SINGLE_MOMENT}`)).toBeTruthy();
+
+    // The play is recorded in the transcript as a moment played onto the figure.
+    const events = scene.transcriptRecorder.getTranscript().events as ReadonlyArray<{
+      type: string;
+      momentId?: string;
+      targetFigureId?: string;
+      side?: string;
+    }>;
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'moment-played',
+        side: 'player',
+        momentId: SINGLE_MOMENT,
+        targetFigureId: SINGLE_MOMENT_FIGURE,
+      }),
+    );
+
+    // One undo returns the moment to the hand and strips the attachment.
+    const settled = Date.now() + 5000;
+    while (scene.turnController.isResolutionSequencePlaying && Date.now() < settled) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(scene.turnController.undo()).toBe(true);
+    expect(scene.risingState.hand).toContain(SINGLE_MOMENT);
+    expect(scene.risingState.board[0]!.player[0]!.momentId).toBeUndefined();
+  });
+
+  it('AC4 — a moment on a discard pile paints its face (the sibling item\'s surface)', async () => {
+    const scene = await bootScene();
+    // The routing itself is pinned by the discard-pile specs (RISE-0MWSD32PZ002W1TY);
+    // this asserts the same top is legible from the moment suite's perspective,
+    // so the two slices cannot drift.
+    setState(scene, sessionState({ hand: [EARLIEST], playerDiscard: [SINGLE_MOMENT] }));
+    expect(scene.boardRenderer.discardMomentFace('player')?.name).toBe(
+      `discard-moment-player-${SINGLE_MOMENT}`,
+    );
+    expect(scene.boardRenderer.playerDiscardPile.getSprite().texture.key).not.toBe('__MISSING');
+  });
 });
 
 // ── End-of-board resolution (AC3) ─────────────────────────
