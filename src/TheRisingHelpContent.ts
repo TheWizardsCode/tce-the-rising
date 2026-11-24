@@ -31,17 +31,17 @@
  * ({@link ./TheRisingOrdering.evaluatePlacementGate}) that the rules layer and
  * the state machine's `adversary-play` transition share.
  *
- * It also states the **supporting-actors** bonus
+ * It also states the **supporting-actors** contribution
  * (RISE-0MVLHZW7B003XEHV, RISE-0MVPWP3VZ008FZ2E): a face-off's champion calls
  * on its immediately adjacent same-side neighbours whose adult windows overlap
- * its own, the bonus is
- * `min(SUPPORT_BONUS_PER_SLOT_CAP, ceil(sum of the helpers' base strengths / 2))`
- * — capped at **+2 per side per slot**
- * (RISE-0MVRN69VD006HXYF, matching
- * {@link ./TheRisingRules.evaluateSupportBonus}) — it is the only face-off
- * modifier (the +1 chronological bonus is retired) and never scores VP — with
- * the worked example the producer confirmed for player-facing copy. Removal of
- * the helpers is the separate **support sweep** ruleset
+ * its own, and each contributes its **full summed base strength** — there is no
+ * cap and no halving (parent RISE-0MWJO7YPR008DITC AC1, matching
+ * {@link ./TheRisingRules.evaluateSupportBonus}). The contribution is part of
+ * the side's total **and** of the damage it deals, so supporting cards are
+ * active participants rather than passive modifiers. It is the only face-off
+ * modifier (the +1 chronological bonus is retired) and never scores VP by
+ * itself — with the worked example the producer confirmed for player-facing
+ * copy. Removal of the helpers is the separate **support sweep** ruleset
  * (`VITE_RISING_FACE_OFF_SUPPORT_SWEEP`): the copy names whether this build
  * sweeps a losing or tieing side's contributing supporters through
  * `{{faceOffSupportSweep}}` (interpolated from
@@ -53,13 +53,14 @@
  *
  * The same section documents the **per-member support read-out**
  * (RISE-0MWJPCUQY001WV1G, documented by RISE-0MWJP9I3F002SR5B): a stacked
- * helper is named card by card (`+2 (3+3+1)` for a 3/3/1 neighbour) in the
+ * helper is named card by card (`+6 (3+3+1)` for a 3/3/1 neighbour) in the
  * panel line and the events log, matching the single representative card the
- * helper-tuck beat animates, while the bonus still reads the stack's summed
- * strength once and a one-member helper still reads its own figure. It also
- * states that support never decides the aftermath — a supported 4 beating an
- * unsupported 3 can still lose its whole force to the damage it absorbed
- * ruleset — so the copy never implies the support bonus rescues the champion.
+ * helper-tuck beat animates, while the contribution still reads the stack's
+ * summed base strength once and a one-member helper still reads its own figure.
+ * It also states that support is part of the **damage exchange**, not a rescue:
+ * the contributed strength is dealt to the opponent and the helper can be
+ * removed by the damage it absorbs (or by the support sweep), so the copy never
+ * implies the support contribution rescues the champion.
  *
  * The **Stacking** section (RISE-0MVSRUGLB001KNO4, the documentation slice of
  * the card-stacking epic RISE-0MVOHRK1Z008MEN2) documents the shipped stacking

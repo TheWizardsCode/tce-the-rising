@@ -906,19 +906,13 @@ function bonuslessFullBoard(): LoopBoard {
 //
 // `evaluateSupportBonus` is the single pure source of the supporting-actors
 // arithmetic: immediate same-side neighbours whose adult window (birth + 20 →
-// death) overlaps
-// their own champion's window contribute `ceil(sum of their base strengths / 2)`
-// (parent AC1/AC2, RISE-0MVPWOYCN002TC0M).
-
-
-
-// ── Per-slot support cap (RISE-0MVRN69VD006HXYF) ───────────
-//
-// The magnitude retune (parent RISE-0MVR5OPTK006V05H, producer answer Q3=A)
-// clamps the supporting-actors bonus to `min(SUPPORT_BONUS_PER_SLOT_CAP,
-// ceil(totalStrength / 2))`. Eligibility, the summed-strength read-out, the
-// VP basis and the removal rule are untouched — only
-// the ceiling moves from +3 to +2.
+// death) overlaps their own champion's window contribute their **full summed
+// base strength** — the retired `+2` per-slot cap and the `ceil(sum / 2)`
+// rounding are gone (parent RISE-0MWJO7YPR008DITC AC1). The arithmetic,
+// eligibility and the two-resolution-path parity are pinned by
+// `TheRisingRules.face-off-support.test.ts` and the
+// `TheRisingResolutionParity` harness, so this file keeps only the board-level
+// rules.
 
 
 // ── Folded support in both resolution paths (RISE-0MVPWOZV9002B0OX) ──

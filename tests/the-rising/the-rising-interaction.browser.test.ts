@@ -174,7 +174,6 @@ import {
   setFaceOffSupportSweepOverride,
 } from '../../src/TheRisingSupportSweep';
 import type { ArenaDuelSequence } from '../../src/scenes/TheRisingAnimator';
-import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 import { pinLegacySlotZeroShift } from './slot0ShiftConditioning';
 import {
   ARENA_FIXTURE_SLOT,
@@ -193,7 +192,6 @@ import {
 // the cascade is lost, which rewrites the conductor beats and event sets these
 // specs assert. Remove the pin once the fold carries swept supporters.
 pinLegacySupportSweep();
-pinLegacyLoserAttenuation();
 // The slot-0 shift/cascade/both-card blocks in this file pin the legacy shift
 // behaviour, so the whole suite runs behind the slot-0 shift flag override
 // (RISE-0MWJ8K6TZ006UY94 AC3).

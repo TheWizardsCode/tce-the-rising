@@ -124,7 +124,17 @@ import {
 import { enumerateHandPlays, type HandPlay } from '../../src/TheRisingPlays';
 import type { StackFixture } from './stackFixtures';
 
-const SUPPORT_BONUS_PER_SLOT_CAP = 2; // retired cap, pinned by legacy assertions
+/**
+ * The support allowance the strategic player's durability heuristic gives a
+ * hypothetical single opponent card.
+ *
+ * This is a **modelling constant, not a rules value**: the symmetric damage
+ * exchange removes the old per-slot support cap (a supporter now contributes
+ * its full base strength), so there is no ruleset figure to read. The scorer
+ * keeps a fixed allowance here so the committed balance corpus reproduces; it
+ * is never asserted against the resolver.
+ */
+const OPPONENT_SUPPORT_ALLOWANCE = 2;
 
 // ── Stacked-board builder (RISE-0MVSRU8FA008O1W4) ───────────
 //
@@ -1820,14 +1830,15 @@ export function scorePlayerPlay(
       : 0;
 
   // Durability: the surviving stack's face-off total (base + support) against a
-  // roster-bounded single card (the strongest admissible adversary champion plus
-  // the per-slot support cap). Zero under `instantFaceOff`, where nothing holds.
+  // roster-bounded single card (the strongest admissible adversary champion
+  // plus a fixed opponent-support allowance). Zero under `instantFaceOff`,
+  // where nothing holds.
   const playerTotalAfter =
     boardStackStrength(boardAfter, 'player', play.slotIndex)
     + evaluateSupportBonus(boardAfter, 'player', play.slotIndex).bonus;
   const unbeatableByOneCard =
     playerHeldAfter
-    && playerTotalAfter > MAX_ADVERSARY_STRENGTH + SUPPORT_BONUS_PER_SLOT_CAP;
+    && playerTotalAfter > MAX_ADVERSARY_STRENGTH + OPPONENT_SUPPORT_ALLOWANCE;
   const hold = getProgressionMechanic() === 'instantFaceOff' || !unbeatableByOneCard ? 0 : 1;
 
   const supportDelta =
