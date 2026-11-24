@@ -37,9 +37,14 @@ import {
   orderAdversaryPlay,
   scoreTimelinePlacement,
   slotTimelineBand,
+  TIMELINE_COVERAGE_WEIGHT,
   timelineBandBoundary,
   timelineBandIndex,
 } from '../../src/TheRisingAdversary';
+import {
+  resetTimelineVictoryOverride,
+  setTimelineVictoryOverride,
+} from '../../src/TheRisingTimelineVictory';
 import {
   canPlaceInOrder,
   stateBoardToLoopBoard,
@@ -70,6 +75,7 @@ beforeEach(() => {
 
 afterEach(() => {
   resetProgressionMechanicOverride();
+  resetTimelineVictoryOverride();
 });
 
 // ── Fixtures ────────────────────────────────────────────────
@@ -542,6 +548,102 @@ describe('The Rising — a play has a deterministic stack shape (parent AC4)', (
     expect(
       played.state.board[0]?.adversary.map((member) => member.adversaryId),
     ).toEqual(ordered);
+  });
+});
+
+// ── AC6 — the adversary prices whole-timeline coverage ──────
+//
+// Parent AC6 (RISE-0MW7V58ZP0058NMI): the last-slot push is retired and the
+// policy values *contesting/completing whole-timeline coverage* instead. These
+// specs pin the coverage arithmetic itself on `scoreTimelinePlacement`'s
+// exposed components (`timelineCoverage`, `timelineCompletesControl`,
+// `timelineCoverageValue`), so the objective cannot regress to a seeded,
+// end-to-end-only assertion.
+
+describe('The Rising — the adversary prices whole-timeline coverage (AC6)', () => {
+  it('pays the coverage weight for covering an own-empty slot', () => {
+    const state = timelineState({ hand: ['henry-ii'] });
+
+    const scoring = scoreTimelinePlacement(state, 0, 'henry-ii');
+
+    expect(scoring).not.toBeNull();
+    expect(scoring!.timelineCoverage).toBe(1);
+    expect(scoring!.timelineCompletesControl).toBe(false);
+    expect(scoring!.timelineCoverageValue).toBe(TIMELINE_COVERAGE_WEIGHT);
+  });
+
+  it('pays nothing for extending a slot it already holds', () => {
+    const state = timelineState({
+      hand: ['king-john'],
+      board: boardWith([[0, { adversary: 'henry-ii' }]]),
+    });
+
+    const scoring = scoreTimelinePlacement(state, 0, 'king-john');
+
+    expect(scoring).not.toBeNull();
+    expect(scoring!.timelineCoverage).toBe(0);
+    expect(scoring!.timelineCompletesControl).toBe(false);
+    expect(scoring!.timelineCoverageValue).toBe(0);
+  });
+
+  it('adds the whole-timeline bonus on the play that completes coverage', () => {
+    const state = timelineState({
+      hand: ['john-fitzgerald-desmond'],
+      board: boardWith([
+        [0, { adversary: 'henry-ii' }],
+        [1, { adversary: 'william-de-burgh' }],
+        [2, { adversary: 'king-john' }],
+        [3, { adversary: 'maurice-fitzgerald-offaly' }],
+      ]),
+    });
+
+    const scoring = scoreTimelinePlacement(
+      state,
+      4,
+      'john-fitzgerald-desmond',
+    );
+
+    expect(scoring).not.toBeNull();
+    expect(scoring!.timelineCoverage).toBe(1);
+    expect(scoring!.timelineCompletesControl).toBe(true);
+    expect(scoring!.timelineCoverageValue).toBe(
+      TIMELINE_COVERAGE_WEIGHT * (1 + BOARD_SLOT_COUNT),
+    );
+  });
+
+  it('never pays the completion bonus a second time on an already-full board', () => {
+    const state = timelineState({
+      hand: ['king-john'],
+      board: boardWith([
+        [0, { adversary: 'henry-ii' }],
+        [1, { adversary: 'william-de-burgh' }],
+        [2, { adversary: 'maurice-fitzgerald-offaly' }],
+        [3, { adversary: 'john-fitzgerald-desmond' }],
+        [4, { adversary: 'thomas-de-clare' }],
+      ]),
+    });
+
+    const scoring = scoreTimelinePlacement(state, 0, 'king-john');
+
+    expect(scoring).not.toBeNull();
+    expect(scoring!.timelineCoverage).toBe(0);
+    expect(scoring!.timelineCompletesControl).toBe(false);
+    expect(scoring!.timelineCoverageValue).toBe(0);
+  });
+
+  it('values coverage above the same play with the timeline-victory flag off', () => {
+    const state = timelineState({ hand: ['henry-ii'] });
+
+    const flagOn = scoreTimelinePlacement(state, 0, 'henry-ii')!;
+    setTimelineVictoryOverride(false);
+    const flagOff = scoreTimelinePlacement(state, 0, 'henry-ii')!;
+
+    expect(flagOn.timelineCoverageValue).toBe(TIMELINE_COVERAGE_WEIGHT);
+    expect(flagOff.timelineCoverage).toBe(0);
+    expect(flagOff.timelineCompletesControl).toBe(false);
+    expect(flagOff.timelineCoverageValue).toBe(0);
+    // The term is the only difference: the rest of the score is unchanged.
+    expect(flagOn.score - flagOff.score).toBe(TIMELINE_COVERAGE_WEIGHT);
   });
 });
 

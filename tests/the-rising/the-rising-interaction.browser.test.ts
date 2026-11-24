@@ -143,7 +143,6 @@ import {
   RISING_HAND_SELECTION_COLOUR,
   RISING_TIMELINE_SHIFT_LABEL,
   RISING_WIPE_LABEL,
-  risingEndStateCopy,
   type TheRisingRenderer,
 } from '../../src/scenes/TheRisingRenderer';
 import { GAME_H, GAME_W, ILLEGAL_MOVE_TOAST_DEPTH, ILLEGAL_MOVE_TOAST_DWELL_MS, ILLEGAL_MOVE_TOAST_Y } from '@ui/constants';
