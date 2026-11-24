@@ -1273,7 +1273,7 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   shared tooltip (`core/src/ui/Tooltip.ts`; the tooltip can be disabled with the
   Tooltips toggle in Settings). The tooltip is gated on **hover intent**
   (RISE-0MWNEACUU009KOTH): it appears only once the pointer has rested on the
-  same face for **1.5 s** (mouse) or **0.5 s** (touch press-and-hold), so
+  same face for **1 s** (mouse) or **0.5 s** (touch press-and-hold), so
   sweeping the pointer across the hand or the board never flashes tooltip text
   for cards merely passed over, and a pointer that leaves before the dwell ends
   never produces a tooltip. Both timings are host configuration on the manager,
