@@ -189,10 +189,10 @@ import {
  * layer gains a v5 → v6 `migrate` step that drops `lastFaceOff.placementBonus`,
  * so a v5 checkpoint still loads; a newer-than-current payload still fails.
  *
- * The **persisted attrition reduction** (RISE-0MVXY8I670004VOV) is another
+ * The **persisted damage reduction** (RISE-0MVXY8I670004VOV) is another
  * **additive** extension — **no bump (`6` stays)**: a board placement may carry
- * an optional `strengthReduction` recording how many strength points attrition
- * has taken off **that card on the board**. An absent field (the default) means
+ * an optional `strengthReduction` recording how many strength points the
+ * symmetric face-off exchange has taken off **that card on the board**. An absent field (the default) means
  * undamaged, so an undamaged board serialises exactly as before and a v5
  * checkpoint loads as a reduction-free board, while a damaged board
  * round-trips byte-identically. `stateBoardToLoopBoard` applies the reduction
@@ -264,8 +264,8 @@ export interface SpiritPlacement {
   /** The spirit's `dateRange.from` (informational). */
   readonly year: number;
   /**
-   * How many strength points attrition has taken off this card **on the
-   * board** (RISE-0MVXY8I670004VOV): `0`/absent means undamaged.
+   * How many strength points the face-off damage exchange has taken off this
+   * card **on the board** (RISE-0MVXY8I670004VOV): `0`/absent means undamaged.
    *
    * Additive and optional, so an undamaged board serialises exactly as it did
    * before the field existed and a checkpoint written without it loads as a
@@ -294,8 +294,8 @@ export interface AdversaryPlacement {
   /** The adversary's era chapter id. */
   readonly eraId: string;
   /**
-   * How many strength points attrition has taken off this card **on the
-   * board** (RISE-0MVXY8I670004VOV): `0`/absent means undamaged. See
+   * How many strength points the face-off damage exchange has taken off this
+   * card **on the board** (RISE-0MVXY8I670004VOV): `0`/absent means undamaged. See
    * {@link SpiritPlacement.strengthReduction} for the full contract.
    */
   readonly strengthReduction?: number;
@@ -1350,7 +1350,7 @@ export function topOfStack(
  * same tolerance `stateBoardToLoopBoard` applies. An empty stack is `0`.
  *
  * An **undamaged** board reads exactly as it always did, so the shipped
- * balance is unchanged. Once attrition has damaged a card
+ * balance is unchanged. Once the exchange has damaged a card
  * (RISE-0MVXY8I670004VOV) this is the strength the board shows and the strength
  * every later face-off reads (the rules layer's `stateBoardToLoopBoard` applies
  * the same reduction to the `BoardCard` it hands the resolver), so no consumer
@@ -1379,7 +1379,7 @@ export function stackStrength(
 }
 
 /**
- * One card's effective strength: its authored strength minus the attrition
+ * One card's effective strength: its authored strength minus the face-off
  * damage it has absorbed, floored at `0` and never negative.
  *
  * This is the **single** strength read the whole game shares
@@ -1388,7 +1388,7 @@ export function stackStrength(
  * layer (card badge, tooltip) all resolve a damaged card through it, so no
  * surface can advertise an authored value the board no longer holds. An
  * undamaged card (absent or non-positive reduction) is returned unchanged, so
- * the flag-off board, badge and tooltip are byte-identical to the pre-attrition
+ * an undamaged board, badge and tooltip are byte-identical to the pre-exchange
  * build.
  *
  * An unknown authored strength (`undefined`) contributes nothing, the tolerance
@@ -1453,7 +1453,7 @@ function memberId(member: SpiritPlacement | AdversaryPlacement): string {
 }
 
 /**
- * Add one step's absorbed attrition damage to a stack's surviving members.
+ * Add one step's absorbed face-off damage to a stack's surviving members.
  *
  * Members are matched by id (the fold has already pinned the id to its stack
  * position), and each member's existing reduction is **accumulated**, so a card
@@ -2193,7 +2193,7 @@ function applyMomentPlay(
       : { ...state, phase: 'place', adversaryHand: nextHand, board };
   if (after <= 0) {
     // A figure reduced to zero by a moment leaves the board, mirroring loser
-    // attenuation's "reduced to zero leaves play"; the moment leaves with it.
+    // the damage exchange's "reduced to zero leaves play"; the moment leaves with it.
     const board = state.board.map((slot, index) => {
       if (index !== target!.slotIndex) return slot;
       return target!.side === 'player'
@@ -2972,9 +2972,9 @@ export function transition(
         board: state.board.map((slot, index) => {
           const playerRemovals = removalsBySideSlot.get(`player:${index}`);
           const adversaryRemovals = removalsBySideSlot.get(`adversary:${index}`);
-          // A reduction can name the resolving slot or
-          // contested loser) **or** an adjacent supporter slot (a loser-attenuation
-          // spill), so apply the reductions whose effective slot is this one.
+          // A reduction names the slot its member occupies: the resolving
+          // contested slot **or** an adjacent supporter slot (the damage spill),
+          // so apply the reductions whose effective slot is this one.
           const slotReductions = reductions.filter(
             (reduction) => (reduction.slotIndex ?? resolution.slotIndex) === index,
           );
@@ -2995,8 +2995,8 @@ export function transition(
             : slot.adversary.filter((member) => !adversaryRemovals.has(memberId(member)));
           return {
             // Reductions are persisted on the surviving members of their own
-            // slot: the damage at the resolving slot, and a
-            // loser-attenuation survivor (contested or supporter) at its slot.
+            // slot: the damage at the resolving slot, and a survivor (contested
+            // or supporter) at its slot.
             player: slotReductions.length === 0
               ? player
               : withStrengthReductions(player, 'player', slotReductions),
@@ -3218,7 +3218,7 @@ function normaliseSide<T>(value: T | readonly T[] | null | undefined): readonly 
 }
 
 /**
- * Normalise one loaded placement's attrition reduction
+ * Normalise one loaded placement's damage reduction
  * (RISE-0MVXY8I670004VOV).
  *
  * `strengthReduction` is an **additive optional** field, so a checkpoint
@@ -3485,7 +3485,7 @@ export function deserializeRisingState(serialized: string): RisingState {
   // v4 save written before stacking carries a single placement (or `null`) per
   // side and must load as a one-card stack (the additive-extension precedent
   // already used for the discard piles — no version bump). Each placement's
-  // optional attrition reduction is normalised too, so a v5 checkpoint written
+  // optional damage reduction is normalised too, so a v5 checkpoint written
   // before the field existed loads as a reduction-free board and a malformed
   // value never fails the load (RISE-0MVXY8I670004VOV).
   const board = parsed.board.map((slot) => ({

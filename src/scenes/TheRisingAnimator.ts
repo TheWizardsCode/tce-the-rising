@@ -369,7 +369,7 @@ export const RISING_TIE_REMOVAL_DURATION = RISING_ATTACK_SLASH_DURATION;
 // against a named beat budget.
 //
 // This section is presentation only: the rules layer already resolved the
-// contest and recorded disposals, attrition, VP awards and the settled
+// contest and recorded disposals, the damage exchange, VP awards and the settled
 // outcome. The duel choreography derives from that record and must land on
 // exactly the same board state, transcript and end-condition evaluation.
 
@@ -1086,7 +1086,7 @@ export interface ArenaDuelSequence {
 /**
  * A row card's **true** strength after the step's recorded reductions.
  *
- * A member the record lowered (winner-pays attrition or loser attenuation)
+ * A member the record lowered (the symmetric damage exchange)
  * reports its recorded `strengthAfter`; every other card reports the strength
  * the row was composed from. Nothing is recomputed, so no reduction can be
  * invented (parent AC3).
@@ -1403,7 +1403,7 @@ export interface DuelExchangeStep {
  *
  * The defender (the loser) falls from its displayed strength to its final value
  * (zero on a decided step) **one point per exchange**; the attacker (the
- * winner) falls only by the attrition it actually paid, spread evenly across
+ * winner) falls only by the damage it actually absorbed, spread evenly across
  * the same exchanges. The number of exchanges is the defender's point swing
  * (at least one), and each exchange's duration comes from the named shrinking
  * cadence ({@link duelExchangeDuration}).
@@ -1457,7 +1457,7 @@ export function duelExchangePlan(
  * repaint to their truthful reduced strengths. The exchanges repeat while the
  * defender still holds strength; the exchange that takes it to zero crumbles
  * the defender out, and the completion callback fires. A **tie** or an
- * attrition **wipe** is never presented through this shape (the controller
+ * mutual **wipe** is never presented through this shape (the controller
  * keeps `playTieRemoval` for it).
  */
 export interface DuelExchangeOptions {
@@ -1465,7 +1465,7 @@ export interface DuelExchangeOptions {
   readonly attacker: DuelCombatant;
   /** The loser (counter-strikes, then crumbles at zero). */
   readonly defender: DuelCombatant;
-  /** The attacker's truthful final displayed strength (attrition-reduced). */
+  /** The attacker's truthful final displayed strength (exchange-reduced). */
   readonly attackerFinalStrength: number;
   /** The defender's truthful final displayed strength (0 on a decided step). */
   readonly defenderFinalStrength: number;
@@ -2224,7 +2224,7 @@ export class TheRisingAnimator {
    *
    * The duel is derived from the resolution record's truthful strengths: the
    * defender (loser) falls to zero and crumbles, while the attacker (winner)
-   * falls only by the attrition it actually paid. The exchange plan comes from
+   * falls only by the damage it actually absorbed. The exchange plan comes from
    * {@link duelExchangePlan} and its total is asserted against
    * {@link RISING_FACEOFF_STEP_BUDGET} before a single tween runs, so a future
    * re-tune fails loudly instead of silently lengthening the face-off (AC6).

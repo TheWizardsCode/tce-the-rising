@@ -5,8 +5,9 @@ in UK English the authored spirit strength values (1–3, mirroring the
 adversary scale), which are kept unchanged by the confirmed design. It also
 records that the canonical-layout derivation and its placement bonus tiers are
 **retired**: the shared 5-slot board has no canonical position model, and
-face-offs compare card strength (summed base + the supporting-actors bonus;
-the retired chronological +1 bonus is gone, RISE-0MVTU0HG7002DZWM).
+face-offs compare card strength (summed base + the full base strength of
+contributing supporters; the retired chronological +1 bonus is gone,
+RISE-0MVTU0HG7002DZWM).
 
 ## Strength values (1–3)
 
@@ -26,11 +27,10 @@ can still be beaten by a stronger adversary or a strong rival, and a
 well-ordered, well-supported run can reward adjacency next to raw
 strength.
 
-Under the side-full end-of-round rule (RISE-0MVCG55LR0095AJJ) strength also
-drives the **unopposed auto-win**: when a round resolves with one side not
-full, a card left alone in its slot auto-wins it and scores its **own**
-strength in victory points — so a strong card that never meets an opponent
-still pays off at the resolution.
+Victory points come only from **won face-offs**: a card left alone in its slot
+scores nothing, so a strong card pays off when it contests a slot, not merely by
+being played. (The side-full end-of-round auto-win, RISE-0MVCG55LR0095AJJ, was
+retired with the end-of-board pipeline.)
 
 ### Committed strengths — all 67 spirits
 
@@ -382,82 +382,46 @@ behaviour — the era chapters remain an authored content grouping only.
 
 A face-off's champion calls on its **immediately adjacent** same-side
 neighbours, and each helper whose adult lifetime overlaps the champion's own
-adult lifetime (the same `birth + 20` → `death` windows as the
-contemporary contest rule, RISE-0MVXW2HRT000GO5E) lends its **base strength**. The support bonus is
-`ceil(sum of the helpers' base strengths / 2)`, capped at the maximum of **+2
-per side per slot**: two strength-1 helpers give +1, one strength-3 helper +2,
-and two strength-3 helpers also +2 rather than +3. It is the **only face-off
-modifier** (the +1 chronological bonus is retired, RISE-0MVTU0HG7002DZWM),
-applies symmetrically to both sides (the adversary policy
-evaluates the same bonus when it judges a slot), and never scores: a winning
-side scores the loser's **base** strength in VP. Removal of the helpers is the
-build-time **support sweep** ruleset
-(`VITE_RISING_FACE_OFF_SUPPORT_SWEEP`, on by default, slice
-RISE-0MW3FPKKY004YDPM): with it on a losing or tieing side's contributing
-adjacent-slot supporters are swept with the champion, and with it off the
-legacy ruleset keeps them so helpers are never removed: only the losing
-champion leaves. The winning side's supporters always survive.
+adult lifetime (the same `birth + 20` → `death` windows as the contemporary
+contest rule, RISE-0MVXW2HRT000GO5E) lends its **full base strength** — no cap,
+no halving and no `ceil(sum / 2)` rounding (parent RISE-0MWKP0SOS003607R). A
+`3 + 1 + 1` side therefore totals **5**, and a neighbouring stack contributes
+**once** with its summed base strength. It is the **only face-off modifier**
+(the +1 chronological bonus is retired, RISE-0MVTU0HG7002DZWM), applies
+symmetrically to both sides (the adversary policy evaluates the same bonus when
+it judges a slot), and never scores VP by itself: a winning side scores the
+summed base strength of the opposing cards the resolution removed.
 
-Worked example (from the seed): adversary champion strength 3 with two
-strength-1 helpers → `3 + ceil(2 / 2) = 4`; player champion strength 2 with one
-strength-3 helper → `2 + ceil(3 / 2) = 4`.
+Support is **participation, not rescue**: the credited strength is part of the
+side's total **and** of the damage that side deals in the symmetric exchange.
+The damage can remove a supporting card individually, and a survivor keeps its
+reduced strength. On a defeat the build-time **support sweep** ruleset
+(`VITE_RISING_FACE_OFF_SUPPORT_SWEEP`, on by default, slice
+RISE-0MW3FPKKY004YDPM) also sweeps the losing side's contributing adjacent-slot
+supporter stacks whole; the winning side's supporters are only removed by
+damage. The symmetric exchange itself is not a flag — every build plays it.
+
+Worked examples (from the seed, pinned by the rules tests): adversary champion
+strength 3 with two strength-1 helpers → `3 + 2 = 5`; player champion strength 2
+with one strength-3 helper → `2 + 3 = 5`. A champion of 3 with a single
+strength-3 helper totals **6**, not the retired `ceil(3 / 2) = 2`.
 
 **How the read-out names a helper.** The face-off panel's support line and the
-events log name a stacked helper card by card — `+2 (3+3+1)` for a 3/3/1
+events log name a stacked helper card by card — `+5 (3+1+1)` for a 3/1/1
 helper — matching the single **representative card** the helper-tuck beat
-animates in, while the bonus still reads the stack's summed base strength once
-and a one-member helper still reads exactly its own figure. The read-out is
-presentation only: the totals, the VP basis and the removal rules are
-unchanged, and support does not settle the aftermath — a supported 4 beating an
-unsupported 3 can still end in a **wipe** under the default attrition ruleset
+animates in, while the contribution still reads the stack's summed base strength
+once and a one-member helper still reads exactly its own figure. The read-out is
+presentation only: the totals, the VP basis and the removal rules are unchanged
 (RISE-0MWJPCUQY001WV1G, documented RISE-0MWJP9I3F002SR5B).
 
-**Balance impact.** Support adds up to **+2 per side per slot**, so the totals
-a face-off compares can each stand up to 2 points higher than base strength —
-up to **4 points of total strength across both
-sides** of one slot — and a well-ordered, well-supported run can beat a
-scatter of individually stronger cards. The cap
-(RISE-0MVRN69VD006HXYF) was chosen after the end-to-end balance observation on
-this epic (parent RISE-0MVR5OPTK006V05H): the uncapped ceiling reached +3 for a
-heavy helper pair and rigged face-off outcomes. The committed cadence
-baselines in
-`docs/balance/rising-sweep-*` are split into **pre-support** reports
-(`rising-sweep-250-clock/`, `rising-sweep-250-progressiveFaceOff/`, from
-before the support slices landed) and **post-support** re-measurements
-(`rising-sweep-250-clock-support/`,
-`rising-sweep-250-progressiveFaceOff-support/`, RISE-0MVPWP59I0039SCW), so the
-swing is reproducible and comparable. The clock-era reports are historical —
-recorded under the removed mechanic; retained as removal evidence — and their
-figures still give the before/after swing. The re-measurement found the swing
-**material**: average victory points roughly triple under the clock-era
-mechanic (2.90 → 9.36 player / 2.02 → 7.35 adversary) and rise ~70% under
-`progressiveFaceOff` (4.50 → 7.61 / 4.95 → 7.65), matches last more boards
-(1.37 → 3.65) and end at the 1916 cap far more often (39 → 104 of 250), ties
-collapse (117 → 27) and the player win rate falls 0.83 → 0.68. None of that
-introduces a dead-end (zero masked stalls, illegal transitions or `stuck`
-ends), so it is a tuning question rather than a correctness regression; the
-follow-up is RISE-0MVR5OPTK006V05H. The bonus never gates a placement, so the
-dead-end elimination conclusions are structurally unaffected.
-
-The retune was then re-measured and accepted: the tuned tree replays the same
-250-seed batch in
-[`rising-sweep-250-progressiveFaceOff-support-tuned/`](balance/rising-sweep-250-progressiveFaceOff-support-tuned/confirmed-clock-cadence.md)
-(base commit `59b83bb`) at a player win rate of **0.516** (ties count as wins)
-and an average VP spread of **0.68** — inside the agreed envelope of
-**50% ± 10%** (0.40–0.60) and `|spread| ≤ 1` — with cadence intact (average
-player turns 35.86 → 42.09). The full decision, the fallback ladder and the
-attribution of the residual miss are recorded in
-[`support-bonus-retune-decision.md`](balance/support-bonus-retune-decision.md).
-
-**Current game (superseding note).** The **0.40–0.60 / ≤ 1** envelope quoted
-above is the support-tune era's record. Producer ruling A (RISE-0MVZEOVQG0075XSU)
-re-baselined the accepted envelope for the current game to a player win-rate
-floor **0.38** and an average VP-spread ceiling **1.9**. On the current final
-tree the shipped default, `progressiveFaceOff`, measures **0.348** (below the
-floor) and `instantFaceOff` measures **0.580**; the contested-vs-empty split is
-not the cause. The final-tree evidence, the attribution to the unplayable-discard
-policy and the widened adult window, and the retune extension path are recorded
-in [`balance/contested-slot-gate-cadence-decision.md`](balance/contested-slot-gate-cadence-decision.md).
+**Balance impact.** Full-strength support adds every helper's full base strength
+to the totals and to the damage dealt, so the pre-cap tuning evidence no longer
+describes the shipped game. The current accepted envelope (player win-rate floor
+**0.38**, average VP-spread ceiling **1.9**) and its final-tree evidence are
+recorded in
+[`balance/contested-slot-gate-cadence-decision.md`](balance/contested-slot-gate-cadence-decision.md);
+the ruleset replacement is noted in
+[`balance/face-off-damage-exchange-decision.md`](balance/face-off-damage-exchange-decision.md).
 
 ## Adversary placement: timeline bands and blocking (RISE-0MVEWCLVV006WN8L)
 
@@ -494,25 +458,24 @@ arithmetic examples and the balance consequences (summed-VP inflation and the
 adversary's stacking appetite) are recorded in
 [`docs/card-stacking-design.md`](card-stacking-design.md).
 
-## Attrition and the 1–3 scale (build-time ruleset)
+## Damage exchange and the 1–3 scale
 
-The **attrition** aftermath (parent RISE-0MVWWBT8Y009FMZ6, flag
-`VITE_RISING_FACE_OFF_ATTRITION`, on by default) changes what a *won* face-off
-costs without touching the authored values above. The winning stack absorbs
-damage equal to the **losing stack's summed base strength**, weakest member
-first, so the 1–3 scale reads as a card's **ability to absorb a win**: a
-strength-1 or strength-2 member is usually consumed outright by a single loss,
-a strength-3 member can survive one average loss, and a stack's summed strength
-is a pool that successive wins draw down. Because the damage is the same
-quantity the VP award uses, the scale keeps its meaning for both scoring and
-wear.
+The symmetric damage exchange (parent RISE-0MWKP0SOS003607R) reads the authored
+1–3 values unchanged: a card's strength is both its contribution to its side's
+total and the damage it can absorb before leaving play. Each side deals its
+participating strength — its contested champion stack plus its full-strength
+support — and the opposing **contested champion stack absorbs first**, weakest
+member first, with any remainder spilling to the contributing supporters. A
+survivor keeps the reduced strength the damage left it, so the scale reads as a
+card's ability to absorb an exchange as well as the VP it concedes.
 
-The authored strengths, the `1:1` player/adversary mirroring and every
-committed sweep baseline are **unchanged**: the flag-off build plays exactly the
-scale this document describes, and re-tuning the 1–3 values for the attrition
-ruleset is explicitly out of scope here — it would be a separate, measured
-balance item like every other retune. The rules, the seeded equal-strength
-tie-break, the mutual wipe and the worked arithmetic are recorded in
-[`docs/card-stacking-design.md`](card-stacking-design.md#attrition-aftermath-build-time-flag),
-and the sweep-selection procedure is in
-[`docs/balance/README.md`](balance/README.md#ruleset-selection-attrition-build-flag).
+The authored strengths, the `1:1` player/adversary mirroring and every committed
+sweep baseline are unchanged by the exchange itself; re-tuning the 1–3 values
+would be a separate, measured balance item like every other retune. The full
+rule, the seeded equal-strength tie-break and the worked arithmetic are recorded
+in
+[`docs/card-stacking-design.md`](card-stacking-design.md#symmetric-damage-exchange),
+the replacement decision in
+[`docs/balance/face-off-damage-exchange-decision.md`](balance/face-off-damage-exchange-decision.md),
+and the sweep-selection procedure in
+[`docs/balance/README.md`](balance/README.md).

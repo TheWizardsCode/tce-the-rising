@@ -1,5 +1,11 @@
 # Support-sweep ruleset — build-time flag and the amended parent invariant
 
+> **Amended (RISE-0MWKP0SOS003607R).** The loser-attenuation ruleset described
+> below was retired with the symmetric damage exchange. The support sweep now
+> applies on a defeat and on a tie in every build (the flag's default, on, is
+> unchanged), and there is no loser-attenuation flag. See
+> [`face-off-damage-exchange-decision.md`](./face-off-damage-exchange-decision.md).
+
 **Decision (RISE-0MW3FPNK60006WMY, producer decision D5, 2026-11-05).**
 A build may sweep a defeated side's supporting characters instead of keeping
 them. This note records the ruleset, its default and the parent-AC amendment it
@@ -35,10 +41,9 @@ npm run build                                            # default: supporters s
   that says nothing sweeps the defeated side's contributors.
 - No in-game switch and no saved preference: two players of the same build play
   the same ruleset.
-- The flag is orthogonal to the progression mechanic, attrition
-  (`VITE_RISING_FACE_OFF_ATTRITION`) and timeline victory
-  (`VITE_RISING_TIMELINE_VICTORY`); only `src/TheRisingSupportSweep.ts`
-  interprets it.
+- The flag is orthogonal to the progression mechanic and timeline victory
+  (`VITE_RISING_TIMELINE_VICTORY`); the symmetric damage exchange is
+  unconditional. Only `src/TheRisingSupportSweep.ts` interprets it.
 
 ## Parent-AC amendment
 
@@ -60,7 +65,10 @@ Cross-referenced from the README, the strength design doc, the balance evidence
 README and the support-bonus-retune decision, so a written rules statement can
 never contradict what the code enforces.
 
-## Loser-attenuation amendment (RISE-0MW7VGD1X0024R2X)
+## Loser-attenuation amendment (RISE-0MW7VGD1X0024R2X) — historical
+
+> Retired by the symmetric damage exchange; retained as the historical record
+> of the superseded ruleset.
 
 The loser-attenuation ruleset (`VITE_RISING_FACE_OFF_LOSER_ATTENUATION`, default
 **on**) supersedes this decision's removal scope for a **lost** face-off: the

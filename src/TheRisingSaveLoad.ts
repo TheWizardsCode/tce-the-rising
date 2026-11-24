@@ -49,7 +49,7 @@
  * (folded from the resolution's chronological bonus) is dropped, and
  * `RISING_STATE_VERSION` moves `5` → `6`.
  *
- * The **persisted attrition reduction** (`RISE-0MVXY8I670004VOV`) is another
+ * The **persisted damage reduction** (`RISE-0MVXY8I670004VOV`) is another
  * **additive** extension, so no version bump is due at v6: a damaged card's
  * damage rides on its own board placement as an optional
  * `strengthReduction`, and `deserializeRisingState` treats its absence as "no

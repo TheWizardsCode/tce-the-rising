@@ -45,10 +45,10 @@ rather than locking a number.
 - **Effect: base-strength addition.** A moment's strength is **added to that
   figure's base strength**. The raised figure's effective base strength is
   therefore what its face-off total, its victory-point award and its
-  attrition/attenuation arithmetic all read — a moment behaves exactly like
+  damage-exchange arithmetic all read — a moment behaves exactly like
   authored base strength.
 - **Not a modifier.** A moment is **not a face-off modifier** and never enters
-  the support bonus or its `+2` per side per slot cap. The support bonus
+  the support bonus. The support bonus
   remains *the only face-off modifier*; a moment is a change to a card's base
   strength, in the same way stacking sums members' base strengths.
 - **Polarity.** A **single-person** moment is **positive-only** — played on a
@@ -59,9 +59,8 @@ rather than locking a number.
   strengthen the spirit side of a face-off **or** weaken the adversary figure
   in the same slot.
 - **Reduction to zero.** A figure reduced to zero by a moment leaves the
-  board, mirroring loser attenuation's "reduced to zero leaves play" — a
-  moment's reduction uses the existing attenuation model rather than a
-  parallel damage track.
+  board under the same "reduced to zero leaves play" rule as the face-off
+  damage exchange, rather than through a parallel damage track.
 
 ## Eligibility and targeting constraints
 
@@ -224,8 +223,9 @@ judgement** says the moment improves a slot's outcome.
 The three examples below are the arithmetic the play-moment tests pin
 (`tests/the-rising/TheRisingPlayMoment.test.ts`). A moment's value joins the
 figure's **base strength**, so
-the support bonus (capped at `+2` per side per slot, and the only face-off
-modifier) is computed **after** the moment's addition and never includes it.
+the support bonus (every contributing helper's full base strength, and the only
+face-off modifier) is computed **after** the moment's addition and never
+includes it.
 
 **1. A moment boosting a champion.** A strength-2 spirit champion in the
 middle slot receives a single-person moment of `+1`. Its base strength becomes
@@ -240,23 +240,21 @@ rule, not the moment, decides the aftermath.
 strength-2 adversary champion is reduced to `2 − 1 = 1`. A strength-2 spirit
 champion facing it now totals `2` vs `1` and **wins**, scoring the adversary's
 **reduced** base strength of **1 VP** — the reduction is a change to base
-strength, so the VP award reads the reduced value, exactly as loser
-attenuation's reductions do.
+strength, so the VP award reads the reduced value, exactly as the damage
+exchange's reductions do.
 
-**3. Interaction with the support cap, and a boost-then-loss VP award.** A
-strength-2 spirit champion with a strength-3 helper adjacent lends support
-`ceil(3 / 2) = 2` — at the cap, so a second helper would add nothing. A
-`+1` moment on the champion raises its base strength to 3, but the support
-bonus stays **2** (capped; the moment never raises the cap). The champion
-totals `3 + 2 = 5` against a strength-3 adversary champion and **wins**,
-scoring the adversary's base strength **3 VP**. If instead the adversary
-champion is itself backed by a strength-3 helper — totalling
-`3 + ceil(3 / 2) = 5` — the moment-boosted champion **loses** and concedes the
-**moment-boosted** base strength: the loser's summed base strength is now 3
-(after the moment), so the adversary scores **3 VP**, not the authored 2. The
-moment's added strength is consumed by a loss exactly like authored base
-strength: it raises the VP a losing card concedes and is attackable by
-attenuation/attrition on the same terms.
+**3. Interaction with full-strength support, and a boost-then-loss VP award.** A
+strength-2 spirit champion with a strength-3 helper adjacent lends the helper's
+**full 3** support (there is no cap and no halving). A `+1` moment on the
+champion raises its base strength to 3, so the champion totals `3 + 3 = 6`
+against a strength-3 adversary champion and **wins**, scoring the adversary's
+base strength **3 VP**. If instead the adversary champion is strength 4 backed
+by a strength-3 helper — totalling `4 + 3 = 7` — the moment-boosted champion
+**loses** and concedes its **moment-boosted** base strength: the player's
+summed base strength is now 3 (after the moment), so the adversary scores
+**3 VP**, not the authored 2. The moment's added strength is consumed by a loss
+exactly like authored base strength: it raises the VP a losing card concedes
+and is attackable by the damage exchange on the same terms.
 
 ## Balance considerations
 
@@ -267,18 +265,17 @@ attenuation/attrition on the same terms.
   moment-modified totals, so no new tie rule is needed — but balance sweeps
   should watch whether `+N` moments cluster totals on equal values and
   increase tie frequency.
-- **Attrition and attenuation interaction.** Because a moment adds **base
-  strength**, every ruleset that reads base strength reads the raised value:
-  loser attenuation reduces the raised total (weakest member first, a card
-  reduced to zero leaves play), attrition damages the winner against the
-  raised value a loss concedes, and the support sweep (flag-off ruleset)
-  sweeps supporters over the raised totals. The moment is consumed by these
-  rulesets exactly like authored base strength; a moment never shields a
-  figure from attenuation or attrition. Concretely, a figure's effective
-  strength is `max(0, authored + momentValue − totalReduction)`: the moment is
-  added to the base **first**, then the accumulated attrition / loser-
-  attenuation reduction is subtracted, so a moment raises the ceiling a figure
-  can absorb and a figure reduced to zero still leaves play.
+- **Damage-exchange interaction.** Because a moment adds **base strength**,
+  every rule that reads base strength reads the raised value: the symmetric
+  exchange absorbs against the raised member (weakest first, a card reduced to
+  zero leaves play), a loss concedes the raised figure, and the flag-gated
+  support sweep sweeps supporters over the raised totals. The moment is consumed
+  by the exchange exactly like authored base strength; a moment never shields a
+  figure from it. Concretely, a figure's effective strength is
+  `max(0, authored + momentValue − totalReduction)`: the moment is added to the
+  base **first**, then the accumulated exchange reduction is subtracted, so a
+  moment raises the ceiling a figure can absorb and a figure reduced to zero
+  still leaves play.
 - **Per-figure cap.** Without a cap, a stack of moments on one champion could
   stack `+N` values without limit and inflate face-off totals far beyond the
   1–3 scale (up to `5 × 3 + moments` per resolved stack). The shipped cap of
@@ -287,7 +284,7 @@ attenuation/attrition on the same terms.
 - **VP inflation.** A two-person moment lowering an adversary's base strength
   also lowers the VP its loss concedes (example 2), and a `−N` reduction that
   takes a figure to zero removes it from the board without a face-off —
-  consistent with attenuation's "reduced to zero leaves play". Sweeps for the
+  consistent with the damage exchange's "reduced to zero leaves play". Sweeps for the
   1–2 range should measure both the VP effect and the removal rate.
 - **Adversary fairness.** The moment-aware judgement ships (see
   [The adversary's moments](#the-adversarys-moments)); the balance sweep for
@@ -311,7 +308,7 @@ attenuation/attrition on the same terms.
   a figure or a moment, playing a moment is the turn's single action, a moment
   is played onto a figure already on the board, either side's, and its strength
   is added to that figure's base strength; a moment is not a face-off modifier
-  and never enters the support bonus or its `+2` cap; single-person moments are
+  and never enters the support bonus; single-person moments are
   positive-only; two-person moments are played on either participant at the
   player's choice with `+N` spirit / `−N` adversary polarity; both sides play
   moments). That section is the **shipped rulebook copy**, and this page never
@@ -343,4 +340,4 @@ balance sweep.
 | Play-moment transition | The play action, polarity, one-moment cap and base-strength arithmetic (RISE-0MWJH85S0002N6J3) | Shipped |
 | Adversary (AI) moment policy | The win-first, deterministic moment judgement (RISE-0MWJHR4IQ000MHPU) | Shipped |
 | In-game Help → Key Moments copy | Player-facing help section mirroring this design (RISE-0MWJ74O1E009NYXW) | Shipped |
-| Balance sweeps for the 1–2 range | Measure ties, attrition/attenuation, VP inflation, removal rate and adversary fairness (RISE-0MWJ74OJI001RR53) | Shipped — [`rising-sweep-250-key-moments`](balance/rising-sweep-250-key-moments/key-moments.md) |
+| Balance sweeps for the 1–2 range | Measure ties, the damage exchange, VP inflation, removal rate and adversary fairness (RISE-0MWJ74OJI001RR53) | Shipped — [`rising-sweep-250-key-moments`](balance/rising-sweep-250-key-moments/key-moments.md) |

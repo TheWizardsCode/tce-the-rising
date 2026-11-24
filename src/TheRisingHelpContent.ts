@@ -53,7 +53,7 @@
  *
  * The same section documents the **per-member support read-out**
  * (RISE-0MWJPCUQY001WV1G, documented by RISE-0MWJP9I3F002SR5B): a stacked
- * helper is named card by card (`+6 (3+3+1)` for a 3/3/1 neighbour) in the
+ * helper is named card by card (`+5 (3+1+1)` for a 3/1/1 neighbour) in the
  * panel line and the events log, matching the single representative card the
  * helper-tuck beat animates, while the contribution still reads the stack's
  * summed base strength once and a one-member helper still reads its own figure.
@@ -68,8 +68,9 @@
  * (the same window the contemporary rule uses), **one action lays several
  * cards** into a **single** slot atomically, a stack fights as one body with
  * its members' strengths summed plus the support read per
- * stack, the winner scores the losing stack's summed base strength, the
- * **whole losing stack** leaves the board and a stack is one slot occupant.
+ * stack, the winner scores the summed base strength of the opposing cards the
+ * resolution removed, the **losing contested stack** leaves the board whole and
+ * a stack is one slot occupant.
  * It also states the **contested-slot exception**
  * (RISE-0MVXY28NQ007JTYV, parent RISE-0MVWXDQ16003427T): in a face-off each
  * card of the play need only coexist with the opposing card and the placing
@@ -78,8 +79,8 @@
  * "figures who could all have been alive at the same time" invariant.
  * It also records the member-ordering rule (strength descending, later-dying
  * on top, then card id) and the representative-year consequence: because a
- * stack is never removed member by member, an early-dying card riding a
- * later-dying stack-mate survives past its own death year. The copy matches
+ * defeated stack leaves whole, an early-dying card riding a later-dying
+ * stack-mate survives past its own death year. The copy matches
  * {@link ./TheRisingRules.orderSpiritPlay} and the summed arithmetic the
  * resolver ships, so it never describes a rule the code does not enforce.
  *
@@ -91,8 +92,8 @@
  * **added to that figure's base strength** — so it raises the victory points a
  * losing card concedes and is consumed by the face-off damage exchange like
  * authored base strength, and a figure reduced to zero leaves the board — the
- * **not-a-face-off-modifier** invariant (it never enters the support bonus or
- * its `+2` per side per slot cap, the only face-off modifier), the
+ * **not-a-face-off-modifier** invariant (it never enters the support bonus, the
+ * only face-off modifier), the
  * **single-person positive-only** and **two-person either-participant**
  * polarity, and that the **adversary plays moments too** under its existing
  * win-first deterministic policy. The How to Play copy carries a short
@@ -194,7 +195,7 @@ import {
  * (RISE-0MVM8CU5F00909WK).
  */
 export interface RisingHelpValues {
-  /** Victory points the winner of a face-off scores per point of the loser's strength. */
+  /** Victory points the winner scores per point of removed opposing base strength. */
   readonly faceOffVpPerStrength: number;
   /** Youngest age at which a figure can contest a slot ({@link ADULT_AGE_MIN}). */
   readonly adultAgeMin: number;

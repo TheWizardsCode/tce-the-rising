@@ -6,7 +6,9 @@ reports are grouped by are documented in
 *evidence*: it records seeded, reproducible figures from the headless match
 harness (`tests/the-rising/risingMatchHarness.ts`) via
 `scripts/rising-cadence-report.ts`. No document here changes a rule — a retune
-decision is a separate, linked work item.
+decision is a separate, linked work item. The ruleset replacement that retired
+the attrition and loser-attenuation flags is recorded in
+[`face-off-damage-exchange-decision.md`](./face-off-damage-exchange-decision.md).
 
 Reproduce a sweep on the current tree. The report always measures the
 **build-resolved** mechanic and names it in its metadata — the per-run
@@ -73,8 +75,8 @@ multi-card plays are 6.8% of its `progressiveFaceOff` plays and 13.8% of its
 `instantFaceOff` plays, leaving stacks up to 8 / 6 deep. The figures are
 re-measured under the immobility end and the whole-timeline wall end
 (RISE-0MW7V58ZP0058NMI; the wall has been an end trigger since 2026-11-12,
-Q2=A) with the shipped face-off loser attenuation on
-(RISE-0MW7VGD1X0024R2X). That makes the
+Q2=A) with the shipped symmetric damage exchange
+(RISE-0MWKP0SOS003607R). That makes the
 deep-stack contest trigger measurable for the first time — the constructive
 player never stacked, so the trigger had nothing to fire on
 (RISE-0MW3GUJUA000XKGB).
@@ -129,8 +131,7 @@ VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
 Each payload records the player policy, both thresholds, the weight set, the
 measured mechanic, the seed prefix/count, the ruleset flags it ran under — in
 the exact command **and** in the structured `generation.ruleset` block
-(progression mechanic, attrition, support sweep, timeline victory and face-off
-loser attenuation) — plus a named in-process reproduction sub-batch
+(progression mechanic, support sweep, timeline victory and slot-0 shift) — plus a named in-process reproduction sub-batch
 (`reproduction`) that the evidence suite replays seed for seed
 (`tests/the-rising/rising-cadence-evidence.test.ts`). A baseline is therefore
 readable without interpreting a command string: the block names the ruleset the
@@ -140,16 +141,17 @@ figures belong to.
 
 The reference player is a *measuring instrument* for a plausible human, not a
 near-optimal solver. The calibration **`hold: 1 → 0.25`** was measured on a
-**non-shipped calibration ruleset** — attrition **off**, loser attenuation
-**off** — chosen so the batch matched the original 6.66 premise. On that ruleset
+**non-shipped calibration ruleset** — measured when the now-retired
+attrition and loser-attenuation flags were both off — chosen so the batch
+matched the original 6.66 premise. On that ruleset
 the 250-seed `progressiveFaceOff` batch records **0.552 win rate / spread 5.81**
 (player 12.88 / adversary 7.07); the `hold: 1` baseline recorded 0.564 / 6.66.
 
 **That 5.81 is not the shipped game.** On the **current feature-flag
 configuration** (all defaults on, including the immobility end and the
 whole-timeline wall end from RISE-0MW7V58ZP0058NMI — a completed wall now ends
-the match, Q2=A — plus the face-off loser attenuation from
-RISE-0MW7VGD1X0024R2X and the later ordering change) the committed 250-seed
+the match, Q2=A — plus the symmetric damage exchange
+(RISE-0MWKP0SOS003607R) and the later ordering change) the committed 250-seed
 sweeps record:
 
 | Player | Win rate | Player / adversary VP | VP spread | Verdict vs current 1.9 ceiling |
@@ -214,22 +216,13 @@ Committed evidence:
   all rows on the same 250 seeds): no candidate reached spread ≤ 1.9 with both
   win rates ≥ 0.38 — the retune was parked by producer decision C (2026-11-14).
 
-Reproduce the calibration-ruleset sweeps (attrition and loser attenuation off,
-so the 6.66 / 5.81 figures are reproducible):
-
-```bash
-# baseline (pre-calibration) — measured at base 69cebd9 with hold: 1
-VITE_RISING_FACE_OFF_ATTRITION=false VITE_RISING_FACE_OFF_LOSER_ATTENUATION=false \
-  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
-  --player-policy strategic \
-  --write docs/balance/rising-sweep-250-strategic-baseline
-
-# calibrated — the calibrated hold: 0.25 weight
-VITE_RISING_FACE_OFF_ATTRITION=false VITE_RISING_FACE_OFF_LOSER_ATTENUATION=false \
-  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
-  --player-policy strategic \
-  --write docs/balance/rising-sweep-250-strategic-player-calibrated
-```
+The calibration-ruleset figures (6.66 / 5.81) were measured on the historical
+tree with the now-retired `VITE_RISING_FACE_OFF_ATTRITION` and
+`VITE_RISING_FACE_OFF_LOSER_ATTENUATION` flags off. Those flags no longer exist,
+so the exact batch cannot be re-run on the current tree; the committed
+`rising-sweep-250-strategic-baseline/` and
+`rising-sweep-250-strategic-player-calibrated/` reports are the record of it.
+The current-configuration sweeps below are the reproducible ones.
 
 Reproduce the **current-configuration** sweeps (all default flags on — the game
 that ships):
@@ -348,60 +341,27 @@ are identical under `instantFaceOff` because the durability term is published as
 is materially weight-dependent", and the baseline above should be quoted as a
 range, not a point, until the `tempo`/`handScarcity` balance is itself re-derived.
 
-### Ruleset selection (attrition build flag)
+### Ruleset selection
 
 A sweep always measures the **build-resolved** ruleset: there is no `--ruleset`
-flag, just as there is no `--mechanic` flag. The optional **attrition**
-aftermath (parent RISE-0MVWWBT8Y009FMZ6) is selected the same way the
-progression mechanic is — by the build-time
-`VITE_RISING_FACE_OFF_ATTRITION` variable, which
-`getFaceOffAttrition()` in `src/TheRisingAttrition.ts` reads once and every
-face-off resolution consults by default:
+flag, just as there is no `--mechanic` flag. The symmetric damage exchange is
+part of the shipped rules and is **not** a build flag, so every sweep — old or
+new — plays it. The retired `VITE_RISING_FACE_OFF_ATTRITION` and
+`VITE_RISING_FACE_OFF_LOSER_ATTENUATION` flags no longer exist in the code;
+setting either is ignored, and a committed report that records one is
+historical evidence, not a description of the current build. The replacement
+decision is recorded in
+[`face-off-damage-exchange-decision.md`](./face-off-damage-exchange-decision.md).
+The live build flags a sweep still resolves are the progression mechanic, the
+support sweep, the timeline victory and the slot-0 shift.
 
-```bash
-# Flag off (explicit opt-out): the established ruleset — the existing baseline.
-VITE_RISING_FACE_OFF_ATTRITION=false \
-  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 --json
+### Attrition sweep evidence — historical flag-on baseline (RISE-0MVXY8MJB002LFJ8)
 
-# Flag on (the default): a won face-off damages the winning stack.
-VITE_RISING_FACE_OFF_ATTRITION=true \
-  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
-  --write docs/balance/rising-sweep-250-attrition
-```
-
-Flag-off output is the **existing baseline**: every committed sweep in this
-directory was measured with the flag off, bar the explicitly labelled flag-on
-`rising-sweep-250-attrition/` sweep below, so none of their figures change, and a
-flag-off re-run reproduces them (a flag-off `--compare` is likewise unchanged).
-The two switches **compose** — set both `VITE_RISING_FACE_OFF_ATTRITION=true`
-and `VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff` to measure attrition under
-the disposal mechanic. The report's metadata names the **progression mechanic**
-it measured; it does not yet echo the attrition flag, so a saved flag-on report
-is named for the flag and its `VITE_RISING_FACE_OFF_ATTRITION` value recorded
-beside it (as below).
-
-**Flag-off parity is evidence, not a test constant**
-(RISE-0MVXY8MJB002LFJ8). The field-for-field report-parity assertion that
-re-measured the committed current-tree baseline —
-[`rising-sweep-250-progressiveFaceOff-first-occupied-shift/`](./rising-sweep-250-progressiveFaceOff-first-occupied-shift/confirmed-clock-cadence.json)
-— and asserted the whole measured payload matched it field for field, generation
-metadata aside, was **removed (RISE-0MW4XICXH006AEVS)**: a seeded sweep's
-measured payload only reproduces while the adversary policy is frozen, so the
-assertion tripped on any AI change instead of guarding the flag. The committed
-baselines remain the recorded evidence, reproduced on demand by
-`scripts/rising-cadence-report.ts`. The suite still plays a flag-on headless
-batch to a rule-driven end with no illegal transition, round-trips any damaged
-board through the save/load seam mid-match (returning the state untouched,
-damage included), asserts a damaged card fights again at its reduced,
-authored-minus-reduction strength, and asserts the flag-off build damages
-nothing. (The older `rising-sweep-250-progressiveFaceOff-unplayable-discard/`
-re-baseline and the 1,000-seed
-`rising-sweep-1000-progressiveFaceOff-tie-neutral` twin are not the parity
-target either: they predate the first-occupied-slot compaction
-(RISE-0MW0VSK2Z0082YMF) and the report schema's clock-field removal, so they are
-history rather than a description of what today's flag-off build plays.)
-
-### Attrition sweep evidence — committed flag-on baseline (RISE-0MVXY8MJB002LFJ8)
+> Historical evidence: this batch was measured under the retired attrition
+> flag, before the symmetric damage exchange replaced it. The figures are
+> retained as history; the flag no longer exists and the current build plays
+> the exchange described in
+> [`face-off-damage-exchange-decision.md`](./face-off-damage-exchange-decision.md).
 
 - [`rising-sweep-250-attrition-first-occupied-shift/`](./rising-sweep-250-attrition-first-occupied-shift/confirmed-clock-cadence.md)
   — the 250-seed flag-on sweep (`progressiveFaceOff`, the shipped default), the
@@ -706,8 +666,8 @@ only — the mechanic is deleted, so it is not re-measured or gated).
   against a **moments arm** (both sides' composed decks, the shipped
   moment-aware adversary and the reference player's own moments) that measures
   the five documented considerations — tie / mutual-destruction interaction,
-  attrition and attenuation, VP inflation and removal rate for `−N`
-  reductions, and adversary fairness. Generated by
+  the damage exchange, VP inflation and removal rate for `−N` reductions, and
+  adversary fairness. Generated by
   [`scripts/rising-moments-sweep.ts`](../../scripts/rising-moments-sweep.ts);
   the decision note is recorded on the work item.
 - [`rising-moment-adversary-250/`](./rising-moment-adversary-250/moment-adversary.md)

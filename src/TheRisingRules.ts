@@ -119,7 +119,7 @@ export const BASE_PLACEMENT_INSIGHT = 0;
  */
 export const ERA_COMPLETION_BONUS = 0;
 
-/** Victory points the winning side scores per point of the loser's strength. */
+/** Victory points the winning side scores per point of removed opposing base strength. */
 export const FACE_OFF_VP_PER_STRENGTH = 1;
 
 // ── Play enumeration (RISE-0MVSRU8FA008O1W4) ───────────────
@@ -328,9 +328,9 @@ export interface FaceOffResolution {
    * cards leave (a tie is a mutual destruction, never a player win).
    */
   readonly loserRemoved: 'player' | 'adversary' | null;
-  /** Victory points the player gains (loser's strength when the player wins, `0` on a tie). */
+  /** Victory points the player gains (the removed opposing base strength when the player wins, `0` on a tie). */
   readonly playerVp: number;
-  /** Victory points the adversary gains (loser's strength when the adversary wins, `0` on a tie). */
+  /** Victory points the adversary gains (the removed opposing base strength when the adversary wins, `0` on a tie). */
   readonly adversaryVp: number;
 }
 
@@ -339,7 +339,7 @@ export interface FaceOffResolution {
  *
  * Pure and deterministic: the higher total strength wins (`spirit.strength`
  * vs the adversary's strength); the loser is removed; the winner's side scores
- * the loser's strength in victory points. An **exact-strength tie** is a mutual
+ * the removed opposing card's base strength in victory points. An **exact-strength tie** is a mutual
  * destruction — `outcome: 'tie'`, `loserRemoved: null` and **zero** victory
  * points to either side, with {@link applyFaceOffOutcome} removing **both**
  * cards (RISE-0MVRMI9F0007HXBW).
@@ -670,9 +670,10 @@ export function scorePlacement(
 // RISE-0MVOHRK1Z008MEN2), **place-or-draw turns**
 // with a three-card starting hand and a cap of five, a **free draw** (no
 // Memory/conversation/Insight), **immediate face-offs** (higher total strength
-// wins, an exact tie is a mutual destruction — both cards removed, no VP — the
-// winner's side scores the loser's strength in VP, the losing card is removed)
-// and an immobility end condition — the match ends when a side can make no
+// wins, each side deals its participating strength as damage, an exact tie is a
+// mutual destruction — both contested stacks removed, no VP — and the winner's
+// side scores the summed base strength of the opposing cards the resolution
+// removed) and an immobility end condition — the match ends when a side can make no
 // legal action at all, and the side with the most VP wins, a level standing
 // being a player win (that match-level VP tie rule is unchanged, decision D2,
 // and distinct from a drawn duel's mutual destruction, RISE-0MVRMI9F0007HXBW).
@@ -1109,7 +1110,7 @@ function stacksCannotCoexist(
  * One eligible **supporting card** for a slot's champion.
  *
  * Support reads the helper's **base** strength only: no other modifier is
- * folded in, so the clamped `ceil(sum / 2)` is stable.
+ * folded in, so the full summed base strength is stable.
  */
 export interface SupportHelper {
   /**
@@ -1129,8 +1130,8 @@ export interface SupportHelper {
    * The per-member **moment-exclusive** strengths of the helper stack, in stack
    * order (bottom → top), which summed equal {@link strength}.
    *
-   * This is the read-out detail the presentation layer names (`+2 (3+3+1)` for
-   * a 3/3/1 stack) so a multi-card neighbour visibly explains its summed
+   * This is the read-out detail the presentation layer names (`+5 (3+1+1)` for
+   * a 3/1/1 stack) so a multi-card neighbour visibly explains its summed
    * contribution (parent RISE-0MWJNF5L10009M29, producer decision Q5/Q6). It is
    * **optional** for backwards compatibility: a record without it (or a
    * hand-built fixture) falls back to {@link strength} as the single figure, so
