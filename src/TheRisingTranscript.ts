@@ -15,6 +15,9 @@
  *     names no winner);
  *   - `discard` — a hand card was discarded to its side's face-up discard
  *     pile (the escape hatch when no legal placement exists);
+ *   - `retire` — a whole own stack was retired from an **uncontested**
+ *     timeline slot to its side's face-up discard pile (the timeline-side
+ *     counterpart of the hand discard, RISE-0MWKLL1DN003563D);
  *   - `adversary-played` — the adversary played its next card under the
  *     deterministic shared-board policy;
  *   - `vp-awarded` — victory points were awarded to the player or adversary;
@@ -29,8 +32,9 @@
  *   - `card-disposal` — a resolved card left the board for its owner's zone:
  *     the loser to the face-up discard pile, and under `instantFaceOff` the
  *     winner to the **bottom** of its draw deck (RISE-0MVPXOD4E009V20N);
- *   - `game-end` — the session ended (a side held the last slot while its
- *     opponent could neither draw nor play; most victory points wins).
+ *   - `game-end` — the session ended (a side could make no legal action at
+ *     all, or a single side completed the whole-timeline wall; most victory
+ *     points wins, or the wall rule decides).
  *
  * The retired resource vocabulary — `counter`, `wrong-play`,
  * `question-chosen` and `insight-awarded`, plus the conversation/Memory/
@@ -64,6 +68,7 @@ import {
   type ImmediateFaceOffResolution,
   type ImmediateFaceOffStep,
   type MatchDecisionReason,
+  type SlotDamageExchange,
   type SupportBonus,
 } from './TheRisingRules';
 
@@ -145,8 +150,24 @@ export const THERISING_GAME_TYPE = 'the-rising';
  * and simply reports no decision reason. The field is only written when the
  * timeline-control rule decided, so a flag-off transcript keeps the pre-feature
  * event shape (the attrition precedent).
+ *
+ * Retiring (RISE-0MWKLL1DN003563D, plan decision PD1) adds the `retire` event
+ * **additively** — still no bump (`6` stays): the snapshot and result are
+ * unchanged, a transcript recorded before retiring existed simply contains no
+ * `retire` events, and the event is appended only when a retire actually
+ * happens. A distinct record (rather than reusing `discard`) keeps the
+ * transcript honest — a retired card came off the timeline, not out of the
+ * hand — while the phase, the settle and the auto-save machinery are reused
+ * verbatim.
+ *
+ * Bumped from `6` to `7` for key moments (RISE-0MWR1A414003RSF3): a moment in
+ * hand is now playable, so a new `moment-played` event records which moment
+ * landed on which board figure for which signed value. The marker names the
+ * meaning change (a transcript can now carry a moment play) while the added
+ * event stays purely additive — a transcript recorded before moments were
+ * playable simply contains no `moment-played` events.
  */
-export const THERISING_TRANSCRIPT_VERSION = 6;
+export const THERISING_TRANSCRIPT_VERSION = 7;
 
 /** The board snapshot captured before any action (the transcript's initial state). */
 export interface RisingTranscriptSnapshot {
@@ -264,6 +285,25 @@ export interface RisingFaceOffEvent {
   readonly spiritBaseStrength?: number;
   /** The adversary stack's summed base strength (`Σ adversaryMembers[].strength`). */
   readonly adversaryBaseStrength?: number;
+  /**
+   * Every card id this face-off removed from the board
+   * (RISE-0MWKP0U1U008KN6T AC5). Optional so a transcript written before the
+   * damage-based award still reads unchanged.
+   */
+  readonly removedCardIds?: readonly string[];
+  /**
+   * The opposing cards whose base strengths produced
+   * {@link RisingFaceOffEvent.playerVp} / {@link RisingFaceOffEvent.adversaryVp}
+   * (RISE-0MWKP0U1U008KN6T AC5) — empty when the record scores nothing.
+   */
+  readonly vpBasisCardIds?: readonly string[];
+  /**
+   * The slot's **symmetric damage exchange** (parent AC2/AC4): each side's
+   * participating strength (damage dealt) and every member the opposing damage
+   * touched, in absorption order, plus any discarded remainder. Optional so a
+   * transcript written before the symmetric model still replays unchanged.
+   */
+  readonly exchange?: SlotDamageExchange;
 }
 
 /**
@@ -288,6 +328,32 @@ export type RisingFaceOffInput = Omit<
   readonly loserRemoved?: 'player' | 'adversary' | null;
 };
 
+/**
+ * A moment card was played onto a board figure (RISE-0MWR1A414003RSF3).
+ *
+ * A moment is not placed in a slot as its own board card; it attaches to a
+ * figure already on the board, so the record names the **target figure** (and
+ * the slot it sat in) rather than a slot the play created. `signedValue` is the
+ * base-strength change the play applied, read from the card's own side, so a
+ * balance pass can read the effect without re-deriving the polarity.
+ */
+export interface RisingMomentPlayedEvent {
+  readonly type: 'moment-played';
+  readonly turn: number;
+  /** Which side played the moment (`player` or `adversary`). */
+  readonly side: 'player' | 'adversary';
+  /** The moment card id. */
+  readonly momentId: string;
+  /** The moment card's title, for a readable transcript. */
+  readonly momentTitle: string;
+  /** The figure the moment landed on. */
+  readonly targetFigureId: string;
+  /** The board slot the target figure sat in. */
+  readonly targetSlotIndex: number;
+  /** The base-strength change the play applied (signed, from the card's side). */
+  readonly signedValue: number;
+}
+
 /** A hand card was discarded to its side's face-up discard pile (RISE-0MVLJDX0J0070QXV). */
 export interface RisingDiscardEvent {
   readonly type: 'discard';
@@ -296,6 +362,25 @@ export interface RisingDiscardEvent {
   readonly side: 'player' | 'adversary';
   /** The discarded spirit or adversary card id. */
   readonly cardId: string;
+}
+
+/**
+ * A whole own stack was retired from an uncontested timeline slot to its side's
+ * face-up discard pile (RISE-0MWKLL1DN003563D, parent AC5).
+ *
+ * One record per retired card, in stack order (bottom to top), carrying the
+ * `slotIndex` it left so the transcript never claims a retired card came from
+ * the hand (plan decision PD1).
+ */
+export interface RisingRetireEvent {
+  readonly type: 'retire';
+  readonly turn: number;
+  /** Which side retired: `player` or `adversary`. */
+  readonly side: 'player' | 'adversary';
+  /** The retired spirit or adversary card id. */
+  readonly cardId: string;
+  /** The shared-board slot the card was retired from. */
+  readonly slotIndex: number;
 }
 
 /** The adversary played its next card to a shared-board slot. */
@@ -354,8 +439,9 @@ export interface RisingVpAwardedEvent {
  * recorded for it, so a drawn duel reads as a stalemate rather than as a win
  * (RISE-0MVRMID1B0098HAY). A **slot-0** step clears both cards and compacts
  * the timeline to the front — the shift itself is recorded separately as a
- * {@link RisingTimelineShiftEvent} (the `both-card-vp` detail is recorded as
- * a {@link RisingBothCardVpEvent}). Victory points are recorded through the
+ * {@link RisingTimelineShiftEvent}; the own-stack `both-card-vp` detail is
+ * **retired** (Q9/AC4), so no such event is ever recorded. Victory points are
+ * recorded through the
  * existing {@link RisingVpAwardedEvent} with the `immediate-face-off` or
  * `slot-0-both-card` source, so the single-source `vp-awarded` shape stays
  * compatible.
@@ -373,9 +459,9 @@ export interface RisingImmediateFaceOffEvent {
   readonly spiritStrength: number;
   /** The adversary's base strength (before the support bonus). */
   readonly adversaryStrength: number;
-  /** The player's support: helper ids, base strengths and the bonus (parent AC5). */
+  /** The player's support: helper ids, base strengths, per-member strengths and the bonus (parent AC5). */
   readonly playerSupport: SupportBonus;
-  /** The adversary's support: helper ids, base strengths and the bonus (parent AC5). */
+  /** The adversary's support: helper ids, base strengths, per-member strengths and the bonus (parent AC5). */
   readonly adversarySupport: SupportBonus;
   /** The player's total strength (base + support). */
   readonly playerTotal: number;
@@ -416,7 +502,33 @@ export interface RisingImmediateFaceOffEvent {
    * recorded as two removals with no VP award (RISE-0MVRMID1B0098HAY AC1).
    */
   readonly removedCardIds: readonly string[];
-  /** Whether this step applied the slot-0 both-card scoring rule. */
+  /**
+   * The damage-based victory points this step awarded (RISE-0MWKP0U1U008KN6T
+   * AC1/AC5): the winner's side scores the summed base strength of the opposing
+   * cards the exchange actually removed. `0` on a tie, on a loss and on a
+   * **mutual wipe** (the step destroyed the winning side's own contested stack
+   * too, Q8).
+   */
+  readonly playerVp: number;
+  /** The adversary's damage-based victory points for this step (see `playerVp`). */
+  readonly adversaryVp: number;
+  /**
+   * The opposing cards whose base strengths produced this step's VP award
+   * (RISE-0MWKP0U1U008KN6T AC5) — empty when the step scores nothing, so the
+   * figure can always be re-derived from the record.
+   */
+  readonly vpBasisCardIds: readonly string[];
+  /**
+   * The slot's **symmetric damage exchange** (parent AC2/AC4): each side's
+   * participating strength (damage dealt) and every member the opposing damage
+   * touched, in absorption order, plus any discarded remainder. Optional so a
+   * transcript written before the symmetric model still replays unchanged.
+   */
+  readonly exchange?: SlotDamageExchange;
+  /**
+   * **Retired** (Q9/AC4): the legacy slot-0 both-card own-stack award is gone,
+   * so this is always `false` and no `both-card-vp` event is recorded.
+   */
   readonly bothCardVp: boolean;
   /** Whether this step's resolution compacted the timeline to the front. */
   readonly shifted: boolean;
@@ -547,11 +659,9 @@ export interface RisingCardDisposalEvent {
  * The slot-0 both-card victory-point award of one cascade step
  * (`progressiveFaceOff`, RISE-0MVM8CS9S004ADDS AC3).
  *
- * On a slot-0 resolution the winner scores **its own** card's strength in VP
- * as well as the loser's — the conveyor-shift detail that makes the slot-0
- * battle distinct from a normal face-off. The running totals follow the award;
- * the `vp-awarded` event with source `slot-0-both-card` carries the step's
- * full amount.
+ * **Retired** (Q9/AC4, RISE-0MWKP0U1U008KN6T): the winner's own-stack award no
+ * longer exists, so this event is never recorded. The type and the recorder are
+ * retained so a transcript written while the award existed still parses.
  */
 export interface RisingBothCardVpEvent {
   readonly type: 'both-card-vp';
@@ -635,8 +745,10 @@ export interface RisingGameEndEvent {
 export type TheRisingTranscriptEvent =
   | RisingDrawEvent
   | RisingPlacementAttemptedEvent
+  | RisingMomentPlayedEvent
   | RisingFaceOffEvent
   | RisingDiscardEvent
+  | RisingRetireEvent
   | RisingAdversaryPlayedEvent
   | RisingVpAwardedEvent
   | RisingImmediateFaceOffEvent
@@ -699,7 +811,7 @@ export function snapshotRisingState(state: RisingState): RisingTranscriptSnapsho
  * The recorder owns a mutable transcript object (the base class's protected
  * field) and exposes typed `record*` helpers. Attach a {@link TranscriptStore}
  * with {@link attachAutoSave} to persist the transcript on every key event — a
- * discard and the finalized game end.
+ * discard, a retire and the finalized game end.
  *
  * The game end is resolved through the composed match rule
  * ({@link evaluateMatchOutcome}): {@link recordGameEnd} and
@@ -711,7 +823,7 @@ export function snapshotRisingState(state: RisingState): RisingTranscriptSnapsho
 export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisingTranscript> {
   /** Event types that trigger an auto-save (the significant milestones). */
   private static readonly AUTO_SAVE_EVENT_TYPES: ReadonlySet<TheRisingTranscriptEvent['type']> =
-    new Set<TheRisingTranscriptEvent['type']>(['discard']);
+    new Set<TheRisingTranscriptEvent['type']>(['discard', 'retire']);
 
   private store: TranscriptStore | null = null;
   private storeGameType: string = THERISING_GAME_TYPE;
@@ -855,6 +967,28 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
     return this.recordEvent(event) as RisingPlacementAttemptedEvent;
   }
 
+  /** Record a moment played onto a board figure (RISE-0MWR1A414003RSF3). */
+  recordMomentPlayed(
+    turn: number,
+    side: 'player' | 'adversary',
+    momentId: string,
+    momentTitle: string,
+    targetFigureId: string,
+    targetSlotIndex: number,
+    signedValue: number,
+  ): RisingMomentPlayedEvent {
+    return this.recordEvent({
+      type: 'moment-played',
+      turn,
+      side,
+      momentId,
+      momentTitle,
+      targetFigureId,
+      targetSlotIndex,
+      signedValue,
+    }) as RisingMomentPlayedEvent;
+  }
+
   /** Record a discard of one hand card to its side's face-up discard pile. */
   recordDiscard(
     turn: number,
@@ -867,6 +1001,29 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       side,
       cardId,
     }) as RisingDiscardEvent;
+  }
+
+  /**
+   * Record the retirement of one timeline card to its side's face-up discard
+   * pile (RISE-0MWKLL1DN003563D, parent AC5).
+   *
+   * One record per retired card, carrying the slot it left: the distinct
+   * record keeps the transcript honest about where the card came from, while
+   * the auto-save set treats it exactly like a `discard`.
+   */
+  recordRetire(
+    turn: number,
+    side: 'player' | 'adversary',
+    cardId: string,
+    slotIndex: number,
+  ): RisingRetireEvent {
+    return this.recordEvent({
+      type: 'retire',
+      turn,
+      side,
+      cardId,
+      slotIndex,
+    }) as RisingRetireEvent;
   }
 
   /** Record that the adversary played its next card to a shared-board slot. */
@@ -970,6 +1127,14 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       loserRemoved: isTie ? null : step.outcome === 'player' ? 'adversary' : 'player',
       loserCardId: step.loserCardId,
       removedCardIds: [...step.removedCardIds],
+      playerVp: step.playerVp,
+      adversaryVp: step.adversaryVp,
+      vpBasisCardIds: [...(step.vpBasisCardIds ?? [])],
+      // The symmetric exchange rides on the entry itself (parent AC4): each
+      // side's dealt damage and every absorption, in absorption order, so a
+      // replayer reads one record instead of the retired winner-only attrition
+      // detail. Never re-derived here — copied verbatim from the step.
+      exchange: step.exchange,
       bothCardVp: step.bothCardVp,
       shifted: step.shifted,
       cascadeStep,
@@ -980,18 +1145,23 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
   /**
    * Record one attrition aftermath of a cascade step (RISE-0MVXY8JUX004RBAK).
    *
-   * A **won** face-off under the attrition ruleset costs the victor the losing
-   * stack's summed base strength: this records who paid, how much, and every
+   * **Retired from new transcripts.** The symmetric damage exchange is recorded
+   * on the `immediate-face-off` entry's `exchange` field
+   * ({@link RisingImmediateFaceOffEvent.exchange}), which describes **both**
+   * sides' dealt damage, absorptions and removals; no winner-only attrition
+   * entry is emitted any more. This method is retained so a consumer replaying
+   * an older transcript (and any external caller) still gets a coherent entry.
+   *
+   * A **won** face-off under the symmetric damage exchange costs the winner the
+   * damage the losing side dealt: this records who paid, how much, and every
    * member the damage touched (its strength before and after, and whether it
-   * left play). A victor the damage **wiped out** is recorded as the
-   * distinguishable `attrition-wipe` entry — the slot itself is tie-equivalent,
-   * so this is the only record that names the side that won and was destroyed.
+   * left play). A victor whose contested stack the damage destroyed entirely is
+   * recorded as the distinguishable `attrition-wipe` entry.
    *
-   * Returns `null` — recording nothing — when the step carries no attrition
-   * record: the ruleset is off, the slot tied, or a survivor lost no strength.
-   * A flag-off transcript therefore contains no attrition entry at all.
+   * Returns `null` — recording nothing — when the slot tied, or the winner
+   * absorbed no damage at all.
    *
-   * The figures come straight from the rules resolution (`step.attrition`), so
+   * The figures come straight from the rules resolution (`step.exchange`), so
    * the transcript never re-derives the damage and the same seed always records
    * the same absorption order.
    */
@@ -1000,15 +1170,30 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
     step: ImmediateFaceOffStep,
     cascadeStep: number,
   ): RisingAttritionEvent | RisingAttritionWipeEvent | null {
-    const attrition = step.attrition;
-    if (!attrition) return null;
+    const side = step.winner;
+    if (side === null) return null;
+    const half = step.exchange[side];
+    if (half.absorbed.length === 0) return null;
+    const members = side === 'player' ? step.playerMembers : step.adversaryMembers;
+    const wiped = members.length > 0 && members.every((member) =>
+      half.absorbed.some(
+        (entry) =>
+          entry.removed
+          && entry.slotIndex === step.slotIndex
+          && entry.cardId === member.cardId
+          && entry.stackIndex === member.stackIndex,
+      ),
+    );
     const record: RisingAttritionRecord = {
       turn,
       slotIndex: step.slotIndex,
       cascadeStep,
-      side: attrition.winner,
-      damage: attrition.damage,
-      absorbed: attrition.absorbed.map((entry) => ({
+      side,
+      damage: half.absorbed.reduce(
+        (total, entry) => total + (entry.strengthBefore - entry.strengthAfter),
+        half.discarded,
+      ),
+      absorbed: half.absorbed.map((entry) => ({
         cardId: entry.cardId,
         side: entry.side,
         stackIndex: entry.stackIndex,
@@ -1016,11 +1201,11 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
         strengthAfter: entry.strengthAfter,
         removed: entry.removed,
       })),
-      removedCardIds: attrition.absorbed
+      removedCardIds: half.absorbed
         .filter((entry) => entry.removed)
         .map((entry) => entry.cardId),
     };
-    return attrition.wiped
+    return wiped
       ? (this.recordEvent({ type: 'attrition-wipe', ...record, wiped: true }) as RisingAttritionWipeEvent)
       : (this.recordEvent({ type: 'attrition', ...record }) as RisingAttritionEvent);
   }
@@ -1056,8 +1241,10 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
   /**
    * Record the slot-0 both-card VP detail of one cascade step.
    *
-   * Non-slot-0 steps score only the loser's strength, so they are a no-op and
-   * return `null` — the both-card rule belongs to the conveyor shift alone.
+   * **Retired** (Q9/AC4, RISE-0MWKP0U1U008KN6T): the own-stack both-card award
+   * no longer exists, so `step.bothCardVp` is always `false` and this recorder
+   * always returns `null`. Kept so an older record with the flag still yields a
+   * coherent entry rather than a shape error.
    */
   recordBothCardVp(
     turn: number,
@@ -1142,10 +1329,11 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       playerVpTotal += step.playerVp;
       adversaryVpTotal += step.adversaryVp;
       this.recordImmediateFaceOff(turn, step, cascadeStep, options.direction);
-      // The step's attrition aftermath (RISE-0MVXY8JUX004RBAK): the damage its
-      // victor paid, or the distinguishable wipe entry. A flag-off (or tied)
-      // step records nothing, so its transcript is unchanged.
-      this.recordAttrition(turn, step, cascadeStep);
+      // The symmetric damage exchange is carried **on the entry itself** (the
+      // `immediate-face-off` event's `exchange` field), so no separate
+      // winner-only attrition entry is recorded. The retired `recordAttrition`
+      // recorder is retained only so a transcript written before the symmetric
+      // model still replays.
       // `outcome` is the branch key throughout (RISE-0MVRMID1B0098HAY): a
       // **tied** step has no winner, so both cards are disposed of as ties and
       // no VP/both-card award is recorded for it.

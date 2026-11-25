@@ -121,8 +121,6 @@ import {
   TIMELINE_COVERAGE_WEIGHT,
 } from '../src/TheRisingAdversary';
 import { ROSTER, type Seed } from '../src/TheRisingContent';
-import { getFaceOffAttrition } from '../src/TheRisingAttrition';
-import { getFaceOffLoserAttenuation } from '../src/TheRisingLoserAttenuation';
 import { getFaceOffSupportSweep } from '../src/TheRisingSupportSweep';
 import { getTimelineVictory } from '../src/TheRisingTimelineVictory';
 import {
@@ -780,10 +778,8 @@ export function matchDigest(summary: HeadlessMatchSummary): ReproductionMatchDig
 function rulesetCommandPrefix(mechanic: ProgressionMechanic): string[] {
   return [
     `VITE_RISING_PROGRESSION_MECHANIC=${mechanic}`,
-    `VITE_RISING_FACE_OFF_ATTRITION=${getFaceOffAttrition()}`,
     `VITE_RISING_FACE_OFF_SUPPORT_SWEEP=${getFaceOffSupportSweep()}`,
     `VITE_RISING_TIMELINE_VICTORY=${getTimelineVictory()}`,
-    `VITE_RISING_FACE_OFF_LOSER_ATTENUATION=${getFaceOffLoserAttenuation()}`,
     'npx vite-node --script scripts/rising-cadence-report.ts',
   ];
 }
@@ -960,10 +956,8 @@ export function buildReport(
       command: reproduceCommand(options, measuredMechanic),
       ruleset: {
         progressionMechanic: measuredMechanic,
-        attrition: getFaceOffAttrition(),
         supportSweep: getFaceOffSupportSweep(),
         timelineVictory: getTimelineVictory(),
-        loserAttenuation: getFaceOffLoserAttenuation(),
       },
     },
     /**
@@ -1221,6 +1215,8 @@ export function buildReport(
       illegalTransitionSeeds: sweep.illegalTransitionSeeds,
       discardSeeds: sweep.discardSeeds,
       discards: sweep.discards,
+      retireSeeds: sweep.retireSeeds,
+      retires: sweep.retires,
       endReasons: cadence.endReasons,
     },
   };
@@ -1324,6 +1320,13 @@ export function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     'stalls and zero `stuck` outcomes (RISE-0MVLJDRFV009EQO7 was the measurement that',
     'proved the pre-change dead-ends; this sweep proves their removal).',
     '',
+    'The **retire** is reported beside them (RISE-0MWKLL5IN007W3M1): the whole own',
+    'stack off the timeline to that side\'s discard pile, taken only where no legal',
+    'ordered placement and no legal draw remain and the retirement unblocks a hand',
+    'card. It is counted per side from the harness\'s own records, so the figure is',
+    'the action count — never a discard pile that also holds discards and face-off',
+    'losers.',
+    '',
     `- Matches with at least one masked stall: ${report.deadEnds.maskedStallMatches} (${pct(report.seeds === 0 ? 0 : report.deadEnds.maskedStallMatches / report.seeds)})`,
     `- Masked-stall turns (all sides): ${report.deadEnds.maskedStallTurns}`,
     `- By side: player ${report.deadEnds.maskedStallBySide.player}, adversary ${report.deadEnds.maskedStallBySide.adversary}`,
@@ -1332,6 +1335,7 @@ export function renderMarkdown(report: ReturnType<typeof buildReport>): string {
       .join(', ')}`,
     `- Masked-stall seeds: ${report.deadEnds.maskedStallSeeds.length === 0 ? '— (none)' : report.deadEnds.maskedStallSeeds.join(', ')}`,
     `- Discard escapes taken: player ${report.deadEnds.discards.player}, adversary ${report.deadEnds.discards.adversary} (${report.deadEnds.discardSeeds.length} of ${report.seeds} seeds)`,
+    `- Retires taken (whole own stack off the timeline): player ${report.deadEnds.retires.player}, adversary ${report.deadEnds.retires.adversary} (${report.deadEnds.retireSeeds.length} of ${report.seeds} seeds)`,
     `- Seeds with illegal transitions: ${report.deadEnds.illegalTransitionSeeds.length === 0 ? '—' : report.deadEnds.illegalTransitionSeeds.join(', ')}`,
     '',
     '> A sweep that records **0** masked stalls, **0** `stuck` and **0** `turn-cap`',
@@ -1653,10 +1657,8 @@ export interface WeightSensitivityReport {
     readonly command: string;
     readonly ruleset: {
       readonly progressionMechanic: ProgressionMechanic;
-      readonly attrition: boolean;
       readonly supportSweep: boolean;
       readonly timelineVictory: boolean;
-      readonly loserAttenuation: boolean;
     };
   };
   readonly seeds: number;
@@ -1850,10 +1852,8 @@ export function buildWeightSensitivityReport(
       command: weightSensitivityReproduceCommand(options, mechanic),
       ruleset: {
         progressionMechanic: mechanic,
-        attrition: getFaceOffAttrition(),
         supportSweep: getFaceOffSupportSweep(),
         timelineVictory: getTimelineVictory(),
-        loserAttenuation: getFaceOffLoserAttenuation(),
       },
     },
     seeds: options.seeds,

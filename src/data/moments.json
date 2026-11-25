@@ -1,0 +1,242 @@
+[
+  {
+    "id": "moment-strongbow-waterford",
+    "title": "Strongbow's Landing at Waterford",
+    "text": "In August 1170 Richard de Clare, 'Strongbow', brought the first large force of Anglo-Norman knights ashore at Passage and took Waterford, opening the conquest of the island.",
+    "figures": ["richard-de-clare-strongbow"],
+    "value": 1,
+    "polarity": "single",
+    "side": "spirit",
+    "primaryReference": { "id": "roche-norman-invasion" }
+  },
+  {
+    "id": "moment-ruaidri-submission",
+    "title": "The High King's Submission",
+    "text": "In the winter of 1171–1172 Ruaidrí Ua Conchobair, last high king of Ireland, met Henry II at Dublin and gave his submission, the most consequential royal meeting of the lordship's first years.",
+    "figures": ["ruaidri-ua-conchobair", "henry-ii"],
+    "value": 1,
+    "polarity": "two-person",
+    "side": "spirit",
+    "primaryReference": { "id": "flanagan-anglo-norman" }
+  },
+  {
+    "id": "moment-oneill-yellow-ford",
+    "title": "Victory at the Yellow Ford",
+    "text": "In August 1598 Hugh O'Neill destroyed the Crown's army at the Yellow Ford, killing its general and drawing the whole of Ulster behind him.",
+    "figures": ["hugh-oneill"],
+    "value": 2,
+    "polarity": "single",
+    "side": "spirit",
+    "primaryReference": { "id": "morgan-tyrones-rebellion" }
+  },
+  {
+    "id": "moment-grace-omalley-greenwich",
+    "title": "Grace O'Malley at Greenwich",
+    "text": "In 1593 Grace O'Malley sailed to England and spoke with Elizabeth I at Greenwich, negotiating her own release and her son's on terms no other Irish lord secured.",
+    "figures": ["grace-omalley"],
+    "value": 1,
+    "polarity": "single",
+    "side": "spirit",
+    "primaryReference": { "id": "chambers-grace-omalley" }
+  },
+  {
+    "id": "moment-rory-odonnell-flight-of-earls",
+    "title": "The Flight of the Earls",
+    "text": "In September 1607 Rory O'Donnell, Earl of Tyrconnell, sailed with Hugh O'Neill from Rathmullan, ending the old Gaelic lordships and opening Ulster to plantation.",
+    "figures": ["rory-odonnell"],
+    "value": 1,
+    "polarity": "single",
+    "side": "spirit",
+    "primaryReference": { "id": "new-history-ireland-3" }
+  },
+  {
+    "id": "moment-owen-roe-benburb",
+    "title": "Victory at Benburb",
+    "text": "In June 1646 Owen Roe O'Neill routed Monro's Scottish army at Benburb, the Confederates' greatest field victory of the wars.",
+    "figures": ["owen-roe-oneill"],
+    "value": 1,
+    "polarity": "single",
+    "side": "spirit",
+    "primaryReference": { "id": "oxford-companion-irish-history" }
+  },
+  {
+    "id": "moment-swift-drapiers-letters",
+    "title": "The Drapier's Letters",
+    "text": "In 1724 Jonathan Swift's Drapier's Letters roused Dublin against Wood's debased halfpence and forced the patent's withdrawal.",
+    "figures": ["jonathan-swift"],
+    "value": 1,
+    "polarity": "single",
+    "side": "spirit",
+    "primaryReference": { "id": "damrosch-swift" }
+  },
+  {
+    "id": "moment-tone-united-irishmen",
+    "title": "The United Irishmen Founded",
+    "text": "In October 1791 Wolfe Tone helped found the Society of United Irishmen in Belfast, uniting Catholic and Dissenter behind parliamentary reform.",
+    "figures": ["wolfe-tone"],
+    "value": 1,
+    "polarity": "single",
+    "side": "spirit",
+    "primaryReference": { "id": "curtin-united-irishmen" }
+  },
+  {
+    "id": "moment-oconnell-emancipation",
+    "title": "Catholic Emancipation Won",
+    "text": "In April 1829 Daniel O'Connell's mass agitation and his election for Clare forced the Act of Catholic Emancipation through Parliament.",
+    "figures": ["daniel-oconnell"],
+    "value": 2,
+    "polarity": "single",
+    "side": "spirit",
+    "primaryReference": { "id": "macdonagh-oconnell" }
+  },
+  {
+    "id": "moment-devoy-catalpa",
+    "title": "The Catalpa Rescue",
+    "text": "In April 1876 John Devoy's whaling ship the Catalpa snatched six Fenian prisoners from Fremantle in Western Australia and carried them home free.",
+    "figures": ["john-devoy"],
+    "value": 1,
+    "polarity": "single",
+    "side": "spirit",
+    "primaryReference": { "id": "comerford-fenians" }
+  },
+  {
+    "id": "moment-parnell-kilmainham",
+    "title": "The Kilmainham Treaty",
+    "text": "In May 1882 Charles Stewart Parnell and William Gladstone struck the Kilmainham truce, trading the release of the Land League prisoners for peace in the countryside.",
+    "figures": ["charles-stewart-parnell", "william-ewart-gladstone"],
+    "value": 1,
+    "polarity": "two-person",
+    "side": "spirit",
+    "primaryReference": { "id": "lyons-parnell" }
+  },
+  {
+    "id": "moment-pearse-proclamation",
+    "title": "The Proclamation Read",
+    "text": "On Easter Monday 1916 Patrick Pearse read the Proclamation of the Republic outside the General Post Office, declaring the Irish Republic before a bemused Dublin crowd.",
+    "figures": ["patrick-pearse"],
+    "value": 2,
+    "polarity": "single",
+    "side": "spirit",
+    "primaryReference": { "id": "mcgarry-the-rising" }
+  },
+  {
+    "id": "moment-king-john-1210",
+    "title": "The Lordship Taken in Hand",
+    "text": "In 1210 King John crossed to Ireland with a fleet and army, received the submissions of the Irish kings and reissued the lordship's charters on his own terms.",
+    "figures": ["king-john"],
+    "value": 1,
+    "polarity": "single",
+    "side": "adversary",
+    "primaryReference": { "id": "new-history-ireland-2" }
+  },
+  {
+    "id": "moment-essex-campaign",
+    "title": "Essex Meets the Earl at the Ford",
+    "text": "In September 1599 Robert Devereux, Earl of Essex, met Hugh O'Neill at the ford of Bellaclinthe and agreed a truce the queen never accepted, ending his Irish command in disgrace.",
+    "figures": ["robert-devereux-essex"],
+    "value": 1,
+    "polarity": "single",
+    "side": "adversary",
+    "primaryReference": { "id": "morgan-tyrones-rebellion" }
+  },
+  {
+    "id": "moment-mountjoy-kinsale",
+    "title": "The Siege Broken at Kinsale",
+    "text": "On Christmas Eve 1601 Charles Blount, Lord Mountjoy, broke the Ulster siege at Kinsale and scattered the combined Irish and Spanish armies, deciding the Nine Years' War.",
+    "figures": ["charles-blount-mountjoy"],
+    "value": 2,
+    "polarity": "single",
+    "side": "adversary",
+    "primaryReference": { "id": "morgan-tyrones-rebellion" }
+  },
+  {
+    "id": "moment-cromwell-drogheda",
+    "title": "The Storm of Drogheda",
+    "text": "In September 1649 Oliver Cromwell stormed Drogheda, and the massacre that followed broke the back of royalist resistance in Leinster.",
+    "figures": ["oliver-cromwell"],
+    "value": 2,
+    "polarity": "single",
+    "side": "adversary",
+    "primaryReference": { "id": "oxford-companion-irish-history" }
+  },
+  {
+    "id": "moment-william-boyne",
+    "title": "William Crosses the Boyne",
+    "text": "On 1 July 1690 William III led his army across the Boyne and drove James's forces from the field, securing the Protestant succession in both kingdoms.",
+    "figures": ["william-iii"],
+    "value": 1,
+    "polarity": "single",
+    "side": "adversary",
+    "primaryReference": { "id": "simms-jacobite-ireland" }
+  },
+  {
+    "id": "moment-lake-vinegar-hill",
+    "title": "The Assault on Vinegar Hill",
+    "text": "On 21 June 1798 General Gerard Lake's army stormed the rebel camp on Vinegar Hill, where Father John Murphy's Wexford men had held the high ground for a month.",
+    "figures": ["father-john-murphy", "gerard-lake"],
+    "value": 1,
+    "polarity": "two-person",
+    "side": "adversary",
+    "primaryReference": { "id": "oxford-companion-irish-history" }
+  },
+  {
+    "id": "moment-peel-emancipation",
+    "title": "Peel's Change of Heart",
+    "text": "In 1829 Sir Robert Peel, the arch-opponent of Catholic claims, carried the Emancipation Act through the Commons with the Duke of Wellington, reversing a lifetime's policy.",
+    "figures": ["sir-robert-peel"],
+    "value": 1,
+    "polarity": "single",
+    "side": "adversary",
+    "primaryReference": { "id": "macdonagh-oconnell" }
+  },
+  {
+    "id": "moment-trevelyan-relief",
+    "title": "Trevelyan's Relief Desks",
+    "text": "As assistant secretary at the Treasury through the famine years, Charles Trevelyan ran the relief system that decided who starved and who survived across the west of Ireland.",
+    "figures": ["charles-trevelyan"],
+    "value": 1,
+    "polarity": "single",
+    "side": "adversary",
+    "primaryReference": { "id": "kinealy-great-calamity" }
+  },
+  {
+    "id": "moment-balfour-congested-districts",
+    "title": "Balfour's Twenty-Two Months",
+    "text": "As chief secretary from 1887 Arthur Balfour combined coercion with the Congested Districts Board, earning the nickname 'Bloody Balfour' while remaking the state's Irish policy.",
+    "figures": ["arthur-balfour"],
+    "value": 1,
+    "polarity": "single",
+    "side": "adversary",
+    "primaryReference": { "id": "jordan-land-popular-politics" }
+  },
+  {
+    "id": "moment-clanricarde-estates",
+    "title": "Clanricarde's Locked Estates",
+    "text": "Lord Clanricarde refused every offer to sell his congested Galway estates during the Plan of Campaign, making him the era's symbol of the absentee landlord.",
+    "figures": ["lord-clanricarde"],
+    "value": 1,
+    "polarity": "single",
+    "side": "adversary",
+    "primaryReference": { "id": "jordan-land-popular-politics" }
+  },
+  {
+    "id": "moment-carson-covenant",
+    "title": "The Ulster Covenant Signed",
+    "text": "On 28 September 1912 Edward Carson signed the Ulster Covenant at Belfast City Hall as nearly a quarter of a million Ulstermen pledged to resist Home Rule by force.",
+    "figures": ["edward-carson"],
+    "value": 2,
+    "polarity": "single",
+    "side": "adversary",
+    "primaryReference": { "id": "oxford-companion-irish-history" }
+  },
+  {
+    "id": "moment-murphy-lockout",
+    "title": "The Lockout Declared",
+    "text": "In August 1913 William Martin Murphy locked out members of James Larkin's Transport Union, turning a tramway dispute into Dublin's great labour war.",
+    "figures": ["james-larkin", "william-martin-murphy"],
+    "value": 2,
+    "polarity": "two-person",
+    "side": "adversary",
+    "primaryReference": { "id": "oxford-companion-irish-history" }
+  }
+]

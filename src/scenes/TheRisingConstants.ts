@@ -80,6 +80,18 @@ export const RISING_FACE_OFF_DEPTH = 20;
  */
 export const RISING_DISCARD_FLIGHT_DEPTH = RISING_FACE_OFF_DEPTH + 2;
 
+/**
+ * Depth of the moment face painted on a discard pile's top card.
+ *
+ * The shared `PileView` paints one **texture**, so it can show a figure's
+ * portrait but never a moment (whose face is a `Container`). The renderer
+ * therefore overlays the moment face on the pile; this depth puts it above the
+ * pile sprite (whose default depth is `0`) and below every card band, flight
+ * and transient overlay, so the pile keeps reading as table furniture rather
+ * than as a card in play (RISE-0MWSD32PZ002W1TY AC1).
+ */
+export const RISING_DISCARD_MOMENT_DEPTH = 1;
+
 // ── Helper tuck beat (RISE-0MVPWP2LZ0094T7W, parent AC6) ──────
 //
 // A support helper visibly steps in during its champion's face-off: it slides
@@ -270,6 +282,40 @@ export const RISING_SLOT_TARGET_CHEVRON_DEPTH = RISING_FACE_OFF_DEPTH - 1;
  */
 export const RISING_CARD_RAISE_DEPTH = RISING_FACE_OFF_DEPTH - 0.5;
 
+// ── Card tooltip hover intent (RISE-0MWNEACUU009KOTH) ──────
+//
+// A card tooltip appears only after the pointer has rested on the **same**
+// card face for a deliberate dwell, instead of flashing up the instant the
+// pointer crosses a face — sweeping the pointer across the hand or the board
+// used to pop tooltip text for every card merely passed over. Both values are
+// host configuration handed to the shared engine `TooltipManager` when the
+// scene builds it (`delayMs` / `touchDelayMs`, CG-0MWNGS2F90049LIG): they are
+// **not** a user-facing setting, and the manager's own defaults stay `0` so
+// every other TCE game is unaffected. The rule around them lives in
+// {@link CardTooltipDwell}.
+
+/**
+ * Mouse hover dwell before a card tooltip appears (1 s).
+ *
+ * The producer's explicit choice, revised on 2026-11-21 after review shortened
+ * the original 1.5 s as too long: long enough that sweeping the pointer across
+ * a fan of faces never flashes a tooltip, short enough that a deliberate rest
+ * still feels like a response. Hovering a covered stack card still pops that
+ * card to the front **immediately** — only the overlay waits
+ * (`RISING_CARD_RAISE_DEPTH`), so the readability affordance is unchanged.
+ */
+export const RISING_CARD_TOOLTIP_HOVER_DELAY_MS = 1000;
+
+/**
+ * Touch press-and-hold dwell before a card tooltip appears (0.5 s).
+ *
+ * A finger held on a card is already a deliberate gesture, so the touch path
+ * uses a shorter dwell than the mouse (producer answer Q2, 2026-11-19).
+ * Lifting the finger still dismisses the tooltip, and a tap that is not held
+ * never shows one.
+ */
+export const RISING_CARD_TOOLTIP_TOUCH_DELAY_MS = 500;
+
 // ── Hand z-layer (RISE-0MW7VDIAG0066NDK) ──────
 //
 // A card in a hand row must always render **above** the timeline/board cards
@@ -382,6 +428,303 @@ export const RISING_HELPER_TUCK_BEAT_DURATION =
   RISING_HELPER_TUCK_SLIDE_DURATION +
   RISING_HELPER_TUCK_HOLD_DURATION +
   RISING_HELPER_TUCK_RETURN_DURATION;
+
+// ── Arena stage (RISE-0MWGQJQK7007M6W3, parent AC1) ──────
+//
+// Every face-off resolution is presented on a full-screen arena: a black
+// backdrop with a two-tone border — top half Irish-tricolour orange
+// (adversary side), bottom half Irish-tricolour green (player side) — with
+// the contesting cards standing in two opposing rows. The constants below are
+// the arena's cadence: the fade durations, the two row anchors (as viewport
+// fractions, mirrored by `rising.layout.json` and the layout adapter), the
+// border colours and the stage budget assertion. Presentation only: no rule,
+// balance, transcript, save/load or end-condition change (parent Q1: A).
+
+/**
+ * Texture key of the full-screen arena backdrop.
+ *
+ * Loaded by {@link TheRisingScene} from `assets/games/the-rising/` and
+ * rasterised at the canonical viewport; the renderer stretches it to the
+ * live viewport, so the two-tone border scales with the screen. A headless
+ * or asset-less run falls back to a deterministically drawn texture via
+ * {@link ensureRisingArenaBackdrop}.
+ */
+export const RISING_ARENA_BACKDROP_KEY = 'rising-arena-backdrop';
+
+/**
+ * Depth of the full-screen arena backdrop container.
+ *
+ * Above the whole tableau — board cards (`0`), the hand band, the face-off
+ * panel ({@link RISING_FACE_OFF_DEPTH}) and the discard flight
+ * ({@link RISING_DISCARD_FLIGHT_DEPTH}) — and strictly below the retreat of
+ * the game-over modal (2000), so while the backdrop is up the rest of the
+ * tableau stays behind the obscured screen. The contesting cards render above
+ * it ({@link RISING_ARENA_ROW_DEPTH}).
+ */
+export const RISING_ARENA_BACKDROP_DEPTH = 30;
+
+/**
+ * Depth of a contesting card standing in an arena row.
+ *
+ * Above the backdrop ({@link RISING_ARENA_BACKDROP_DEPTH}) and below every
+ * transient overlay the arena never replaces (the game-over modal), so the
+ * two rows read as standing on the stage rather than behind it.
+ */
+export const RISING_ARENA_ROW_DEPTH = 40;
+
+/**
+ * Vertical anchor (fraction of viewport height) of the adversary row.
+ *
+ * The adversary row stands **above** the player row, mirroring the side
+ * colours of the two-tone border (adversary orange on top, player green
+ * below). Mirrored by the `arenaAdversaryRow` zone in `rising.layout.json`;
+ * the layout adapter's fallback anchors read it here so the shipped layout and
+ * a degraded document cannot drift apart (parent AC1/AC2).
+ */
+export const RISING_ARENA_ADVERSARY_ROW_Y = 0.3;
+
+/**
+ * Vertical anchor (fraction of viewport height) of the player row.
+ *
+ * The player row stands **below** the adversary row. Mirrored by the
+ * `arenaPlayerRow` zone in `rising.layout.json` (see
+ * {@link RISING_ARENA_ADVERSARY_ROW_Y}).
+ */
+export const RISING_ARENA_PLAYER_ROW_Y = 0.7;
+
+/**
+ * Duration (ms) of the backdrop reveal fade-in (parent AC1).
+ *
+ * The stage fades in beneath the contesting cards; the animator reads this
+ * named constant so reveal and constants cannot drift. Asserted against the
+ * stage budget by {@link arenaFadeFitsBudget} at module load.
+ */
+export const RISING_ARENA_REVEAL_FADE_DURATION = 500;
+
+/**
+ * Duration (ms) of the backdrop clear fade-out (parent AC1).
+ *
+ * The stage fades out to reveal the tableau, then the survivors return to the
+ * timeline. Asserted against the stage budget by {@link arenaFadeFitsBudget}
+ * at module load.
+ */
+export const RISING_ARENA_CLEAR_FADE_DURATION = 500;
+
+/**
+ * Stage budget (ms): the longest a single arena backdrop fade may last.
+ *
+ * A named bound for the new stage cadence — a single fade must never stretch
+ * the arena past the read cadence on its own (parent risk: *timing*). Both
+ * shipped fades (500 ms) fit comfortably under it, and
+ * {@link arenaFadeFitsBudget} fires if a future re-tune grows one past it.
+ */
+export const RISING_ARENA_MAX_FADE_DURATION = 1000;
+
+/**
+ * Whether an arena backdrop fade duration fits the stage budget (parent AC3).
+ *
+ * `duration` is one fade's length (ms). An over-budget duration is rejected
+ * with a message naming the constant, so a re-tune cannot silently stretch the
+ * arena cadence — the same fail-loud pattern the duel budgets use
+ * (`duelStepFitsBudget`). Pure and Phaser-free, so unit tests can pin it.
+ */
+export function arenaFadeFitsBudget(duration: number): boolean {
+  if (duration > RISING_ARENA_MAX_FADE_DURATION) {
+    throw new Error(
+      `Arena fade exceeds budget: ${duration}ms > ${RISING_ARENA_MAX_FADE_DURATION}ms ` +
+      `(reveal=${RISING_ARENA_REVEAL_FADE_DURATION}ms, clear=${RISING_ARENA_CLEAR_FADE_DURATION}ms)`,
+    );
+  }
+  return duration <= RISING_ARENA_MAX_FADE_DURATION;
+}
+
+// Fail-loud at load time, mirroring the animator's load-time cadence gate for
+// the helper tuck beat: if a future re-tune grows a fade past the stage
+// budget, this module import throws before any scene can paint a stretched
+// stage.
+if (!arenaFadeFitsBudget(RISING_ARENA_REVEAL_FADE_DURATION)) {
+  throw new Error('RISING_ARENA_REVEAL_FADE_DURATION exceeds RISING_ARENA_MAX_FADE_DURATION');
+}
+if (!arenaFadeFitsBudget(RISING_ARENA_CLEAR_FADE_DURATION)) {
+  throw new Error('RISING_ARENA_CLEAR_FADE_DURATION exceeds RISING_ARENA_MAX_FADE_DURATION');
+}
+
+// ── Stage reveal (RISE-0MWGQKRP9001R7PW, parent AC1) ──────
+//
+// The stage reveal is the arena's opening beat: while the backdrop fades in,
+// the contesting cards lift from their board positions into the two opposing
+// rows. The lift is a named duration so reveal and constants cannot drift, and
+// it is budgeted the same way the fades are — a single re-tune that grows a
+// lift past the stage budget fails loudly instead of silently stretching the
+// arena cadence (parent AC3/child AC5).
+
+/**
+ * Duration (ms) of a contesting card's lift from its board slot into its
+ * arena row.
+ *
+ * The lift runs **in parallel** with the backdrop fade-in (the reveal reads as
+ * one motion: the stage appears while the cards rise into their rows), so the
+ * reveal's wall-clock time is the longer of the two
+ * ({@link RISING_ARENA_STAGE_REVEAL_MS}). It must fit the stage budget like
+ * the fades do ({@link stageRevealFitsBudget} asserts it at load time), so a
+ * re-tune cannot silently stretch the arena cadence.
+ */
+export const RISING_ARENA_CARD_LIFT_DURATION = 700;
+
+/**
+ * Total (ms) of the stage reveal: the backdrop fade-in and the card lifts run
+ * in parallel, so the reveal settles once the **longer** of the two has played
+ * (parent AC1). Callers and tests await this one derived constant instead of a
+ * hardcoded window, so re-pacing the reveal is a one-constant change.
+ */
+export const RISING_ARENA_STAGE_REVEAL_MS = Math.max(
+  RISING_ARENA_REVEAL_FADE_DURATION,
+  RISING_ARENA_CARD_LIFT_DURATION,
+);
+
+/**
+ * Whether a stage reveal fits the arena cadence budget (parent AC3, child AC5).
+ *
+ * `fade` is the backdrop fade-in's length and `lift` the card lift's; the
+ * reveal settles at the longer of the two, so that value is what must stay
+ * inside the stage budget ({@link RISING_ARENA_MAX_FADE_DURATION}). An
+ * over-budget reveal is rejected with a message naming the constants, so a
+ * re-tune cannot silently stretch the arena cadence — the same fail-loud
+ * pattern the fades and the duel steps use. Pure and Phaser-free, so unit
+ * tests can pin it.
+ */
+export function stageRevealFitsBudget(fade: number, lift: number): boolean {
+  const total = Math.max(fade, lift);
+  if (total > RISING_ARENA_MAX_FADE_DURATION) {
+    throw new Error(
+      `Stage reveal exceeds budget: ${total}ms > ${RISING_ARENA_MAX_FADE_DURATION}ms ` +
+      `(fade=${fade}ms, lift=${lift}ms, ` +
+      `reveal=${RISING_ARENA_STAGE_REVEAL_MS}ms)`,
+    );
+  }
+  return total <= RISING_ARENA_MAX_FADE_DURATION;
+}
+
+// Fail-loud at load time, mirroring the fade gates above: if a future re-tune
+// grows a lift past the stage budget, this module import throws before any
+// scene can paint a stretched reveal.
+if (!stageRevealFitsBudget(
+  RISING_ARENA_REVEAL_FADE_DURATION,
+  RISING_ARENA_CARD_LIFT_DURATION,
+)) {
+  throw new Error('RISING_ARENA_STAGE_REVEAL_MS exceeds RISING_ARENA_MAX_FADE_DURATION');
+}
+
+// ── Stage clear (RISE-0MWGQM4OP00977W7, parent AC4) ──────
+//
+// The stage clear is the arena's closing beat: once the recorded resolution is
+// complete the backdrop fades out while the surviving cards fly back from their
+// row seats to their timeline slots. The return has a named duration (mirroring
+// the lift) and is budgeted the same way, so a re-tune cannot silently stretch
+// the arena cadence (parent AC4/AC5).
+
+/**
+ * Duration (ms) of a surviving card's return from its arena row seat to its
+ * timeline slot.
+ *
+ * The return runs **in parallel** with the backdrop fade-out (the stage clears
+ * while the survivors fly home), so the clear's wall-clock time is the longer
+ * of the two ({@link RISING_ARENA_STAGE_CLEAR_MS}).
+ */
+export const RISING_ARENA_CARD_RETURN_DURATION = 600;
+
+/**
+ * Total (ms) of the stage clear: the backdrop fade-out and the survivor returns
+ * run in parallel, so the clear settles once the **longer** of the two has
+ * played. Callers and tests await this one derived constant instead of a
+ * hardcoded window, so re-pacing the clear is a one-constant change.
+ */
+export const RISING_ARENA_STAGE_CLEAR_MS = Math.max(
+  RISING_ARENA_CLEAR_FADE_DURATION,
+  RISING_ARENA_CARD_RETURN_DURATION,
+);
+
+/**
+ * Whether a stage clear fits the arena cadence budget (parent AC4/AC5).
+ *
+ * `fade` is the backdrop fade-out's length and `returnDuration` the survivor
+ * return's; the clear settles at the longer of the two, so that value is what
+ * must stay inside the stage budget ({@link RISING_ARENA_MAX_FADE_DURATION}). An
+ * over-budget clear is rejected with a message naming the constants — the same
+ * fail-loud pattern the reveal and the duel steps use. Pure and Phaser-free, so
+ * unit tests can pin it.
+ */
+export function stageClearFitsBudget(fade: number, returnDuration: number): boolean {
+  const total = Math.max(fade, returnDuration);
+  if (total > RISING_ARENA_MAX_FADE_DURATION) {
+    throw new Error(
+      `Stage clear exceeds budget: ${total}ms > ${RISING_ARENA_MAX_FADE_DURATION}ms ` +
+      `(fade=${fade}ms, return=${returnDuration}ms, ` +
+      `clear=${RISING_ARENA_STAGE_CLEAR_MS}ms)`,
+    );
+  }
+  return total <= RISING_ARENA_MAX_FADE_DURATION;
+}
+
+// Fail-loud at load time, mirroring the reveal gate above: if a future re-tune
+// grows the clear past the stage budget, this module import throws before any
+// scene can paint a stage that overstays its welcome.
+if (!stageClearFitsBudget(
+  RISING_ARENA_CLEAR_FADE_DURATION,
+  RISING_ARENA_CARD_RETURN_DURATION,
+)) {
+  throw new Error('RISING_ARENA_STAGE_CLEAR_MS exceeds RISING_ARENA_MAX_FADE_DURATION');
+}
+
+/**
+ * Travel (ms) the arena's static presentation may animate under reduced motion.
+ *
+ * Zero by contract (parent AC5, producer Q3: B): the arena is still shown — the
+ * stage reveal, every strength value/outcome and the audio beats — but nothing
+ * travels, so there is no fade, no lift, no slash stroke and no flight to
+ * budget. The constant names the guarantee so a test can assert it and so a
+ * future edit cannot quietly reintroduce travel into the reduced-motion path.
+ */
+export const RISING_ARENA_REDUCED_MOTION_TRAVEL_MS = 0;
+
+/**
+ * Fill colour of the arena backdrop — a plain black stage.
+ *
+ * Matches the two-tone border's black field: the border is drawn on top of
+ * this base, so the arena reads as a black screen with the adversary-orange /
+ * player-green frame (parent AC1).
+ */
+export const RISING_ARENA_BACKDROP_FILL = 0x000000;
+
+/**
+ * Colour of the arena border's **top** half (Irish-tricolour orange).
+ *
+ * The same hunger-art orange the era strip uses for the adversary side
+ * (`RISING_ERA_BAND.marker.adversary` = `#FF883E`), so the top half of the
+ * frame reads as “theirs” above the player's green (parent AC1, constraint:
+ * matching the game's adversary-orange / player-green colour coding).
+ */
+export const RISING_ARENA_BORDER_TOP_COLOUR = 0xff883e;
+
+/**
+ * Colour of the arena border's **bottom** half (Irish-tricolour green).
+ *
+ * The same green the era strip uses for the spirit side
+ * (`RISING_ERA_BAND.marker.spirit` = `#169B62`), so the bottom half of the
+ * frame reads as “ours” below the adversary's orange.
+ */
+export const RISING_ARENA_BORDER_BOTTOM_COLOUR = 0x169b62;
+
+/**
+ * Thickness (px) of the arena backdrop's two-tone border at the canonical
+ * viewport.
+ *
+ * The committed SVG rasterises this literally; the deterministic fallback
+ * draws the same width, so the frame never changes shape between an asset
+ * build and a headless run (parent constraint: no runtime procedural
+ * divergence).
+ */
+export const RISING_ARENA_BORDER_WIDTH = 24;
 
 /** Audio filenames for each SFX key, relative to the game's audio directory. */
 export const THERISING_AUDIO_FILES: Readonly<Record<keyof typeof THERISING_SFX_KEYS, string>> = {

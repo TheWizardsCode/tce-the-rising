@@ -8,7 +8,7 @@
  *
  * | Mechanic             | Summary                                                     |
  * | -------------------- | ----------------------------------------------------------- |
- * | `progressiveFaceOff` | The default: contested slots resolve immediately, slot 0 scores both cards and shifts the timeline left. |
+ * | `progressiveFaceOff` | The default: contested slots resolve immediately. Slot 0 plays as an ordinary slot unless the build-time slot-0 shift flag (`src/TheRisingSlot0Shift.ts`, off by default) is on, in which case it scores both cards and shifts the timeline left. |
  * | `instantFaceOff`     | Immediate resolution as in `progressiveFaceOff`, but every resolved card leaves the board: the loser to its owner's discard pile, the winner to the bottom of its owner's draw deck. |
  *
  * ## Where the value comes from
@@ -43,8 +43,10 @@
 /**
  * The progression mechanic the game plays.
  *
- * - `progressiveFaceOff` — the conveyor cadence: immediate per-slot resolution,
- *   slot-0 both-card VP with a left shift.
+ * - `progressiveFaceOff` — the conveyor cadence: immediate per-slot resolution;
+ *   the slot-0 both-card VP with a left shift plays only when the build-time
+ *   slot-0 shift flag ({@link getSlot0Shift}, `src/TheRisingSlot0Shift.ts`) is
+ *   on (off by default — slot 0 then resolves like any other slot).
  * - `instantFaceOff` — immediate resolution like `progressiveFaceOff`, but both
  *   resolved cards leave the board: the loser to its owner's discard pile, the
  *   winner to the bottom of its owner's draw deck.

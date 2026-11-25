@@ -16,11 +16,17 @@
  * - {@link SPIRIT_STRENGTHS} is the authored spirit-strength table (mirrored
  *   from `src/data/spirit-strengths.json`) that {@link SPIRITS} merges into
  *   each spirit, so the balance tool can rewrite strengths as data.
+ * - {@link MOMENT_CARDS} is the shipped key-moments deck (mirrored from
+ *   `src/data/moments.json`), tagged per side so the deck plumbing can deal
+ *   each side its own moments deck.
  * - {@link validateRoster} and {@link validateAdversaries} enforce the content
- *   contracts. **The two decks form one id namespace:** every spirit id and
+ *   contracts, and {@link validateMomentCards} enforces the moment-card
+ *   contract. **The two decks form one id namespace:** every spirit id and
  *   every adversary id must identify exactly one figure, so
  *   {@link validateAdversaries} rejects (`id-collides-with-spirit`) an
- *   adversary whose id equals a supplied spirit id.
+ *   adversary whose id equals a supplied spirit id, and
+ *   {@link validateMomentCards} resolves every moment figure against the
+ *   shared namespace.
  * - {@link findFigure} (behind {@link adultWindow} and {@link lifetimesOverlap})
  *   resolves a spirit before an adversary, so an id is only unambiguous while
  *   the namespace stays free of cross-deck collisions.
@@ -43,6 +49,7 @@ import { shuffleArray } from '@card-system';
 import sourcesJson from './data/sources.json';
 import adversariesJson from './data/adversaries.json';
 import spiritStrengthsJson from './data/spirit-strengths.json';
+import momentsJson from './data/moments.json';
 
 /** Minimum number of spirit cards every era chapter must define. */
 export const REQUIRED_SPIRITS_PER_ERA = 3;
@@ -237,6 +244,103 @@ export interface Adversary {
 export type AdversaryDeck = readonly Adversary[];
 
 /**
+ * Whether a moment is single-person (positive-only) or two-person (played on
+ * either participant, with `+N` on the spirit and `−N` on the adversary).
+ */
+export type MomentPolarity = 'single' | 'two-person';
+
+/** Which side's moments deck a moment card belongs to. */
+export type MomentSide = 'spirit' | 'adversary';
+
+/**
+ * A moment's strength magnitude, in the confirmed 1–2 range on the existing
+ * 1–3 figure scale (a `+3` moment would duplicate the top of the figure scale
+ * and inflate face-off totals — see `docs/key-moments-design.md`).
+ */
+export type MomentValue = 1 | 2;
+
+/** Weakest admissible moment value. */
+export const MIN_MOMENT_VALUE = 1;
+
+/** Strongest admissible moment value. */
+export const MAX_MOMENT_VALUE = 2;
+
+/**
+ * Fewest moment cards a side's moments deck may ship. Moments stay scarcer
+ * than the 67 figures per side (producer decision Q1 for the key-moments
+ * content item, RISE-0MWJ74D7Z001TDJ3).
+ */
+export const MIN_MOMENT_CARDS_PER_SIDE = 10;
+
+/**
+ * Most moment cards a side's moments deck may ship. Moments stay scarcer
+ * than the 67 figures per side (producer decision Q1 for the key-moments
+ * content item, RISE-0MWJ74D7Z001TDJ3).
+ */
+export const MAX_MOMENT_CARDS_PER_SIDE = 15;
+
+/**
+ * A key-moments card: a sourced historical moment played onto a figure
+ * already on the board, adding to its base strength (see
+ * `docs/key-moments-design.md`). Played as the turn's single action; a
+ * single-person moment is positive-only, a two-person moment is played on
+ * either participant with the polarity as written on the card.
+ */
+export interface MomentCard {
+  /** Stable identifier (unique across the deck). */
+  readonly id: string;
+  /** Short card title. */
+  readonly title: string;
+  /** The historical moment text. */
+  readonly text: string;
+  /**
+   * The figure(s) involved, resolved against the shared spirit/adversary id
+   * namespace: exactly one for a {@link MomentPolarity.single} moment, two —
+   * one spirit and one adversary — for a {@link MomentPolarity.two-person}
+   * moment (so the card's `+N` spirit / `−N` adversary polarity is always
+   * meaningful). A figure may appear on at most one moment card.
+   */
+  readonly figures: readonly string[];
+  /**
+   * The strength magnitude (1–2): a single-person moment adds `+value`; a
+   * two-person moment reads `+value` on the spirit participant and `−value`
+   * on the adversary participant.
+   */
+  readonly value: MomentValue;
+  /** Single-person (positive-only) or two-person (`+N` spirit / `−N` adversary). */
+  readonly polarity: MomentPolarity;
+  /** Which side's moments deck this card belongs to (spirit or adversary). */
+  readonly side: MomentSide;
+  /** The moment's primary historical reference. */
+  readonly primaryReference: SourceRef;
+}
+
+/** The full moment deck (both sides; a side's deck is the cards with its {@link MomentCard.side}). */
+export type MomentDeck = readonly MomentCard[];
+
+/**
+ * The id prefix every moment id shares, so a moment id is always
+ * distinguishable from a spirit or adversary id at a glance. The shipped
+ * deck (`src/data/moments.json`) and the fixture moments in the moment
+ * plumbing tests both use this prefix.
+ */
+export const MOMENT_ID_PREFIX = 'moment-';
+
+/**
+ * Whether an id belongs to the moment namespace (never a figure id).
+ *
+ * The moment deck and the figure decks form **separate** namespaces: a moment
+ * id always opens with {@link MOMENT_ID_PREFIX}, while a spirit or adversary
+ * id never does. `validateMomentCards` additionally rejects a moment id that
+ * collides with a figure id (`moment-id-collides-with-figure`), so this
+ * predicate and the collision guard together keep {@link findMomentById} and
+ * {@link findFigureById} from ever resolving across the boundary.
+ */
+export function isMomentId(id: string): boolean {
+  return id.startsWith(MOMENT_ID_PREFIX);
+}
+
+/**
  * An inclusive window of years in which a figure was old enough to contest a
  * timeline slot: `[birthYear + ADULT_AGE_MIN, deathYear]` — from the year the
  * figure turns {@link ADULT_AGE_MIN} until its death year, with no upper age
@@ -320,6 +424,143 @@ function findFigure(
     roster.spirits.find((spirit) => spirit.id === figureId) ??
     deck.find((adversary) => adversary.id === figureId)
   );
+}
+
+/**
+ * Resolve a figure id (spirit or adversary) to the figure itself.
+ *
+ * The public form of the shared-namespace lookup: a moment names its
+ * participants as figure ids only (`MomentCard.figures`), so the moment face and
+ * tooltip resolve the figure's side and display name through this one helper
+ * (`RISE-0MWJ74HD700475S1` AC3, AC5). Spirits are searched before adversaries;
+ * that order is only unambiguous because `validateAdversaries` rejects a
+ * cross-deck id collision.
+ *
+ * @param figureId The spirit or adversary id.
+ * @param roster   The roster to search (defaults to {@link ROSTER}).
+ * @param deck     The adversary deck to search (defaults to {@link ADVERSARIES}).
+ * @returns The matching spirit or adversary, or `undefined` for an unknown id.
+ */
+export function findFigureById(
+  figureId: string,
+  roster: Roster = ROSTER,
+  deck: AdversaryDeck = ADVERSARIES,
+): Spirit | Adversary | undefined {
+  return findFigure(figureId, roster, deck);
+}
+
+/**
+ * Resolve a moment id to the moment card itself.
+ *
+ * The moment deck's own lookup — the mirror of {@link findFigureById} for the
+ * moment namespace. A hand/deck/board consumer holding a composed draw stream
+ * (figure ids and moment ids mixed) resolves a moment through this helper and
+ * a figure through {@link findFigureById}; neither ever crosses the boundary,
+ * because a moment id always opens with {@link MOMENT_ID_PREFIX} and
+ * `validateMomentCards` rejects a moment id that collides with a figure id.
+ *
+ * @param momentId The moment id.
+ * @param cards    The moment deck to search (defaults to {@link MOMENT_CARDS}).
+ * @returns The matching moment card, or `undefined` for a figure id or an
+ *          unknown id.
+ */
+export function findMomentById(
+  momentId: string,
+  cards: MomentDeck = MOMENT_CARDS,
+): MomentCard | undefined {
+  return cards.find((card) => card.id === momentId);
+}
+
+/**
+ * Which deck a figure id belongs to, for moment polarity and portrait lookup.
+ *
+ * A two-person moment attaches `+N` to its **spirit** participant and `−N` to
+ * its **adversary** participant, so the face must know each participant's side
+ * from the id alone. An unknown id returns `null` (never throws), letting the
+ * face fall back to a placeholder rather than crash.
+ *
+ * @param figureId The spirit or adversary id.
+ * @param roster   The roster to search (defaults to {@link ROSTER}).
+ * @param deck     The adversary deck to search (defaults to {@link ADVERSARIES}).
+ */
+export function figureSideById(
+  figureId: string,
+  roster: Roster = ROSTER,
+  deck: AdversaryDeck = ADVERSARIES,
+): 'spirit' | 'adversary' | null {
+  if (roster.spirits.some((spirit) => spirit.id === figureId)) return 'spirit';
+  if (deck.some((adversary) => adversary.id === figureId)) return 'adversary';
+  return null;
+}
+
+/**
+ * The signed base-strength change a moment applies when played onto a figure
+ * on the given side (see `docs/key-moments-design.md`).
+ *
+ * A **single-person** moment is positive-only: it always adds `+value`, never
+ * reduces. A **two-person** moment is played on either participant with the
+ * polarity as written on the card — `+value` on the spirit participant,
+ * `−value` on the adversary participant — so the sign is fixed by the target's
+ * side, not the player's choice.
+ *
+ * @param moment     The moment card being played.
+ * @param targetSide Which side the target figure sits on (`spirit` for the
+ *   player's side, `adversary` for the adversary's).
+ * @returns `+moment.value` for a single-person moment or a spirit-side target,
+ *   `−moment.value` for an adversary-side target of a two-person moment.
+ */
+export function momentSignedValue(moment: MomentCard, targetSide: MomentSide): number {
+  if (moment.polarity === 'single') {
+    return moment.value;
+  }
+  return targetSide === 'adversary' ? -moment.value : moment.value;
+}
+
+/**
+ * The base-strength change a moment applies to a target figure, read **from the
+ * card's own side** (its {@link MomentCard.side} tag).
+ *
+ * A moment's polarity is written as the **spirit-facing** reading
+ * ({@link momentSignedValue}): `+value` on the spirit participant, `−value` on
+ * the adversary participant of a two-person moment. The adversary's moments
+ * deck carries the **mirror** (producer Q1 = A): an `side: 'adversary'`
+ * two-person moment reads `+value` on the **adversary** participant and
+ * `−value` on the spirit participant, while a single-person moment stays
+ * positive-only on either side. This helper collapses both readings into one
+ * by honouring the card's own side, so the rules layer and both sides'
+ * play-moment transitions fold one consistent value.
+ *
+ * @param moment     The moment card being played.
+ * @param targetSide Which side the target figure sits on (`spirit` for the
+ *   player's side, `adversary` for the adversary's).
+ * @returns `+moment.value` for a single-person moment or when the target sits
+ *   on the card's own side; `−moment.value` for a two-person moment played on
+ *   the card's opposing side.
+ */
+export function momentSignedValueForCard(moment: MomentCard, targetSide: MomentSide): number {
+  if (moment.polarity === 'single') {
+    return moment.value;
+  }
+  return moment.side === targetSide ? moment.value : -moment.value;
+}
+
+/**
+ * The display name of a figure id, falling back to the raw id.
+ *
+ * Used by the moment tooltip's "figures involved" line. An unknown id renders
+ * as the id itself rather than `undefined`, so a malformed moment is readable
+ * rather than blank.
+ *
+ * @param figureId The spirit or adversary id.
+ * @param roster   The roster to search (defaults to {@link ROSTER}).
+ * @param deck     The adversary deck to search (defaults to {@link ADVERSARIES}).
+ */
+export function figureNameById(
+  figureId: string,
+  roster: Roster = ROSTER,
+  deck: AdversaryDeck = ADVERSARIES,
+): string {
+  return findFigure(figureId, roster, deck)?.name ?? figureId;
 }
 
 /**
@@ -2473,6 +2714,38 @@ export const SPIRITS: readonly Spirit[] = SPIRIT_PROFILES.map((profile) => ({
  */
 export const ADVERSARIES: AdversaryDeck = adversariesJson as unknown as AdversaryDeck;
 
+/**
+ * The shipped moment cards (mirrored from `src/data/moments.json`).
+ *
+ * A curated 10–15 cards per side across all seven era chapters — deliberately
+ * scarcer than the 67 figures per side. Each card is tagged by
+ * {@link MomentCard.side}; the deck plumbing deals each side the cards with
+ * its side tag (a draw from a deck may yield either a figure or a moment).
+ */
+export const MOMENT_CARDS: MomentDeck = momentsJson as unknown as MomentDeck;
+
+/**
+ * The moment ids a side is dealt, in deck order.
+ *
+ * The **single** per-side moment-id selection the game, the deck constructors
+ * and the evidence tooling all read (RISE-0MWR1A414003RSF3): the composed draw
+ * stream for each side is built from that side's moments (`side: 'spirit'` for
+ * the player, `side: 'adversary'` for the adversary), so this helper is the one
+ * definition of "which moments belong to a side". Modeled on the evidence
+ * script's historical `adversaryMomentIds`, promoted into content so no caller
+ * re-filters inline.
+ *
+ * @param side  Which side's moments to select.
+ * @param cards The moment deck to filter (defaults to {@link MOMENT_CARDS}).
+ * @returns That side's moment ids, in the deck's authored order.
+ */
+export function momentIdsForSide(
+  side: MomentSide,
+  cards: MomentDeck = MOMENT_CARDS,
+): readonly string[] {
+  return cards.filter((moment) => moment.side === side).map((moment) => moment.id);
+}
+
 /** The shipped roster: {@link ERAS} plus {@link SPIRITS}. */
 export const ROSTER: Roster = { eras: ERAS, spirits: SPIRITS };
 
@@ -2966,6 +3239,250 @@ export function validateAdversaries(
       pushAdversaryError(errors, 'unpaired-spirit', `Spirit "${spirit.id}" has no paired adversary.`, {
         spiritId: spirit.id,
       });
+    }
+  }
+
+  return { ok: errors.length === 0, errors };
+}
+
+/** Machine-readable moment validation failure codes. */
+export type MomentErrorCode =
+  | 'empty-deck'
+  | 'missing-id'
+  | 'duplicate-id'
+  | 'moment-id-collides-with-figure'
+  | 'empty-title'
+  | 'empty-text'
+  | 'empty-figures'
+  | 'invalid-figure-count'
+  | 'two-person-sides-mismatch'
+  | 'unknown-figure'
+  | 'duplicate-figure'
+  | 'invalid-value'
+  | 'invalid-polarity'
+  | 'unknown-side'
+  | 'side-count-out-of-range'
+  | 'missing-primary-reference'
+  | 'unknown-source';
+
+/** A single moment validation failure. */
+export interface MomentValidationError {
+  readonly code: MomentErrorCode;
+  readonly message: string;
+  readonly momentId?: string;
+  readonly figureId?: string;
+  readonly side?: string;
+}
+
+/** The result of {@link validateMomentCards}. */
+export interface MomentValidationResult {
+  readonly ok: boolean;
+  readonly errors: readonly MomentValidationError[];
+}
+
+function pushMomentError(
+  errors: MomentValidationError[],
+  code: MomentErrorCode,
+  message: string,
+  extra?: { momentId?: string; figureId?: string; side?: string },
+): void {
+  errors.push({ code, message, ...extra });
+}
+
+/**
+ * Validate the moment deck against the content contract.
+ *
+ * Enforces: a non-empty deck of unique, non-empty ids that never collide
+ * with a figure id (the moment namespace is separate from the spirit/adversary
+ * namespace); non-empty titles and
+ * texts; figure lists sized to the polarity (one figure for a single-person
+ * moment, two for a two-person moment); a two-person moment that pairs
+ * exactly one spirit with one adversary (so the card's `+N` spirit / `−N`
+ * adversary polarity is always meaningful); every figure resolved against the
+ * shared spirit/adversary id namespace; no figure appearing on more than one
+ * card (the one-moment-per-figure cap); values within
+ * {@link MIN_MOMENT_VALUE}–{@link MAX_MOMENT_VALUE}; a known polarity and
+ * side; a resolvable primary reference into `sources`; and
+ * {@link MIN_MOMENT_CARDS_PER_SIDE}–{@link MAX_MOMENT_CARDS_PER_SIDE} cards
+ * in each side's deck (moments stay scarcer than the 67 figures per side).
+ *
+ * @param cards       The moment deck to validate (defaults to
+ *                    {@link MOMENT_CARDS}).
+ * @param spirits     The spirit roster that defines half the figure id
+ *                    namespace (defaults to {@link SPIRITS}).
+ * @param adversaries The adversary deck that defines the other half of the
+ *                    figure id namespace (defaults to {@link ADVERSARIES}).
+ * @param sources     The source table to resolve references against (defaults
+ *                    to {@link SOURCES}).
+ * @returns `{ ok, errors }` — `ok` is true only when `errors` is empty.
+ */
+export function validateMomentCards(
+  cards: MomentDeck = MOMENT_CARDS,
+  spirits: readonly Spirit[] = SPIRITS,
+  adversaries: AdversaryDeck = ADVERSARIES,
+  sources: Readonly<Record<string, Source>> = SOURCES,
+): MomentValidationResult {
+  const errors: MomentValidationError[] = [];
+
+  if (cards.length === 0) {
+    pushMomentError(errors, 'empty-deck', 'Moment deck must define at least one card.');
+    return { ok: false, errors };
+  }
+
+  const spiritIds = new Set(spirits.map((spirit) => spirit.id));
+  const adversaryIds = new Set(adversaries.map((adversary) => adversary.id));
+  const cardIds = new Set<string>();
+  // figure id → the first moment card that references it (one-moment-per-figure).
+  const figureOwners = new Map<string, string>();
+
+  for (const card of cards) {
+    if (cardIds.has(card.id)) {
+      pushMomentError(errors, 'duplicate-id', `Duplicate moment id "${card.id}".`, {
+        momentId: card.id,
+      });
+    }
+    cardIds.add(card.id);
+
+    // Cross-deck uniqueness: a moment id must never name a figure. A moment
+    // id that collides with a spirit or adversary id would corrupt
+    // `findFigureById` resolution (and every figure-keyed board lookup), so a
+    // collision is a content error rather than something a lookup order has
+    // to paper over — the mirror of `validateAdversaries`' spirit guard.
+    if (spiritIds.has(card.id) || adversaryIds.has(card.id)) {
+      pushMomentError(
+        errors,
+        'moment-id-collides-with-figure',
+        `Moment "${card.id}" re-uses a figure id; every id must name exactly one card (a moment or a figure).`,
+        { momentId: card.id, figureId: card.id },
+      );
+    }
+
+    if (!isNonEmpty(card.id)) {
+      pushMomentError(errors, 'missing-id', 'A moment card is missing its id.', {
+        momentId: card.id,
+      });
+    }
+    if (!isNonEmpty(card.title)) {
+      pushMomentError(errors, 'empty-title', `Moment "${card.id}" has an empty title.`, {
+        momentId: card.id,
+      });
+    }
+    if (!isNonEmpty(card.text)) {
+      pushMomentError(errors, 'empty-text', `Moment "${card.id}" has empty moment text.`, {
+        momentId: card.id,
+      });
+    }
+
+    const validPolarity = card.polarity === 'single' || card.polarity === 'two-person';
+    if (!validPolarity) {
+      pushMomentError(
+        errors,
+        'invalid-polarity',
+        `Moment "${card.id}" has unknown polarity "${card.polarity}"; expected "single" or "two-person".`,
+        { momentId: card.id },
+      );
+    }
+
+    if (card.figures.length === 0) {
+      pushMomentError(errors, 'empty-figures', `Moment "${card.id}" names no figures.`, {
+        momentId: card.id,
+      });
+    }
+
+    if (validPolarity) {
+      const expected = card.polarity === 'two-person' ? 2 : 1;
+      if (card.figures.length !== expected) {
+        pushMomentError(
+          errors,
+          'invalid-figure-count',
+          `A ${card.polarity} moment must name ${expected} figure(s); "${card.id}" names ${card.figures.length}.`,
+          { momentId: card.id },
+        );
+      }
+    }
+
+    if (card.polarity === 'two-person') {
+      const spiritCount = card.figures.filter((figureId) => spiritIds.has(figureId)).length;
+      const adversaryCount = card.figures.filter((figureId) => adversaryIds.has(figureId)).length;
+      if (spiritCount !== 1 || adversaryCount !== 1) {
+        pushMomentError(
+          errors,
+          'two-person-sides-mismatch',
+          `Two-person moment "${card.id}" must name exactly one spirit and one adversary; it names ${spiritCount} spirit(s) and ${adversaryCount} adversary(ies).`,
+          { momentId: card.id },
+        );
+      }
+    }
+
+    for (const figureId of card.figures) {
+      if (!spiritIds.has(figureId) && !adversaryIds.has(figureId)) {
+        pushMomentError(
+          errors,
+          'unknown-figure',
+          `Moment "${card.id}" references unknown figure "${figureId}".`,
+          { momentId: card.id, figureId },
+        );
+      }
+      const owner = figureOwners.get(figureId);
+      if (owner !== undefined) {
+        pushMomentError(
+          errors,
+          'duplicate-figure',
+          `Figure "${figureId}" appears on more than one moment card ("${owner}" and "${card.id}"); the one-moment-per-figure cap allows one card per figure.`,
+          { momentId: card.id, figureId },
+        );
+      }
+      figureOwners.set(figureId, card.id);
+    }
+
+    if (
+      !Number.isInteger(card.value) ||
+      card.value < MIN_MOMENT_VALUE ||
+      card.value > MAX_MOMENT_VALUE
+    ) {
+      pushMomentError(
+        errors,
+        'invalid-value',
+        `Moment "${card.id}" has value ${card.value}; expected ${MIN_MOMENT_VALUE}–${MAX_MOMENT_VALUE}.`,
+        { momentId: card.id },
+      );
+    }
+
+    if (card.side !== 'spirit' && card.side !== 'adversary') {
+      pushMomentError(
+        errors,
+        'unknown-side',
+        `Moment "${card.id}" has unknown side "${card.side}"; expected "spirit" or "adversary".`,
+        { momentId: card.id, side: card.side },
+      );
+    }
+
+    if (!isNonEmpty(card.primaryReference?.id)) {
+      pushMomentError(
+        errors,
+        'missing-primary-reference',
+        `Moment "${card.id}" is missing a primary reference.`,
+        { momentId: card.id },
+      );
+    } else if (sources[card.primaryReference.id] === undefined) {
+      pushMomentError(
+        errors,
+        'unknown-source',
+        `Moment "${card.id}" cites unknown source "${card.primaryReference.id}".`,
+        { momentId: card.id },
+      );
+    }
+  }
+
+  for (const side of ['spirit', 'adversary'] as const) {
+    const count = cards.filter((card) => card.side === side).length;
+    if (count < MIN_MOMENT_CARDS_PER_SIDE || count > MAX_MOMENT_CARDS_PER_SIDE) {
+      pushMomentError(
+        errors,
+        'side-count-out-of-range',
+        `Side "${side}" ships ${count} moment cards; expected ${MIN_MOMENT_CARDS_PER_SIDE}–${MAX_MOMENT_CARDS_PER_SIDE}.`,
+        { side },
+      );
     }
   }
 

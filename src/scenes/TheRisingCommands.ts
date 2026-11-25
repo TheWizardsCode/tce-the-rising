@@ -18,6 +18,13 @@
  * so a multi-card discard is still one undo step and a redo re-applies the
  * whole batch. A one-card discard is the one-element case of the same shape.
  *
+ * A **retire** (RISE-0MWKLL1DN003563D, plan decision PD6) mirrors the discard
+ * command's shape rather than forking a second action pipeline:
+ * {@link RetireSpiritCommand} is a whole-state swap with a
+ * {@link RetireSpiritCommand.foldSettle | foldSettle}, so one undo reverses the
+ * retire **and** its settle — the board, the whole retired stack in the pile,
+ * and the phase all come back together.
+ *
  * This module is deliberately renderer-free: it depends only on the `Command`
  * contract and a minimal {@link RisingCommandHost}, so it can be unit-tested in
  * Node without a Phaser scene.
@@ -74,6 +81,39 @@ export class PlaceSpiritCommand implements Command {
     for (const placement of this.placements) {
       this.host.animatePlacement(placement.spiritId, placement.source);
     }
+  }
+
+  undo(): void {
+    this.host.applyState(this.before);
+  }
+}
+
+/**
+ * A reversible moment-play command (RISE-0MWR1A414003RSF3 AC4).
+ *
+ * Swaps the whole {@link RisingState} before/after a player moment play (a
+ * moment hand card → a board figure, with its base-strength change and any
+ * reduction-to-zero removal): `execute()` reapplies the play, `undo()` restores
+ * the previous hand, board and phase exactly. The state swap repaints the
+ * board and hand through {@link RisingCommandHost.applyState}, so the moment's
+ * attachment chip appears and disappears with the command — one undoable step,
+ * on the same footing as {@link PlaceSpiritCommand}.
+ */
+export class PlayMomentCommand implements Command {
+  readonly description: string;
+
+  constructor(
+    private readonly host: RisingCommandHost,
+    private readonly before: RisingState,
+    private readonly after: RisingState,
+    momentId: string,
+    targetFigureId: string,
+  ) {
+    this.description = `Play moment ${momentId} on ${targetFigureId}`;
+  }
+
+  execute(): void {
+    this.host.applyState(this.after);
   }
 
   undo(): void {
@@ -173,6 +213,69 @@ export class DiscardSpiritCommand implements Command {
  * {@link RisingState.hand} snapshot — and the undo history holds it as its own
  * step.
  */
+/**
+ * A reversible retire command (RISE-0MWKLL1DN003563D AC4; plan decision PD6).
+ *
+ * Mirrors {@link DiscardSpiritCommand} rather than forking a second action
+ * pipeline: it swaps the whole {@link RisingState} before/after a timeline
+ * retire (a whole own stack → that side's face-up discard pile), so one undo
+ * restores the board, the retired stack in the pile and the phase exactly, and
+ * one redo re-applies the retire. The swap repaints through
+ * {@link RisingCommandHost.applyState}, so the board and pile views rebuild
+ * from the restored state.
+ *
+ * The command carries every retired card id in **stack order** (bottom to top),
+ * so its description names the whole stack — a retire is never described as a
+ * single-card move when the whole stack left the slot.
+ *
+ * As with the discard, the player's settle (`end-turn`) is applied when the
+ * retire's presentation lands, so {@link foldSettle} folds the settled state
+ * into this same undo step: redo then reapplies the settled state — the round
+ * is complete and the other side may act — never stranding the game in the
+ * transient `discard` phase.
+ */
+export class RetireSpiritCommand implements Command {
+  readonly description: string;
+
+  /**
+   * The state `execute()` applies.
+   *
+   * Starts as the applied retire state and is replaced by the settled state
+   * once the presentation lands ({@link foldSettle}).
+   */
+  private after: RisingState;
+
+  constructor(
+    private readonly host: RisingCommandHost,
+    private readonly before: RisingState,
+    after: RisingState,
+    cardIds: readonly string[],
+    slotIndex: number,
+  ) {
+    this.after = after;
+    this.description = `Retire ${cardIds.join(' + ')} from timeline slot ${slotIndex}`;
+  }
+
+  /**
+   * Fold the post-retire settle into this undo step.
+   *
+   * Called once the retire has landed and the end-check has settled the round:
+   * `execute()` (a redo) then reapplies the settled state, so redo leaves the
+   * game in the phase the player saw — never in the transient `discard` phase.
+   */
+  foldSettle(settled: RisingState): void {
+    this.after = settled;
+  }
+
+  execute(): void {
+    this.host.applyState(this.after);
+  }
+
+  undo(): void {
+    this.host.applyState(this.before);
+  }
+}
+
 export class ReorderHandCommand implements Command {
   readonly description: string;
 
@@ -183,6 +286,41 @@ export class ReorderHandCommand implements Command {
     movedCardId: string,
   ) {
     this.description = `Move ${movedCardId} within hand`;
+  }
+
+  execute(): void {
+    this.host.applyState(this.after);
+  }
+
+  undo(): void {
+    this.host.applyState(this.before);
+  }
+}
+
+/**
+ * A reversible timeline-stack reposition command (RISE-0MWKKHOJD006J5JW).
+ *
+ * Swaps the whole {@link RisingState} before/after a `move-timeline-card`
+ * action: `execute()` (the original move and a redo) applies the moved board,
+ * `undo()` restores the source slot and the consumed action exactly. The state
+ * swap repaints the board through {@link RisingCommandHost.applyState}, so the
+ * whole stack — every member, in its original order — reappears where it stood;
+ * no bespoke per-card surgery is needed.
+ *
+ * The move is one action and therefore **one** undo step, like a play or a
+ * discard.
+ */
+export class MoveTimelineStackCommand implements Command {
+  readonly description: string;
+
+  constructor(
+    private readonly host: RisingCommandHost,
+    private readonly before: RisingState,
+    private readonly after: RisingState,
+    sourceSlot: number,
+    targetSlot: number,
+  ) {
+    this.description = `Move timeline stack from slot ${sourceSlot} to slot ${targetSlot}`;
   }
 
   execute(): void {

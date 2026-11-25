@@ -52,7 +52,21 @@ import {
   regionWithinCard,
   regionsOverlap,
   toCardRelative,
+  CARD_MOMENT_DUAL_ART_REGIONS,
+  CARD_MOMENT_SINGLE_ART_REGION,
+  CARD_MOMENT_TEXT_REGION,
+  MOMENT_MINUS_SIGN,
+  MOMENT_VALUE_BADGE_REGION,
+  fitScaleWithinRegion,
+  formatSignedMomentValue,
+  momentBadgeLabel,
+  momentFaceText,
+  momentParticipantArtRegions,
+  momentParticipantValueLabel,
+  momentSideValueAnchor,
+  momentValuePhrase,
   type CardFaceRegion,
+  type MomentValueFace,
   type StrengthValue,
 } from '../../src/scenes/TheRisingCardFace';
 import { createInitialState, stackStrength } from '../../src/TheRisingState';
@@ -648,5 +662,154 @@ describe('strengthBadgeRepaint (RISE-0MWBX02H2005S77V AC3/AC4)', () => {
       expect(repaint.strengthReduction).toBe(0);
       expect(repaint.damaged).toBe(false);
     }
+  });
+});
+
+/**
+ * Moment-card face metrics and signed-value formatting
+ * (RISE-0MWJ74HD700475S1 AC1, AC2, AC4).
+ *
+ * The moment face is defined in the same renderer-free module as the figure
+ * face, so its geometry and its one signed-value formatter are asserted without
+ * Phaser. These tests pin:
+ *
+ *   - every moment region (participant art, name, moment text, value badge)
+ *     lies inside the 132×163 card and no two overlap, for both single- and
+ *     two-person compositions (AC1);
+ *   - each participant art region preserves the canonical 140:190 portrait
+ *     aspect ratio (AC1, AC4);
+ *   - the shared signed-value formatter renders `+N` and the U+2212 `−N`, and
+ *     feeds the badge, the moment text and the tooltip phrase so they can never
+ *     disagree (AC2);
+ *   - a two-person moment attaches `+N` to the spirit side and `−N` to the
+ *     adversary side (AC4).
+ */
+describe('moment card face metrics and value formatting (RISE-0MWJ74HD700475S1)', () => {
+  const SINGLE_REGIONS: ReadonlyArray<{ name: string; region: CardFaceRegion }> = [
+    { name: 'single participant art', region: CARD_MOMENT_SINGLE_ART_REGION },
+    { name: 'name', region: CARD_NAME_REGION },
+    { name: 'moment text', region: CARD_MOMENT_TEXT_REGION },
+    { name: 'value badge', region: MOMENT_VALUE_BADGE_REGION },
+  ];
+
+  const DUAL_REGIONS: ReadonlyArray<{ name: string; region: CardFaceRegion }> = [
+    { name: 'left participant art', region: CARD_MOMENT_DUAL_ART_REGIONS[0] },
+    { name: 'right participant art', region: CARD_MOMENT_DUAL_ART_REGIONS[1] },
+    { name: 'name', region: CARD_NAME_REGION },
+    { name: 'moment text', region: CARD_MOMENT_TEXT_REGION },
+    { name: 'value badge', region: MOMENT_VALUE_BADGE_REGION },
+  ];
+
+  for (const [label, regions] of [
+    ['single-person', SINGLE_REGIONS],
+    ['two-person', DUAL_REGIONS],
+  ] as const) {
+    it(`${label} moment regions lie inside the 132x163 card`, () => {
+      for (const { name, region } of regions) {
+        expect(regionWithinCard(region), `${name} escapes the card`).toBe(true);
+      }
+    });
+
+    it(`${label} moment regions never overlap`, () => {
+      for (let i = 0; i < regions.length; i += 1) {
+        for (let j = i + 1; j < regions.length; j += 1) {
+          expect(
+            regionsOverlap(regions[i].region, regions[j].region),
+            `${regions[i].name} overlaps ${regions[j].name}`,
+          ).toBe(false);
+        }
+      }
+    });
+  }
+
+  it('participant art regions preserve the 140:190 portrait aspect', () => {
+    expect(
+      preservesPortraitAspect(
+        CARD_MOMENT_SINGLE_ART_REGION.width,
+        CARD_MOMENT_SINGLE_ART_REGION.height,
+      ),
+    ).toBe(true);
+    for (const region of CARD_MOMENT_DUAL_ART_REGIONS) {
+      expect(preservesPortraitAspect(region.width, region.height)).toBe(true);
+    }
+  });
+
+  it('selects one art region for one participant and two for two', () => {
+    expect(momentParticipantArtRegions(1)).toEqual([CARD_MOMENT_SINGLE_ART_REGION]);
+    expect(momentParticipantArtRegions(2)).toEqual([...CARD_MOMENT_DUAL_ART_REGIONS]);
+  });
+
+  it('puts the moment text in the band a figure spends on dates (no dates band)', () => {
+    expect(CARD_MOMENT_TEXT_REGION).toEqual(CARD_DATES_REGION);
+  });
+
+  it('badges the value in the same top-left corner stamp as the figure strength badge', () => {
+    expect(MOMENT_VALUE_BADGE_REGION).toEqual({
+      x: BADGE_CENTRE.x - BADGE_RADIUS,
+      y: BADGE_CENTRE.y - BADGE_RADIUS,
+      width: BADGE_RADIUS * 2,
+      height: BADGE_RADIUS * 2,
+    });
+  });
+
+  it('formats a signed value with a plus or the U+2212 minus sign', () => {
+    expect(formatSignedMomentValue(1)).toBe('+1');
+    expect(formatSignedMomentValue(2)).toBe('+2');
+    expect(formatSignedMomentValue(1, true)).toBe(`${MOMENT_MINUS_SIGN}1`);
+    expect(formatSignedMomentValue(1, true)).not.toContain('-');
+    // Defensive: a malformed value still renders a well-formed numeral.
+    expect(formatSignedMomentValue(Number.NaN)).toBe('+0');
+  });
+
+  it('badges a single-person moment positively and a two-person moment as a fork', () => {
+    expect(momentBadgeLabel({ value: 1, polarity: 'single' })).toBe('+1');
+    expect(momentBadgeLabel({ value: 2, polarity: 'single' })).toBe('+2');
+    expect(momentBadgeLabel({ value: 1, polarity: 'two-person' })).toBe('±1');
+  });
+
+  it('attaches +N to the spirit participant and -N to the adversary participant', () => {
+    expect(momentParticipantValueLabel(1, 'spirit')).toBe('+1');
+    expect(momentParticipantValueLabel(1, 'adversary')).toBe(`${MOMENT_MINUS_SIGN}1`);
+  });
+
+  it('writes the value into the moment text from the same formatter as the badge', () => {
+    const single: MomentValueFace & { text: string } = {
+      value: 1,
+      polarity: 'single',
+      text: 'A moment happened.',
+    };
+    expect(momentFaceText(single)).toBe('+1 strength — A moment happened.');
+    expect(momentValuePhrase(single)).toBe('+1 strength');
+    expect(momentBadgeLabel(single)).toBe('+1');
+
+    const two: MomentValueFace & { text: string } = {
+      value: 2,
+      polarity: 'two-person',
+      text: 'A meeting happened.',
+    };
+    expect(momentFaceText(two)).toBe(
+      `+2 spirit / ${MOMENT_MINUS_SIGN}2 adversary — A meeting happened.`,
+    );
+    expect(momentValuePhrase(two)).toBe(
+      `+2 spirit / ${MOMENT_MINUS_SIGN}2 adversary`,
+    );
+    expect(momentBadgeLabel(two)).toBe('±2');
+  });
+
+  it('fits a portrait inside each split region without distortion', () => {
+    for (const region of CARD_MOMENT_DUAL_ART_REGIONS) {
+      const scale = fitScaleWithinRegion(region, 140, 190);
+      expect(140 * scale).toBeLessThanOrEqual(region.width + 1e-9);
+      expect(190 * scale).toBeLessThanOrEqual(region.height + 1e-9);
+    }
+  });
+
+  it('anchors each two-person value label at the foot of its own portrait', () => {
+    const [left, right] = CARD_MOMENT_DUAL_ART_REGIONS;
+    const leftAnchor = momentSideValueAnchor(left);
+    const rightAnchor = momentSideValueAnchor(right);
+    expect(leftAnchor.x).toBeCloseTo(left.x + left.width / 2, 6);
+    expect(leftAnchor.y).toBeCloseTo(left.y + left.height - 2, 6);
+    expect(rightAnchor.x).toBeGreaterThan(leftAnchor.x);
   });
 });

@@ -128,6 +128,19 @@ const FALLBACK_ANCHORS: Readonly<Record<string, Readonly<Record<string, PixelPoi
   adversaryDiscard: {
     center: { x: 0.17, y: 0.1861 },
   },
+  arena: {
+    backdrop: { x: 0.5, y: 0.5 },
+  },
+  arenaAdversaryRow: {
+    left: { x: 0.1125, y: 0.3 },
+    center: { x: 0.5, y: 0.3 },
+    right: { x: 0.8875, y: 0.3 },
+  },
+  arenaPlayerRow: {
+    left: { x: 0.1125, y: 0.7 },
+    center: { x: 0.5, y: 0.7 },
+    right: { x: 0.8875, y: 0.7 },
+  },
 };
 
 function fallbackAnchor(
@@ -243,12 +256,36 @@ export function resolveBoardAnchor(
   return resolveAnchor('board', anchor, viewport);
 }
 
-/** Resolve an anchor in the hand zone (default: `center`). */
+/** Resolve an anchor in the shared hand zone (default: `center`). */
 export function resolveHandAnchor(
   anchor: string = 'center',
   viewport: RisingViewport = THE_RISING_VIEWPORT,
 ): PixelPoint {
   return resolveAnchor('hand', anchor, viewport);
+}
+
+/** Resolve an anchor in the arena backdrop zone (default: `backdrop`). */
+export function resolveArenaBackdropAnchor(
+  anchor: string = 'backdrop',
+  viewport: RisingViewport = THE_RISING_VIEWPORT,
+): PixelPoint {
+  return resolveAnchor('arena', anchor, viewport);
+}
+
+/** Resolve an anchor in the arena adversary row zone (default: `center`). */
+export function resolveArenaAdversaryRowAnchor(
+  anchor: string = 'center',
+  viewport: RisingViewport = THE_RISING_VIEWPORT,
+): PixelPoint {
+  return resolveAnchor('arenaAdversaryRow', anchor, viewport);
+}
+
+/** Resolve an anchor in the arena player row zone (default: `center`). */
+export function resolveArenaPlayerRowAnchor(
+  anchor: string = 'center',
+  viewport: RisingViewport = THE_RISING_VIEWPORT,
+): PixelPoint {
+  return resolveAnchor('arenaPlayerRow', anchor, viewport);
 }
 
 // ── Composite layout ────────────────────────────────────────
@@ -288,6 +325,23 @@ export interface TheRisingLayout {
     readonly bounds: PixelRect;
   };
   readonly hand: RisingBandLayout;
+  /**
+   * The full-screen arena (parent AC1/AC2): the backdrop placement and the two
+   * opposing contesting-card rows.
+   *
+   * `adversaryRow` stands **above** `playerRow` (matching the two-tone border:
+   * adversary orange on top, player green below). Both rows mirror the board
+   * band's horizontal envelope, so an arena row and a board row seat the same
+   * card pitch.
+   */
+  readonly arena: {
+    readonly backdrop: {
+      readonly center: PixelPoint;
+      readonly bounds: PixelRect;
+    };
+    readonly adversaryRow: RisingBandLayout;
+    readonly playerRow: RisingBandLayout;
+  };
 }
 
 function bandMaxWidth(bounds: PixelRect, viewport: RisingViewport): number {
@@ -394,6 +448,27 @@ export function boardSlotCentres(
 }
 
 /**
+ * The on-screen row targets of one arena row's contesting cards
+ * (RISE-0MWGQKRP9001R7PW, parent AC1/AC2).
+ *
+ * The arena rows mirror the board band's horizontal envelope, so the two
+ * arena rows seat their contesting cards on the same evenly spaced pitch the
+ * board uses — left → right, one centre per card, on the row's centre line.
+ * This is the arena-specific wrapper over {@link boardRowGeometry} the stage
+ * reveal consumes, so the reveal and the shipped layout cannot drift.
+ *
+ * @param band      A resolved arena row band (`arena.adversaryRow` or
+ *                  `arena.playerRow`).
+ * @param cardCount Number of contesting cards in that row (clamped to ≥ 1).
+ */
+export function arenaRowCentres(
+  band: RisingBandLayout,
+  cardCount: number,
+): PixelPoint[] {
+  return boardRowGeometry(band, cardCount).centres.slice();
+}
+
+/**
  * Build the fully-resolved The Rising layout from a validated SLL document.
  *
  * Defaults to the shipped layout and the canonical 1280×720 viewport; callers
@@ -427,6 +502,14 @@ export function createTheRisingLayout(
       bounds: resolveZoneBounds('discard', viewport, layout),
     },
     hand: buildBand('hand', viewport, layout),
+    arena: {
+      backdrop: {
+        center: resolveAnchor('arena', 'backdrop', viewport, layout),
+        bounds: resolveZoneBounds('arena', viewport, layout),
+      },
+      adversaryRow: buildBand('arenaAdversaryRow', viewport, layout),
+      playerRow: buildBand('arenaPlayerRow', viewport, layout),
+    },
   };
 }
 

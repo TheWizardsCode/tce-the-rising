@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  resolveBoardFaceOffs,
+  resolveImmediateFaceOffs,
+} from '../../src/TheRisingRules';
+import {
+  buildAttritionBoard,
+  type AttritionMember,
+  type AttritionStack,
+} from './attritionFixtures';
+import {
   DEFAULT_FACE_OFF_SUPPORT_SWEEP,
   FACE_OFF_SUPPORT_SWEEP_ENV_VAR,
   getFaceOffSupportSweep,
@@ -8,11 +17,6 @@ import {
   setFaceOffSupportSweepOverride,
 } from '../../src/TheRisingSupportSweep';
 import {
-  DEFAULT_FACE_OFF_ATTRITION,
-  getFaceOffAttrition,
-  resetFaceOffAttritionOverride,
-} from '../../src/TheRisingAttrition';
-import {
   DEFAULT_TIMELINE_VICTORY,
   getTimelineVictory,
   resetTimelineVictoryOverride,
@@ -20,7 +24,6 @@ import {
 
 afterEach(() => {
   resetFaceOffSupportSweepOverride();
-  resetFaceOffAttritionOverride();
   resetTimelineVictoryOverride();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
@@ -311,14 +314,147 @@ describe('setFaceOffSupportSweepOverride / resetFaceOffSupportSweepOverride', ()
     expect(getFaceOffSupportSweep()).toBe(DEFAULT_FACE_OFF_SUPPORT_SWEEP);
   });
 
-  it('leaves the attrition and timeline-victory flags untouched', () => {
-    // The flag composes with both other rulesets: overriding the sweep must not
-    // move the sibling resolvers' values.
+  it('leaves the timeline-victory flag untouched', () => {
+    // The flag composes with the other rulesets: overriding the sweep must not
+    // move the sibling resolver's value.
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     setFaceOffSupportSweepOverride(false);
 
     expect(getFaceOffSupportSweep()).toBe(false);
-    expect(getFaceOffAttrition()).toBe(DEFAULT_FACE_OFF_ATTRITION);
     expect(getTimelineVictory()).toBe(DEFAULT_TIMELINE_VICTORY);
+  });
+});
+
+// ── Sweep composition with damage removal (RISE-0MWKP0TBI008J0SH) ──
+//
+// The support sweep decides **which** contributing supporters a defeat costs;
+// the symmetric damage exchange decides what the damage itself removes. Both
+// may name the same card, so the resolver's `recordRemoval` de-duplication is
+// what keeps a removed supporter counted exactly once (AC4).
+
+/** The contested slot of every composition fixture (non-zero: no slot-0 shift). */
+const CONTESTED_SLOT = 1;
+
+/** One adult window shared by every card, so every neighbour is eligible. */
+const ADULT_YEARS = { birthYear: 1100, deathYear: 1200 } as const;
+
+function member(cardId: string, strength: number): AttritionMember {
+  return { cardId, strength, ...ADULT_YEARS };
+}
+
+function stack(
+  side: AttritionStack['side'],
+  slotIndex: number,
+  members: readonly AttritionMember[],
+): AttritionStack {
+  return { side, slotIndex, members };
+}
+
+function countOf(ids: readonly string[], cardId: string): number {
+  return ids.filter((id) => id === cardId).length;
+}
+
+/**
+ * A win whose losing supporter is targeted by **both** removal sources.
+ *
+ * Player (winner): champion 6. Adversary (loser): champion 1 + supporter 1. The
+ * player's 6 damage removes the adversary champion and then spills onto the
+ * supporter; the losing side's sweep also names that supporter.
+ */
+function sweptLosingSupporterBoard(): AttritionStack[] {
+  return [
+    stack('player', CONTESTED_SLOT, [member('p-champ', 6)]),
+    stack('adversary', CONTESTED_SLOT, [member('a-champ', 1)]),
+    stack('adversary', CONTESTED_SLOT + 1, [member('a-sup', 1)]),
+  ];
+}
+
+/**
+ * An exact tie with a contributing supporter on **each** side.
+ *
+ * Player: champion 2 + supporter 1 = 3. Adversary: champion 2 + supporter 1 = 3.
+ * A tie is a mutual destruction, so the contested stacks leave and both sides'
+ * contributing supporters are swept — with no damage exchange to reach them.
+ */
+function tiedSupportersBoard(): AttritionStack[] {
+  return [
+    stack('player', 0, [member('p-sup', 1)]),
+    stack('player', CONTESTED_SLOT, [member('p-champ', 2)]),
+    stack('adversary', CONTESTED_SLOT, [member('a-champ', 2)]),
+    stack('adversary', CONTESTED_SLOT + 1, [member('a-sup', 1)]),
+  ];
+}
+
+describe('support sweep — composes with damage removal (AC4)', () => {
+  it('removes a losing supporter exactly once when damage and sweep both target it', () => {
+    setFaceOffSupportSweepOverride(true);
+    const board = buildAttritionBoard(sweptLosingSupporterBoard());
+
+    const shared = resolveBoardFaceOffs(board);
+    const faceOff = shared.faceOffs[0]!;
+    const step = resolveImmediateFaceOffs(board, {
+      side: 'player',
+      slotIndex: CONTESTED_SLOT,
+    }).steps[0]!;
+
+    // The damage spill takes the champion then the supporter; the sweep names
+    // the same helper. The card is recorded once on every removal surface.
+    expect(faceOff.removedCardIds).toContain('a-champ');
+    expect(countOf(faceOff.removedCardIds, 'a-sup')).toBe(1);
+    expect(countOf(shared.removedCardIds, 'a-sup')).toBe(1);
+    expect(countOf(step.removedCardIds, 'a-sup')).toBe(1);
+  });
+
+  it('still removes the losing supporter by damage when the sweep is off', () => {
+    setFaceOffSupportSweepOverride(false);
+    const board = buildAttritionBoard(sweptLosingSupporterBoard());
+
+    const shared = resolveBoardFaceOffs(board);
+
+    // Composition is not a dependency: the symmetric exchange alone removes the
+    // losing champion and its supporter, each once, with the sweep disabled.
+    expect(countOf(shared.removedCardIds, 'a-champ')).toBe(1);
+    expect(countOf(shared.removedCardIds, 'a-sup')).toBe(1);
+    // The winning champion survives at the strength the exchange left it.
+    expect(
+      shared.swept.cards.map((card) => `${card.cardId}:${card.strength}`),
+    ).toEqual(['p-champ:4']);
+  });
+
+  it('sweeps both sides\u2019 supporters once on a tie, where no damage reaches them', () => {
+    setFaceOffSupportSweepOverride(true);
+    const board = buildAttritionBoard(tiedSupportersBoard());
+
+    const shared = resolveBoardFaceOffs(board);
+    const faceOff = shared.faceOffs[0]!;
+    const step = resolveImmediateFaceOffs(board, {
+      side: 'player',
+      slotIndex: CONTESTED_SLOT,
+    }).steps[0]!;
+
+    // A tie reports no exchange, so the supporters can only leave via the sweep.
+    expect(faceOff.exchange.player.dealt).toBe(0);
+    expect(faceOff.exchange.adversary.dealt).toBe(0);
+    expect(countOf(faceOff.removedCardIds, 'p-sup')).toBe(1);
+    expect(countOf(faceOff.removedCardIds, 'a-sup')).toBe(1);
+    expect(countOf(step.removedCardIds, 'p-sup')).toBe(1);
+    expect(countOf(step.removedCardIds, 'a-sup')).toBe(1);
+    expect(shared.swept.cards).toEqual([]);
+    expect(step.outcome).toBe('tie');
+  });
+
+  it('leaves both supporters in place on a tie when the sweep is off', () => {
+    setFaceOffSupportSweepOverride(false);
+    const board = buildAttritionBoard(tiedSupportersBoard());
+
+    const shared = resolveBoardFaceOffs(board);
+
+    // Without the sweep a tie removes only the contested stacks, exactly as the
+    // legacy removal scope did — the supporters survive at full strength.
+    expect(shared.removedCardIds).not.toContain('p-sup');
+    expect(shared.removedCardIds).not.toContain('a-sup');
+    expect(
+      shared.swept.cards.map((card) => `${card.cardId}:${card.strength}`).sort(),
+    ).toEqual(['a-sup:1', 'p-sup:1']);
   });
 });

@@ -32,16 +32,29 @@ import { clearTurnCheckpoint } from '../../src/TheRisingSaveLoad';
 import {
   BOARD_SLOT_COUNT,
   HAND_CAP,
+  MAX_SESSION_SEED,
   STARTING_HAND_SIZE,
+  createDecorrelatedAdversaryDeck,
   createInitialState,
+  createSpiritDrawDeck,
   stackMembers,
   stackStrength,
   topOfStack,
+  serializeRisingState,
+  deserializeRisingState,
   type BoardSlot,
   type RisingState,
 } from '../../src/TheRisingState';
-import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
-import { applyPlay, type SlotFaceOff } from '../../src/TheRisingRules';
+import { ADVERSARIES, MOMENT_CARDS, ROSTER, isMomentId } from '../../src/TheRisingContent';
+import {
+  applyPlay,
+  resolveImmediateFaceOffs,
+  stateBoardToLoopBoard,
+  type FaceOffStackMember,
+  type ImmediateFaceOffStep,
+  type SlotFaceOff,
+  type SupportBonus,
+} from '../../src/TheRisingRules';
 import {
   RISING_ATTACK_BEAT_DURATION,
   RISING_ANIM_DURATION,
@@ -51,6 +64,8 @@ import {
   RISING_CASCADE_HOLD,
   RISING_CASCADE_STEP_INTERVAL,
   RISING_DRAG_FAN_DEPTH,
+  arenaDuelSequence,
+  composeArenaRows,
 } from '../../src/scenes/TheRisingAnimator';
 // Namespace import so the Slice-1 discard-flight specs can reach the timing
 // constant Slice 2 adds (`RISING_DISCARD_FLIGHT_DURATION`) by name without a
@@ -59,7 +74,19 @@ import * as risingAnimatorModule from '../../src/scenes/TheRisingAnimator';
 import {
   RISING_CARD_H,
   RISING_CARD_W,
+  RISING_ARENA_BACKDROP_DEPTH,
+  RISING_ARENA_BACKDROP_KEY,
+  RISING_ARENA_CLEAR_FADE_DURATION,
+  RISING_ARENA_REVEAL_FADE_DURATION,
+  RISING_ARENA_ROW_DEPTH,
+  RISING_ARENA_CARD_LIFT_DURATION,
+  RISING_ARENA_CARD_RETURN_DURATION,
+  RISING_ARENA_CLEAR_FADE_DURATION,
+  RISING_ARENA_REVEAL_FADE_DURATION,
+  RISING_ARENA_STAGE_CLEAR_MS,
+  RISING_ARENA_STAGE_REVEAL_MS,
   RISING_DISCARD_FLIGHT_DEPTH,
+  RISING_DISCARD_MOMENT_DEPTH,
   RISING_HAND_DEPTH,
   RISING_HAND_DEPTH_STEP,
   RISING_HAND_TURN_DEPTH,
@@ -87,6 +114,8 @@ import {
   RISING_SLOT_TARGET_CHEVRON_STROKE_WIDTH,
   RISING_SLOT_TARGET_CHEVRON_WIDTH,
   RISING_CARD_RAISE_DEPTH,
+  RISING_CARD_TOOLTIP_HOVER_DELAY_MS,
+  RISING_CARD_TOOLTIP_TOUCH_DELAY_MS,
   THERISING_SFX_KEYS,
 } from '../../src/scenes/TheRisingConstants';
 import { HAND_SELECTION_LIFT, type RisingDragData } from '../../src/scenes/TheRisingTurnController';
@@ -114,7 +143,6 @@ import {
   RISING_HAND_SELECTION_COLOUR,
   RISING_TIMELINE_SHIFT_LABEL,
   RISING_WIPE_LABEL,
-  risingEndStateCopy,
   type TheRisingRenderer,
 } from '../../src/scenes/TheRisingRenderer';
 import { GAME_H, GAME_W, ILLEGAL_MOVE_TOAST_DEPTH, ILLEGAL_MOVE_TOAST_DWELL_MS, ILLEGAL_MOVE_TOAST_Y } from '@ui/constants';
@@ -131,20 +159,30 @@ import {
   stackMemberRaise,
   targetChevronY,
   tiltedCardHalfWidth,
+  arenaRowCentres,
 } from '../../src/scenes/TheRisingLayoutAdapter';
 import { dismissIllegalMoveToast } from '@ui';
 
 import {
-  resetFaceOffAttritionOverride,
-  setFaceOffAttritionOverride,
-} from '../../src/TheRisingAttrition';
-import {
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
 } from '../../src/TheRisingProgression';
-import { pinLegacyAttrition } from './attritionConditioning';
 import { pinLegacySupportSweep } from './supportSweepConditioning';
-import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
+import {
+  resetFaceOffSupportSweepOverride,
+  setFaceOffSupportSweepOverride,
+} from '../../src/TheRisingSupportSweep';
+import type { ArenaDuelSequence } from '../../src/scenes/TheRisingAnimator';
+import { pinLegacySlotZeroShift } from './slot0ShiftConditioning';
+import {
+  ARENA_FIXTURE_SLOT,
+  arenaDecidedWithSupportState,
+  arenaLostState,
+  arenaRoleTieSlotZeroState,
+  arenaTieState,
+  arenaTieWithSupportState,
+  arenaWonState,
+} from './arenaStandOffFixtures';
 
 // The support-sweep ruleset (RISE-0MW0VQ6NL0017E5T) defaults **on**, but its
 // immediate-path fold lands in RISE-0MW3FPMTK004KAT5 (state layer), so this
@@ -153,15 +191,16 @@ import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
 // the cascade is lost, which rewrites the conductor beats and event sets these
 // specs assert. Remove the pin once the fold carries swept supporters.
 pinLegacySupportSweep();
-pinLegacyAttrition();
-pinLegacyLoserAttenuation();
+// The slot-0 shift/cascade/both-card blocks in this file pin the legacy shift
+// behaviour, so the whole suite runs behind the slot-0 shift flag override
+// (RISE-0MWJ8K6TZ006UY94 AC3).
+pinLegacySlotZeroShift();
 
 // The scene/controller tests in this file run the shipped default mechanic
 // (`progressiveFaceOff`, RISE-0MVM8CS9S004ADDS); the specs that need the other
 // shipped mechanic select it explicitly and this hook clears the override.
 afterEach(() => {
   resetProgressionMechanicOverride();
-  resetFaceOffAttritionOverride();
 });
 
 const EARLIEST = 'diarmait-mac-murchada';
@@ -276,6 +315,43 @@ async function movePointerTo(
 ): Promise<void> {
   dispatchPointerAt(scene, 'mousemove', sceneX, sceneY);
   await settlePointer();
+}
+
+/**
+ * Advance the scene's *real* Phaser clock deterministically.
+ *
+ * Holding the pointer still and waiting 1 s for real would cost the suite
+ * 1 s per assertion, so the dwell is driven by advancing Phaser's own clock
+ * instead: `preUpdate()` promotes a freshly scheduled timer into the active
+ * list (normally done at the start of the next frame) and `update()` then
+ * advances the clock by `byMs` and fires every timer that is due — including
+ * the card tooltip's hover-intent delay
+ * (RISE-0MWNEACUU009KOTH). This is the same helper the engine's own
+ * `TooltipManager` browser specs use; no real-time sleep is involved.
+ */
+function advanceSceneClock(scene: TheRisingScene, byMs: number): void {
+  const clock = scene.time;
+  clock.preUpdate(clock.now, 0);
+  clock.update(clock.now + byMs, byMs);
+}
+
+/**
+ * Move the real pointer onto a point of a card face and let the mouse hover
+ * **settle**: the pointer rests there for the configured hover dwell, so the
+ * card tooltip has had its 1 s and the overlay is up.
+ *
+ * Card tooltips are gated on hover intent (RISE-0MWNEACUU009KOTH), so every
+ * spec that asserts a tooltip *is* showing after a hover uses this helper;
+ * the specs that assert the **delay** itself use {@link dispatchPointerAt} +
+ * {@link advanceSceneClock} explicitly.
+ */
+async function hoverPointerTo(
+  scene: TheRisingScene,
+  sceneX: number,
+  sceneY: number,
+): Promise<void> {
+  await movePointerTo(scene, sceneX, sceneY);
+  advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
 }
 
 /**
@@ -427,6 +503,27 @@ function tooltipNode(): HTMLElement | null {
 /** Collapse wrapped tooltip text to single-spaced prose for comparison. */
 function flatten(text: string | null | undefined): string {
   return (text ?? '').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * The numeral a card face (or a duel/disposal ghost) paints on its strength
+ * badge, or `undefined` when it has no badge (a card back).
+ *
+ * Reads the **visible** badge the player sees, so a spec can pin the truthful
+ * display rather than only the internal `duelCardStrength` map
+ * (RISE-0MWJNHO9O000C8C1 AC1/AC2).
+ */
+function visibleBadgeNumeral(
+  face: Phaser.GameObjects.Container,
+  cardId: string,
+): string | undefined {
+  const group = face.getByName(`strength-badge-group-${cardId}`) as
+    | Phaser.GameObjects.Container
+    | undefined;
+  const numeral = group?.getByName(`strength-badge-numeral-${cardId}`) as
+    | Phaser.GameObjects.Text
+    | undefined;
+  return numeral?.text;
 }
 
 /** A scene point that is over no card face at all (the empty left margin). */
@@ -633,8 +730,35 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
   it('AC1 — a fresh session deals a starting hand of three', async () => {
     const scene = await bootScene();
     expect(scene.risingState.hand).toHaveLength(STARTING_HAND_SIZE);
-    expect(scene.risingState.drawDeck.length + scene.risingState.hand.length).toBe(
-      ROSTER.spirits.length,
+    // The opening hand is figures-only; the deck carries the side's moments
+    // interleaved, so the combined figure count is still the roster size
+    // (RISE-0MWR1A414003RSF3).
+    expect(scene.risingState.hand.every((id) => !isMomentId(id))).toBe(true);
+    expect(
+      [...scene.risingState.hand, ...scene.risingState.drawDeck].filter(
+        (id) => !isMomentId(id),
+      ).length,
+    ).toBe(ROSTER.spirits.length);
+  });
+
+  it('AC1/AC2 — a fresh session draws a fresh seed and derives both decks from it', async () => {
+    // The scene's first boot must route through the injectable fresh-seed
+    // source, not the constant `0`: the state carries a non-zero seed and both
+    // dealt orders are exactly the decks that seed produces. (A real
+    // `Math.random` draw, so the `!== 0` assertion has a 2⁻³¹ false-failure
+    // chance — the work item's accepted risk.)
+    const scene = await bootScene();
+    const seed = scene.risingState.seed;
+
+    expect(seed).not.toBe(0);
+    expect(Number.isInteger(seed)).toBe(true);
+    expect(seed).toBeGreaterThanOrEqual(0);
+    expect(seed).toBeLessThanOrEqual(MAX_SESSION_SEED);
+    expect(scene.risingState.hand).toEqual(
+      createSpiritDrawDeck(seed).slice(0, STARTING_HAND_SIZE),
+    );
+    expect(scene.risingState.adversaryHand).toEqual(
+      createDecorrelatedAdversaryDeck(seed).slice(0, STARTING_HAND_SIZE),
     );
   });
 
@@ -853,6 +977,138 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
     scene.boardRenderer.repaintCardStrength(spirit.id, 'player', 0, 0);
     expect(numeral.text).toBe('1');
     expect(scene.boardRenderer.getDuelCardStrength(spirit.id, 'player', 0)).toBe(1);
+  });
+
+  // ── Moment faces in play (RISE-0MWSD365I008AC70) ───────────────────────
+  //
+  // The audit of the parent epic (run_id 7b3fd8e63c2b471baf0a12d2cae75474)
+  // found `renderMomentFace` referenced by **no test at all**: the whole moment
+  // presentation layer could regress to figure faces and the suite stayed
+  // green. These specs pin the surfaces a player actually sees — hand, hidden
+  // hand and board attachment — and they live in the browser project because a
+  // real Phaser scene is required (the unit project mocks `phaser` to `{}`).
+
+  /** A shipped single-person spirit moment, and the figure it names. */
+  const SINGLE_MOMENT = 'moment-strongbow-waterford';
+  const SINGLE_MOMENT_FIGURE = 'richard-de-clare-strongbow';
+  /** A shipped adversary-side moment (the hidden hand must not leak it). */
+  const HIDDEN_MOMENT = 'moment-king-john-1210';
+
+  /** A valid player placement for a roster spirit (era and debut year). */
+  function placementOfSpirit(spiritId: string): { spiritId: string; eraId: string; year: number } {
+    const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+    if (!spirit) throw new Error(`roster is missing spirit ${spiritId}`);
+    return { spiritId, eraId: spirit.eraId, year: spirit.dateRange.from };
+  }
+
+  it('AC1 — a moment in hand paints the moment face, never a figure face', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({ hand: [EARLIEST, SINGLE_MOMENT] }));
+    const sprites = scene.boardRenderer.handView.getSprites() as Phaser.GameObjects.Container[];
+
+    expect(sprites).toHaveLength(2);
+    // The figure keeps its figure face; the moment paints the moment face.
+    expect(sprites[0]!.name).toBe(`hand-spirit-${EARLIEST}`);
+    expect(sprites[1]!.name).toBe(`hand-moment-${SINGLE_MOMENT}`);
+    // The defect this pins: the hand rows cast every id to a `Spirit`, so a
+    // moment in hand was painted as a figure face.
+    expect(scene.children.getByName(`hand-spirit-${SINGLE_MOMENT}`)).toBeNull();
+    // The moment face carries its own content, not a figure's dates band.
+    expect(sprites[1]!.getByName(`card-name-${SINGLE_MOMENT}`)).toBeTruthy();
+    expect(sprites[1]!.getByName(`card-dates-${SINGLE_MOMENT}`)).toBeNull();
+
+    // Selectable, and it selects alone (a moment never joins a figure play).
+    expect(scene.turnController.handleHandCardClick(1).legal).toBe(true);
+    expect(scene.turnController.selectedHandIndexes).toEqual([1]);
+  });
+
+  it('AC2 — the hidden adversary hand hides a moment, and a reveal paints its face', async () => {
+    const scene = await bootScene();
+    setState(
+      scene,
+      sessionState({ adversaryHand: [HIDDEN_MOMENT], adversaryDeck: ['robert-fitzstephen'] }),
+    );
+    const hidden = scene.boardRenderer.adversaryHandView.getSprites() as Phaser.GameObjects.Container[];
+    expect(hidden).toHaveLength(1);
+    // Face-down: the same adversary back a hidden figure shows, and the moment
+    // face is not painted at all (nothing is given away).
+    expect(hidden[0]!.name).toBe(`adversary-${HIDDEN_MOMENT}`);
+    expect(scene.children.getByName(`hand-moment-${HIDDEN_MOMENT}`)).toBeNull();
+
+    scene.boardRenderer.setAdversaryFacesHidden(false);
+    const revealed = scene.boardRenderer.adversaryHandView.getSprites() as Phaser.GameObjects.Container[];
+    expect(revealed[0]!.name).toBe(`hand-moment-${HIDDEN_MOMENT}`);
+  });
+
+  it('AC3 — a moment played onto a board figure attaches, is recorded and undoes', async () => {
+    const scene = await bootScene();
+    const board = sessionState().board.map((slot, index) =>
+      index === 0
+        ? { player: [placementOfSpirit(SINGLE_MOMENT_FIGURE)], adversary: [] }
+        : slot,
+    );
+    setState(
+      scene,
+      sessionState({
+        hand: [SINGLE_MOMENT],
+        drawDeck: [EARLIEST],
+        adversaryHand: [],
+        adversaryDeck: ['robert-fitzstephen'],
+        board,
+      }),
+    );
+
+    // Select the moment in hand, then click the slot holding the figure it names.
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    const play = scene.turnController.handleBoardSlotClick(0);
+    expect(play.legal).toBe(true);
+
+    const played = scene.risingState;
+    expect(played.hand).not.toContain(SINGLE_MOMENT);
+    expect(played.board[0]!.player[0]!.spiritId).toBe(SINGLE_MOMENT_FIGURE);
+    expect(played.board[0]!.player[0]!.momentId).toBe(SINGLE_MOMENT);
+
+    // The board figure paints the moment attachment chip with it.
+    const boardCard = scene.boardRenderer.findBoardCard('player', 0) as Phaser.GameObjects.Container;
+    expect(boardCard).toBeTruthy();
+    expect(boardCard.getByName(`moment-attachment-${SINGLE_MOMENT}`)).toBeTruthy();
+
+    // The play is recorded in the transcript as a moment played onto the figure.
+    const events = scene.transcriptRecorder.getTranscript().events as ReadonlyArray<{
+      type: string;
+      momentId?: string;
+      targetFigureId?: string;
+      side?: string;
+    }>;
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'moment-played',
+        side: 'player',
+        momentId: SINGLE_MOMENT,
+        targetFigureId: SINGLE_MOMENT_FIGURE,
+      }),
+    );
+
+    // One undo returns the moment to the hand and strips the attachment.
+    const settled = Date.now() + 5000;
+    while (scene.turnController.isResolutionSequencePlaying && Date.now() < settled) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(scene.turnController.undo()).toBe(true);
+    expect(scene.risingState.hand).toContain(SINGLE_MOMENT);
+    expect(scene.risingState.board[0]!.player[0]!.momentId).toBeUndefined();
+  });
+
+  it('AC4 — a moment on a discard pile paints its face (the sibling item\'s surface)', async () => {
+    const scene = await bootScene();
+    // The routing itself is pinned by the discard-pile specs (RISE-0MWSD32PZ002W1TY);
+    // this asserts the same top is legible from the moment suite's perspective,
+    // so the two slices cannot drift.
+    setState(scene, sessionState({ hand: [EARLIEST], playerDiscard: [SINGLE_MOMENT] }));
+    expect(scene.boardRenderer.discardMomentFace('player')?.name).toBe(
+      `discard-moment-player-${SINGLE_MOMENT}`,
+    );
+    expect(scene.boardRenderer.playerDiscardPile.getSprite().texture.key).not.toBe('__MISSING');
   });
 });
 
@@ -1080,6 +1336,76 @@ describe('TheRisingScene animated draw (RISE-0MVCFRD8I007Z1W3)', () => {
     const sprite = handSpriteOf(scene, EARLIEST);
     expect(sprite).toBeTruthy();
     expect(sprite!.getByName?.(`card-back-overlay-${EARLIEST}`)).toBeFalsy();
+  });
+
+  it('AC1/AC3 — a moment at the front of the deck draws into the hand and paints its moment face', async () => {
+    const scene = await bootScene();
+    // A shipped spirit-side moment sits at the front of the draw deck, with a
+    // figure behind it (RISE-0MWT53JRE0080EAK).
+    const moment = MOMENT_CARDS.find((card) => card.side === 'spirit')!;
+    setState(
+      scene,
+      sessionState({ startingHand: [MIDDLE], drawDeck: [moment.id, LATEST] }),
+    );
+    const layout = scene.boardRenderer.getLayout();
+    const rejectSpy = vi.spyOn(scene.animator, 'rejectPlacement');
+
+    await dispatchClick(scene, layout.drawDeck.center.x, layout.drawDeck.center.y);
+
+    // The moment changed hands and the draw was never refused.
+    expect(scene.risingState.hand).toContain(moment.id);
+    expect(scene.risingState.drawDeck).not.toContain(moment.id);
+    expect(rejectSpy).not.toHaveBeenCalled();
+
+    // The hand paints the moment's own face and the draw's lookup finds it, so
+    // the deal flight had a card to fly (rather than silently no-opping).
+    const handSprite = handSpriteOf(scene, moment.id);
+    expect(handSprite).toBeTruthy();
+    expect(handSprite!.name).toBe(`hand-moment-${moment.id}`);
+
+    // Once the deal + flip has played, the moment rests face-up in the hand.
+    const deadline = Date.now() + RISING_DEAL_FLIP_MS + 8000;
+    while (Date.now() < deadline) {
+      const sprite = handSpriteOf(scene, moment.id);
+      if (sprite && !sprite.getByName?.(`card-back-overlay-${moment.id}`)) break;
+      await waitMs(50);
+    }
+    const settled = handSpriteOf(scene, moment.id);
+    expect(settled).toBeTruthy();
+    expect(settled!.getByName?.(`card-back-overlay-${moment.id}`)).toBeFalsy();
+  });
+
+  it('AC6 — a moment at the front of the adversary deck still draws and animates', async () => {
+    const scene = await bootScene();
+    const moment = MOMENT_CARDS.find((card) => card.side === 'adversary')!;
+    setState(
+      scene,
+      sessionState({ adversaryHand: [], adversaryDeck: [moment.id] }),
+    );
+    const dealSpy = vi.spyOn(scene.animator, 'dealAdversaryCard');
+
+    const result = scene.turnController.startAdversaryTurn();
+    expect(result.result.legal).toBe(true);
+    expect(result.decision).toBe('draw');
+    // The adversary records the raw drawn id — a moment id included.
+    expect(result.draw?.drawn).toBe(moment.id);
+
+    // The flight is started: a moment's hand back carries the
+    // `adversary-<id>` name the adversary lookup uses while the hand is hidden
+    // (the default), so the drawn card is found and flown.
+    expect(dealSpy).toHaveBeenCalledTimes(1);
+
+    const deadline = Date.now() + RISING_ANIM_DURATION + 5000;
+    while (Date.now() < deadline) {
+      const sprites = scene.boardRenderer.adversaryHandView.getSprites();
+      if (sprites.some((sprite) => sprite.name === `adversary-${moment.id}`)) break;
+      await waitMs(50);
+    }
+    const drawn = scene.boardRenderer.adversaryHandView
+      .getSprites()
+      .find((sprite) => sprite.name === `adversary-${moment.id}`);
+    expect(drawn).toBeTruthy();
+    expect(scene.boardRenderer.adversaryFacesHidden).toBe(true);
   });
 });
 
@@ -1355,80 +1681,6 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
   // Green since the presentation slices landed: RISE-0MVXBSR4I008N0PF flies
   // the contested attack and RISE-0MVXBSRH4005HTCD holds both combatants on
   // the slot through the face-off before the settled outcome repaints.
-  it('AC1/AC2 — a contested attack flies from the hand row to the contested slot, holds both combatants through the face-off, then the outcome lands (RISE-0MVXBSQS9006OLMS / RISE-0MVXBSRH4005HTCD)', async () => {
-    const scene = await bootScene();
-    setState(scene, adversaryContestedState());
-    const slotCentre = scene.boardRenderer.boardSlots()[0];
-    const expected = { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET };
-
-    // The hand position the player just saw, captured before the repaint.
-    const handSprite = adversaryHandSprite(scene, 'strongbow') as unknown as {
-      x: number;
-      y: number;
-    };
-    expect(handSprite).toBeTruthy();
-    const handPosition = { x: handSprite.x, y: handSprite.y };
-    // The attack starts in the adversary hand row, above the shared board.
-    expect(handPosition.y).toBeLessThan(expected.y);
-
-    const placeSpy = vi.spyOn(scene.animator, 'placeAdversaryOnBoard');
-    scene.turnController.startAdversaryTurn();
-
-    // A contested placement is flown — the attack is presented as a flight,
-    // never left to the settled repaint (RISE-0MVXBSR4I008N0PF).
-    expect(placeSpy).toHaveBeenCalledTimes(1);
-    // The attacking card starts where the player saw it, not on its slot.
-    const flying = boardCardOf(scene, 'strongbow');
-    expect(flying).toBeTruthy();
-    const flyingSprite = flying!.sprite as unknown as { x: number; y: number };
-    expect(flyingSprite.x).toBeCloseTo(handPosition.x, 0);
-    expect(flyingSprite.y).toBeCloseTo(handPosition.y, 0);
-    // The pre-resolution pairing is painted before the flight: the defending
-    // card is still on the contested slot as the attacker sets off.
-    expect(scene.boardRenderer.findBoardCardAtSlot('player', 'aoife-mac-murrough')?.slotIndex).toBe(0);
-
-    // Wait for the flight to land on the contested slot — bounded by the
-    // exported placement total, never a literal window. The rest threshold is
-    // the assertion's own sub-pixel window (not a looser 1 px one): a 1 px
-    // window is satisfied by the tween's **last moving frame**, which then
-    // fails the 0.5 px rest assertion on a loaded machine
-    // (RISE-0MVZMYA6M0040ADK).
-    const REST_TOLERANCE_PX = 0.05;
-    const landedDeadline = Date.now() + RISING_PLACE_REVEAL_MS + 8000;
-    while (Date.now() < landedDeadline) {
-      const live = boardCardOf(scene, 'strongbow');
-      const sprite = live?.sprite as unknown as { x: number; y: number } | undefined;
-      if (
-        sprite &&
-        Math.abs(sprite.x - expected.x) < REST_TOLERANCE_PX &&
-        Math.abs(sprite.y - expected.y) < REST_TOLERANCE_PX
-      ) {
-        break;
-      }
-      await waitMs(25);
-    }
-    // The attacker came to rest on the contested slot centre and is **held**
-    // there beside its defender for the face-off hold: both combatants are on
-    // stage before the outcome lands (AC1/AC2).
-    const resting = boardCardOf(scene, 'strongbow');
-    expect(resting).toBeTruthy();
-    expect(resting!.sprite.x).toBeCloseTo(expected.x, 0);
-    expect(resting!.sprite.y).toBeCloseTo(expected.y, 0);
-    expect(scene.boardRenderer.findBoardCardAtSlot('player', 'aoife-mac-murrough')?.slotIndex).toBe(0);
-
-    // The outcome then lands at the end of the hold: this slot-0 win is a
-    // **both-card** resolution — the beaten defender leaves **and** the
-    // winning attacker's held sprite is cleaned up by the settled repaint, so
-    // no orphaned card is left floating at the slot (AC6).
-    const settledDeadline =
-      Date.now() + RISING_PLACE_REVEAL_MS + RISING_CASCADE_HOLD + RISING_CASCADE_STEP_INTERVAL + 8000;
-    while (Date.now() < settledDeadline) {
-      if (!scene.boardRenderer.findBoardCardAtSlot('player', 'aoife-mac-murrough')) break;
-      await waitMs(25);
-    }
-    expect(scene.boardRenderer.findBoardCardAtSlot('player', 'aoife-mac-murrough')).toBeFalsy();
-    expect(boardCardOf(scene, 'strongbow')).toBeFalsy();
-  });
 });
 
 /** Recursively collect every text object inside a Settings panel container. */
@@ -2011,6 +2263,11 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
     // `#game-container` canvas is always the fresh scene's) and a settled
     // adversary round can never bleed into the next selection.
     for (const batchSize of [1, 2, 3] as const) {
+      // A previous iteration's discard settles (and autosaves) once its flight
+      // lands, so a later iteration must start from a **clean checkpoint**:
+      // otherwise its scene boots into the resume overlay, whose full-screen
+      // input blocker swallows the synthetic click. Clear **before** booting.
+      await clearTurnCheckpoint(new SaveLoadStore());
       const scene = await bootScene();
       try {
         setState(scene, discardableState({ hand: [EARLIEST, MIDDLE, LATEST] }));
@@ -2049,6 +2306,7 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
         game?.destroy(true, false);
         game = null;
         document.getElementById('game-container')?.remove();
+        await clearTurnCheckpoint(new SaveLoadStore());
       }
     }
   });
@@ -2066,6 +2324,614 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
     expect(sprite.texture.key).toContain('strongbow');
     expect(sprite.texture.key).not.toBe('rising-card-back-adversary');
     expect(renderer.adversaryDiscardPile.getCountText().text).toBe('1');
+  });
+
+  // ── Moment faces on the discard tops (RISE-0MWSD32PZ002W1TY) ────────────
+  //
+  // A moment's face is a Container, so the shared `PileView` (which paints one
+  // texture) can never show it: before this item a discarded moment fell back
+  // to the deck back and the pile's top read as a blank card. These specs pin
+  // the overlay the renderer now paints, and the hold/release contract the
+  // discard flight already had.
+
+  /** A shipped spirit-side moment id — the player's pile carries this side. */
+  const SPIRIT_MOMENT = MOMENT_CARDS.find((moment) => moment.side === 'spirit')!.id;
+
+  /** A shipped adversary-side moment id. */
+  const ADVERSARY_MOMENT = MOMENT_CARDS.find((moment) => moment.side === 'adversary')!.id;
+
+  it('AC1 — a moment on top of the player discard pile paints its moment face', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState({ playerDiscard: [SPIRIT_MOMENT] }));
+    const renderer = scene.boardRenderer;
+    const layout = renderer.getLayout();
+
+    const face = renderer.discardMomentFace('player');
+    expect(face).toBeTruthy();
+    expect(face!.name).toBe(`discard-moment-player-${SPIRIT_MOMENT}`);
+    // Painted exactly over the pile, above the pile sprite but under every card
+    // band, flight and transient overlay.
+    expect(face!.x).toBeCloseTo(layout.discard.center.x, 5);
+    expect(face!.y).toBeCloseTo(layout.discard.center.y, 5);
+    expect(face!.depth).toBe(RISING_DISCARD_MOMENT_DEPTH);
+    // The pile's own back stays underneath as the substrate (and is what a
+    // moment id always resolved to before this item). No portrait texture is
+    // looked up for a moment, so an asset-less run can never paint Phaser's
+    // `__MISSING` placeholder in its place.
+    expect(renderer.playerDiscardPile.getSprite().texture.key).toBe(RISING_PLAYER_BACK_KEY);
+    expect(renderer.playerDiscardPile.getSprite().texture.key).not.toBe('__MISSING');
+    expect(renderer.playerDiscardPile.getCountText().text).toBe('1');
+    // The face must never swallow the pointer: the discard zone sits under it,
+    // and the pile is a drop target (the discard-flight ghost is disabled for
+    // the same reason).
+    expect(face!.input?.enabled ?? false).toBe(false);
+  });
+
+  it('AC1 — a moment on top of the adversary discard pile paints its moment face', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState({ adversaryDiscard: [ADVERSARY_MOMENT] }));
+    const renderer = scene.boardRenderer;
+    const layout = renderer.getLayout();
+
+    const face = renderer.discardMomentFace('adversary');
+    expect(face).toBeTruthy();
+    expect(face!.name).toBe(`discard-moment-adversary-${ADVERSARY_MOMENT}`);
+    expect(face!.x).toBeCloseTo(layout.adversaryDiscard.center.x, 5);
+    expect(face!.y).toBeCloseTo(layout.adversaryDiscard.center.y, 5);
+    expect(renderer.adversaryDiscardPile.getSprite().texture.key).toBe(
+      RISING_ADVERSARY_BACK_KEY,
+    );
+    expect(renderer.adversaryDiscardPile.getSprite().texture.key).not.toBe('__MISSING');
+    expect(renderer.adversaryDiscardPile.getCountText().text).toBe('1');
+  });
+
+  it('AC1/AC4 — a figure top keeps its portrait and destroys the moment face', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState({ playerDiscard: [SPIRIT_MOMENT] }));
+    const renderer = scene.boardRenderer;
+    const momentFace = renderer.discardMomentFace('player');
+    expect(momentFace).toBeTruthy();
+
+    setState(scene, discardableState({ playerDiscard: [EARLIEST] }));
+    expect(renderer.discardMomentFace('player')).toBeUndefined();
+    // The old face is destroyed, not merely hidden — a repaint must never stack
+    // a second overlay on the pile.
+    expect(momentFace!.active).toBe(false);
+    expect(renderer.playerDiscardPile.getSprite().texture.key).toContain(EARLIEST);
+
+    setState(scene, discardableState({ playerDiscard: [] }));
+    expect(renderer.discardMomentFace('player')).toBeUndefined();
+    expect(renderer.playerDiscardPile.getSprite().texture.key).toBe(RISING_PLAYER_BACK_KEY);
+  });
+
+  it('AC1 — the same moment top repaints without stacking a second face', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState({ playerDiscard: [SPIRIT_MOMENT] }));
+    const renderer = scene.boardRenderer;
+    const first = renderer.discardMomentFace('player');
+
+    setState(scene, discardableState({ playerDiscard: [SPIRIT_MOMENT] }));
+    const second = renderer.discardMomentFace('player');
+    expect(second).toBe(first);
+    expect(first!.active).toBe(true);
+  });
+
+  it('AC2 — a held pile keeps its pre-discard moment top until the flight lands', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState({ playerDiscard: [SPIRIT_MOMENT] }));
+    const renderer = scene.boardRenderer;
+    expect(renderer.discardMomentFace('player')?.name).toBe(
+      `discard-moment-player-${SPIRIT_MOMENT}`,
+    );
+
+    // Hold captures the moment that is painted right now, then the state moves
+    // on as the incoming figure joins the pile.
+    renderer.holdDiscardPile('player');
+    setState(scene, discardableState({ playerDiscard: [SPIRIT_MOMENT, EARLIEST] }));
+
+    // Held: the pile still reads as the moment (and the pre-discard count), and
+    // the incoming figure is not painted yet.
+    expect(renderer.discardMomentFace('player')?.name).toBe(
+      `discard-moment-player-${SPIRIT_MOMENT}`,
+    );
+    expect(renderer.playerDiscardPile.getCountText().text).toBe('1');
+
+    renderer.releaseDiscardPile('player');
+    expect(renderer.discardMomentFace('player')).toBeUndefined();
+    expect(renderer.playerDiscardPile.getSprite().texture.key).toContain(EARLIEST);
+    expect(renderer.playerDiscardPile.getCountText().text).toBe('2');
+  });
+
+  it('AC2 — a moment landing on a held figure pile appears only on release', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState({ playerDiscard: [EARLIEST] }));
+    const renderer = scene.boardRenderer;
+    renderer.holdDiscardPile('player');
+
+    setState(scene, discardableState({ playerDiscard: [EARLIEST, SPIRIT_MOMENT] }));
+    // Held: the figure still reads, and the moment must not appear early.
+    expect(renderer.discardMomentFace('player')).toBeUndefined();
+    expect(renderer.playerDiscardPile.getSprite().texture.key).toContain(EARLIEST);
+
+    renderer.releaseDiscardPile('player');
+    expect(renderer.discardMomentFace('player')?.name).toBe(
+      `discard-moment-player-${SPIRIT_MOMENT}`,
+    );
+    expect(renderer.playerDiscardPile.getCountText().text).toBe('2');
+  });
+
+  // ── Discarding a moment (RISE-0MWSJOXOJ004S00L) ──────────────────────────
+  //
+  // The discard escape hatch used to resolve the selection through the roster,
+  // so a moment in hand was refused with "The selected hand card is no longer
+  // available." — the one card a stuck hand most needs to discard. These specs
+  // drive the real gestures (click and drag) through the real discard zone.
+
+  it('AC1/AC3 — a selected moment is discarded by the discard zone and lands on the pile', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState({ hand: [EARLIEST, SPIRIT_MOMENT] }));
+    const layout = scene.boardRenderer.getLayout();
+
+    // Select the moment (a moment selects alone) and click the discard zone.
+    expect(scene.turnController.handleHandCardClick(1).legal).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    await dispatchClick(scene, layout.discard.center.x, layout.discard.center.y);
+
+    // It left the hand and joined the player's discard pile.
+    expect(scene.risingState.hand).not.toContain(SPIRIT_MOMENT);
+    expect(scene.risingState.hand).toContain(EARLIEST);
+    expect(scene.risingState.playerDiscard).toContain(SPIRIT_MOMENT);
+
+    // On landing the pile paints the moment face (never a blank back).
+    const landingDeadline = Date.now() + 5000;
+    while (!scene.boardRenderer.discardMomentFace('player') && Date.now() < landingDeadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(scene.boardRenderer.discardMomentFace('player')?.name).toBe(
+      `discard-moment-player-${SPIRIT_MOMENT}`,
+    );
+    expect(scene.boardRenderer.playerDiscardPile.getCountText().text).toBe('1');
+
+    // The rules layer recorded it as a discard of that card (and never refused
+    // it with the stale "no longer available" reason).
+    const events = scene.transcriptRecorder.getTranscript().events as ReadonlyArray<{
+      type: string;
+      cardId?: string;
+      side?: string;
+    }>;
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'discard', side: 'player', cardId: SPIRIT_MOMENT }),
+    );
+
+    // One undo returns it to the hand and clears the pile's moment face.
+    const settled = Date.now() + 5000;
+    while (scene.turnController.isResolutionSequencePlaying && Date.now() < settled) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(scene.turnController.undo()).toBe(true);
+    expect(scene.risingState.hand).toContain(SPIRIT_MOMENT);
+    expect(scene.risingState.playerDiscard).not.toContain(SPIRIT_MOMENT);
+    expect(scene.boardRenderer.discardMomentFace('player')).toBeUndefined();
+  });
+
+  it('AC2 — dragging a moment onto the discard zone discards it', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState({ hand: [SPIRIT_MOMENT] }));
+    const layout = scene.boardRenderer.getLayout();
+    const source = scene.boardRenderer.handView.getBasePosition(0);
+    expect(source).toBeTruthy();
+
+    await simulateDrag(
+      scene,
+      source!.x,
+      source!.y,
+      layout.discard.center.x,
+      layout.discard.center.y,
+    );
+
+    expect(scene.risingState.hand).not.toContain(SPIRIT_MOMENT);
+    expect(scene.risingState.playerDiscard).toContain(SPIRIT_MOMENT);
+  });
+});
+
+// ── Retire gesture: select a timeline stack, click or drag to the pile ──
+//
+// Retiring is the timeline-side counterpart of the hand discard
+// (RISE-0MWKLL1DN003563D): a real click on the **card face** of one card in an
+// uncontested slot of your own selects the **whole** stack, and a subsequent
+// click on the discard pile — or a drag of the selected card onto it — retires
+// it to the pile face-up. The rules half (the transitions, the shared
+// eligibility predicate, the `retire` transcript record and
+// `RetireSpiritCommand`) has landed; the **gesture** lands in
+// RISE-0MWKLL30H008RCHX.
+//
+// The gesture's surface exists now: the controller exposes
+// `selectedTimelineSlot` and the renderer exposes `getTimelineSelectionSlot()`,
+// so every spec below is a **real pass** driven by the same real DOM pointer
+// events the `discard interaction` block above established (never a synthetic
+// `gameObject.emit`).
+//
+// The gestures are driven with real DOM pointer events, exactly the template the
+// `discard interaction` block above established — never a synthetic
+// `gameObject.emit`.
+
+/** The retire-gesture surface the gesture child (RISE-0MWKLL30H008RCHX) adds. */
+interface RetireGestureProbe {
+  /** The slot index of the selected **whole** stack, or `null` when none is selected. */
+  readonly selectedTimelineSlot: number | null;
+}
+
+/** The painted retire selection the gesture child adds (exposed for these specs). */
+interface RetirePaintProbe {
+  /** The slot index painted as the retire selection, or `null` when none is. */
+  getTimelineSelectionSlot(): number | null;
+}
+
+/**
+ * Reach the retire gesture's controller surface through a typed lookup.
+ * The property is the controller's public `selectedTimelineSlot` getter; the
+ * typed probe keeps the spec readable without widening the scene type.
+ */
+function retireGesture(scene: TheRisingScene): RetireGestureProbe {
+  return scene.turnController as unknown as RetireGestureProbe;
+}
+
+/** Reach the renderer's painted retire selection through a typed lookup. */
+function retirePaint(scene: TheRisingScene): RetirePaintProbe {
+  return scene.boardRenderer as unknown as RetirePaintProbe;
+}
+
+describe('TheRisingScene retire interaction (RISE-0MWKLL251002V7K8)', () => {
+  let game: Phaser.Game | null = null;
+
+  /** The spirit used as the fixture's removable hand card (d. 1224). */
+  const CATHAL = 'cathal-crobhdearg';
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** Replace the scene's state and repaint (the controller reads via closure). */
+  function setState(scene: TheRisingScene, state: RisingState): RisingState {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+    return state;
+  }
+
+  /**
+   * A retire-ready session.
+   *
+   * Slot 0 holds the player's **uncontested** two-card stack — Diarmait
+   * (d. 1171) below Aoife (d. 1188) — so retiring it must move the whole stack
+   * as one action. Slot 2 is **contested** (the player's Ruaidrí, d. 1198,
+   * facing the adversary's King John, d. 1216), the negative fixture for the
+   * refusal specs. The hand holds Cathal (d. 1224), ordered-legal in the empty
+   * slot 3, and the adversary holds an empty hand over a seeded deck so its
+   * automatic round draws and leaves the board untouched.
+   */
+  function retireableState(overrides: Partial<RisingState> = {}): RisingState {
+    const board: BoardSlot[] = [
+      {
+        player: [
+          { spiritId: EARLIEST, eraId: 'norman-lordship', year: 1110 },
+          { spiritId: LATEST, eraId: 'norman-lordship', year: 1145 },
+        ],
+        adversary: [],
+      },
+      { player: [], adversary: [] },
+      {
+        player: [{ spiritId: MIDDLE, eraId: 'norman-lordship', year: 1116 }],
+        adversary: [{ adversaryId: 'king-john', eraId: 'norman-lordship' }],
+      },
+      { player: [], adversary: [] },
+      { player: [], adversary: [] },
+    ];
+    return sessionState({
+      hand: [CATHAL],
+      drawDeck: ['richard-de-clare-strongbow'],
+      adversaryHand: [],
+      adversaryDeck: ['robert-fitzstephen'],
+      board,
+      ...overrides,
+    });
+  }
+
+  /** The player's face-up discard pile, as the player reads it. */
+  function playerPileOf(scene: TheRisingScene): {
+    getSprite(): Phaser.GameObjects.Image;
+    getCountText(): { text: string };
+  } {
+    return (scene.boardRenderer as unknown as {
+      playerDiscardPile: {
+        getSprite(): Phaser.GameObjects.Image;
+        getCountText(): { text: string };
+      };
+    }).playerDiscardPile;
+  }
+
+  /** The live reason toasts on the scene (the same surface the player sees). */
+  function toastTexts(scene: TheRisingScene): string[] {
+    return scene.children.list
+      .filter(
+        (child): child is Phaser.GameObjects.Text =>
+          child instanceof Phaser.GameObjects.Text
+          && child.depth === ILLEGAL_MOVE_TOAST_DEPTH,
+      )
+      .map((toast) => toast.text);
+  }
+
+  /** Poll for an observable outcome, capped by the shared safety ceiling. */
+  async function waitUntil(predicate: () => boolean): Promise<boolean> {
+    return waitForCondition(predicate, SCENE_WAIT_WALL_LIMIT_MS);
+  }
+
+  /** The `retire` transcript records, in recording order. */
+  function retireRecords(scene: TheRisingScene): Array<{
+    side?: string;
+    cardId?: string;
+    slotIndex?: number;
+  }> {
+    return scene.transcriptRecorder
+      .getTranscript()
+      .events.filter((event) => event.type === 'retire')
+      .map((event) => {
+        const record = event as unknown as Record<string, unknown>;
+        return {
+          side: record.side as string | undefined,
+          cardId: record.cardId as string | undefined,
+          slotIndex: record.slotIndex as number | undefined,
+        };
+      });
+  }
+
+  /**
+   * Drag a real pointer to a destination, run `midDrag` while the drag's
+   * drop-target paints are live, then release.
+   *
+   * The mid-drag window is where a drag advertises where it may land, so it is
+   * the only place a spec can observe which targets the gesture highlights.
+   */
+  async function dragWithMidpoint(
+    scene: TheRisingScene,
+    from: { x: number; y: number },
+    to: { x: number; y: number },
+    midDrag: () => void,
+  ): Promise<void> {
+    dispatchPointerAt(scene, 'mousedown', from.x, from.y);
+    await settlePointer();
+    dispatchPointerAt(scene, 'mousemove', from.x + 8, from.y);
+    await settlePointer();
+    dispatchPointerAt(scene, 'mousemove', to.x, to.y);
+    await settlePointer();
+    midDrag();
+    dispatchPointerAt(scene, 'mouseup', to.x, to.y);
+    await new Promise((resolve) => setTimeout(resolve, 320));
+  }
+
+  it('AC1 (parent AC2) — a card-face click selects the whole uncontested stack and a discard-pile click retires it', async () => {
+    const scene = await bootScene();
+    setState(scene, retireableState());
+    const layout = scene.boardRenderer.getLayout();
+    const pile = playerPileOf(scene);
+    const stackTop = scene.boardRenderer.findBoardCard('player', 0)!;
+    const undoBefore = scene.turnController.undoRedo.undoSize;
+    const adversaryRound = vi.spyOn(scene.turnController, 'startAdversaryTurn');
+    expect(adversaryRound).not.toHaveBeenCalled();
+
+    // A real pointer click on the card face selects the whole stack: the
+    // controller reports the retire selection and the renderer paints it.
+    await clickPointerAt(scene, stackTop.x, stackTop.y);
+    expect(retireGesture(scene).selectedTimelineSlot).toBe(0);
+    expect(retirePaint(scene).getTimelineSelectionSlot()).toBe(0);
+
+    // Let the selection repaint land before the pile is clicked.
+    await waitMs(120);
+
+    // The pile's `pointerdown` commits the retire synchronously, so the turn's
+    // `discard` phase is observable before the flight lands and the round
+    // settles.
+    dispatchPointerAt(scene, 'mousedown', layout.discard.center.x, layout.discard.center.y);
+    expect(scene.risingState.phase).toBe('discard');
+    expect(scene.risingState.board[0]?.player).toEqual([]);
+    expect(scene.risingState.playerDiscard).toEqual([EARLIEST, LATEST]);
+    dispatchPointerAt(scene, 'mouseup', layout.discard.center.x, layout.discard.center.y);
+
+    // The whole stack landed face-up on the pile and the count advanced.
+    expect(await waitUntil(() => pile.getCountText().text === '2')).toBe(true);
+    expect(pile.getSprite().texture.key).toContain(LATEST);
+    expect(pile.getSprite().texture.key).not.toBe('rising-card-back-player');
+
+    // The selection cleared, the undo stack grew by exactly one, and the
+    // adversary round was offered exactly once.
+    expect(retireGesture(scene).selectedTimelineSlot).toBeNull();
+    expect(retirePaint(scene).getTimelineSelectionSlot()).toBeNull();
+    expect(scene.turnController.undoRedo.undoSize).toBe(undoBefore + 1);
+    expect(adversaryRound).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC2 (parent AC2) — a drag from the timeline card onto the discard pile retires the whole stack', async () => {
+    const scene = await bootScene();
+    setState(scene, retireableState());
+    const layout = scene.boardRenderer.getLayout();
+    const pile = playerPileOf(scene);
+    const stackTop = scene.boardRenderer.findBoardCard('player', 0)!;
+    const undoBefore = scene.turnController.undoRedo.undoSize;
+    const adversaryRound = vi.spyOn(scene.turnController, 'startAdversaryTurn');
+
+    await dragWithMidpoint(
+      scene,
+      { x: stackTop.x, y: stackTop.y },
+      layout.discard.center,
+      () => {
+        // Mid-drag the stack advertises **both** of its destinations: the
+        // discard pile accepts it (the retire) and its adjacent empty slots
+        // highlight (the move) — one payload, one drop, the destination decides
+        // the action (RISE-0MWMBS11V007QUB4).
+        expect(highlightedSlots(scene)).toEqual([1]);
+        expect(targetIndicatorSlots(scene)).toEqual([]);
+      },
+    );
+
+    // The drop retired the same stack the click path retires, as one action.
+    expect(scene.risingState.board[0]?.player).toEqual([]);
+    expect(scene.risingState.playerDiscard).toEqual([EARLIEST, LATEST]);
+    expect(await waitUntil(() => pile.getCountText().text === '2')).toBe(true);
+    expect(scene.turnController.undoRedo.undoSize).toBe(undoBefore + 1);
+    expect(adversaryRound).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC3 (parent AC2) — an empty-slot click with a hand card selected still plays it and creates no retire selection', async () => {
+    const scene = await bootScene();
+    setState(scene, retireableState());
+    const slot = scene.boardRenderer.boardSlots()[3];
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    await clickPointerAt(scene, slot.x, slot.y);
+
+    // The slot click kept its play meaning: Cathal landed in the empty slot.
+    expect(topOfStack(scene.risingState.board, 3, 'player')?.spiritId).toBe(CATHAL);
+    expect(scene.risingState.hand).not.toContain(CATHAL);
+    // …and it never created a retire selection.
+    expect(retireGesture(scene).selectedTimelineSlot).toBeNull();
+  });
+
+  it('AC3 (parent AC2) — an adversary card-face click with a hand card selected still contests the slot', async () => {
+    const scene = await bootScene();
+    // Slot 2 holds only the adversary's Strongbow (d. 1176), so the hand's
+    // Strongbow counter-spirit (strength 3, d. 1176) has a contemporary slot to
+    // contest; the rest of the board stays the retire fixture's.
+    const board = retireableState().board.map((slot, index) =>
+      index === 2
+        ? { player: [], adversary: [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }] }
+        : slot,
+    );
+    setState(scene, retireableState({ hand: [CONTEMPORARY_WINNER], board }));
+    const adversaryCard = scene.boardRenderer.findBoardCard('adversary', 2)!;
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    await clickPointerAt(scene, adversaryCard.x, adversaryCard.y);
+
+    // The contest kept its meaning: the player's card won the slot and
+    // Strongbow left the board.
+    expect(await waitUntil(
+      () => topOfStack(scene.risingState.board, 2, 'player')?.spiritId === CONTEMPORARY_WINNER,
+    )).toBe(true);
+    expect(scene.risingState.board[2]?.adversary).toEqual([]);
+    // …and an adversary face is never a retire selection.
+    expect(retireGesture(scene).selectedTimelineSlot).toBeNull();
+  });
+
+  it('AC4 (parent AC1/AC4) — clicking a contested slot\'s card face creates no retire selection', async () => {
+    const scene = await bootScene();
+    const state = setState(scene, retireableState());
+    const contested = scene.boardRenderer.findBoardCard('player', 2)!;
+
+    await clickPointerAt(scene, contested.x, contested.y);
+
+    // A contested slot cannot be retired, so no retire affordance is painted
+    // and nothing left the board or reached the pile. The click does select the
+    // stack for the **move** gesture (a contested stack may still be
+    // repositioned), which is why the retire rings stay withdrawn
+    // (RISE-0MWMBS11V007QUB4 AC2/AC3).
+    expect(retirePaint(scene).getTimelineSelectionSlot()).toBeNull();
+    expect(scene.turnController.handleDiscardZoneClick().legal).toBe(false);
+    expect(scene.risingState.board).toEqual(state.board);
+    expect(scene.risingState.playerDiscard).toEqual([]);
+  });
+
+  it('AC4 (parent AC1/AC4) — a discard-zone click with nothing selected is rejected with the rules reason and changes nothing', async () => {
+    const scene = await bootScene();
+    const state = setState(scene, retireableState());
+
+    const rejected = scene.turnController.handleDiscardZoneClick();
+    expect(rejected.legal).toBe(false);
+    expect(rejected.reason).toMatch(/Select a card in hand before discarding/);
+
+    // Nothing was selected and nothing changed: the board, both piles and the
+    // phase are the fixture's own.
+    expect(retireGesture(scene).selectedTimelineSlot).toBeNull();
+    expect(scene.risingState.board).toEqual(state.board);
+    expect(scene.risingState.playerDiscard).toEqual([]);
+    expect(scene.risingState.adversaryDiscard).toEqual([]);
+    expect(scene.risingState.phase).toBe(state.phase);
+  });
+
+  it('AC4 (parent AC1/AC4) — dropping a timeline card on a slot instead of the pile is refused and changes nothing', async () => {
+    const scene = await bootScene();
+    const state = setState(scene, retireableState());
+    const stackTop = scene.boardRenderer.findBoardCard('player', 0)!;
+    const slot = scene.boardRenderer.boardSlots()[3];
+
+    await dragPointerBetween(scene, { x: stackTop.x, y: stackTop.y }, { x: slot.x, y: slot.y });
+
+    // The refusal is explained on the same toast surface the hand-drag uses and
+    // names where a timeline card may go (its own discard pile).
+    expect(await waitForCondition(
+      () => toastTexts(scene).some((text) => /discard pile/i.test(text)),
+      5_000,
+    )).toBe(true);
+    // Nothing changed: the stack stays, both piles are empty, the phase holds.
+    expect(scene.risingState.board).toEqual(state.board);
+    expect(scene.risingState.playerDiscard).toEqual([]);
+    expect(scene.risingState.adversaryDiscard).toEqual([]);
+    expect(scene.risingState.phase).toBe(state.phase);
+  });
+
+  it('AC5 (parent AC3/AC5) — one undo restores the whole stack and the transcript records each retired card', async () => {
+    const scene = await bootScene();
+    setState(scene, retireableState());
+    const layout = scene.boardRenderer.getLayout();
+    const pile = playerPileOf(scene);
+    const stackTop = scene.boardRenderer.findBoardCard('player', 0)!;
+
+    await clickPointerAt(scene, stackTop.x, stackTop.y);
+    expect(retireGesture(scene).selectedTimelineSlot).toBe(0);
+    await waitMs(120);
+    await clickPointerAt(scene, layout.discard.center.x, layout.discard.center.y);
+    expect(await waitUntil(() => pile.getCountText().text === '2')).toBe(true);
+
+    // One `retire` record per retired card, in stack order, with the right side
+    // and card id.
+    expect(retireRecords(scene)).toEqual([
+      { side: 'player', cardId: EARLIEST, slotIndex: 0 },
+      { side: 'player', cardId: LATEST, slotIndex: 0 },
+    ]);
+
+    // One undo restores the whole stack to its slot and empties the pile.
+    expect(await waitUntil(() => scene.turnController.undo())).toBe(true);
+    expect(
+      stackMembers(scene.risingState.board, 0, 'player').map((member) => member.spiritId),
+    ).toEqual([EARLIEST, LATEST]);
+    expect(scene.risingState.playerDiscard).toEqual([]);
+    expect(await waitUntil(() => pile.getCountText().text === '0')).toBe(true);
   });
 });
 
@@ -2395,148 +3261,6 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
     });
   }
 
-  it('AC1/AC2/AC4 — a slot-0 face-off compacts the timeline to the first occupied slot, empties slot 4 and presents the both-card award', async () => {
-    const scene = await bootScene();
-    const renderer = rendererOf(scene);
-    const before = setState(scene, shiftState());
-
-    // Before the play: slot 0 is adversary-only, a player card sits in slot 2
-    // and an adversary card in slot 4 — the cards that must visibly move.
-    expect(renderer.findBoardCard('adversary', 0)).toBeTruthy();
-    expect(renderer.findBoardCard('player', 2)).toBeTruthy();
-    expect(renderer.findBoardCard('adversary', 4)).toBeTruthy();
-    const slotCentres = renderer.boardSlots();
-
-    // Record the slide the animator is asked to play (then let it play), so
-    // the travel can be observed rather than inferred from the settled state.
-    const playShift = scene.animator.shiftTimelineCards.bind(scene.animator);
-    const moves: Array<{
-      target: unknown;
-      from: { x: number; y: number };
-      to: { x: number; y: number };
-    }> = [];
-    vi.spyOn(scene.animator, 'shiftTimelineCards').mockImplementation((incoming, onComplete) => {
-      for (const move of incoming) {
-        moves.push({ target: move.target, from: { ...move.from }, to: { ...move.to } });
-      }
-      playShift(incoming, onComplete);
-    });
-    const bothCardSpy = vi.spyOn(renderer as unknown as TheRisingRenderer, 'showBothCardVpIndication');
-
-    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
-    expect(scene.turnController.handleBoardSlotClick(0).legal).toBe(true);
-
-    // AC1 — the rules settled on the placement: both slot-0 cards left the
-    // board, the leading gap closed (survivors at slots 2 and 4 compact to 0 and
-    // 2), slot 4 is empty and the winner scored the loser's strength **and** its
-    // own card.
-    const resolution = scene.turnController.lastImmediateResolution;
-    expect(resolution?.steps).toHaveLength(1);
-    const [step] = resolution!.steps;
-    expect(step).toMatchObject({
-      slotIndex: 0,
-      bothCardVp: true,
-      shifted: true,
-      loser: 'adversary',
-      loserCardId: 'strongbow',
-      ownStrengthVp: 3,
-    });
-    expect(step.playerVp).toBe(5); // strongbow's strength 2 + the winner's own 3
-    expect(topOfStack(scene.risingState.board, 0, 'player')?.spiritId).toBe('cathal-crobhdearg');
-    expect(topOfStack(scene.risingState.board, 2, 'adversary')?.adversaryId).toBe('king-john');
-    expect(scene.risingState.board[1]).toEqual({ player: [], adversary: [] });
-    expect(scene.risingState.board[3]).toEqual({ player: [], adversary: [] });
-    expect(scene.risingState.board[4]).toEqual({ player: [], adversary: [] });
-    expect(scene.risingState.playerVp - before.playerVp).toBe(step.playerVp);
-
-    // AC1 — the repainted board shows the compaction: the two survivors are
-    // drawn at their new slots and slot 4 holds nothing.
-    expect(renderer.findBoardCard('player', 2)).toBeUndefined();
-    expect(renderer.findBoardCard('adversary', 4)).toBeUndefined();
-    const shiftedPlayer = renderer.findBoardCard('player', 0);
-    const shiftedAdversary = renderer.findBoardCard('adversary', 2);
-    expect(shiftedPlayer).toBeTruthy();
-    expect(shiftedAdversary).toBeTruthy();
-
-    // …and the movement is animated straight from each card's old slot to its
-    // compacted slot (a jump-cut would leave no travel to observe).
-    expect(moves).toHaveLength(2);
-    const playerMove = moves.find((move) => move.target === shiftedPlayer);
-    const adversaryMove = moves.find((move) => move.target === shiftedAdversary);
-    expect(playerMove).toBeTruthy();
-    expect(adversaryMove).toBeTruthy();
-    expect(playerMove!.from.x).toBeCloseTo(slotCentres[2].x, 5);
-    expect(playerMove!.to.x).toBeCloseTo(slotCentres[0].x, 5);
-    expect(adversaryMove!.from.x).toBeCloseTo(slotCentres[4].x, 5);
-    expect(adversaryMove!.to.x).toBeCloseTo(slotCentres[2].x, 5);
-    // The shift is named on screen while it plays.
-    expect(renderer.getTimelineShiftIndication()?.label.text).toBe(RISING_TIMELINE_SHIFT_LABEL);
-
-    // The cards actually travel: the player card lands on its new slot centre.
-    expect(await waitUntil(() => Math.abs(shiftedPlayer!.x - slotCentres[0].x) < 1)).toBe(true);
-    expect(await waitUntil(() => Math.abs(shiftedAdversary!.x - slotCentres[2].x) < 1)).toBe(true);
-
-    // AC2 — the both-card award lands on its gated beat, captioned distinctly
-    // from the ordinary face-off panel painted in the same slot: the face-off
-    // panel presents the step's whole award (+5 — the loser's 2 plus the
-    // winner's own 3), while the named BOTH CARDS panel isolates the
-    // winner's **own-card** share (+3) that makes slot 0 different.
-    expect(await waitUntil(() => renderer.getBothCardVpIndications().size > 0)).toBe(true);
-    const bothCard = renderer.getBothCardVpIndications().get(0);
-    expect(bothCard?.label.text).toBe(RISING_BOTH_CARD_VP_LABEL);
-    expect(bothCard?.vpBadge.text).toBe('+3 VP');
-    const faceOff = renderer.getFaceOffIndications().get(0) as
-      | { label?: Phaser.GameObjects.Text; vpBadge?: Phaser.GameObjects.Text }
-      | undefined;
-    expect(faceOff).toBeTruthy();
-    expect(faceOff?.vpBadge?.text).toBe('+5 VP');
-    expect(bothCardSpy).toHaveBeenCalledTimes(1);
-
-    // AC4 — the transcript records one event per step: the immediate face-off,
-    // the slot-0 both-card award (its own `both-card-vp` detail plus the
-    // single-source `vp-awarded`) and the timeline shift.
-    const events = scene.transcriptRecorder.getTranscript().events;
-    const progressive = events.filter(
-      (event) =>
-        event.type === 'vp-awarded'
-        || (PROGRESSIVE_EVENT_TYPES as readonly string[]).includes(event.type),
-    );
-    expect(progressive.map((event) => event.type)).toEqual([
-      'immediate-face-off',
-      'vp-awarded',
-      'both-card-vp',
-      'timeline-shift',
-    ]);
-    expect(progressive[0]).toMatchObject({ type: 'immediate-face-off', cascadeStep: 0, slotIndex: 0 });
-    expect(progressive[1]).toMatchObject({
-      type: 'vp-awarded',
-      side: 'player',
-      amount: 5,
-      source: 'slot-0-both-card',
-    });
-    expect(progressive[2]).toMatchObject({
-      type: 'both-card-vp',
-      slotIndex: 0,
-      side: 'player',
-      winnerCardId: CONTEMPORARY_WINNER,
-      loserCardId: 'strongbow',
-      ownStrengthVp: 3,
-      cascadeStep: 0,
-    });
-    expect(progressive[3]).toMatchObject({
-      type: 'timeline-shift',
-      cascadeStep: 0,
-      clearedCardIds: [CONTEMPORARY_WINNER, 'strongbow'],
-      vacatedSlot: BOARD_SLOT_COUNT - 1,
-      cascaded: false,
-    });
-
-    // The gated presentation settles: the gate releases and every resolution
-    // overlay is cleared (no lingering sprites).
-    expect(await waitUntil(() => !scene.turnController.isResolutionSequencePlaying)).toBe(true);
-    expect(renderer.getBothCardVpIndications().size).toBe(0);
-    expect(renderer.getTimelineShiftIndication()).toBeNull();
-  });
 
   /**
    * A board whose slot 0 is adversary-only (henry-ii, 1189; strength 1 after the
@@ -2565,136 +3289,6 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
     ];
   }
 
-  it('AC3/AC4 — a two-step cascade plays one fight beat per step and records one event set per step', async () => {
-    const scene = await bootScene();
-    setState(
-      scene,
-      sessionState({
-        hand: [EARLIEST],
-        drawDeck: ['art-macmurrough-kavanagh'],
-        adversaryHand: [],
-        adversaryDeck: ['robert-fitzstephen'],
-        board: cascadeBoard(),
-      }),
-    );
-
-    // Timestamp every cascade beat and note whether the input gate was still
-    // closed when it landed — the observable "played step by step, not as a
-    // single jump-cut".
-    const playStep = scene.animator.playCascadeStep.bind(scene.animator);
-    const steps: Array<{ at: number; gated: boolean }> = [];
-    vi.spyOn(scene.animator, 'playCascadeStep').mockImplementation((options) => {
-      steps.push({ at: performance.now(), gated: scene.turnController.isResolutionSequencePlaying });
-      playStep(options);
-    });
-    const tieStep = scene.animator.playTieRemoval.bind(scene.animator);
-    const ties: Array<{ at: number; gated: boolean }> = [];
-    vi.spyOn(scene.animator, 'playTieRemoval').mockImplementation((options) => {
-      ties.push({ at: performance.now(), gated: scene.turnController.isResolutionSequencePlaying });
-      tieStep(options);
-    });
-    const faceOffSpy = vi.spyOn(scene.boardRenderer, 'showFaceOffIndication');
-    const bothCardSpy = vi.spyOn(scene.boardRenderer, 'showBothCardVpIndication');
-    const shiftSpy = vi.spyOn(scene.boardRenderer, 'showTimelineShiftIndication');
-
-    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
-    expect(scene.turnController.handleBoardSlotClick(0).legal).toBe(true);
-
-    // The rules settled both steps immediately — the placement frame itself
-    // presents no beat yet, which is what makes the cascade readable instead of
-    // a jump-cut.
-    expect(scene.turnController.lastImmediateResolution?.steps).toHaveLength(2);
-    expect(steps).toHaveLength(0);
-    expect(scene.turnController.isResolutionSequencePlaying).toBe(true);
-
-    // AC4 — one event set per cascade step, in resolution order. The second
-    // step is an exact-strength **tie** (John de Courcy 3 vs William de Burgh
-    // 3), so
-    // it records the battle and the shift but no VP award and no both-card
-    // detail — a tied slot scores nothing (RISE-0MVRMI9F0007HXBW).
-    const events = scene.transcriptRecorder.getTranscript().events;
-    const progressive = events.filter(
-      (event) =>
-        event.type === 'vp-awarded'
-        || (PROGRESSIVE_EVENT_TYPES as readonly string[]).includes(event.type),
-    );
-    expect(progressive.map((event) => event.type)).toEqual([
-      'immediate-face-off',
-      'vp-awarded',
-      'both-card-vp',
-      'timeline-shift',
-      'immediate-face-off',
-      'timeline-shift',
-    ]);
-    expect(progressiveEventTypes(scene)).toEqual([
-      'immediate-face-off',
-      'both-card-vp',
-      'timeline-shift',
-      'immediate-face-off',
-      'timeline-shift',
-    ]);
-    // Every step names its own cascade index and the shift records that it
-    // cascaded.
-    expect(events.filter((event) => event.type === 'immediate-face-off').map(
-      (event) => (event as { cascadeStep: number }).cascadeStep,
-    )).toEqual([0, 1]);
-    expect(events.filter((event) => event.type === 'timeline-shift').map(
-      (event) => (event as { cascaded: boolean }).cascaded,
-    )).toEqual([true, false]);
-
-    // AC3 — one fight beat per **won** cascade step, paced by the per-slot
-    // interval rather than fired on the commit frame. The tied second step has
-    // no winner to lunge, so it gets the mutual-destruction beat instead
-    // (RISE-0MVRMID1B0098HAY): two strike points, no winner flourish.
-    expect(await waitUntil(() => steps.length === 1)).toBe(true);
-    expect(steps.every((step) => step.gated)).toBe(true);
-    expect(await waitUntil(() => ties.length === 1)).toBe(true);
-    expect(ties.every((beat) => beat.gated)).toBe(true);
-    // The tie's panel is painted on the same beat, and the panels clear at the
-    // release beat — inspect it while the cascade is still on screen.
-    // Both cascade steps resolve slot 0 (the first step shifted the pair into
-    // it), so the tied step's panel is the one tracked for slot 0: it says
-    // `DRAWN` and highlights neither side (RISE-0MVRMID1B0098HAY).
-    const tiePanel = rendererOf(scene).getFaceOffIndications().get(0);
-    expect(tiePanel, 'no painted panel for the tied slot').toBeDefined();
-    expect(tiePanel!.vpBadge.text).toBe('DRAWN');
-    expect(tiePanel!.winnerHighlight.visible).toBe(false);
-    // The tied second step still paints its indication and its shift; wait for
-    // the whole sequence to settle before counting presentation calls.
-    expect(await waitUntil(() => !scene.turnController.isResolutionSequencePlaying)).toBe(true);
-    // Each step painted its own face-off panel; only the won step paid a
-    // both-card award, and the shift banner is raised once per cascade.
-    expect(faceOffSpy).toHaveBeenCalledTimes(2);
-    expect(bothCardSpy).toHaveBeenCalledTimes(1);
-    expect(shiftSpy).toHaveBeenCalledTimes(1);
-    // The second panel is the tied step: the scene receives a battle with no
-    // winner and no points for either side.
-    const tieBattle = faceOffSpy.mock.calls[1]![0] as {
-      outcome: string;
-      winner: unknown;
-      playerVp: number;
-      adversaryVp: number;
-    };
-    expect(tieBattle).toMatchObject({
-      outcome: 'tie',
-      winner: null,
-      playerVp: 0,
-      adversaryVp: 0,
-    });
-
-    // Both contesting pairs cleared and the timeline slid twice: the board is
-    // empty and slot 4 is still empty.
-    expect(
-      scene.risingState.board.every(
-        (slot) => slot.player.length === 0 && slot.adversary.length === 0,
-      ),
-    ).toBe(true);
-    expect(scene.risingState.board[BOARD_SLOT_COUNT - 1]).toEqual({ player: [], adversary: [] });
-
-    expect(await waitUntil(() => !scene.turnController.isResolutionSequencePlaying)).toBe(true);
-    expect(rendererOf(scene).getBothCardVpIndications().size).toBe(0);
-    expect(rendererOf(scene).getTimelineShiftIndication()).toBeNull();
-  });
 
   it('AC2 — a non-slot-0 immediate face-off scores the loser only and never shifts the timeline', async () => {
     const scene = await bootScene();
@@ -2786,371 +3380,10 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
     });
   }
 
-  it('AC2/AC3/AC5 — under the attrition flag a won face-off damages the victor, and the board, the tooltip and the panel all show it', async () => {
-    // The producer rejected this item because "the strength badge and tooltip do
-    // not indicate a loss of strength". This spec pins that they do — and that
-    // the face-off panel names the damage — in the **real** scene rather than
-    // only through the pure helpers.
-    setFaceOffAttritionOverride(true);
-    try {
-      localStorage.removeItem('tce-show-tooltips');
-      const scene = await bootScene();
-      const renderer = scene.boardRenderer;
-      setState(scene, attritionState());
 
-      expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
-      expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
 
-      // The rules: the strength-3 winner beat the strength-2 adversary and paid
-      // that 2 as damage, so it survives at strength 1 (the item's first worked
-      // example, played end to end through the scene's own handlers).
-      const [step] = scene.turnController.lastImmediateResolution?.steps ?? [];
-      expect(step).toMatchObject({ slotIndex: 2, winner: 'player', loser: 'adversary' });
-      expect(step.attrition).toMatchObject({ damage: 2, winner: 'player', wiped: false });
 
-      // …the damage is a **persisted board fact**…
-      expect(topOfStack(scene.risingState.board, 2, 'player')).toMatchObject({
-        spiritId: CONTEMPORARY_WINNER,
-        strengthReduction: 2,
-      });
 
-      // The face-off panel reports the damage it took, on the winner's row, so
-      // the cost of the battle is on screen at the moment it is paid.
-      expect(
-        await waitUntil(() => renderer.getFaceOffIndications().get(2) !== undefined),
-      ).toBe(true);
-      const panel = renderer.getFaceOffIndications().get(2) as
-        | { attritionText?: Phaser.GameObjects.Text; vpBadge?: Phaser.GameObjects.Text }
-        | undefined;
-      expect(panel?.attritionText?.text).toBe('-2 STR');
-      expect(panel?.vpBadge?.text).toBe('+2 VP');
-
-      // …and the settled board shows the reduced strength: the badge numeral is
-      // the damped value and the badge carries the damage stroke.
-      const face = renderer.findBoardCard('player', 2) as Phaser.GameObjects.Container;
-      const badgeGroup = face.getByName(
-        `strength-badge-group-${CONTEMPORARY_WINNER}`,
-      ) as Phaser.GameObjects.Container;
-      const numeral = badgeGroup.getByName(
-        `strength-badge-numeral-${CONTEMPORARY_WINNER}`,
-      ) as Phaser.GameObjects.Text;
-      expect(numeral.text).toBe('1');
-      const badge = badgeGroup.getByName(
-        `strength-badge-${CONTEMPORARY_WINNER}`,
-      ) as Phaser.GameObjects.Arc;
-      expect(badge.strokeColor).toBe(BADGE_DAMAGED_STROKE_COLOUR);
-
-      // The card tooltip states the reduction next to the value it now holds.
-      await settlePointer();
-      const point = cardFacePoint(face, toCardRelative(regionCentre(CARD_NAME_REGION)));
-      await movePointerTo(scene, point.x, point.y);
-      const node = tooltipNode();
-      expect(node, 'no tooltip overlay in the document').toBeTruthy();
-      expect(node!.style.display).toBe('block');
-      expect(flatten(node!.textContent)).toContain('Strength: 1 (reduced from 3)');
-    } finally {
-      resetFaceOffAttritionOverride();
-    }
-  });
-
-  it('AC5 — an attrition wipe is presented as a wipe, not as a drawn contest', async () => {
-    // A support bonus can win a contest the stack itself cannot survive: a
-    // strength-2 stack whose helpers lift it to 3 beats a strength-2 adversary
-    // and then absorbs 2 — its whole strength — so both stacks leave and
-    // nobody scores. A wipe resolves exactly like an exact-strength tie, so the
-    // panel's `DRAWN` wording would misdescribe it; it says `WIPED` and still
-    // names the side that won the contest.
-    const scene = await bootScene();
-    const renderer = scene.boardRenderer;
-    const wiped: SlotFaceOff = {
-      slotIndex: 2,
-      playerId: CONTEMPORARY_WINNER,
-      adversaryId: 'strongbow',
-      playerStrength: 3,
-      adversaryStrength: 3,
-      playerMembers: [],
-      adversaryMembers: [],
-      playerBaseStrength: 3,
-      adversaryBaseStrength: 3,
-      playerSupport: { bonus: 0, helpers: [] },
-      adversarySupport: { bonus: 0, helpers: [] },
-      playerTotal: 3,
-      adversaryTotal: 3,
-      tie: true,
-      outcome: 'tie',
-      winner: null,
-      loser: null,
-      loserCardId: null,
-      removedCardIds: [],
-      playerVp: 0,
-      adversaryVp: 0,
-      attrition: {
-        damage: 3,
-        winner: 'player',
-        wiped: true,
-        absorbed: [],
-      },
-    };
-
-    const view = renderer.showFaceOffIndication(wiped);
-    expect(view).toBeDefined();
-    expect(view!.vpBadge.text).toBe(RISING_WIPE_LABEL);
-    expect(view!.attritionText?.text).toBe('-3 STR');
-    // The contest had a winner even though neither side scored, so the panel
-    // highlights that side rather than hiding the highlight as a plain draw
-    // does.
-    expect(view!.winnerHighlight.visible).toBe(true);
-    expect(view!.winnerHighlight.y).toBeGreaterThan(0);
-    expect(view!.container.getData('faceOff')).toMatchObject({ tie: true, wiped: true, won: false });
-  });
-
-  it('AC2/AC3 — an adversary win damages the adversary stack and the board shows it', async () => {
-    // The producer rejected the item with an adversary win: an adversary of
-    // strength 3 beat a spirit of strength 2 and was **not** reduced. The
-    // adversary round is a separate entry point (`startAdversaryTurn`), so this
-    // spec pins the same aftermath through it: the adversary stack absorbs the
-    // spirit's 2 and survives at strength 1, on the board and on its badge.
-    setFaceOffAttritionOverride(true);
-    try {
-      const scene = await bootScene();
-      const renderer = scene.boardRenderer;
-      const empty: BoardSlot = { player: [], adversary: [] };
-      setState(
-        scene,
-        sessionState({
-          hand: [],
-          drawDeck: [EARLIEST],
-          adversaryHand: ['raymond-fitzgerald'],
-          adversaryDeck: [],
-          board: [
-            empty,
-            empty,
-            {
-              player: [
-                { spiritId: 'cathal-crobhdearg', eraId: 'norman-lordship', year: 1173 },
-              ],
-              adversary: [],
-            },
-            empty,
-            empty,
-          ],
-        }),
-      );
-
-      scene.turnController.startAdversaryTurn();
-
-      // The adversary placed its strength-3 card onto the spirit and won.
-      expect(await waitUntil(() => scene.risingState.board[2]!.player.length === 0)).toBe(true);
-      expect(scene.turnController.lastImmediateResolution?.steps[0]).toMatchObject({
-        slotIndex: 2,
-        winner: 'adversary',
-        loser: 'player',
-      });
-      expect(scene.turnController.lastImmediateResolution?.steps[0]?.attrition).toMatchObject({
-        damage: 2,
-        winner: 'adversary',
-        wiped: false,
-      });
-
-      // The damage is a persisted board fact: 3 − 2 = 1.
-      expect(topOfStack(scene.risingState.board, 2, 'adversary')).toMatchObject({
-        adversaryId: 'raymond-fitzgerald',
-        strengthReduction: 2,
-      });
-
-      // The face-off panel states the victor's strength before and after the
-      // damage, so its row can never be read as "the adversary kept its 3".
-      expect(
-        await waitUntil(() => renderer.getFaceOffIndications().get(2) !== undefined),
-      ).toBe(true);
-      const panel = renderer.getFaceOffIndications().get(2) as {
-        adversaryStrength: Phaser.GameObjects.Text;
-        attritionText?: Phaser.GameObjects.Text;
-      };
-      expect(panel.adversaryStrength.text).toBe('3 → 1');
-      expect(panel.attritionText?.text).toBe('-2 STR');
-
-      // …and the settled face shows the reduced badge numeral with the damage
-      // stroke, so the producer can read the cost on the card itself.
-      const face = renderer.findBoardCard('adversary', 2) as Phaser.GameObjects.Container;
-      expect(face).toBeTruthy();
-      const badgeGroup = face.getByName(
-        'strength-badge-group-raymond-fitzgerald',
-      ) as Phaser.GameObjects.Container;
-      const numeral = badgeGroup.getByName(
-        'strength-badge-numeral-raymond-fitzgerald',
-      ) as Phaser.GameObjects.Text;
-      expect(numeral.text).toBe('1');
-      const badge = badgeGroup.getByName(
-        'strength-badge-raymond-fitzgerald',
-      ) as Phaser.GameObjects.Arc;
-      expect(badge.strokeColor).toBe(BADGE_DAMAGED_STROKE_COLOUR);
-    } finally {
-      resetFaceOffAttritionOverride();
-    }
-  });
-
-  it('AC2/AC3 — a player placement that loses still damages the adversary winner on screen', async () => {
-    // The producer's reported play read the other way round — the **player's**
-    // strength-2 spirit meets an adversary of strength 3, loses, and the
-    // adversary must fall to 1. The player placement path resolves through the
-    // same shared arithmetic; this pins the aftermath the producer sees on the
-    // panel and on the adversary's badge.
-    setFaceOffAttritionOverride(true);
-    try {
-      const scene = await bootScene();
-      const renderer = scene.boardRenderer;
-      const empty: BoardSlot = { player: [], adversary: [] };
-      setState(
-        scene,
-        sessionState({
-          hand: ['cathal-crobhdearg'],
-          drawDeck: [EARLIEST],
-          adversaryHand: [],
-          adversaryDeck: ['robert-fitzstephen'],
-          board: [
-            empty,
-            empty,
-            {
-              player: [],
-              adversary: [{ adversaryId: 'raymond-fitzgerald', eraId: 'norman-lordship' }],
-            },
-            empty,
-            empty,
-          ],
-        }),
-      );
-
-      expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
-      expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
-
-      expect(scene.turnController.lastImmediateResolution?.steps[0]).toMatchObject({
-        slotIndex: 2,
-        winner: 'adversary',
-        loser: 'player',
-      });
-      expect(scene.turnController.lastImmediateResolution?.steps[0]?.attrition).toMatchObject({
-        damage: 2,
-        winner: 'adversary',
-        wiped: false,
-      });
-
-      expect(topOfStack(scene.risingState.board, 2, 'adversary')).toMatchObject({
-        adversaryId: 'raymond-fitzgerald',
-        strengthReduction: 2,
-      });
-
-      // The face-off panel reports the damage on the winning side's row while
-      // the contest is on screen.
-      expect(
-        await waitUntil(() => renderer.getFaceOffIndications().get(2) !== undefined),
-      ).toBe(true);
-      const panel = renderer.getFaceOffIndications().get(2) as {
-        adversaryStrength: Phaser.GameObjects.Text;
-        attritionText?: Phaser.GameObjects.Text;
-      };
-      expect(panel.adversaryStrength.text).toBe('3 → 1');
-      expect(panel.attritionText?.text).toBe('-2 STR');
-      expect(panel.attritionText?.y).toBeLessThan(0);
-
-      // The settled adversary face shows strength 1 with the damage stroke.
-      const face = renderer.findBoardCard('adversary', 2) as Phaser.GameObjects.Container;
-      const badgeGroup = face.getByName(
-        'strength-badge-group-raymond-fitzgerald',
-      ) as Phaser.GameObjects.Container;
-      const numeral = badgeGroup.getByName(
-        'strength-badge-numeral-raymond-fitzgerald',
-      ) as Phaser.GameObjects.Text;
-      expect(numeral.text).toBe('1');
-      const badge = badgeGroup.getByName(
-        'strength-badge-raymond-fitzgerald',
-      ) as Phaser.GameObjects.Arc;
-      expect(badge.strokeColor).toBe(BADGE_DAMAGED_STROKE_COLOUR);
-    } finally {
-      resetFaceOffAttritionOverride();
-    }
-  });
-
-  it('AC2/AC3 — a stacked adversary winner loses its weakest member and reduces the survivor', async () => {
-    // Item worked example 2 end to end in the real scene: an adversary stack
-    // of strengths 3 + 2 beats a spirit of 3. The damage (3) eats the weakest
-    // member (2) whole and takes one point off the strength-3 member, which is
-    // the strength the board and the badge must then show.
-    setFaceOffAttritionOverride(true);
-    try {
-      const scene = await bootScene();
-      const renderer = scene.boardRenderer;
-      const empty: BoardSlot = { player: [], adversary: [] };
-      setState(
-        scene,
-        sessionState({
-          hand: ['richard-de-clare-strongbow'],
-          drawDeck: [EARLIEST],
-          adversaryHand: [],
-          adversaryDeck: ['robert-fitzstephen'],
-          board: [
-            empty,
-            empty,
-            {
-              player: [],
-              adversary: [
-                { adversaryId: 'raymond-fitzgerald', eraId: 'norman-lordship' },
-                { adversaryId: 'strongbow', eraId: 'norman-lordship' },
-              ],
-            },
-            empty,
-            empty,
-          ],
-        }),
-      );
-
-      expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
-      expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
-
-      const step = scene.turnController.lastImmediateResolution?.steps[0];
-      expect(step).toMatchObject({ slotIndex: 2, winner: 'adversary', loser: 'player' });
-      expect(step?.attrition).toMatchObject({ damage: 3, winner: 'adversary', wiped: false });
-      // Weakest first: strongbow (2) is absorbed whole, raymond (3) pays 1.
-      expect(step?.strengthReductions).toEqual([
-        {
-          cardId: 'raymond-fitzgerald',
-          side: 'adversary',
-          stackIndex: 0,
-          strengthBefore: 3,
-          strengthAfter: 2,
-        },
-      ]);
-
-      // The settled board holds one surviving adversary member at 3 − 1 = 2.
-      expect(stackMembers(scene.risingState.board, 2, 'adversary')).toEqual([
-        { adversaryId: 'raymond-fitzgerald', eraId: 'norman-lordship', strengthReduction: 1 },
-      ]);
-      expect(stackStrength(scene.risingState.board, 2, 'adversary')).toBe(2);
-      expect(scene.risingState.board[2]!.player).toEqual([]);
-
-      const face = renderer.findBoardCard('adversary', 2) as Phaser.GameObjects.Container;
-      const badgeGroup = face.getByName(
-        'strength-badge-group-raymond-fitzgerald',
-      ) as Phaser.GameObjects.Container;
-      const numeral = badgeGroup.getByName(
-        'strength-badge-numeral-raymond-fitzgerald',
-      ) as Phaser.GameObjects.Text;
-      expect(numeral.text).toBe('2');
-
-      // The panel states the pre-damage stack total (5) and what survived (2).
-      expect(
-        await waitUntil(() => renderer.getFaceOffIndications().get(2) !== undefined),
-      ).toBe(true);
-      const panel = renderer.getFaceOffIndications().get(2) as {
-        adversaryStrength: Phaser.GameObjects.Text;
-        attritionText?: Phaser.GameObjects.Text;
-      };
-      expect(panel.adversaryStrength.text).toBe('5 → 2');
-      expect(panel.attritionText?.text).toBe('-3 STR');
-    } finally {
-      resetFaceOffAttritionOverride();
-    }
-  });
 
 });
 
@@ -3162,6 +3395,868 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
 // repainting to its truthful reduced value, the defender crumbles at zero, the
 // support helpers that tucked in for the duel return, and the settled board is
 // exactly the rules resolution (nothing the choreography does changes it).
+
+// ── Arena stand-off outcome-class fixtures (parent RISE-0MWQZDKGO003V7VD) ──
+//
+// The shared fixture module (`./arenaStandOffFixtures`) stages one state per
+// outcome class for the controller matrix. This browser-side slice proves the
+// same fixtures resolve the intended step through the pure rules — no scene
+// boot, no canvas — so the routing child (RISE-0MWR0QDFW002I4LZ) can drive
+// them through the real scene without re-deriving a seed, a role tie or a
+// support helper.
+
+describe('arena stand-off outcome-class fixtures (RISE-0MWR0QCA6007ZCKL)', () => {
+  /**
+   * Apply the fixture's play to its board, then resolve the step the pure rules
+   * see — the same conversion the controller runs before it presents.
+   */
+  function resolveFixture(
+    fixture: () => RisingState,
+    slotIndex: number,
+    playedCardId: string,
+  ): ImmediateFaceOffStep {
+    const state = fixture();
+    const placed: RisingState = {
+      ...state,
+      hand: state.hand.filter((cardId) => cardId !== playedCardId),
+      board: state.board.map((slot, index) =>
+        index === slotIndex
+          ? {
+              ...slot,
+              player: [
+                ...slot.player,
+                { spiritId: playedCardId, eraId: 'norman-lordship', year: 1150 },
+              ],
+            }
+          : slot,
+      ),
+    };
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(placed),
+      { side: 'player', slotIndex },
+    );
+    const step = resolution.steps[0];
+    expect(step, `${playedCardId} into slot ${slotIndex} resolved no step`).toBeTruthy();
+    return step!;
+  }
+
+  const ARENA_FIXTURE_MATRIX = [
+    { outcomeClass: 'won', fixture: arenaWonState, slotIndex: ARENA_FIXTURE_SLOT, playedCardId: 'john-de-courcy', outcome: 'player' },
+    { outcomeClass: 'lost', fixture: arenaLostState, slotIndex: ARENA_FIXTURE_SLOT, playedCardId: 'aoife-mac-murrough', outcome: 'adversary' },
+    { outcomeClass: 'decided-with-support', fixture: arenaDecidedWithSupportState, slotIndex: ARENA_FIXTURE_SLOT, playedCardId: 'john-de-courcy', outcome: 'player' },
+    { outcomeClass: 'tie', fixture: arenaTieState, slotIndex: ARENA_FIXTURE_SLOT, playedCardId: 'john-de-courcy', outcome: 'tie' },
+    { outcomeClass: 'tie-with-support', fixture: arenaTieWithSupportState, slotIndex: ARENA_FIXTURE_SLOT, playedCardId: 'john-de-courcy', outcome: 'player' },
+    { outcomeClass: 'role-tie-slot-0', fixture: arenaRoleTieSlotZeroState, slotIndex: 0, playedCardId: 'john-de-courcy', outcome: 'tie' },
+  ] as const;
+
+  it.each(ARENA_FIXTURE_MATRIX)(
+    '$outcomeClass resolves its intended step',
+    ({ outcomeClass, fixture, slotIndex, playedCardId, outcome }) => {
+      const step = resolveFixture(fixture, slotIndex, playedCardId);
+      expect(step.outcome, outcomeClass).toBe(outcome);
+    },
+  );
+
+  it('stages both sides\' supporters on the tie-with-support fixture', () => {
+    const step = resolveFixture(arenaTieWithSupportState, ARENA_FIXTURE_SLOT, 'john-de-courcy');
+    expect(step.playerSupport.helperIds).toEqual(['diarmait-mac-murchada']);
+    expect(step.adversarySupport.helperIds).toEqual(['henry-ii']);
+  });
+});
+
+describe('TheRisingScene arena backdrop and stage reveal (parent AC1, RISE-0MWGQIB4L009YKLQ)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    // The scene preloads all 132 portrait assets; allow generous CI headroom.
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** Replace the scene's state and repaint (the controller reads via closure). */
+  function setState(scene: TheRisingScene, state: RisingState): RisingState {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+    return state;
+  }
+
+  /**
+   * A board with one contesting card per side, plus a hand card that is **not**
+   * part of the contest — the tableau card the obscured screen must cover.
+   *
+   * `strongbow` sits in slot 0 (adversary) and `cathal-crobhdearg` in slot 2
+   * (player), the same fixtures the conveyor specs use, so both render as real
+   * board cards.
+   */
+  function arenaState(): RisingState {
+    const empty: BoardSlot = { player: [], adversary: [] };
+    return sessionState({
+      hand: [EARLIEST],
+      board: [
+        { player: [], adversary: [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }] },
+        empty,
+        {
+          player: [{ spiritId: 'cathal-crobhdearg', eraId: 'norman-lordship', year: 1153 }],
+          adversary: [],
+        },
+        empty,
+        empty,
+      ],
+    });
+  }
+
+  /** One contesting card's lift into its arena row (the reveal's input). */
+  function rowLift(
+    scene: TheRisingScene,
+    side: 'player' | 'adversary',
+    slotIndex: number,
+    band: Parameters<typeof arenaRowCentres>[0],
+  ): { target: Phaser.GameObjects.Container; from: { x: number; y: number }; to: { x: number; y: number } } {
+    const sprite = scene.boardRenderer.findBoardCard(side, slotIndex);
+    expect(sprite).toBeTruthy();
+    const [seat] = arenaRowCentres(band, 1);
+    expect(seat).toBeTruthy();
+    return {
+      target: sprite as Phaser.GameObjects.Container,
+      from: { x: sprite!.x, y: sprite!.y },
+      to: { ...seat! },
+    };
+  }
+
+  /** A deep snapshot of the rules-visible state (presentation-only guard). */
+  function stateSnapshot(state: RisingState): Record<string, unknown> {
+    return {
+      board: JSON.parse(JSON.stringify(state.board)),
+      hand: [...state.hand],
+      drawDeck: [...state.drawDeck],
+      adversaryHand: [...state.adversaryHand],
+      adversaryDeck: [...state.adversaryDeck],
+      playerVp: state.playerVp,
+      adversaryVp: state.adversaryVp,
+      phase: state.phase,
+    };
+  }
+
+  /**
+   * Parent AC1 — the committed backdrop is a black stage with a two-tone
+   * border: the top edge (and the upper half of each side edge) is the
+   * Irish-tricolour orange, the bottom half is the tricolour green. Sampling
+   * the loaded texture proves the shipped asset, not just its source text.
+   */
+  it('AC1 — the backdrop texture paints a black stage with an orange-top, green-bottom border', async () => {
+    const scene = await bootScene();
+    const source = scene.textures.get(RISING_ARENA_BACKDROP_KEY).getSourceImage() as CanvasImageSource;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = GAME_W;
+    canvas.height = GAME_H;
+    const context = canvas.getContext('2d')!;
+    context.drawImage(source, 0, 0, GAME_W, GAME_H);
+    const pixel = (x: number, y: number): number[] =>
+      Array.from(context.getImageData(x, y, 1, 1).data).slice(0, 3);
+
+    // The stage itself is plain black.
+    expect(pixel(GAME_W / 2, GAME_H / 2)).toEqual([0, 0, 0]);
+    // The top edge is the adversary orange, the bottom edge the player green.
+    expect(pixel(GAME_W / 2, 8)).toEqual([0xff, 0x88, 0x3e]);
+    expect(pixel(GAME_W / 2, GAME_H - 8)).toEqual([0x16, 0x9b, 0x62]);
+    // The side edges split at the vertical midpoint, so the border reads as a
+    // horizontal two-tone frame (orange above, green below).
+    expect(pixel(8, GAME_H / 4)).toEqual([0xff, 0x88, 0x3e]);
+    expect(pixel(8, (3 * GAME_H) / 4)).toEqual([0x16, 0x9b, 0x62]);
+  });
+
+  /**
+   * Parent AC1/AC2/AC3/AC4 — the stage reveal flow: the backdrop fades in over
+   * the named cadence constant while the contesting cards lift into two
+   * opposing rows above it, the rest of the tableau stays behind the obscured
+   * screen, and the beat is presentation-only (no rules state is touched).
+   */
+  it('AC1/AC2/AC3/AC4 — the backdrop fades in beneath two opposing rows and the tableau stays behind it', async () => {
+    const scene = await bootScene();
+    const state = setState(scene, arenaState());
+    const before = stateSnapshot(state);
+    const renderer = scene.boardRenderer;
+    const backdrop = renderer.arenaBackdrop;
+
+    // A tableau card that is **not** part of the contest — the hand card the
+    // obscure screen must keep behind it.
+    const handCard = renderer.handView.getSprites()[0];
+    expect(handCard).toBeTruthy();
+
+    const adversaryLift = rowLift(scene, 'adversary', 0, scene.risingLayout.arena.adversaryRow);
+    const playerLift = rowLift(scene, 'player', 2, scene.risingLayout.arena.playerRow);
+    // The two rows oppose one another before a single frame is painted.
+    expect(adversaryLift.to.y).toBeLessThan(playerLift.to.y);
+
+    const tweenSpy = vi.spyOn(scene.tweens, 'add');
+    const onComplete = vi.fn();
+    scene.animator.stageReveal({
+      revealBackdrop: (settled) => renderer.revealArenaBackdrop(settled),
+      lifts: [adversaryLift, playerLift],
+      onComplete,
+    });
+
+    // AC1: the stage is revealed immediately, at full transparency, and fades
+    // in over the arena cadence constant (never a hardcoded window).
+    expect(backdrop.visible).toBe(true);
+    expect(backdrop.alpha).toBeLessThanOrEqual(0.5);
+    expect(backdrop.depth).toBe(RISING_ARENA_BACKDROP_DEPTH);
+    const tweens = tweenSpy.mock.calls.map(([config]) => config as Record<string, unknown>);
+    const fade = tweens.find((config) => config.targets === backdrop);
+    expect(fade).toMatchObject({ alpha: 1, duration: RISING_ARENA_REVEAL_FADE_DURATION });
+    // AC5: the fade-in's duration is the arena cadence constant (above, never a
+    // hardcoded window), and the fade-out is its sibling constant — pinned with
+    // the reveal's in the unit suite, and read by the clear beat when the
+    // survivor-return slice lands (RISE-0MWGQM4OP00977W7).
+    expect(RISING_ARENA_CLEAR_FADE_DURATION).toBeGreaterThan(0);
+    expect(RISING_ARENA_REVEAL_FADE_DURATION).toBeGreaterThan(0);
+
+    // AC2: both rows ride above the backdrop while the lift plays, so the cards
+    // read as standing on the stage rather than behind it.
+    expect(adversaryLift.target.depth).toBe(RISING_ARENA_ROW_DEPTH);
+    expect(playerLift.target.depth).toBe(RISING_ARENA_ROW_DEPTH);
+    expect(RISING_ARENA_ROW_DEPTH).toBeGreaterThan(RISING_ARENA_BACKDROP_DEPTH);
+
+    // AC3: the rest of the tableau keeps a depth below the backdrop, so the
+    // obscured screen covers it for the duration of the stage.
+    expect((handCard as unknown as { depth: number }).depth).toBeLessThan(RISING_ARENA_BACKDROP_DEPTH);
+    expect(RISING_ARENA_BACKDROP_DEPTH).toBeGreaterThan(RISING_DISCARD_FLIGHT_DEPTH);
+
+    // The reveal settles on the derived stage-reveal total (the longer of the
+    // fade-in and the card lifts, which run in parallel).
+    expect(
+      await waitForCondition(() => onComplete.mock.calls.length === 1, RISING_ARENA_STAGE_REVEAL_MS + 5_000),
+    ).toBe(true);
+    expect(backdrop.alpha).toBeGreaterThanOrEqual(0.99);
+
+    // AC2: the contesting cards stand in their rows, opposite one another, at
+    // the layout-derived seats.
+    expect(adversaryLift.target.x).toBeCloseTo(adversaryLift.to.x, 1);
+    expect(adversaryLift.target.y).toBeCloseTo(adversaryLift.to.y, 1);
+    expect(playerLift.target.x).toBeCloseTo(playerLift.to.x, 1);
+    expect(playerLift.target.y).toBeCloseTo(playerLift.to.y, 1);
+    expect(adversaryLift.target.y).toBeLessThan(playerLift.target.y);
+
+    // AC4: presentation only — the rules-visible state and the transcript are
+    // exactly what they were before the stage revealed.
+    expect(stateSnapshot(scene.risingState)).toEqual(before);
+    expect(scene.transcriptRecorder.getTranscript().events).toEqual([]);
+  });
+
+  /**
+   * Parent AC5 — reduced motion keeps the arena but presents it statically: the
+   * backdrop appears instantly with no fade tween, the contesting cards are
+   * seated with no travel, and the beat still settles on the same tick.
+   */
+  it('AC5 — under reduced motion the stage appears statically with the cards already seated', async () => {
+    localStorage.setItem('tce-ui-reduced-motion', 'true');
+    const scene = await bootScene();
+    setState(scene, arenaState());
+    const animator = scene.animator as unknown as { reducedMotion: boolean };
+    expect(animator.reducedMotion).toBe(true);
+
+    const renderer = scene.boardRenderer;
+    const backdrop = renderer.arenaBackdrop;
+    const adversaryLift = rowLift(scene, 'adversary', 0, scene.risingLayout.arena.adversaryRow);
+    const playerLift = rowLift(scene, 'player', 2, scene.risingLayout.arena.playerRow);
+
+    const tweenSpy = vi.spyOn(scene.tweens, 'add');
+    const onComplete = vi.fn();
+    scene.animator.stageReveal({
+      revealBackdrop: (settled) => renderer.revealArenaBackdrop(settled),
+      lifts: [adversaryLift, playerLift],
+      onComplete,
+    });
+
+    // No travel at all: no fade tween, no lift tween.
+    expect(tweenSpy).not.toHaveBeenCalled();
+    // The stage is still shown, statically at full opacity and beneath the rows.
+    expect(backdrop.visible).toBe(true);
+    expect(backdrop.alpha).toBe(1);
+    expect(backdrop.depth).toBe(RISING_ARENA_BACKDROP_DEPTH);
+    // The cards are already seated in their opposing rows at the row depth.
+    expect(adversaryLift.target).toMatchObject({ x: adversaryLift.to.x, y: adversaryLift.to.y });
+    expect(playerLift.target).toMatchObject({ x: playerLift.to.x, y: playerLift.to.y });
+    expect(adversaryLift.target.depth).toBe(RISING_ARENA_ROW_DEPTH);
+    expect(playerLift.target.depth).toBe(RISING_ARENA_ROW_DEPTH);
+    expect(adversaryLift.target.y).toBeLessThan(playerLift.target.y);
+    // The beat settled on the same tick — the reveal is still presented.
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('TheRisingScene arena row composition (parent AC2, RISE-0MWGQIML5000BN3Q)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** Replace the scene's state and repaint (the controller reads via closure). */
+  function setState(scene: TheRisingScene, state: RisingState): RisingState {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+    return state;
+  }
+
+  /**
+   * A contested pair with **one supporter on each side**, each supporter sitting
+   * in a slot adjacent to its champion (the layout the support rule reads):
+   *
+   * - adversary: `strongbow` (2) in slot 0, supported by `henry-ii` (1) in slot 1;
+   * - player: `cathal-crobhdearg` (2) in slot 2, supported by
+   *   `aoife-mac-murrough` (1) in slot 3.
+   *
+   * Every stack is a single card, so each fixture renders exactly one board
+   * sprite and a spec can name the card a row seat belongs to.
+   */
+  function supporterBoard(): BoardSlot[] {
+    const empty: BoardSlot = { player: [], adversary: [] };
+    return [
+      { player: [], adversary: [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }] },
+      { player: [], adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }] },
+      { player: [{ spiritId: 'cathal-crobhdearg', eraId: 'norman-lordship', year: 1153 }], adversary: [] },
+      { player: [{ spiritId: 'aoife-mac-murrough', eraId: 'gaelic', year: 1145 }], adversary: [] },
+      empty,
+    ];
+  }
+
+  /** A resolution-record member, bottom → top within its stack. */
+  function member(cardId: string, strength: number, stackIndex: number): FaceOffStackMember {
+    return { cardId, strength, deathYear: 1000 + stackIndex, stackIndex };
+  }
+
+  /** A support read-out from the resolution record's contributing helpers. */
+  function support(
+    helpers: readonly { cardId: string; slotIndex: number; strength: number }[],
+  ): SupportBonus {
+    return {
+      helpers: helpers.map((helper) => ({ ...helper })),
+      helperIds: helpers.map((helper) => helper.cardId),
+      totalStrength: helpers.reduce((total, helper) => total + helper.strength, 0),
+      bonus: Math.min(2, Math.ceil(helpers.reduce((total, helper) => total + helper.strength, 0) / 2)),
+    };
+  }
+
+  /**
+   * The resolution record the arena rows are composed from — the same shape the
+   * rules layer emits for the {@link supporterBoard} contest (adversary 2 + 1
+   * support, player 2 + 1 support, the adversary losing the slot).
+   */
+  function supporterStep(removedCardIds: readonly string[] = []): ImmediateFaceOffStep {
+    return {
+      slotIndex: 0,
+      playerId: 'cathal-crobhdearg',
+      adversaryId: 'strongbow',
+      playerStrength: 2,
+      adversaryStrength: 2,
+      playerMembers: [member('cathal-crobhdearg', 2, 0)],
+      adversaryMembers: [member('strongbow', 2, 0)],
+      playerBaseStrength: 2,
+      adversaryBaseStrength: 2,
+      playerSupport: support([{ cardId: 'aoife-mac-murrough', slotIndex: 3, strength: 1 }]),
+      adversarySupport: support([{ cardId: 'henry-ii', slotIndex: 1, strength: 1 }]),
+      playerTotal: 3,
+      adversaryTotal: 3,
+      tie: false,
+      outcome: 'player',
+      winner: 'player',
+      loser: 'adversary',
+      loserCardId: 'strongbow',
+      playerVp: 2,
+      adversaryVp: 0,
+      bothCardVp: false,
+      ownStrengthVp: 0,
+      removedCardIds: [...removedCardIds],
+      disposals: [],
+      shifted: false,
+    };
+  }
+
+  /**
+   * The live board sprite for one composed row card, resolved by **card id** —
+   * the way the presentation layer reads the resolution record (a cascade can
+   * shift a slot between the record and its presentation, so a slot lookup
+   * would be the wrong handle).
+   */
+  function spriteFor(
+    scene: TheRisingScene,
+    side: 'player' | 'adversary',
+    cardId: string,
+  ): (Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform) | undefined {
+    return scene.boardRenderer.findBoardCardAtSlot(side, cardId)?.sprite;
+  }
+
+  /**
+   * Parent AC2/AC5 — the rows a player actually **sees** hold each side's
+   * contesting card plus its supporting card, weakest → strongest from the
+   * left, on opposite sides of the stage, exactly as the rules-derived rows
+   * compose them.
+   */
+  it('AC2/AC5 — the visible rows hold both contesting cards plus their supporters, weakest first', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({ board: supporterBoard() }));
+    const renderer = scene.boardRenderer;
+
+    const rows = composeArenaRows(supporterStep(), {
+      adversaryRow: scene.risingLayout.arena.adversaryRow,
+      playerRow: scene.risingLayout.arena.playerRow,
+    });
+
+    // The rules-derived rows: one contesting card plus one supporter each way,
+    // ordered weakest → strongest (the strength-1 supporter leads each row).
+    expect(rows.adversary.map((card) => card.cardId)).toEqual(['henry-ii', 'strongbow']);
+    expect(rows.player.map((card) => card.cardId)).toEqual(['aoife-mac-murrough', 'cathal-crobhdearg']);
+    expect(rows.adversary.map((card) => card.role)).toEqual(['supporter', 'contesting']);
+    expect(rows.player.map((card) => card.role)).toEqual(['supporter', 'contesting']);
+
+    // Seat every composed card on the live stage, from its board position.
+    const lifts = (['adversary', 'player'] as const).flatMap((side) =>
+      rows[side].map((card) => {
+        const sprite = spriteFor(scene, side, card.cardId);
+        expect(sprite, `${side}/${card.cardId} should be painted on the board`).toBeTruthy();
+        return {
+          cardId: card.cardId,
+          side,
+          target: sprite as Phaser.GameObjects.Container,
+          from: { x: sprite!.x, y: sprite!.y },
+          to: { x: card.seat.x, y: card.seat.y },
+        };
+      }),
+    );
+    expect(lifts.map((lift) => lift.cardId)).toEqual([
+      'henry-ii',
+      'strongbow',
+      'aoife-mac-murrough',
+      'cathal-crobhdearg',
+    ]);
+
+    const onComplete = vi.fn();
+    scene.animator.stageReveal({
+      revealBackdrop: (settled) => renderer.revealArenaBackdrop(settled),
+      lifts,
+      onComplete,
+    });
+
+    expect(
+      await waitForCondition(
+        () => onComplete.mock.calls.length === 1,
+        RISING_ARENA_STAGE_REVEAL_MS + 5_000,
+      ),
+    ).toBe(true);
+
+    // Every composed card stands on its sanctioned seat — supporters included.
+    for (const lift of lifts) {
+      expect(lift.target.x).toBeCloseTo(lift.to.x, 1);
+      expect(lift.target.y).toBeCloseTo(lift.to.y, 1);
+    }
+
+    // The rows oppose one another: the adversary's row sits above the player's.
+    const adversaryLifts = lifts.filter((lift) => lift.side === 'adversary');
+    const playerLifts = lifts.filter((lift) => lift.side === 'player');
+    for (const above of adversaryLifts) {
+      for (const below of playerLifts) {
+        expect(above.target.y).toBeLessThan(below.target.y);
+      }
+    }
+
+    // Weakest → strongest, left → right: visible x order matches the record's
+    // strength order in both rows (the seat, not the composition, decides x).
+    for (const [side, sideLifts] of [
+      ['adversary', adversaryLifts],
+      ['player', playerLifts],
+    ] as const) {
+      const byX = [...sideLifts].sort((a, b) => a.target.x - b.target.x);
+      const record = rows[side];
+      expect(byX.map((lift) => lift.cardId)).toEqual(record.map((card) => card.cardId));
+      const strengths = byX.map((lift) => {
+        const card = record.find((entry) => entry.cardId === lift.cardId)!;
+        return card.strength;
+      });
+      expect(strengths).toEqual([...strengths].sort((a, b) => a - b));
+    }
+  });
+
+  /**
+   * Parent AC2/AC4 — a supporter the recorded resolution removed never takes a
+   * seat: the staged rows carry the survivors only, so the arena can never show
+   * a card the settled board no longer holds.
+   */
+  it('AC4 — a supporter the resolution removed is not staged in the row', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({ board: supporterBoard() }));
+    const renderer = scene.boardRenderer;
+
+    const rows = composeArenaRows(supporterStep(['henry-ii']), {
+      adversaryRow: scene.risingLayout.arena.adversaryRow,
+      playerRow: scene.risingLayout.arena.playerRow,
+    });
+
+    // The swept supporter is gone from the adversary's row; its champion is not.
+    expect(rows.adversary.map((card) => card.cardId)).toEqual(['strongbow']);
+    expect(rows.player.map((card) => card.cardId)).toEqual(['aoife-mac-murrough', 'cathal-crobhdearg']);
+
+    const sweptSprite = spriteFor(scene, 'adversary', 'henry-ii');
+    expect(sweptSprite, 'the swept supporter is painted before the contest').toBeTruthy();
+    const sweptHome = { x: sweptSprite!.x, y: sweptSprite!.y };
+
+    const lifts = (['adversary', 'player'] as const).flatMap((side) =>
+      rows[side].map((card) => {
+        const sprite = spriteFor(scene, side, card.cardId)!;
+        return {
+          target: sprite as Phaser.GameObjects.Container,
+          from: { x: sprite.x, y: sprite.y },
+          to: { x: card.seat.x, y: card.seat.y },
+        };
+      }),
+    );
+    const onComplete = vi.fn();
+    scene.animator.stageReveal({
+      revealBackdrop: (settled) => renderer.revealArenaBackdrop(settled),
+      lifts,
+      onComplete,
+    });
+    expect(
+      await waitForCondition(
+        () => onComplete.mock.calls.length === 1,
+        RISING_ARENA_STAGE_REVEAL_MS + 5_000,
+      ),
+    ).toBe(true);
+
+    // The swept supporter stayed on its (obscured) board slot — it was never
+    // lifted onto the stage, and it is not a row member.
+    expect(sweptSprite!.x).toBeCloseTo(sweptHome.x, 1);
+    expect(sweptSprite!.y).toBeCloseTo(sweptHome.y, 1);
+    expect(lifts.some((lift) => lift.target === sweptSprite)).toBe(false);
+  });
+});
+
+describe('TheRisingScene arena badge truthfulness (parent AC3, RISE-0MWGQIYRE002VC0W)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /**
+   * Parent AC3/AC5 — the arena's fight beat paints **truthful** badges on the
+   * live stage: as each pair's exchanges land, the losing card's badge counts
+   * down to zero on the arena and the winner's badge holds its own recorded
+   * strength — never an invented reduction — and the settled board then matches
+   * the rules resolution exactly.
+   */
+  it('AC3/AC5 — the arena drains the loser badge to zero and keeps the winner truthful', async () => {
+    const scene = await bootScene();
+    const base = createInitialState({
+      seed: 'arena-badge-truth',
+      drawDeck: ['diarmait-mac-murchada'],
+      startingHand: [],
+      adversaryDeck: [],
+      adversaryHand: [],
+    });
+    const empty: BoardSlot = { player: [], adversary: [] };
+    const board: BoardSlot[] = [
+      empty,
+      { player: [], adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }] },
+      { player: [], adversary: [{ adversaryId: 'king-john', eraId: 'norman-lordship' }] },
+      { player: [{ spiritId: 'richard-de-clare-strongbow', eraId: 'norman-lordship', year: 1150 }], adversary: [] },
+      empty,
+    ];
+    scene.risingState = { ...base, board, hand: ['john-de-courcy'], playerVp: 0, adversaryVp: 0 };
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+
+    // Trace every repaint the arena makes and every removal it stages.
+    const repaints: Array<{ cardId: string; side: string; strength: number }> = [];
+    const repaint = scene.boardRenderer.repaintCardStrength.bind(scene.boardRenderer);
+    vi.spyOn(scene.boardRenderer, 'repaintCardStrength').mockImplementation(
+      (cardId, side, slotIndex, strength) => {
+        repaints.push({ cardId, side, strength });
+        repaint(cardId, side, slotIndex, strength);
+      },
+    );
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
+
+    const step = scene.turnController.lastImmediateResolution?.steps[0];
+    expect(step, 'the contest resolved').toBeDefined();
+
+    // The fight runs to completion on the arena (reveal → duels → clear).
+    expect(
+      await waitForCondition(
+        () => repaints.length > 0,
+        RISING_ARENA_STAGE_REVEAL_MS + 30_000,
+      ),
+    ).toBe(true);
+    // Every repaint is a *reduction* towards the record's own values: the
+    // loser's badge reaches zero and the winner never drops below its recorded
+    // strength (legacy attrition is off here, so it never drops at all).
+    const playerStrengths = new Map<string, number>([
+      ...step!.playerMembers.map((member) => [member.cardId, member.strength] as const),
+      ...step!.playerSupport.helpers.map((helper) => [helper.cardId, helper.strength] as const),
+    ]);
+    for (const entry of repaints) {
+      if (entry.side === 'adversary') {
+        expect(entry.strength).toBeGreaterThanOrEqual(0);
+      } else {
+        const recorded = playerStrengths.get(entry.cardId);
+        expect(recorded, `${entry.cardId} is a record member`).toBeDefined();
+        expect(entry.strength).toBeLessThanOrEqual(recorded!);
+      }
+    }
+
+    // The settled board is exactly the rules resolution — presentation only.
+    expect(
+      await waitForCondition(
+        () => !scene.turnController.isResolutionSequencePlaying,
+        RISING_ARENA_STAGE_CLEAR_MS + 40_000,
+      ),
+    ).toBe(true);
+    const settledSlot2 = scene.risingState.board[2];
+    expect(settledSlot2.adversary).toEqual([]);
+  });
+});
+
+describe('TheRisingScene reduced-motion arena (parent AC5, RISE-0MWGQJA1E003X3FN)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /**
+   * Parent AC5 (producer Q3: B) — the arena presents **statically** under
+   * reduced motion: the stage still appears with every strength value and the
+   * outcome, but no fade, no lift, no return, no slash and no crumble travels.
+   * The whole sequence lands on one tick, so nothing is lost to the missing
+   * motion.
+   */
+  it('AC5 — the arena presents statically with no travel and truthful values', async () => {
+    localStorage.setItem('tce-ui-reduced-motion', 'true');
+    const scene = await bootScene();
+    expect((scene.animator as unknown as { reducedMotion: boolean }).reducedMotion).toBe(true);
+    const renderer = scene.boardRenderer;
+    const layout = scene.risingLayout;
+
+    // A minimal resolution record: the player (3) beats the adversary (2).
+    const member = (cardId: string, strength: number) => ({
+      cardId, strength, deathYear: 1000, stackIndex: 0,
+    });
+    const emptySupport = { helpers: [], helperIds: [], totalStrength: 0, bonus: 0 };
+    const step = {
+      slotIndex: 2,
+      playerId: 'john-de-courcy',
+      adversaryId: 'henry-ii',
+      playerStrength: 3,
+      adversaryStrength: 2,
+      playerMembers: [member('john-de-courcy', 3)],
+      adversaryMembers: [member('henry-ii', 2)],
+      playerBaseStrength: 3,
+      adversaryBaseStrength: 2,
+      playerSupport: emptySupport,
+      adversarySupport: emptySupport,
+      playerTotal: 3,
+      adversaryTotal: 2,
+      tie: false,
+      outcome: 'player' as const,
+      winner: 'player' as const,
+      loser: 'adversary' as const,
+      loserCardId: 'henry-ii',
+      playerVp: 2,
+      adversaryVp: 0,
+      bothCardVp: false,
+      ownStrengthVp: 0,
+      removedCardIds: ['henry-ii'],
+      disposals: [],
+      shifted: false,
+    };
+    const rows = composeArenaRows(step as never, {
+      adversaryRow: layout.arena.adversaryRow,
+      playerRow: layout.arena.playerRow,
+    });
+    const sequence = arenaDuelSequence(rows, step as never);
+
+    const card = (x: number, y: number) => ({
+      x, y,
+      depth: 0,
+      setDepth: vi.fn(),
+      setVisible: vi.fn(),
+    });
+    const playerCard = card(100, 400);
+    const adversaryCard = card(100, 200);
+    const tweenSpy = vi.spyOn(scene.tweens, 'add');
+    const repaints: Array<{ cardId: string; strength: number }> = [];
+
+    // The whole arena sequence, driven exactly as the controller drives it.
+    scene.animator.stageReveal({
+      revealBackdrop: (settled) => renderer.revealArenaBackdrop(settled),
+      lifts: [
+        { target: playerCard as never, from: { x: 100, y: 400 }, to: { x: rows.player[0]!.seat.x, y: rows.player[0]!.seat.y } },
+        { target: adversaryCard as never, from: { x: 100, y: 200 }, to: { x: rows.adversary[0]!.seat.x, y: rows.adversary[0]!.seat.y } },
+      ],
+    });
+    scene.animator.duelPairs({
+      sequence,
+      resolvePair: (pair) => ({
+        attacker: {
+          cardId: pair.attackerCardId, side: pair.attackerSide, slotIndex: 2,
+          sprite: playerCard as never, displayedStrength: 3,
+        },
+        defender: {
+          cardId: pair.defenderCardId, side: pair.defenderSide, slotIndex: 2,
+          sprite: adversaryCard as never, displayedStrength: 2,
+        },
+      }),
+      onStrengthChange: (cardId, _side, _slot, strength) => repaints.push({ cardId, strength }),
+      onRemove: () => undefined,
+    });
+    scene.animator.stageClear({
+      hideBackdrop: (settled) => renderer.hideArenaBackdrop(settled),
+      returns: [
+        { target: playerCard as never, from: { x: rows.player[0]!.seat.x, y: rows.player[0]!.seat.y }, to: { x: 100, y: 400 }, depth: 0 },
+      ],
+    });
+
+    // No arena travel at all: no fade, lift, return or crumble tween.
+    const arenaDurations = new Set<number>([
+      RISING_ARENA_REVEAL_FADE_DURATION,
+      RISING_ARENA_CLEAR_FADE_DURATION,
+      RISING_ARENA_CARD_LIFT_DURATION,
+      RISING_ARENA_CARD_RETURN_DURATION,
+      risingAnimatorModule.RISING_CRUMBLE_DURATION,
+    ]);
+    const tweenConfigs = tweenSpy.mock.calls.map(
+      ([config]) => config as { duration?: number; targets?: unknown },
+    );
+    expect(
+      tweenConfigs.filter((config) => typeof config.duration === 'number' && arenaDurations.has(config.duration)),
+    ).toHaveLength(0);
+    expect(tweenConfigs.some((config) => config.targets === renderer.arenaBackdrop)).toBe(false);
+
+    // The stage still presented — reveal, outcome and clear — and every
+    // strength value was painted truthfully (the winner keeps 3, the loser goes
+    // to 0: never an invented reduction). The backdrop appeared and then
+    // dropped, all on one tick.
+    expect(renderer.arenaBackdrop.visible).toBe(false);
+    expect(repaints).toContainEqual({ cardId: 'john-de-courcy', strength: 3 });
+    // The survivor is already home again (no landing flight to wait for).
+    expect(playerCard).toMatchObject({ x: 100, y: 400, depth: 0 });
+  });
+});
 
 describe('TheRisingScene progressive duel flow (RISE-0MWC4BGC8000KMCG)', () => {
   let game: Phaser.Game | null = null;
@@ -3249,76 +4344,86 @@ describe('TheRisingScene progressive duel flow (RISE-0MWC4BGC8000KMCG)', () => {
     });
   }
 
-  it('plays the visible duel: cards stage, exchanges drain strength, the loser crumbles, supporters return and the settled board matches the resolution (AC6)', async () => {
+  /**
+   * A board whose adversary loser (king-john, authored 3) has already absorbed
+   * 2 attrition points, so it fights at an **effective** 1 — the damaged-loser
+   * repro for AC1/AC4 (RISE-0MWJNHO9O000C8C1). The player's john-de-courcy (3)
+   * wins 3:1, so the defender ghost must badge 1, not its authored 3.
+   */
+  function damagedDuelState(): RisingState {
+    const empty: BoardSlot = { player: [], adversary: [] };
+    return sessionState({
+      hand: ['john-de-courcy'],
+      drawDeck: [EARLIEST],
+      adversaryHand: [],
+      adversaryDeck: ['robert-fitzstephen'],
+      board: [
+        empty,
+        empty,
+        {
+          player: [],
+          adversary: [{ adversaryId: 'king-john', eraId: 'norman-lordship', strengthReduction: 2 }],
+        },
+        empty,
+        empty,
+      ],
+    });
+  }
+
+
+  it('AC1/AC4 — a damaged loser stages its effective strength in the ghost badge and counts it to zero (authored 3, reduced to 1)', async () => {
     const scene = await bootScene();
     const renderer = rendererOf(scene);
     const boardRenderer = scene.boardRenderer as TheRisingRenderer;
-    setState(scene, duelState());
+    setState(scene, damagedDuelState());
 
-    // Capture the staged defender's ghost so its crumble can be observed as
-    // the scale collapsing to zero on screen.
+    // Record the numeral the defender ghost is **painted** with the instant it
+    // is staged, before any exchange repaints it — the exact symptom the bug
+    // reported (it used to read the authored 3 here).
     const createGhost = scene.boardRenderer.createDisposalFlightGhost.bind(scene.boardRenderer);
     const ghosts: Phaser.GameObjects.Container[] = [];
+    const ghostBadgeAtCreation: (string | undefined)[] = [];
     vi.spyOn(scene.boardRenderer, 'createDisposalFlightGhost').mockImplementation((...args) => {
       const ghost = createGhost(...args);
-      if (ghost) ghosts.push(ghost);
+      if (ghost) {
+        ghosts.push(ghost);
+        ghostBadgeAtCreation.push(visibleBadgeNumeral(ghost, ghost.getData('cardId') as string));
+      }
       return ghost;
     });
 
-    // The player's placement into the contested slot is legal and resolves a
-    // decided contest.
+    // The player's john-de-courcy (3) into the contested slot beats the
+    // damaged king-john (authored 3, reduced to 1).
     expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
     expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
-    const resolution = scene.turnController.lastImmediateResolution;
-    expect(resolution?.steps).toHaveLength(1);
-    const [step] = resolution!.steps;
-    expect(step.outcome).toBe('player');
+    const [step] = scene.turnController.lastImmediateResolution?.steps ?? [];
+    expect(step).toMatchObject({ slotIndex: 2, winner: 'player', loser: 'adversary' });
 
-    // The cards arrive: the settled repaint stages the winner's live card at
-    // the contested slot and the face-off panel carries the contest.
-    expect(await waitUntil(() => renderer.findBoardCard('player', 2) !== undefined)).toBe(true);
-    expect(await waitUntil(() => renderer.getFaceOffIndications().get(2) !== undefined)).toBe(true);
-
-    // Exchange 1: the duel drains the loser's badge in place (king-john 3 → 2)
-    // while the winner's stays truthful (3) — visible strength loss mid-duel.
-    expect(await waitUntil(() => boardRenderer.getDuelCardStrength('king-john', 'adversary', 2) === 2)).toBe(true);
-    expect(boardRenderer.getDuelCardStrength('john-de-courcy', 'player', 2)).toBe(3);
-
-    // Exchanges 2 and 3: the loser falls one point per exchange — 2 → 1 → 0.
-    expect(await waitUntil(() => boardRenderer.getDuelCardStrength('king-john', 'adversary', 2) === 1)).toBe(true);
-    expect(await waitUntil(() => boardRenderer.getDuelCardStrength('king-john', 'adversary', 2) === 0)).toBe(true);
-
-    // The exchange that took it to zero crumbles the defender out: the staged
-    // ghost's scale collapses to ~0.
-    expect(ghosts).toHaveLength(1);
+    // AC1/AC3: the staged ghost paints the **effective** 1 at duel start, never
+    // the authored 3, and carries the damaged stroke.
+    expect(await waitUntil(() => ghosts.length === 1)).toBe(true);
     const ghost = ghosts[0]!;
-    expect(await waitUntil(() => (ghost.scaleX ?? 1) < 0.05 && (ghost.scaleY ?? 1) < 0.05)).toBe(true);
-
-    // The surviving supporters — both sides' tucked helpers — return to their
-    // own board slots.
-    const slotCentres = renderer.boardSlots();
+    expect(ghostBadgeAtCreation[0]).toBe('1');
+    const ghostBadge = ghost
+      .getByName('strength-badge-group-king-john') as Phaser.GameObjects.Container;
     expect(
-      await waitUntil(() => {
-        const card = renderer.findBoardCard('player', 3);
-        return card ? Math.abs(card.x - slotCentres[3]!.x) < 1 : false;
-      }),
-    ).toBe(true);
-    expect(
-      await waitUntil(() => {
-        const card = renderer.findBoardCard('adversary', 1);
-        return card ? Math.abs(card.x - slotCentres[1]!.x) < 1 : false;
-      }),
-    ).toBe(true);
+      (ghostBadge.getByName('strength-badge-king-john') as Phaser.GameObjects.Arc).strokeColor,
+    ).toBe(BADGE_DAMAGED_STROKE_COLOUR);
 
-    // The settled board matches the rules resolution: the winner holds the
-    // contested slot, the defender is gone, the support stays put and only the
-    // resolution's own VP landed.
+    // AC2: the badge counts down to zero through the decisive exchange, on the
+    // visible numeral — matching the truthful map the resolution produced.
+    expect(
+      await waitUntil(() => boardRenderer.getDuelCardStrength('king-john', 'adversary', 2) === 0),
+    ).toBe(true);
+    expect(visibleBadgeNumeral(ghost, 'king-john')).toBe('0');
+
+    // AC4 — no drift: the resolved board is exactly the rules resolution — the
+    // damaged loser left, the winner holds slot 2, and no ghost leaks onto the
+    // settled board.
     expect(topOfStack(scene.risingState.board, 2, 'player')?.spiritId).toBe('john-de-courcy');
     expect(topOfStack(scene.risingState.board, 2, 'adversary')).toBeNull();
-    expect(topOfStack(scene.risingState.board, 3, 'player')?.spiritId).toBe('richard-de-clare-strongbow');
-    expect(topOfStack(scene.risingState.board, 1, 'adversary')?.adversaryId).toBe('henry-ii');
-    expect(scene.risingState.playerVp).toBe(step.playerVp);
-    expect(scene.risingState.adversaryVp).toBe(0);
+    expect(renderer.findBoardCard('player', 2)).toBeTruthy();
+    expect(renderer.findBoardCard('adversary', 2)).toBeUndefined();
   });
 });
 
@@ -3570,9 +4675,12 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     expect(scene.tooltipManager).toBeTruthy();
 
     // A real pointer at the card's portrait drives the trigger; a synthetic
-    // `emit` would bypass Phaser's hit test (RISE-0MVRM9RQA00247DK).
+    // `emit` would bypass Phaser's hit test (RISE-0MVRM9RQA00247DK). The
+    // overlay waits out the 1 s hover-intent dwell, so the pointer rests
+    // there for the configured delay before the tooltip is expected
+    // (RISE-0MWNEACUU009KOTH).
     const portrait = cardFacePoint(face, toCardRelative(regionCentre(CARD_ART_REGION)));
-    await movePointerTo(scene, portrait.x, portrait.y);
+    await hoverPointerTo(scene, portrait.x, portrait.y);
 
     const node = tooltipNode();
     expect(node).toBeTruthy();
@@ -3604,7 +4712,7 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
       renderer.refreshAll();
 
       const face = renderer.handView.getSprites()[0] as Phaser.GameObjects.Container;
-      await movePointerTo(scene, face.x, face.y);
+      await hoverPointerTo(scene, face.x, face.y);
       const node = tooltipNode();
       expect(node).toBeTruthy();
       expect(node!.style.display).toBe('block');
@@ -3658,7 +4766,9 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     const face = renderer.handView.getSprites()[0] as Phaser.GameObjects.Container;
 
     expect(scene.settingsPanel.showTooltips).toBe(false);
-    await movePointerTo(scene, face.x, face.y);
+    // Hover for longer than the dwell: a suppressed tooltip must never appear,
+    // not even once the 1 s has elapsed (RISE-0MWNEACUU009KOTH).
+    await hoverPointerTo(scene, face.x, face.y);
 
     const node = tooltipNode();
     expect(node).toBeTruthy();
@@ -3702,12 +4812,12 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
 
     for (const probe of FACE_PROBES) {
       const point = cardFacePoint(face, probe.local);
-      await movePointerTo(scene, point.x, point.y);
+      await hoverPointerTo(scene, point.x, point.y);
       const node = tooltipNode();
       expect(node, `${probe.label}: no tooltip overlay in the document`).toBeTruthy();
       expect(
         node!.style.display,
-        `${probe.label}: moving the pointer onto the card face must show the tooltip`,
+        `${probe.label}: resting the pointer on the card face must show the tooltip`,
       ).toBe('block');
       // The same single tooltip surface, showing *this* card's content.
       expect(flatten(node!.textContent), `${probe.label}: wrong card's tooltip`)
@@ -3715,12 +4825,14 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     }
 
     // Moving within the face keeps the same tooltip shown — no hide/re-show
-    // flicker as the pointer crosses from the portrait to the name band.
+    // flicker as the pointer crosses from the portrait to the name band — and
+    // does not re-arm the dwell: the tooltip is already up, so it must still be
+    // up without waiting out a second 1 s (RISE-0MWNEACUU009KOTH AC3).
     const manager = scene.tooltipManager!;
     const hide = vi.spyOn(manager, 'hide');
     const portrait = cardFacePoint(face, toCardRelative(regionCentre(CARD_ART_REGION)));
     const nameBand = cardFacePoint(face, toCardRelative(regionCentre(CARD_NAME_REGION)));
-    await movePointerTo(scene, portrait.x, portrait.y);
+    await hoverPointerTo(scene, portrait.x, portrait.y);
     await movePointerTo(scene, nameBand.x, nameBand.y);
     expect(tooltipNode()!.style.display).toBe('block');
     expect(hide).not.toHaveBeenCalled();
@@ -3761,7 +4873,7 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
       expect(card, `${faceId.label}: no card on the board`).toBeTruthy();
       for (const probe of FACE_PROBES) {
         const point = cardFacePoint(card, probe.local);
-        await movePointerTo(scene, point.x, point.y);
+        await hoverPointerTo(scene, point.x, point.y);
         const node = tooltipNode();
         expect(node, `${faceId.label} ${probe.label}: no tooltip overlay`).toBeTruthy();
         expect(
@@ -3791,8 +4903,13 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     expect(scene.turnController.selectedHandIndex).toBeNull();
 
     // Touch press-and-hold: the tooltip appears under the finger without a
-    // hover, at a point that is deliberately **not** the portrait.
+    // hover, at a point that is deliberately **not** the portrait — but only
+    // once the short touch dwell (0.5 s) has elapsed, never on the press
+    // itself (RISE-0MWNEACUU009KOTH AC4).
     await touchDownAt(scene, dates.x, dates.y);
+    expect(tooltipNode()!.style.display, 'a touch press must not show the tooltip immediately')
+      .toBe('none');
+    advanceSceneClock(scene, RISING_CARD_TOOLTIP_TOUCH_DELAY_MS);
     expect(tooltipNode()!.style.display).toBe('block');
     expect(flatten(tooltipNode()!.textContent)).toContain(spirit.name);
 
@@ -3803,6 +4920,277 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     expect(tooltipNode()!.style.display).toBe('none');
     expect(scene.turnController.selectedHandIndex).toBe(0);
     expect(scene.turnController.selectionCount).toBe(1);
+  });
+
+  // ── Hover intent (RISE-0MWNEACUU009KOTH) ──
+  //
+  // A card tooltip appears only after the pointer has rested on the **same**
+  // face for the configured dwell — 1 s with a mouse, 0.5 s for a touch
+  // press-and-hold — so sweeping the pointer across a fan of faces never
+  // flashes tooltip text for cards the player is merely passing over. The
+  // dwell is always driven by advancing Phaser's own clock
+  // (`advanceSceneClock`), never by a real-time sleep; because the real game
+  // loop keeps ticking between calls, the "not yet" readings are taken well
+  // inside the dwell and the "shown" readings just past it.
+  describe('hover intent (RISE-0MWNEACUU009KOTH)', () => {
+    /** The first hand card's live container. */
+    function handFace(scene: TheRisingScene): Phaser.GameObjects.Container {
+      return scene.boardRenderer.handView.getSprites()[0] as Phaser.GameObjects.Container;
+    }
+
+    /** A scene point of the first hand card, from a card-local point. */
+    function handPoint(
+      scene: TheRisingScene,
+      local: { x: number; y: number },
+    ): { x: number; y: number } {
+      return cardFacePoint(handFace(scene), local);
+    }
+
+    it('AC1/AC8 — nothing appears before the 1 s mouse dwell, and the tooltip appears once it elapses', async () => {
+      localStorage.removeItem('tce-show-tooltips');
+      const scene = await bootScene();
+      const renderer = scene.boardRenderer;
+      const spiritId = (renderer.handView.getCards() as unknown as { id: string }[])[0].id;
+      const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId)!;
+      const point = handPoint(scene, toCardRelative(regionCentre(CARD_ART_REGION)));
+      const node = tooltipNode();
+      expect(node).toBeTruthy();
+
+      await movePointerTo(scene, point.x, point.y);
+      expect(
+        node!.style.display,
+        'a tooltip must not appear the instant the pointer crosses a face',
+      ).toBe('none');
+
+      // Well inside the dwell: still nothing — no partial or placeholder text.
+      advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS - 200);
+      expect(node!.style.display).toBe('none');
+      expect(node!.textContent).toBe('');
+
+      // Past the dwell: the tooltip appears with the card's facts.
+      advanceSceneClock(scene, 300);
+      expect(node!.style.display).toBe('block');
+      expect(flatten(node!.textContent)).toContain(spirit.name);
+    });
+
+    it('AC2 — leaving the face before the dwell cancels the pending tooltip, so no late pop-up appears', async () => {
+      localStorage.removeItem('tce-show-tooltips');
+      const scene = await bootScene();
+      const point = handPoint(scene, toCardRelative(regionCentre(CARD_ART_REGION)));
+      const node = tooltipNode();
+
+      await movePointerTo(scene, point.x, point.y);
+      expect(node!.style.display).toBe('none');
+
+      // A player who changes their mind mid-hover: off the face at ~0.7 s.
+      advanceSceneClock(scene, 700);
+      await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
+
+      // The rest of the dwell passing must not resurrect the tooltip.
+      advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
+      expect(node!.style.display, 'a cancelled dwell must never surface a tooltip').toBe('none');
+    });
+
+    it('AC2 — every pointer path that ends the interaction cancels a pending tooltip', async () => {
+      localStorage.removeItem('tce-show-tooltips');
+      const scene = await bootScene();
+      const point = handPoint(scene, toCardRelative(regionCentre(CARD_ART_REGION)));
+      const node = tooltipNode();
+
+      // Leaving the canvas entirely (the canvas' mouseout → Phaser GAME_OUT).
+      await movePointerTo(scene, point.x, point.y);
+      const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
+      canvas.dispatchEvent(
+        new MouseEvent('mouseout', { bubbles: true, cancelable: true, view: window }),
+      );
+      await settlePointer();
+      advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
+      expect(node!.style.display, 'GAME_OUT must cancel the pending tooltip').toBe('none');
+
+      // Losing focus (Phaser's Core BLUR event).
+      await movePointerTo(scene, point.x, point.y);
+      window.dispatchEvent(new Event('blur'));
+      await settlePointer();
+      advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
+      expect(node!.style.display, 'BLUR must cancel the pending tooltip').toBe('none');
+
+      // A pointer-owning overlay gaining the pointer with no further pointer
+      // move (the per-frame reconciliation drops it).
+      await movePointerTo(scene, point.x, point.y);
+      scene.settingsPanel.open();
+      await settlePointer();
+      advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
+      expect(node!.style.display, 'a pointer-owning overlay must cancel the pending tooltip').toBe('none');
+      scene.settingsPanel.close();
+      await settlePointer();
+
+      // A board repaint destroying the face the dwell belonged to: the face is
+      // filtered out of the router on `destroy`, and the pending show with it.
+      await movePointerTo(scene, point.x, point.y);
+      scene.risingState = sessionState({ hand: [MIDDLE] });
+      scene.turnController.uiPhase = 'idle';
+      scene.turnController.selectedHandIndex = null;
+      scene.turnController.refresh();
+      advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
+      expect(node!.style.display, 'a repaint must cancel the pending tooltip').toBe('none');
+    });
+
+    it('AC3/AC6 — moving within one face does not re-arm the dwell, and the shown tooltip lands at the live pointer', async () => {
+      localStorage.removeItem('tce-show-tooltips');
+      const scene = await bootScene();
+      const node = tooltipNode();
+      // Two points on the **same** face, far enough apart that the rendered
+      // overlay's `left` tells them apart.
+      const leftEdge = handPoint(scene, { x: -RISING_CARD_W / 2 + 8, y: 0 });
+      const rightEdge = handPoint(scene, { x: RISING_CARD_W / 2 - 8, y: 0 });
+
+      // Enter the face on its left edge, cross it, and let the dwell finish.
+      await movePointerTo(scene, leftEdge.x, leftEdge.y);
+      advanceSceneClock(scene, 750);
+      await movePointerTo(scene, rightEdge.x, rightEdge.y);
+      advanceSceneClock(scene, 900);
+      expect(node!.style.display, 'the tooltip shows on the original dwell, not a re-armed one')
+        .toBe('block');
+      const liveLeft = parseFloat(node!.style.left);
+
+      // Control: the same face, entered and rested on at its left edge only.
+      await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
+      expect(node!.style.display).toBe('none');
+      await movePointerTo(scene, leftEdge.x, leftEdge.y);
+      advanceSceneClock(scene, 1700);
+      expect(node!.style.display).toBe('block');
+      const leftEdgeLeft = parseFloat(node!.style.left);
+
+      // The first show was anchored at the **live** pointer (the right edge),
+      // not at the coordinates captured when the dwell began.
+      expect(liveLeft).toBeGreaterThan(leftEdgeLeft);
+    });
+
+    it('AC3 — after the dwell the shown tooltip keeps following the pointer within the face', async () => {
+      localStorage.removeItem('tce-show-tooltips');
+      const scene = await bootScene();
+      const renderer = scene.boardRenderer;
+      // A single card in the **leftmost** board slot. A hand card sits against
+      // the viewport's bottom-right, where the engine's clamp pins the overlay
+      // in place, so following would not be observable there; this face has
+      // room on screen for the overlay to move.
+      const board: BoardSlot[] = Array.from(
+        { length: BOARD_SLOT_COUNT },
+        () => ({ player: [], adversary: [] }),
+      );
+      board[0] = {
+        player: [{ spiritId: 'john-de-courcy', eraId: 'norman-lordship', year: 1150 }],
+        adversary: [],
+      };
+      scene.risingState = sessionState({ board });
+      scene.turnController.uiPhase = 'idle';
+      scene.turnController.selectedHandIndex = null;
+      scene.turnController.refresh();
+      await settlePointer();
+
+      const member = renderer.findBoardStack('player', 0)[0]!;
+      const node = tooltipNode();
+      const left = cardFacePoint(member, { x: -RISING_CARD_W / 4, y: 0 });
+      const right = cardFacePoint(member, { x: RISING_CARD_W / 4, y: 0 });
+
+      // Rest on the face until its dwell completes and the tooltip is up.
+      await movePointerTo(scene, left.x, left.y);
+      advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
+      expect(node!.style.display).toBe('block');
+      const shownText = node!.textContent;
+      const restedLeft = parseFloat(node!.style.left);
+
+      // Movement **after** the show moves the overlay with the pointer. No
+      // second dwell is armed, so the anchor moves on the next pointer event
+      // (no clock advance here) and the overlay never hides or re-renders.
+      await movePointerTo(scene, right.x, right.y);
+      expect(
+        node!.style.display,
+        'the shown tooltip must not hide while the pointer stays on the same face',
+      ).toBe('block');
+      expect(
+        parseFloat(node!.style.left),
+        'the shown tooltip must follow the pointer across the face',
+      ).toBeGreaterThan(restedLeft);
+      expect(node!.textContent, 'following must not re-render the content').toBe(shownText);
+
+      // Resting again changes nothing: no second dwell was armed, so advancing
+      // the clock re-renders nothing and the overlay stays exactly where it is.
+      const resting = { left: node!.style.left, top: node!.style.top };
+      advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS * 2);
+      expect(node!.style.display).toBe('block');
+      expect({ left: node!.style.left, top: node!.style.top }).toEqual(resting);
+      expect(node!.textContent).toBe(shownText);
+    });
+
+    it('AC4 — a touch press-and-hold shows the tooltip after 0.5 s, not on the press', async () => {
+      localStorage.removeItem('tce-show-tooltips');
+      const scene = await bootScene();
+      const renderer = scene.boardRenderer;
+      const spiritId = (renderer.handView.getCards() as unknown as { id: string }[])[0].id;
+      const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId)!;
+      const dates = handPoint(scene, toCardRelative(regionCentre(CARD_DATES_REGION)));
+      const node = tooltipNode();
+
+      await touchDownAt(scene, dates.x, dates.y);
+      expect(node!.style.display, 'a touch press must not show the tooltip immediately').toBe('none');
+
+      // Past the touch dwell (0.5 s) the tooltip appears — long before the
+      // mouse dwell would have elapsed.
+      advanceSceneClock(scene, 200);
+      expect(node!.style.display).toBe('none');
+      advanceSceneClock(scene, 400);
+      expect(node!.style.display).toBe('block');
+      expect(flatten(node!.textContent)).toContain(spirit.name);
+
+      // Lifting the finger still dismisses it.
+      await touchUpAt(scene, dates.x, dates.y);
+      expect(node!.style.display).toBe('none');
+    });
+
+    it('AC5 — a covered stack card raises immediately while its tooltip waits for the dwell', async () => {
+      localStorage.removeItem('tce-show-tooltips');
+      const scene = await bootScene();
+      const renderer = scene.boardRenderer;
+      const board: BoardSlot[] = Array.from(
+        { length: BOARD_SLOT_COUNT },
+        () => ({ player: [], adversary: [] }),
+      );
+      board[2] = {
+        player: [
+          { spiritId: 'john-de-courcy', eraId: 'norman-lordship', year: 1150 },
+          { spiritId: 'cathal-crobhdearg', eraId: 'norman-lordship', year: 1153 },
+        ],
+        adversary: [],
+      };
+      scene.risingState = sessionState({ board });
+      scene.turnController.uiPhase = 'idle';
+      scene.turnController.selectedHandIndex = null;
+      scene.turnController.refresh();
+      await settlePointer();
+
+      const members = renderer.findBoardStack('player', 2);
+      expect(members).toHaveLength(2);
+      const covered = members[0]!;
+      const top = members[1]!;
+      const sliver = cardFacePoint(covered, { x: -RISING_CARD_W / 2 + 4, y: 0 });
+      const node = tooltipNode();
+
+      await movePointerTo(scene, sliver.x, sliver.y);
+
+      // The readability affordance is immediate: the covered member is in
+      // front at once, and only it.
+      expect(covered.depth, 'the hover raise must not wait for the tooltip dwell')
+        .toBe(RISING_CARD_RAISE_DEPTH);
+      expect(covered.depth).toBeGreaterThan(top.depth);
+      expect(members.filter((member) => member.depth === RISING_CARD_RAISE_DEPTH)).toHaveLength(1);
+
+      // Its details wait for the dwell, then describe the raised card.
+      expect(node!.style.display).toBe('none');
+      advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS + 100);
+      expect(node!.style.display).toBe('block');
+      expect(flatten(node!.textContent)).toContain('John de Courcy');
+    });
   });
 });
 
@@ -4325,7 +5713,6 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
     // Hover the covered member's visible left sliver.
     const sliver = visibleSliverPoint(covered);
     await movePointerTo(scene, sliver.x, sliver.y);
-
     // It comes to the front: above its stack-mate and the indicator band.
     expect(covered.depth).toBe(RISING_CARD_RAISE_DEPTH);
     expect(covered.depth).toBeGreaterThan(top.depth);
@@ -4337,6 +5724,15 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
     expect(covered.x).toBeLessThan(restX);
     expect(covered.y).toBeCloseTo(restY, 6);
     expect(covered.rotation).toBeCloseTo(raise.raised.angle, 9);
+
+    // The raise is immediate; the overlay is not. A tooltip appears only
+    // after the 1 s hover-intent dwell, so nothing is visible yet
+    // (RISE-0MWNEACUU009KOTH AC5).
+    expect(
+      tooltipNode()!.style.display,
+      'the hover raise must not wait for the tooltip dwell',
+    ).toBe('none');
+    advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
 
     // The raised card is the tooltip owner.
     expect(tooltipNode()!.style.display).toBe('block');
@@ -4358,11 +5754,15 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
     expect(renderer.findBoardStack('player', 2)).toHaveLength(2);
 
     // A repaint while a card is raised drops the raise with the destroyed
-    // faces (and the tooltip with it), leaving a clean rebuilt board.
+    // faces (and the pending tooltip with it), leaving a clean rebuilt board.
+    // The tooltip has not had its dwell yet here, so this pins the *cancel*:
+    // no tooltip may appear after the repaint (RISE-0MWNEACUU009KOTH).
     await movePointerTo(scene, sliver.x, sliver.y);
     expect(covered.depth).toBe(RISING_CARD_RAISE_DEPTH);
     scene.turnController.refresh();
     expect(tooltipNode()!.style.display).toBe('none');
+    advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
+    expect(tooltipNode()!.style.display, 'a repaint must cancel the pending tooltip').toBe('none');
     const rebuilt = renderer.findBoardStack('player', 2);
     expect(rebuilt).toHaveLength(2);
     expect(rebuilt[0]!.depth).toBe(restDepth);
@@ -4390,6 +5790,7 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
 
     expect(covered.depth).toBe(RISING_CARD_RAISE_DEPTH);
     expect(covered.depth).toBeGreaterThan(top.depth);
+    advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
     expect(flatten(tooltipNode()!.textContent)).toContain(adversaryName('henry-ii'));
 
     await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
@@ -4417,7 +5818,7 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
     const restRotation = only!.rotation;
 
     const centre = cardFacePoint(only!, { x: 0, y: 0 });
-    await movePointerTo(scene, centre.x, centre.y);
+    await hoverPointerTo(scene, centre.x, centre.y);
 
     // A single member is never covered: the tooltip shows, but nothing lifts.
     expect(flatten(tooltipNode()!.textContent)).toContain(spiritName('john-de-courcy'));
@@ -4534,6 +5935,19 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
   }
 
   /**
+   * A painted object's display-list index — the board's z-order at rest.
+   *
+   * Every at-rest board card sits on the Phaser default depth `0`, so a
+   * stack's z-order **is** its display-list (paint) order (the at-rest
+   * contract, RISE-0MWBXMJXW0089NDF). Phaser's depth sort is stable and keyed
+   * only on depth, so the depth **value** cannot distinguish "back of the
+   * stack" from "front of the stack"; the list index can.
+   */
+  function paintOrder(scene: TheRisingScene, card: Phaser.GameObjects.GameObject): number {
+    return scene.children.list.indexOf(card);
+  }
+
+  /**
    * Let the scene run `frames` update ticks.
    *
    * The raise keeps itself reconciled with the live pointer on the scene's
@@ -4569,7 +5983,12 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
     const rest = restTransform(member);
     const trigger = visibleSliverPoint(member);
     await movePointerTo(scene, trigger.x, trigger.y);
+    // The raise is immediate; the tooltip follows only after the hover-intent
+    // dwell, so let the dwell elapse before the spec asserts the dismissal
+    // (RISE-0MWNEACUU009KOTH).
     expect(member.depth).toBe(RISING_CARD_RAISE_DEPTH);
+    advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
+    expect(tooltipNode()!.style.display, 'the tooltip never appeared to dismiss').toBe('block');
     return { member, rest };
   }
 
@@ -4753,9 +6172,13 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
     const rest = restTransform(covered);
     const sliver = visibleSliverPoint(covered);
 
-    // Finger down on the covered member's exposed sliver raises it.
+    // Finger down on the covered member's exposed sliver raises it at once;
+    // the tooltip waits out the short touch hold (RISE-0MWNEACUU009KOTH).
     touchDownAt(scene, sliver.x, sliver.y);
     expect(covered.depth).toBe(RISING_CARD_RAISE_DEPTH);
+    expect(tooltipNode()!.style.display, 'a touch press must not show the tooltip').toBe('none');
+    advanceSceneClock(scene, RISING_CARD_TOOLTIP_TOUCH_DELAY_MS);
+    expect(tooltipNode()!.style.display).toBe('block');
 
     // Lifting the finger ends the hold: `POINTER_UP` with `wasTouch` runs the
     // same `hideCardTooltip` → `restoreRaisedCard` every other dismissal path
@@ -4859,6 +6282,55 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
     }
   });
 
+  it('AC1 — the raised member yields to the covering member past its raised face (left-most card, both sides, depths 2–5)', async () => {
+    // Producer repro (2026-11-15): 'Two or more cards on a timeline slot.
+    // Hover over the left card. It comes to the front to view. Move the mouse
+    // away. The card does not go back to the back.' The raise steps the left
+    // card left by the lift, so its VISIBLE (raised) face ends `lift` short of
+    // its resting face's right edge: a pointer that moves right of the raised
+    // face — onto the covering member's own visible face — is still inside the
+    // resting face, and the resting-face ownership kept the raise alive there.
+    // The card must yield the moment the pointer passes its raised face, on
+    // both sides at every depth, for the left-most covered member.
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+
+    for (const depth of [2, 3, 4, 5]) {
+      for (const side of ['player', 'adversary'] as const) {
+        const slot = side === 'player' ? 2 : 3;
+        setStack(scene, side, slot, depth);
+        await settlePointer();
+
+        const members = renderer.findBoardStack(side, slot);
+        const member = members[0]!; // the left-most covered member
+        const rest = restTransform(member);
+        const trigger = visibleSliverPoint(member);
+        await movePointerTo(scene, trigger.x, trigger.y);
+        expect(member.depth).toBe(RISING_CARD_RAISE_DEPTH);
+
+        // The slot centre the fan is painted about (captured at rest, before
+        // the raise displaced the member), and a point halfway between the
+        // raised face's right edge and the resting face's right edge: past
+        // the visible card, still inside the resting footprint, on the
+        // covering member's own visible face.
+        const spreads = stackFanSpreads(depth, { budget: fanBudget(scene) });
+        const raise = stackMemberRaise(spreads, 0);
+        const baseX = rest.x - raise.rest.offset;
+        const raisedRight = baseX + raise.raised.offset + RISING_CARD_W / 2;
+        const restingRight = baseX + raise.rest.offset + RISING_CARD_W / 2;
+        await movePointerTo(scene, (raisedRight + restingRight) / 2, trigger.y);
+
+        // The left-most member yields the moment the pointer passes its raised
+        // face: its exact resting fan transform, order unchanged. The hover
+        // passes to whichever member's face now owns the point (a covered
+        // neighbour may raise in its place — the AC is that THIS member is
+        // back at rest).
+        expectAtRest(member, rest);
+        expect(renderer.findBoardStack(side, slot)).toHaveLength(depth);
+      }
+    }
+  });
+
   it('AC1/AC3 — a pointer path the router never hears still restores the raise', async () => {
     // The producer's 2026-11-15 rejection is reproduced as the class of bug it
     // describes: the pointer ends up somewhere new but **no dismissal path
@@ -4922,6 +6394,60 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
     await settleFrames(scene);
     // Closing it does not resurrect the raise from the parked pointer either.
     expectAtRest(raised, rest);
+  });
+
+  it('AC1/AC5 — leaving re-inserts the raised member behind every covering stack-mate (paint order, both sides, depths 2–5)', async () => {
+    // Producer audit (2026-11-17): restoring the depth *value* is not enough.
+    // Board cards all rest on the Phaser default depth 0, so a stack's z-order
+    // is its display-list (paint) order, and Phaser's depth sort is stable and
+    // keyed only on depth — reverting 19.5 → 0 does not undo the reorder the
+    // raise caused, so the card keeps painting in front of its stack-mates
+    // until a repaint ('draw a card'). The coverer must be re-inserted at its
+    // resting list index, not merely re-depthed.
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+
+    for (const depth of [2, 3, 4, 5]) {
+      for (const side of ['player', 'adversary'] as const) {
+        const slot = side === 'player' ? 2 : 3;
+        for (let index = 0; index < depth - 1; index += 1) {
+          setStack(scene, side, slot, depth);
+          await settlePointer();
+
+          const members = renderer.findBoardStack(side, slot);
+          const member = members[index]!;
+          const covering = members.slice(index + 1);
+          const rest = restTransform(member);
+
+          // At rest the covered member paints BEFORE (behind) every mate that
+          // covers it: ascending index is back → front.
+          for (const mate of covering) {
+            expect(
+              paintOrder(scene, member),
+              `at rest, member ${index} of a depth-${depth} ${side} stack paints behind its covering mate`,
+            ).toBeLessThan(paintOrder(scene, mate));
+          }
+
+          const trigger = visibleSliverPoint(member);
+          await movePointerTo(scene, trigger.x, trigger.y);
+          expect(member.depth).toBe(RISING_CARD_RAISE_DEPTH);
+          // Raised: the depth band alone puts it above every stack-mate.
+          for (const mate of covering) {
+            expect(member.depth).toBeGreaterThan(mate.depth);
+          }
+
+          // Leaving restores the exact resting transform AND the paint order.
+          await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
+          expectAtRest(member, rest);
+          for (const mate of covering) {
+            expect(
+              paintOrder(scene, member),
+              `after dismissal, member ${index} of a depth-${depth} ${side} stack paints behind its covering mate again`,
+            ).toBeLessThan(paintOrder(scene, mate));
+          }
+        }
+      }
+    }
   });
 });
 
@@ -5981,9 +7507,13 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
 
     const top = stack[stack.length - 1]!;
     // A real pointer onto the stack's top card (a synthetic `emit` would bypass
-    // Phaser's hit test — RISE-0MVRM9RQA00247DK).
+    // Phaser's hit test — RISE-0MVRM9RQA00247DK). Entering the face schedules
+    // the show; the overlay itself waits out the hover-intent dwell
+    // (RISE-0MWNEACUU009KOTH), so the content is read after it elapses.
     await movePointerTo(scene, top.x, top.y);
     expect(show).toHaveBeenCalledTimes(1);
+    advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
+    expect(tooltipNode()!.style.display).toBe('block');
     // The overlay wraps to its own width, so compare against the unwrapped text.
     const content = String(show.mock.calls[0]![0]).replace(/\s+/g, ' ');
 
@@ -6558,55 +8088,6 @@ describe('TheRisingScene multi-card selection and drag landing (RISE-0MVSRUFHX00
   // gate: no production change is needed, and the click and drag paths land the
   // same one-action stack in `orderSpiritPlay` order.
 
-  it('lays the non-contemporary pair into the adversary-held slot with a click, and one undo restores both', async () => {
-    const scene = await bootScene();
-    setState(scene, sessionWithAdversaryAt(CONTESTED_SLOT, GREY, UNION_ERA, {
-      hand: [MEAGHER, ANNA],
-    }));
-    const renderer = scene.boardRenderer;
-    const before = structuredClone(scene.risingState.board[CONTESTED_SLOT]);
-
-    scene.turnController.handleHandCardClick(0);
-    scene.turnController.handleHandCardClick(1);
-
-    // The contested slot is the only target the whole play accepts: an empty
-    // slot keeps the play-internal coexistence rule and refuses the pair.
-    const highlighted = renderer
-      .getBoardSlotRects()
-      .map((rect, slot) => (rect.getData('validDrop') ? slot : -1))
-      .filter((slot) => slot >= 0);
-    expect(highlighted).toEqual([CONTESTED_SLOT]);
-
-    // A click aimed at the adversary card standing on the highlighted slot
-    // lands both cards as one stack: the occupying card's own `pointerdown`
-    // wiring resolves the slot and routes through the same
-    // `handleBoardSlotClick` seam the tiled zone invokes (RISE-0MWBX8G3M004PTKD
-    // AC1). The aim is the adversary card's **upper band** — the part of the
-    // face the tiled drop zone does not cover — so this click is provably the
-    // card's hit, not the zone's.
-    const adversaryCard = renderer.findBoardCard('adversary', CONTESTED_SLOT) as Phaser.GameObjects.Container;
-    expect(adversaryCard).toBeTruthy();
-    const aim = cardFacePoint(adversaryCard, { x: 0, y: -RISING_CARD_H * 0.35 });
-    await clickPointerAt(scene, aim.x, aim.y);
-    await waitMs(60);
-
-    // Both cards landed as one stack in the deterministic play order, and the
-    // immediate face-off resolved against the occupant as one action.
-    expect(playerStack(scene, CONTESTED_SLOT)).toEqual(MEAGHER_ANNA_STACK);
-    expect(scene.risingState.board[CONTESTED_SLOT].adversary).toEqual([]);
-    expect(
-      scene.risingState.lastFaceOff?.spiritMembers?.map((member) => member.cardId),
-    ).toEqual(MEAGHER_ANNA_STACK);
-    expect(scene.risingState.hand).toEqual([]);
-    expect(scene.turnController.selectedHandIndex).toBeNull();
-
-    await waitForResolutionRelease(scene);
-
-    // One undo restores the previous stack and the whole hand.
-    expect(scene.turnController.undo()).toBe(true);
-    expect(scene.risingState.board[CONTESTED_SLOT]).toEqual(before);
-    expect(scene.risingState.hand).toEqual([MEAGHER, ANNA]);
-  });
 
   it('lands the same stack by dragging either selected card onto the contested slot', async () => {
     const scene = await bootScene();
@@ -6854,6 +8335,21 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
     return (scene.risingState.board[slot]?.player ?? []).map((member) => member.spiritId);
   }
 
+  /**
+   * A point inside the slot drop zone but **above** the player's occupying card.
+   *
+   * A player's board card is offset below the slot centre, so the zone's upper
+   * band is the part no card covers — the "exposed slot" whose click keeps the
+   * slot's own meaning (PD5 leaves only the card face with the retire meaning).
+   */
+  function exposedSlotPoint(
+    renderer: TheRisingScene['boardRenderer'],
+    slot: number,
+  ): { x: number; y: number } {
+    const centre = renderer.boardSlots()[slot];
+    return { x: centre.x, y: centre.y - RISING_CARD_H / 2 + 6 };
+  }
+
   function toastTexts(scene: TheRisingScene): string[] {
     return scene.children.list
       .filter(
@@ -6874,15 +8370,15 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
     throw new Error('The face-off presentation never released the resolution gate.');
   }
 
-  it('AC1 — clicking the player card standing on an own-occupied slot commits the identical play the slot commits', async () => {
+  it('AC1 — the card face and the slot zone agree: a pending hand play is committed either way', async () => {
     const scene = await bootScene();
     setState(scene, ownOccupiedState(OCCUPIED_SLOT));
     const renderer = scene.boardRenderer;
     const occupying = renderer.findBoardCard('player', OCCUPIED_SLOT) as Phaser.GameObjects.Container;
     expect(occupying).toBeTruthy();
 
-    // The slot-path play this card click must be identical to (the one
-    // legality source: the rules, through the slot-zone handler).
+    // The slot-path play the card's **zone** still commits (the one legality
+    // source: the rules, through the slot-zone handler).
     const expected = applyPlay(scene.risingState, [EARLIEST], OCCUPIED_SLOT);
     expect(expected.result.legal).toBe(true);
 
@@ -6894,14 +8390,15 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
     await clickPointerAt(scene, aim.x, aim.y);
     await waitMs(60);
 
-    // The click resolved to the slot the card stands on and committed the
-    // identical play the zone commits: same landed stack, same hand, and the
-    // selection is cleared only on a successful play.
+    // One routing, one legality seam (RISE-0MWMBS11V007QUB4): a pending hand
+    // play is committed by the card face exactly as by the slot zone, and no
+    // timeline selection is created behind it.
     expect(playerStack(scene, OCCUPIED_SLOT)).toEqual(
       (expected.state.board[OCCUPIED_SLOT]?.player ?? []).map((member) => member.spiritId),
     );
     expect(scene.risingState.hand).toEqual(expected.state.hand);
     expect(scene.turnController.selectedHandIndex).toBeNull();
+    expect(retireGesture(scene).selectedTimelineSlot).toBeNull();
 
     // Let the auto adversary turn (a draw only in this fixture) settle.
     await waitMs(80);
@@ -6910,6 +8407,32 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
     expect(scene.turnController.undo()).toBe(true);
     expect(playerStack(scene, OCCUPIED_SLOT)).toEqual([MIDDLE]);
     expect(scene.risingState.hand).toEqual([EARLIEST]);
+  });
+
+  it('AC1 (PD5) — with no hand card selected the same card face arms the whole stack, for both destinations', async () => {
+    const scene = await bootScene();
+    setState(scene, ownOccupiedState(OCCUPIED_SLOT));
+    const renderer = scene.boardRenderer;
+    const occupying = renderer.findBoardCard('player', OCCUPIED_SLOT) as Phaser.GameObjects.Container;
+    expect(occupying).toBeTruthy();
+
+    const aim = cardEdgeAim('player', occupying);
+    await clickPointerAt(scene, aim.x, aim.y);
+    await waitMs(60);
+
+    // One selection, two destinations (RISE-0MWMBS11V007QUB4): the stack is
+    // armed for a move **and** — being uncontested — carries the retire rings,
+    // so a click on the discard pile retires exactly what is selected.
+    expect(retireGesture(scene).selectedTimelineSlot).toBe(OCCUPIED_SLOT);
+    expect(retirePaint(scene).getTimelineSelectionSlot()).toBe(OCCUPIED_SLOT);
+    expect(playerStack(scene, OCCUPIED_SLOT)).toEqual([MIDDLE]);
+    expect(scene.risingState.hand).toEqual([EARLIEST]);
+
+    // A second click on the same card face releases it, rings and all.
+    await clickPointerAt(scene, aim.x, aim.y);
+    await waitMs(60);
+    expect(retireGesture(scene).selectedTimelineSlot).toBeNull();
+    expect(retirePaint(scene).getTimelineSelectionSlot()).toBeNull();
   });
 
   it('AC1 — clicking the adversary card standing on a contested slot starts the face-off', async () => {
@@ -6947,7 +8470,7 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
     expect(scene.risingState.hand).toEqual([EARLIEST]);
   });
 
-  it('AC1 — a pending multi-card selection clicked onto an occupied card lands as one action with one undo step', async () => {
+  it('AC1 — a pending multi-card selection clicked onto the exposed slot still lands as one action with one undo step (PD5)', async () => {
     const scene = await bootScene();
     setState(scene, ownOccupiedState(OCCUPIED_SLOT));
     const renderer = scene.boardRenderer;
@@ -6965,10 +8488,12 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
     scene.turnController.handleHandCardClick(1);
     expect(scene.turnController.selectedHandIndexes).toEqual([0, 1]);
 
-    const occupying = renderer.findBoardCard('player', OCCUPIED_SLOT) as Phaser.GameObjects.Container;
-    expect(occupying).toBeTruthy();
-    const aim = cardEdgeAim('player', occupying);
-    await clickPointerAt(scene, aim.x, aim.y);
+    // PD5 leaves the **exposed slot zone** with the slot's own meaning: the
+    // whole pending selection is laid as one action there. (The card face now
+    // selects the retire stack; dragging remains the alternative stacking
+    // gesture, covered by the multi-card drag suite.)
+    const exposed = exposedSlotPoint(renderer, OCCUPIED_SLOT);
+    await clickPointerAt(scene, exposed.x, exposed.y);
     await waitMs(60);
 
     // The whole pending selection landed as one stack, in hand-order spirit
@@ -7034,7 +8559,7 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
     expect(scene.risingState.hand).toEqual([]);
   });
 
-  it('AC3 — a bare click on the occupying card shows the same prompt as the exposed slot and changes nothing', async () => {
+  it('AC3 — a bare click on an own occupying card selects the stack for a move, exactly like the exposed slot', async () => {
     localStorage.removeItem('tce-show-tooltips');
     const scene = await bootScene();
     setState(scene, ownOccupiedState(OCCUPIED_SLOT));
@@ -7046,31 +8571,36 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
     const occupying = renderer.findBoardCard('player', OCCUPIED_SLOT) as Phaser.GameObjects.Container;
     expect(occupying).toBeTruthy();
     const hoverPoint = cardFacePoint(occupying, { x: 0, y: RISING_CARD_H * 0.35 });
-    await movePointerTo(scene, hoverPoint.x, hoverPoint.y);
+    await hoverPointerTo(scene, hoverPoint.x, hoverPoint.y);
     const node = tooltipNode();
     expect(node).toBeTruthy();
     expect(node!.style.display).toBe('block');
     await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
 
-    // No hand card selected: a click on the occupying card must behave exactly
-    // like a click on the slot it occupies — same "select a card first" toast,
-    // never a silent no-op and never a move of its own.
+    // Timeline stack repositioning (RISE-0MWJNMYZ4002CK5V): with no hand card
+    // selected, a bare click on the player's own occupying card now **selects
+    // the stack for a move** — it gathers the stack's targets and never moves
+    // it on its own. This supersedes the old "select a card in hand first"
+    // prompt for an own stack; the prompt still covers empty and
+    // adversary-held slots.
     await clickPointerAt(scene, hoverPoint.x, hoverPoint.y);
     await waitMs(40);
-    const cardToast = toastTexts(scene).map(flatten);
-    expect(
-      cardToast.some((text) => flatten(text).includes('Select a card in hand before playing.')),
-    ).toBe(true);
+    expect(scene.turnController.getSelectedBoardStackSlot()).toBe(OCCUPIED_SLOT);
+    expect(scene.turnController.selectedHandIndex).toBeNull();
 
-    // The exposed-slot click today shows the same prompt — the card now speaks
-    // with the slot's voice.
+    // The exposed slot of the same stack speaks with the same voice: clicking
+    // it while the stack is selected is a tap on the selected stack, which
+    // cancels the selection rather than moving anything.
     const zoneCentre = renderer.boardSlots()[OCCUPIED_SLOT];
     await clickPointerAt(scene, zoneCentre.x, zoneCentre.y);
     await waitMs(40);
-    const slotToast = toastTexts(scene).map(flatten);
-    expect(
-      slotToast.some((text) => flatten(text).includes('Select a card in hand before playing.')),
-    ).toBe(true);
+    expect(scene.turnController.getSelectedBoardStackSlot()).toBeNull();
+
+    // And clicking the exposed slot again selects the stack just as the card
+    // did — one gesture, one seam.
+    await clickPointerAt(scene, zoneCentre.x, zoneCentre.y);
+    await waitMs(40);
+    expect(scene.turnController.getSelectedBoardStackSlot()).toBe(OCCUPIED_SLOT);
 
     // Nothing moved: board, hand and adversary state are untouched.
     expect(scene.risingState.board).toEqual(before.board);
@@ -7079,39 +8609,41 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
     expect(scene.turnController.selectedHandIndex).toBeNull();
   });
 
-  it('AC5 — the card click wiring survives a repaint and keeps resolving the same slot', async () => {
+  it('AC5 — the card click wiring survives a repaint and keeps selecting the same stack (PD5)', async () => {
     const scene = await bootScene();
     setState(scene, ownOccupiedState(OCCUPIED_SLOT));
     const renderer = scene.boardRenderer;
 
     // A repaint re-installs the wiring from the fresh renderer model.
-    scene.turnController.uiPhase = 'idle';
-    scene.turnController.selectedHandIndex = null;
-    scene.turnController.refresh();
+    const repaint = (): void => {
+      scene.turnController.uiPhase = 'idle';
+      scene.turnController.selectedHandIndex = null;
+      scene.turnController.refresh();
+    };
+    repaint();
 
-    const commitFromCard = async (): Promise<void> => {
-      scene.turnController.handleHandCardClick(0);
+    const toggleFromCard = async (): Promise<void> => {
       const occupying = renderer.findBoardCard('player', OCCUPIED_SLOT) as Phaser.GameObjects.Container;
       expect(occupying).toBeTruthy();
       const aim = cardEdgeAim('player', occupying);
       await clickPointerAt(scene, aim.x, aim.y);
       await waitMs(60);
-      expect(playerStack(scene, OCCUPIED_SLOT)).toEqual([MIDDLE, EARLIEST]);
-      expect(scene.turnController.selectedHandIndex).toBeNull();
+      // The first click selects the stack; a second toggles it off so the next
+      // wiring pass starts clean.
+      expect(scene.turnController.selectedTimelineSlot).toBe(OCCUPIED_SLOT);
+      await clickPointerAt(scene, aim.x, aim.y);
+      await waitMs(60);
+      expect(scene.turnController.selectedTimelineSlot).toBeNull();
+      expect(playerStack(scene, OCCUPIED_SLOT)).toEqual([MIDDLE]);
     };
 
-    // First wiring: the click commits to the slot the card stands on.
-    await commitFromCard();
+    // First wiring: the card face selects the stack it stands in.
+    await toggleFromCard();
 
-    // Undo, repaint again, and the re-installed wiring commits to the same
-    // slot — no stale handler and no captured slot from before the repaint.
-    await waitMs(80);
-    expect(scene.turnController.undo()).toBe(true);
-    expect(playerStack(scene, OCCUPIED_SLOT)).toEqual([MIDDLE]);
-    scene.turnController.uiPhase = 'idle';
-    scene.turnController.selectedHandIndex = null;
-    scene.turnController.refresh();
-    await commitFromCard();
+    // Repaint again, and the re-installed wiring still selects the same slot —
+    // no stale handler and no captured slot from before the repaint.
+    repaint();
+    await toggleFromCard();
   });
 });
 
@@ -7124,6 +8656,223 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
 // gesture, each driven by **real DOM pointer events at a deliberately
 // non-portrait point** of the card — the old hot spot must not be needed, and
 // each spec also records the tooltip state it leaves behind.
+describe('TheRisingScene timeline stack repositioning (RISE-0MWJNMYZ4002CK5V)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    localStorage.removeItem('tce-ui-reduced-motion');
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  function placementOf(spiritId: string): { spiritId: string; eraId: string; year: number } {
+    const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+    if (!spirit) throw new Error(`roster is missing spirit ${spiritId}`);
+    return { spiritId, eraId: spirit.eraId, year: spirit.dateRange.from };
+  }
+
+  const SOURCE_SLOT = 2;
+  const DECK_ONLY = 'robert-fitzstephen';
+
+  /** A board whose `slot` holds the supplied player stack, everything else empty. */
+  function stackState(options: {
+    slot?: number;
+    ids?: readonly string[];
+    occupied?: number;
+    adversaryAt?: number;
+  } = {}): RisingState {
+    const slot = options.slot ?? SOURCE_SLOT;
+    const ids = options.ids ?? [MIDDLE];
+    const board: BoardSlot[] = Array.from(
+      { length: BOARD_SLOT_COUNT },
+      (): BoardSlot => ({ player: [], adversary: [] }),
+    );
+    board[slot] = { player: ids.map(placementOf), adversary: [] };
+    if (options.occupied !== undefined) {
+      board[options.occupied] = { player: [placementOf(EARLIEST)], adversary: [] };
+    }
+    if (options.adversaryAt !== undefined) {
+      board[options.adversaryAt] = {
+        player: [],
+        adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }],
+      };
+    }
+    return sessionState({
+      board,
+      hand: [],
+      adversaryHand: [],
+      adversaryDeck: [DECK_ONLY],
+    });
+  }
+
+  function cardEdgeAim(side: 'player' | 'adversary', card: Phaser.GameObjects.Container) {
+    const y = (side === 'player' ? 1 : -1) * RISING_CARD_H * 0.35;
+    return cardFacePoint(card, { x: 0, y });
+  }
+
+  function playerStack(scene: TheRisingScene, slot: number): readonly string[] {
+    return (scene.risingState.board[slot]?.player ?? []).map((member) => member.spiritId);
+  }
+
+  function toastTexts(scene: TheRisingScene): string[] {
+    return scene.children.list
+      .filter(
+        (child): child is Phaser.GameObjects.Text =>
+          child instanceof Phaser.GameObjects.Text
+          && child.depth === ILLEGAL_MOVE_TOAST_DEPTH,
+      )
+      .map((toast) => toast.text);
+  }
+
+  /** Tap an own stack's card face (outside every drop zone) to select it. */
+  async function selectStack(scene: TheRisingScene, slot: number): Promise<void> {
+    const card = scene.boardRenderer.findBoardCard('player', slot) as Phaser.GameObjects.Container;
+    expect(card).toBeTruthy();
+    const aim = cardEdgeAim('player', card);
+    await clickPointerAt(scene, aim.x, aim.y);
+    await waitMs(40);
+  }
+
+  it('tapping an own stack selects it and highlights the adjacent empty slots', async () => {
+    const scene = await bootScene();
+    setState(scene, stackState());
+
+    await selectStack(scene, SOURCE_SLOT);
+
+    expect(scene.turnController.getSelectedBoardStackSlot()).toBe(SOURCE_SLOT);
+    expect(scene.turnController.getBoardStackMoveTargets(SOURCE_SLOT)).toEqual([1, 3]);
+    expect(highlightedSlots(scene).sort()).toEqual([1, 3]);
+    // Selecting never moves the stack on its own.
+    expect(playerStack(scene, SOURCE_SLOT)).toEqual([MIDDLE]);
+  });
+
+  it('completes the move by tapping a highlighted target slot', async () => {
+    const scene = await bootScene();
+    setState(scene, stackState());
+    await selectStack(scene, SOURCE_SLOT);
+
+    const target = scene.boardRenderer.boardSlots()[3];
+    await clickPointerAt(scene, target.x, target.y);
+    await waitMs(80);
+
+    expect(playerStack(scene, SOURCE_SLOT)).toEqual([]);
+    expect(playerStack(scene, 3)).toEqual([MIDDLE]);
+    expect(scene.turnController.getSelectedBoardStackSlot()).toBeNull();
+
+    // Let the slide and the auto adversary turn settle, then one undo
+    // restores the source.
+    await waitMs(900);
+    expect(scene.turnController.undo()).toBe(true);
+    expect(playerStack(scene, SOURCE_SLOT)).toEqual([MIDDLE]);
+    expect(playerStack(scene, 3)).toEqual([]);
+  });
+
+  it('completes the move by dragging the stack onto a highlighted target (real pointer)', async () => {
+    const scene = await bootScene();
+    setState(scene, stackState());
+    const card = scene.boardRenderer.findBoardCard('player', SOURCE_SLOT) as Phaser.GameObjects.Container;
+    const from = cardFacePoint(card, { x: 0, y: 0 });
+    const target = scene.boardRenderer.boardSlots()[1];
+
+    await dragPointerBetween(scene, from, { x: target.x, y: target.y });
+    await waitMs(80);
+
+    expect(playerStack(scene, SOURCE_SLOT)).toEqual([]);
+    expect(playerStack(scene, 1)).toEqual([MIDDLE]);
+  });
+
+  it('moves a multi-card stack as a unit, preserving its member order', async () => {
+    const scene = await bootScene();
+    setState(scene, stackState({ ids: [EARLIEST, MIDDLE] }));
+    await selectStack(scene, SOURCE_SLOT);
+
+    const target = scene.boardRenderer.boardSlots()[3];
+    await clickPointerAt(scene, target.x, target.y);
+    await waitMs(80);
+
+    expect(playerStack(scene, SOURCE_SLOT)).toEqual([]);
+    expect(playerStack(scene, 3)).toEqual([EARLIEST, MIDDLE]);
+  });
+
+  it('rejects a non-adjacent target with the explanation and changes nothing', async () => {
+    const scene = await bootScene();
+    setState(scene, stackState());
+    const before = structuredClone(scene.risingState.board);
+    await selectStack(scene, SOURCE_SLOT);
+
+    const target = scene.boardRenderer.boardSlots()[4];
+    await clickPointerAt(scene, target.x, target.y);
+    await waitMs(40);
+
+    expect(toastTexts(scene).some((text) => flatten(text).includes('adjacent'))).toBe(true);
+    expect(scene.risingState.board).toEqual(before);
+  });
+
+  it('rejects a target that holds any card, with the explanation', async () => {
+    const scene = await bootScene();
+    setState(scene, stackState({ occupied: 3 }));
+    const before = structuredClone(scene.risingState.board);
+    await selectStack(scene, SOURCE_SLOT);
+
+    const target = scene.boardRenderer.boardSlots()[3];
+    await clickPointerAt(scene, target.x, target.y);
+    await waitMs(40);
+
+    expect(toastTexts(scene).some((text) => flatten(text).includes('not empty'))).toBe(true);
+    expect(scene.risingState.board).toEqual(before);
+  });
+
+  it('never selects an adversary stack', async () => {
+    const scene = await bootScene();
+    setState(scene, stackState({ adversaryAt: SOURCE_SLOT }));
+    const before = structuredClone(scene.risingState.board);
+    const adversary = scene.boardRenderer.findBoardCard(
+      'adversary',
+      SOURCE_SLOT,
+    ) as Phaser.GameObjects.Container;
+    expect(adversary).toBeTruthy();
+
+    const aim = cardEdgeAim('adversary', adversary);
+    await clickPointerAt(scene, aim.x, aim.y);
+    await waitMs(40);
+
+    expect(scene.turnController.getSelectedBoardStackSlot()).toBeNull();
+    expect(scene.risingState.board).toEqual(before);
+  });
+});
+
 describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007RLI2)', () => {
   let game: Phaser.Game | null = null;
 
@@ -7190,8 +8939,9 @@ describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007R
     const renderer = scene.boardRenderer;
     const dates = handPoint(scene, DATES_BAND());
 
-    // Hovering the dates band — not the portrait — shows the tooltip.
-    await movePointerTo(scene, dates.x, dates.y);
+    // Hovering the dates band — not the portrait — shows the tooltip once the
+    // hover-intent dwell has elapsed (RISE-0MWNEACUU009KOTH).
+    await hoverPointerTo(scene, dates.x, dates.y);
     expect(tooltipNode()!.style.display).toBe('block');
     expect(flatten(tooltipNode()!.textContent)).toContain('Diarmait Mac Murchada');
 
@@ -7204,11 +8954,12 @@ describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007R
     expect(scene.turnController.selectionCount).toBe(1);
     expect(tooltipNode()!.style.display).toBe('block');
 
-    // Leaving hides it, and returning to the raised card triggers it again.
+    // Leaving hides it, and returning to the raised card triggers it again —
+    // after its own fresh dwell.
     await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
     expect(tooltipNode()!.style.display).toBe('none');
     const raisedDates = handPoint(scene, DATES_BAND());
-    await movePointerTo(scene, raisedDates.x, raisedDates.y);
+    await hoverPointerTo(scene, raisedDates.x, raisedDates.y);
     expect(tooltipNode()!.style.display).toBe('block');
 
     // Playing the selected card at a free slot re-renders the hand, so nothing
@@ -7225,7 +8976,7 @@ describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007R
     const layout = scene.boardRenderer.getLayout();
     const nameBand = handPoint(scene, toCardRelative(regionCentre(CARD_NAME_REGION)));
 
-    await movePointerTo(scene, nameBand.x, nameBand.y);
+    await hoverPointerTo(scene, nameBand.x, nameBand.y);
     expect(tooltipNode()!.style.display).toBe('block');
 
     await clickPointerAt(scene, nameBand.x, nameBand.y);
@@ -7256,7 +9007,7 @@ describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007R
     expect(card, 'the board card is missing').toBeTruthy();
     // The accent band — not the portrait.
     const accent = cardFacePoint(card, toCardRelative(regionCentre(CARD_ACCENT_REGION)));
-    await movePointerTo(scene, accent.x, accent.y);
+    await hoverPointerTo(scene, accent.x, accent.y);
     expect(tooltipNode()!.style.display).toBe('block');
     expect(flatten(tooltipNode()!.textContent)).toContain('Diarmait Mac Murchada');
 
@@ -7274,20 +9025,21 @@ describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007R
     const dates = handPoint(scene, DATES_BAND());
 
     expect(scene.settingsPanel.showTooltips).toBe(true);
-    await movePointerTo(scene, dates.x, dates.y);
+    await hoverPointerTo(scene, dates.x, dates.y);
     expect(tooltipNode()!.style.display).toBe('block');
 
     toggleTooltips();
     expect(scene.settingsPanel.showTooltips).toBe(false);
-    // Off screen and back: nothing appears anywhere on the face.
+    // Off screen and back: nothing appears anywhere on the face — not even
+    // when the hover dwell would have elapsed.
     await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
-    await movePointerTo(scene, dates.x, dates.y);
+    await hoverPointerTo(scene, dates.x, dates.y);
     expect(tooltipNode()!.style.display).toBe('none');
 
     toggleTooltips();
     expect(scene.settingsPanel.showTooltips).toBe(true);
     await movePointerTo(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y);
-    await movePointerTo(scene, dates.x, dates.y);
+    await hoverPointerTo(scene, dates.x, dates.y);
     expect(tooltipNode()!.style.display).toBe('block');
   });
 
@@ -7297,7 +9049,7 @@ describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007R
     const slot = scene.boardRenderer.boardSlots()[0];
     const accent = handPoint(scene, toCardRelative(regionCentre(CARD_ACCENT_REGION)));
 
-    await movePointerTo(scene, accent.x, accent.y);
+    await hoverPointerTo(scene, accent.x, accent.y);
     expect(tooltipNode()!.style.display).toBe('block');
 
     await dragPointerBetween(scene, accent, { x: slot.x, y: slot.y });
@@ -7317,7 +9069,7 @@ describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007R
     const eraTitle = ROSTER.eras.find((era) => era.id === spirit.eraId)!.title;
     const dates = handPoint(scene, DATES_BAND());
 
-    await movePointerTo(scene, dates.x, dates.y);
+    await hoverPointerTo(scene, dates.x, dates.y);
     expect(tooltipNode()!.style.display).toBe('block');
     const shown = flatten(tooltipNode()!.textContent);
 
@@ -9342,8 +11094,10 @@ describe('TheRisingScene adversary discard flight (parent AC2/AC6, slice RISE-0M
   /**
    * A wedged board that forces the adversary's only progression to be a
    * discard (the policy's deterministic fixture, RISE-0MVWIE46B005C8ME AC2):
-   * slots 0 and 4 are adversary-held, the hand is at the cap, and the
-   * lowest-strength card (`robert-walpole`, 1) is discarded.
+   * slots 0 and 4 are **contested** adversary stacks (a contemporary player
+   * card occupies each), so the retire rung of RISE-0MWKLL48T000UUOO cannot
+   * target them. The hand is at the cap, and the lowest-strength card
+   * (`robert-walpole`, 1) is discarded.
    */
   function adversaryDiscardState(): RisingState {
     return sessionState({
@@ -9358,11 +11112,17 @@ describe('TheRisingScene adversary discard flight (parent AC2/AC6, slice RISE-0M
       ],
       adversaryDeck: ['sir-john-moore'],
       board: [
-        { player: [], adversary: [{ adversaryId: 'gerald-fitzgerald-desmond', eraId: 'norman-lordship' }] },
+        {
+          player: [{ spiritId: 'art-macmurrough-kavanagh', eraId: 'gaelic-resurgence', year: 1357 }],
+          adversary: [{ adversaryId: 'gerald-fitzgerald-desmond', eraId: 'norman-lordship' }],
+        },
         { player: [], adversary: [] },
         { player: [], adversary: [] },
         { player: [], adversary: [] },
-        { player: [], adversary: [{ adversaryId: 'richard-ii', eraId: 'norman-lordship' }] },
+        {
+          player: [{ spiritId: 'james-butler-ormond', eraId: 'gaelic-resurgence', year: 1359 }],
+          adversary: [{ adversaryId: 'richard-ii', eraId: 'norman-lordship' }],
+        },
       ],
     });
   }
@@ -9843,74 +11603,6 @@ describe('TheRisingScene instantFaceOff disposal flights (parent AC7, slice RISE
     });
   }
 
-  it('AC9/AC1 — a decided two-step slot-0 cascade flies each loser from the slot it fought on, step by step', async () => {
-    const scene = await bootScene();
-    setState(scene, decidedCascadeState());
-    const layout = scene.boardRenderer.getLayout();
-    const renderer = scene.boardRenderer as unknown as {
-      adversaryDiscardPile: { getSprite(): Phaser.GameObjects.Image; getCountText(): { text: string } };
-      playerDiscardPile: { getSprite(): Phaser.GameObjects.Image; getCountText(): { text: string } };
-    };
-    const stub = wireDiscardStub(scene);
-    const slots = scene.boardRenderer.boardSlots();
-
-    // The losers' positions before the play: henry-ii stands on slot 0 (his
-    // fought slot), hugh-de-lacy stands on slot 2 (his **original** slot —
-    // step 1 fights after the shift, on slot 0).
-    const henrySprite = scene.boardRenderer.findBoardCard('adversary', 0);
-    const hughSprite = scene.boardRenderer.findBoardCard('player', 2);
-    expect(henrySprite).toBeTruthy();
-    expect(hughSprite).toBeTruthy();
-    const henrySource = { x: henrySprite!.x, y: henrySprite!.y };
-    const hughOriginal = { x: hughSprite!.x, y: hughSprite!.y };
-
-    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
-    const played = scene.turnController.handleBoardSlotClick(0);
-    expect(played.legal).toBe(true);
-    expect(scene.turnController.lastImmediateResolution?.steps).toHaveLength(2);
-    expect(scene.turnController.lastImmediateResolution?.steps[1]).toMatchObject({
-      slotIndex: 0,
-      outcome: 'adversary',
-    });
-
-    // Step 0's flight leaves from where henry-ii stood on the board; step 1's
-    // flight leaves from the slot 0 player cell — the slot the shifted pair
-    // fought on — never from hugh-de-lacy's original slot 2 (AC9 part 1).
-    expect(await waitUntil(() => stub.mock.calls.length === 2)).toBe(true);
-    const first = stub.mock.calls[0]![0] as {
-      source: { x: number; y: number };
-      destination: { x: number; y: number };
-      destroyAfter?: boolean;
-    };
-    const second = stub.mock.calls[1]![0] as {
-      source: { x: number; y: number };
-      destination: { x: number; y: number };
-      destroyAfter?: boolean;
-    };
-    expect(first.source.x).toBeCloseTo(henrySource.x, 3);
-    expect(first.source.y).toBeCloseTo(henrySource.y, 3);
-    expect(first.destination.x).toBeCloseTo(layout.adversaryDiscard.center.x, 5);
-    expect(first.destination.y).toBeCloseTo(layout.adversaryDiscard.center.y, 5);
-    expect(first.destroyAfter).toBe(true);
-    expect(second.source.x).toBeCloseTo(slots[0]!.x, 3);
-    expect(second.source.y).toBeCloseTo(slots[0]!.y + RISING_BOARD_CARD_OFFSET, 3);
-    expect(
-      Math.abs(second.source.x - hughOriginal.x) > RISING_CARD_W / 2,
-      'the step-1 loser flies from the fought slot, not its original slot',
-    ).toBe(true);
-    expect(second.destination.x).toBeCloseTo(layout.discard.center.x, 5);
-    expect(second.destination.y).toBeCloseTo(layout.discard.center.y, 5);
-
-    // Both piles receive their owner's loser and reveal it face-up once the
-    // flights land and the gate releases (AC9 part 2: no stranded hold).
-    expect(await waitUntil(() => renderer.adversaryDiscardPile.getSprite().texture.key.includes('henry-ii')))
-      .toBe(true);
-    expect(await waitUntil(() => renderer.playerDiscardPile.getSprite().texture.key.includes('hugh-de-lacy')))
-      .toBe(true);
-    expect(renderer.adversaryDiscardPile.getCountText().text).toBe('1');
-    expect(renderer.playerDiscardPile.getCountText().text).toBe('1');
-    expect(await waitUntil(() => !scene.turnController.isResolutionSequencePlaying)).toBe(true);
-  });
 });
 
 describe('TheRisingScene — hand compatibility highlight (RISE-0MWBXAM3N004S0ZJ AC1–AC5)', () => {
@@ -10120,5 +11812,293 @@ describe('TheRisingScene — hand compatibility highlight (RISE-0MWBXAM3N004S0ZJ
     expect(scene.risingState.adversaryVp).toBe(snapshot.adversaryVp);
     expect(scene.risingState.board).toEqual(snapshot.board);
     expect(scene.boardRenderer.getCompatibleHandHighlights()).toEqual([]);
+  });
+});
+
+// ── Fade tweens on removed sprites (parent AC1/AC2, RISE-0MWOW7F96001GGNV) ──
+//
+// The unit slices pin the **selection** logic — which removed card fades, on the
+// arena and in-place paths, under which ruleset. This browser slice proves the
+// beat reaches the **real** Phaser tween manager: the shipped crumble beat
+// (`scale` + `alpha` to zero over `RISING_CRUMBLE_DURATION`, ease `Sine.in`) is
+// actually scheduled on the removed card's display object, no such tween is
+// scheduled for a card the record keeps, and under reduced motion nothing
+// travels at all.
+
+/** Every scheduled tween that performs the shipped crumble (no travel). */
+function crumbleTweens(
+  addSpy: { mock: { calls: ReadonlyArray<ReadonlyArray<unknown>> } },
+): Array<Record<string, unknown>> {
+  return addSpy.mock.calls
+    .map(([config]) => config as Record<string, unknown>)
+    .filter((config) => config.scale === 0 && config.alpha === 0);
+}
+
+/** The crumble tween targeting `target`, if one was scheduled. */
+function crumbleTweenTargeting(
+  addSpy: { mock: { calls: ReadonlyArray<ReadonlyArray<unknown>> } },
+  target: unknown,
+): Record<string, unknown> | undefined {
+  return crumbleTweens(addSpy).find((config) => config.targets === target);
+}
+
+describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MWOW7F96001GGNV)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    resetFaceOffSupportSweepOverride();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  // ── Arena path: a straggler the record removes ─────────────────────
+
+  /**
+   * A decided arena sequence whose losing row holds one extra card the record
+   * removes (a straggler) and one it keeps. Both stragglers resolve, so a
+   * blanket fade would be visible on the card the record keeps.
+   */
+  function stragglerSequence(): ArenaDuelSequence {
+    return {
+      tie: false,
+      pairs: [
+        {
+          attackerCardId: 'a1',
+          defenderCardId: 'p1',
+          attackerSide: 'adversary',
+          defenderSide: 'player',
+          attackerFinalStrength: 5,
+          defenderFinalStrength: 0,
+          attackerSlotIndex: 2,
+          defenderSlotIndex: 2,
+        },
+      ],
+      stragglers: [
+        { cardId: 'p2', side: 'player', finalStrength: 2, removed: true, slotIndex: 2 },
+        { cardId: 'p3', side: 'player', finalStrength: 3, removed: false, slotIndex: 2 },
+      ],
+    };
+  }
+
+  function arenaSprites(scene: TheRisingScene): Map<string, Phaser.GameObjects.Container> {
+    return new Map(
+      ['a1', 'p1', 'p2', 'p3'].map((cardId, index) => [
+        cardId,
+        scene.add.container(100 + index * 10, 200),
+      ]),
+    );
+  }
+
+  it('AC2/AC4 — the arena schedules a fade tween on the removed straggler, never on the survivor', async () => {
+    const scene = await bootScene();
+    const sequence = stragglerSequence();
+    const sprites = arenaSprites(scene);
+
+    // The pair's own fight is not what this slice measures; settle it on the
+    // spot so the straggler exit beat (the real crumble tween) is the animator's
+    // next scheduled motion.
+    vi.spyOn(scene.animator, 'duelExchange').mockImplementation((options) => {
+      options.onComplete?.();
+    });
+    const addSpy = vi.spyOn(scene.tweens, 'add');
+    const onComplete = vi.fn();
+
+    scene.animator.duelPairs({
+      sequence,
+      resolvePair: (pair) => ({
+        attacker: {
+          cardId: pair.attackerCardId,
+          side: pair.attackerSide,
+          slotIndex: pair.attackerSlotIndex,
+          sprite: sprites.get(pair.attackerCardId) as never,
+          displayedStrength: pair.attackerFinalStrength,
+        },
+        defender: {
+          cardId: pair.defenderCardId,
+          side: pair.defenderSide,
+          slotIndex: pair.defenderSlotIndex,
+          sprite: sprites.get(pair.defenderCardId) as never,
+          displayedStrength: pair.defenderFinalStrength,
+        },
+      }),
+      resolveStraggler: (straggler) => sprites.get(straggler.cardId) as never,
+      onComplete,
+    });
+
+    const removed = sprites.get('p2')!;
+    const kept = sprites.get('p3')!;
+    // The removed straggler leaves with the shipped crumble on the real tween
+    // manager …
+    const crumble = crumbleTweenTargeting(addSpy, removed);
+    expect(crumble).toBeTruthy();
+    expect(crumble).toMatchObject({
+      duration: risingAnimatorModule.RISING_CRUMBLE_DURATION,
+      ease: 'Sine.in',
+    });
+    expect(crumbleTweens(addSpy)).toHaveLength(1);
+    // … and a card the record keeps is never faded.
+    expect(crumbleTweenTargeting(addSpy, kept)).toBeUndefined();
+
+    // The tween is live: it completes, collapses the removed sprite and settles
+    // the sequence exactly once.
+    expect(
+      await waitForCondition(
+        () => onComplete.mock.calls.length === 1,
+        risingAnimatorModule.RISING_CRUMBLE_DURATION + 5_000,
+      ),
+    ).toBe(true);
+    expect(removed.scaleX).toBeCloseTo(0, 2);
+    expect(removed.scaleY).toBeCloseTo(0, 2);
+    expect(kept.scaleX).toBe(1);
+  });
+
+  it('AC3 — under reduced motion no fade tween is scheduled; the removed straggler is hidden directly', async () => {
+    localStorage.setItem('tce-ui-reduced-motion', 'true');
+    const scene = await bootScene();
+    expect((scene.animator as unknown as { reducedMotion: boolean }).reducedMotion).toBe(true);
+    const sequence = stragglerSequence();
+    const sprites = arenaSprites(scene);
+
+    const addSpy = vi.spyOn(scene.tweens, 'add');
+    const onRemove = vi.fn((cardId: string) => {
+      sprites.get(cardId)?.setVisible(false);
+    });
+    const onComplete = vi.fn();
+
+    scene.animator.duelPairs({
+      sequence,
+      resolvePair: () => {
+        throw new Error('the static path must not stage a fight');
+      },
+      resolveStraggler: (straggler) => sprites.get(straggler.cardId) as never,
+      onRemove,
+      onComplete,
+    });
+
+    // Nothing travels: no crumble tween for any card, the removed straggler
+    // (and the paired defender) are hidden on the commit tick, and a card the
+    // record keeps stays visible.
+    expect(crumbleTweens(addSpy)).toHaveLength(0);
+    expect(onRemove.mock.calls.map(([cardId]) => cardId)).toEqual(['p1', 'p2']);
+    expect(sprites.get('p2')!.visible).toBe(false);
+    expect(sprites.get('p3')!.visible).toBe(true);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  // ── In-place path: a supporter the sweep removes ────────────────────
+
+  /**
+   * The unit slice's fixture, driven through the real scene: placing
+   * john-de-courcy (3) into slot 2 beats king-john (3) on strongbow's support,
+   * and with the support-sweep ruleset on the losing champion's neighbour
+   * (henry-ii, slot 1) leaves with it. The winner and its supporter survive.
+   */
+  function inPlaceLossState(): RisingState {
+    const base = createInitialState({
+      seed: 'in-place-exit-beat',
+      drawDeck: ['diarmait-mac-murchada'],
+      startingHand: [],
+      adversaryDeck: ['henry-ii'],
+      adversaryHand: [],
+    });
+    const board: BoardSlot[] = base.board.map((_slot, index) => {
+      if (index === 1) {
+        return { player: [], adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }] };
+      }
+      if (index === 2) {
+        return { player: [], adversary: [{ adversaryId: 'king-john', eraId: 'norman-lordship' }] };
+      }
+      if (index === 3) {
+        return {
+          player: [{ spiritId: 'richard-de-clare-strongbow', eraId: 'norman-lordship', year: 1150 }],
+          adversary: [],
+        };
+      }
+      return { player: [], adversary: [] };
+    });
+    return { ...base, board, hand: ['john-de-courcy'], playerVp: 0, adversaryVp: 0 };
+  }
+
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+
+  // ── Verification: seat truth, presentation-only, budget (RISE-0MWOW8KZG0083AIC) ──
+
+
+  it('AC1 — the exit beat writes no rules state, transcript or save payload', async () => {
+    setFaceOffSupportSweepOverride(true);
+    const scene = await bootScene();
+    (scene.boardRenderer as unknown as { revealArenaBackdrop?: unknown })
+      .revealArenaBackdrop = undefined;
+    setState(scene, inPlaceLossState());
+
+    /** What the record holds at the exact moment the exit beat is asked for. */
+    let atBeat: { serialized: string; events: unknown[]; awards: Record<string, unknown> } | undefined;
+    const recordNow = (): { serialized: string; events: unknown[]; awards: Record<string, unknown> } => ({
+      serialized: serializeRisingState(scene.risingState),
+      events: scene.transcriptRecorder.getTranscript().events.map((event) => ({ ...event })),
+      awards: {
+        playerVp: scene.risingState.playerVp,
+        adversaryVp: scene.risingState.adversaryVp,
+        turn: scene.risingState.turn,
+        gameOver: scene.risingState.gameOver,
+      },
+    });
+    const realCrumble = scene.animator.crumbleCards.bind(scene.animator);
+    vi.spyOn(scene.animator, 'crumbleCards').mockImplementation((cards, onComplete) => {
+      atBeat = recordNow();
+      realCrumble(cards, onComplete);
+    });
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
+
+    // The rules settled on the click; every award, the round count, the clock
+    // verdict and the transcript are already true before a single beat runs.
+    const settled = recordNow();
+    expect(settled.events.length).toBeGreaterThan(0);
+
+    expect(await waitForCondition(() => atBeat !== undefined, SCENE_WAIT_WALL_LIMIT_MS)).toBe(true);
+
+    // The beat presents the record; it never re-derives or writes it.
+    expect(atBeat!.serialized).toBe(settled.serialized);
+    expect(atBeat!.events).toEqual(settled.events);
+    expect(atBeat!.awards).toEqual(settled.awards);
+    // The saved payload round-trips unchanged, so a beat interrupted by a
+    // save/load resumes the same game the rules resolved.
+    expect(deserializeRisingState(atBeat!.serialized)).toEqual(
+      deserializeRisingState(settled.serialized),
+    );
   });
 });

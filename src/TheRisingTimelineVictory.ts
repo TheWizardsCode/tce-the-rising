@@ -24,9 +24,8 @@
  * before `npm run dev` / `npm run build` has the same effect. Omitting the
  * variable plays the new ruleset: the flag is **on by default**.
  *
- * Unlike {@link module:TheRisingAttrition | VITE_RISING_FACE_OFF_ATTRITION},
- * whose unset default is off, this flag's unset default is on — an unset build
- * still reports one diagnostic explaining the default. Only this module
+ * The flag's unset default is on — an unset build still reports one
+ * diagnostic explaining the default. Only this module
  * interprets the variable; every runtime decision reads it through
  * {@link getTimelineVictory}.
  *

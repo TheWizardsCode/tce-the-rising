@@ -29,6 +29,11 @@ import {
   RISING_ADVERSARY_BACK_KEY,
   RISING_PLAYER_BACK_KEY,
 } from '../../src/scenes/TheRisingDeckAssets';
+import {
+  RISING_ARENA_BACKDROP_KEY,
+  RISING_ARENA_REVEAL_FADE_DURATION,
+  RISING_ARENA_ROW_DEPTH,
+} from '../../src/scenes/TheRisingConstants';
 import { resetRevealAdversaryHandToolState } from '../../src/scenes/debug/revealAdversaryTool';
 import { BOARD_SLOT_COUNT, HAND_CAP, createInitialState, type RisingState } from '../../src/TheRisingState';
 import { resolveZoneBounds } from '../../src/scenes/TheRisingLayoutAdapter';
@@ -78,6 +83,52 @@ describe('TheRisingScene smoke', () => {
     expect(scene.risingState).toBeTruthy();
     expect(scene.risingLayout.viewport.width).toBeGreaterThan(0);
     expect(scene.risingLayout.viewport.height).toBeGreaterThan(0);
+  });
+
+  /**
+   * Parent AC1/AC4 — the renderer owns the full-screen arena backdrop: a
+   * black stage with the two-tone border, sized to the live viewport, hidden
+   * until the animator reveals it, and textured (never __MISSING).
+   */
+  it('creates the full-screen arena backdrop container, hidden and textured', async () => {
+    const scene = await bootScene();
+
+    const backdrop = scene.boardRenderer.arenaBackdrop;
+    expect(backdrop).toBeTruthy();
+    // Hidden by default: the tableau plays normally until the stage reveals.
+    expect(backdrop.visible).toBe(false);
+    // Above the tableau (the face-off panel / discard flight), below the rows.
+    expect(backdrop.depth).toBeGreaterThan(22);
+    expect(backdrop.depth).toBeLessThan(RISING_ARENA_ROW_DEPTH);
+    // Covers the live viewport (origin at 0,0, stretched to the viewport).
+    const image = backdrop.list[0] as Phaser.GameObjects.Image;
+    expect(image).toBeTruthy();
+    expect(image.displayWidth).toBe(scene.risingLayout.viewport.width);
+    expect(image.displayHeight).toBe(scene.risingLayout.viewport.height);
+    expect(image.texture.key).toBe(RISING_ARENA_BACKDROP_KEY);
+    expect(image.texture.key).not.toBe('__MISSING');
+  });
+
+  /**
+   * Parent AC1 — revealing the arena shows the backdrop and fades it in over
+   * the reveal fade duration, so the stage appears beneath the lifted cards.
+   */
+  it('reveals the arena backdrop on demand, fading it in over the named duration', async () => {
+    const scene = await bootScene();
+    const renderer = scene.boardRenderer;
+    const backdrop = renderer.arenaBackdrop;
+
+    expect(backdrop.visible).toBe(false);
+    renderer.revealArenaBackdrop();
+
+    // The reveal makes the stage visible and starts it at full transparency.
+    expect(backdrop.visible).toBe(true);
+    expect(backdrop.alpha).toBeLessThanOrEqual(0.51);
+
+    // The fade completes once the reveal duration has elapsed (the loop has
+    // already been running, so give the tween a beat beyond the duration).
+    await new Promise((resolve) => setTimeout(resolve, RISING_ARENA_REVEAL_FADE_DURATION + 300));
+    expect(backdrop.alpha).toBeGreaterThanOrEqual(0.99);
   });
 
   it('renders the draw deck as a pile and the hand through the shared HandView', async () => {

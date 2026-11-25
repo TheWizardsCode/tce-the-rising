@@ -58,10 +58,12 @@ import {
   type TheRisingLayout,
 } from './TheRisingLayoutAdapter';
 import {
-  THERISING_AUDIO_FILES,
   THERISING_AUDIO_NAMESPACE,
   THERISING_SFX_KEYS,
+  RISING_CARD_TOOLTIP_HOVER_DELAY_MS,
+  RISING_CARD_TOOLTIP_TOUCH_DELAY_MS,
 } from './TheRisingConstants';
+import { preloadRisingSfx } from './TheRisingSfx';
 import {
   ensurePortraitTextureFallbacks,
   preloadPortraitAssets,
@@ -71,7 +73,11 @@ import {
   preloadDeckBackAssets,
 } from './TheRisingDeckAssets';
 import {
-  createInitialState,
+  ensureRisingArenaBackdrop,
+  preloadRisingArenaBackdrop,
+} from './TheRisingArenaBackdrop';
+import {
+  createFreshSessionState,
   type RisingState,
 } from '../TheRisingState';
 import { TheRisingTurnController } from './TheRisingTurnController';
@@ -103,7 +109,7 @@ export const GAME_INFO = {
   sceneKey: 'TheRisingScene',
   title: '1916: The Rising',
   description:
-    'A commemorative solitaire timeline game. Meet the spirits of Irish history and lay their testimony in the correct chronological order to carry the last slot before the adversary can answer.',
+    'A commemorative solitaire timeline game. Meet the spirits of Irish history and lay their testimony in the correct chronological order to build a whole-timeline wall before the adversary can answer.',
   thumbnail: 'games/the-rising/thumbnail',
 } as const;
 
@@ -168,10 +174,14 @@ export class TheRisingScene extends CardGameScene {
    * draw piles, both hands and the player's deal overlay paint, so a face-down
    * card always matches the deck it came from.
    *
-   * Each SFX key is registered against the game-specific audio path with the
-   * shared default alongside, so a distribution that omits an optional SFX
-   * still resolves the shared fallback. A key that loads nowhere is skipped
-   * by `SoundManager` rather than throwing.
+   * Each SFX is loaded by {@link preloadRisingSfx} under the **namespace-scoped**
+   * cache key (`the-rising:sfx-card-swap`) that `initSoundSystem` registers in
+   * `create()`, against the game-specific audio path with the shared default
+   * alongside, so a distribution that omits an optional SFX still resolves the
+   * shared fallback. Loading under the bare logical key instead would make
+   * every `SoundManager` `exists()` guard fail and mute the game
+   * (RISE-0MWMQAPZO004JMH6). A key that loads nowhere is skipped by
+   * `SoundManager` rather than throwing.
    */
   preload(): void {
     preloadCardAssets(this, RISING_CARD_W, RISING_CARD_H);
@@ -187,11 +197,13 @@ export class TheRisingScene extends CardGameScene {
     // `create()` covers an asset-less/headless run.
     preloadPortraitAssets(this, import.meta.env.BASE_URL);
 
-    for (const [name, key] of Object.entries(THERISING_SFX_KEYS)) {
-      const file = THERISING_AUDIO_FILES[name as keyof typeof THERISING_SFX_KEYS];
-      if (!file) continue;
-      this.load.audio(key, audioPathWithFallback('the-rising', file));
-    }
+    // Load the full-screen arena backdrop (parent AC1): a committed black
+    // image with a two-tone border, rasterised at the canonical viewport so
+    // the renderer can stretch it to the live stage. The guard in `create()`
+    // covers an asset-less/headless run.
+    preloadRisingArenaBackdrop(this, import.meta.env.BASE_URL);
+
+    preloadRisingSfx(this, audioPathWithFallback);
   }
 
   /**
@@ -226,6 +238,11 @@ export class TheRisingScene extends CardGameScene {
     // did not load (headless/test harness, or a distribution without the
     // artwork) so no card face paints Phaser's `__MISSING` placeholder.
     ensurePortraitTextureFallbacks(this);
+
+    // Arena backdrop guard: generate the deterministic black + two-tone border
+    // stage when the committed asset did not load (headless test harness, or a
+    // distribution without the artwork). A no-op once `preload()` loaded it.
+    ensureRisingArenaBackdrop(this);
 
     // Sound system (skipped in replay mode, which renders silently).
     if (!this.replayMode) {
@@ -282,7 +299,20 @@ export class TheRisingScene extends CardGameScene {
     // each card. Created after the settings panel so the "Tooltips" preference
     // suppresses it, and outside the replay branch so replay renders tooltips
     // too (replay has no settings panel; the manager tolerates that).
-    this.tooltipManager = new TooltipManager(this, this.settingsPanel);
+    //
+    // Hover intent (RISE-0MWNEACUU009KOTH): a tooltip appears only after the
+    // pointer has rested on the same card face for the configured dwell — 1 s
+    // with a mouse, 0.5 s for a touch press-and-hold — instead of flashing up
+    // as the pointer sweeps across the hand or the board. Both values are host
+    // configuration on the shared engine manager (whose own defaults stay 0 ms,
+    // so every other TCE game is unaffected); they are **not** a user-facing
+    // setting, and the existing Tooltips on/off toggle keeps working unchanged.
+    // The renderer's hover router feeds the matching input type and keeps the
+    // live pointer anchor (`syncCardTooltip`, `TheRisingCardTooltipDwell`).
+    this.tooltipManager = new TooltipManager(this, this.settingsPanel, {
+      delayMs: RISING_CARD_TOOLTIP_HOVER_DELAY_MS,
+      touchDelayMs: RISING_CARD_TOOLTIP_TOUCH_DELAY_MS,
+    });
 
     // Start a fresh session synchronously so the no-checkpoint path reaches
     // the board immediately (unchanged from before the resume work).
@@ -420,9 +450,15 @@ export class TheRisingScene extends CardGameScene {
     }
   }
 
-  /** A fresh initial session. */
+  /** A fresh initial session.
+   *
+   * Draws a fresh session seed so each new match — first boot, `[ Play Again ]`
+   * and `New Game` — opens on a genuinely fresh shuffle (RISE-0MWJNYT28006UZFK).
+   * `Resume` deliberately does not go through here: it restores the checkpoint's
+   * saved state (and therefore its seed and deck orders) unchanged.
+   */
   private createFreshState(): RisingState {
-    return createInitialState({ seed: 0 });
+    return createFreshSessionState();
   }
 
   /**
