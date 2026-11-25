@@ -166,6 +166,15 @@ describe('rules documentation — retired rules are not advertised (AC1/AC2/AC4)
     }
   });
 
+  it('the card-stacking design note retires the support cap from its live vocabulary (AC10)', () => {
+    // The `hold` term used to price durability against "the support cap". With
+    // full-strength support shipped there is no cap left to beat, so the live
+    // design vocabulary must not name one. Historical balance decision records
+    // may cite the retired cap as history — only the live note is pinned here.
+    expect(CARD_STACKING).not.toMatch(/plus the support cap/i);
+    expect(CARD_STACKING).toMatch(/no cap and no/i);
+  });
+
   it('records the replacement decision and links it from the balance README', () => {
     expect(DECISION).toMatch(/What replaced what/i);
     expect(DECISION).toMatch(/no longer exist in the code/i);

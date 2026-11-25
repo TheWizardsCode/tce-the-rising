@@ -967,10 +967,13 @@ describe('TheRisingRules — confirmed board fullness', () => {
 // (`getSlot0Shift`, RISE-0MWJ8K6TZ006UY94): **off** (the shipped default) it
 // resolves exactly like a non-zero slot — a win leaves only the losing stack
 // (the winner keeps slot 0), a tie still removes both stacks but shifts
-// nothing, and no cascade can start; **on** it scores the both-card rule
-// (the winner additionally scores its own strength, both slot-0 cards leave,
-// the timeline shifts n -> n-1 and slot 4 empties) and cascades until slot 0
-// is uncontested or empty. This block characterises the **flag-off** default;
+// nothing, and no cascade can start; **on** it falls back to the **retired**
+// both-card rule (the winner additionally scored its own strength, both slot-0
+// cards leave, the timeline shifts n -> n-1 and slot 4 empties) and cascades
+// until slot 0 is uncontested or empty. That own-strength award is retired
+// (RISE-0MWJO7YPR008DITC: the face-off aftermath is a symmetric damage exchange
+// and VP pays only for cards actually removed), so it is unreachable with the
+// shipped default. This block characterises the **flag-off** default;
 // the flag-on legacy behaviour is pinned behind the override in the
 // "slot-0 both-card VP and shift" and "slot-0 cascade" blocks below. The
 // shared board-face-off arithmetic below is the only resolution path left; the
