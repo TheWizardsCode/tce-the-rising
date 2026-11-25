@@ -226,9 +226,14 @@ describe.skipIf(runnerMissing)(
         // importer (`TheRisingRules.test.ts`) is additionally selected by the
         // AST import-graph expansion — the accepted changed-scope residual.
         expect(selection!.commands).toContain('npx vitest run --project browser');
-        expect(selection!.commands).toContain(
-          'node_modules/.bin/vitest run tests/the-rising/TheRisingRules.test.ts',
-        );
+        // The expansion emits every unit test that imports the changed source
+        // as one command. The earlier expectation required the solo
+        // `… vitest run tests/the-rising/TheRisingRules.test.ts` form, which
+        // went stale once the importer set grew past one file
+        // (RISE-0MWWLQ1X1007LB1Y), so pin the importer's presence instead.
+        const expanded = selection!.commands.join(' ');
+        expect(expanded).toContain('node_modules/.bin/vitest run');
+        expect(expanded).toContain('tests/the-rising/TheRisingRules.test.ts');
       }
     });
   },
