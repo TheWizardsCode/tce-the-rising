@@ -1685,15 +1685,14 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
 
 // ── Player placement flight (parent RISE-0MWMCVM1E005MS54) ─────────
 //
-// Test-first slice RISE-0MWMGCJ1U007CHZQ. The player's **uncontested** flight
-// already ships (`placeOnBoard` → core `placeCard`); the **contested** one does
-// not: the settled outcome is painted on the commit tick and the attacker is
-// never seen leaving the hand. Each contested spec is marked `it.fails` (the
-// repo's test-first convention, RISE-0MV5QQZDD00112QN): green while the
-// behaviour is missing and red the moment RISE-0MWMGCNPA0009ZTW lands it, so
-// the implementer flips the marker without rewriting an expectation. The
-// uncontested and degradation specs are plain `it` — they pin behaviour that
-// already ships and must stay green.
+// Test-first slice RISE-0MWMGCJ1U007CHZQ and its implementation child
+// RISE-0MWMGCNPA0009ZTW: the player's uncontested and contested placements
+// both fly from the captured hand position through the one shared
+// `placeOnBoard` entry point. This slice adds the safe floor for those paths
+// (RISE-0MWMGCOF000049CF): reduced motion snaps both placements on the commit
+// tick, a missing/removed sprite degrades to the settled repaint, and a repaint
+// during the flight can neither paint the pairing over the settled board nor
+// strand the resolution gate.
 describe('TheRisingScene player placement flight (parent RISE-0MWMCVM1E005MS54)', () => {
   let game: Phaser.Game | null = null;
 
@@ -1953,6 +1952,70 @@ describe('TheRisingScene player placement flight (parent RISE-0MWMCVM1E005MS54)'
       expect(options.destination.y).toBeCloseTo(expected.y, 0);
       // Still one step: the settled outcome is what the redo leaves behind.
       expect(scene.boardRenderer.findBoardCardAtSlot('adversary', 'strongbow')).toBeFalsy();
+    },
+  );
+
+  it(
+    'AC5 — reduced motion snaps an uncontested placement on the commit tick with the placement SFX still playing',
+    async () => {
+      localStorage.setItem('tce-ui-reduced-motion', 'true');
+      const scene = await bootScene();
+      setState(scene, sessionState({
+        hand: [EARLIEST],
+        adversaryHand: [],
+        adversaryDeck: ['robert-fitzstephen'],
+      }));
+      expect((scene.animator as unknown as { reducedMotion: boolean }).reducedMotion).toBe(true);
+      const slot = scene.boardRenderer.boardSlots()[0];
+      const expected = { x: slot.x, y: slot.y + RISING_BOARD_CARD_OFFSET };
+      const playSfx = vi.spyOn(
+        scene.animator as unknown as { playSfx: (key: string) => void },
+        'playSfx',
+      );
+
+      expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+      expect(scene.turnController.handleBoardSlotClick(0).legal).toBe(true);
+
+      // The placement beat still plays — the shared entry point runs — and the
+      // card is already resting on its slot: no travel, no hold, no wait.
+      expect(playSfx.mock.calls.some(([key]) => key === THERISING_SFX_KEYS.SPIRIT_PLACE)).toBe(true);
+      const landed = playedCardOf(scene, EARLIEST)?.sprite as unknown as
+        | { x: number; y: number }
+        | undefined;
+      expect(landed).toBeTruthy();
+      expect(landed!.x).toBeCloseTo(expected.x, 0);
+      expect(landed!.y).toBeCloseTo(expected.y, 0);
+      // Nothing is gated on a flight that never travelled.
+      expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
+      expect(scene.risingState.hand).not.toContain(EARLIEST);
+    },
+  );
+
+  it(
+    'AC6 — a repaint during the flight still releases the gate and lands the settled board',
+    async () => {
+      const scene = await bootScene();
+      setState(scene, arenaWonState());
+      expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+      expect(scene.turnController.handleBoardSlotClick(ARENA_FIXTURE_SLOT).legal).toBe(true);
+
+      // The attacker is in the air: the gate is closed from the commit and the
+      // pre-resolution pairing is painted.
+      expect(scene.turnController.isResolutionSequencePlaying).toBe(true);
+      expect(scene.boardRenderer.findBoardCardAtSlot('adversary', 'strongbow')).toBeTruthy();
+
+      // A repaint mid-flight (a Debug Tools reveal or a layout rebuild rebuilds
+      // the board) must not leave the pairing painted over the settled board,
+      // nor strand the resolution gate.
+      scene.turnController.refresh();
+
+      await waitForResolutionRelease(scene);
+
+      // The settled outcome replaced the pairing, with no orphaned sprite and
+      // no dropped cascade beat.
+      expect(scene.boardRenderer.findBoardCardAtSlot('adversary', 'strongbow')).toBeFalsy();
+      expect(scene.boardRenderer.findBoardCardAtSlot('player', 'john-de-courcy')).toBeTruthy();
+      expect(scene.risingState.hand).not.toContain('john-de-courcy');
     },
   );
 });

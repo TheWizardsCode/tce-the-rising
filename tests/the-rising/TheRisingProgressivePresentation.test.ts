@@ -2,33 +2,17 @@
  * 1916: The Rising — the player's hand → timeline placement presentation
  * (parent RISE-0MWMCVM1E005MS54, test-first child RISE-0MWMGCJ1U007CHZQ).
  *
- * The adversary's contested placement already paints the pre-resolution pairing,
- * flies its attacker from the hand, and defers the settled outcome to the
- * flight's landing plus `RISING_CASCADE_HOLD`. The player's contested placement
- * does not: the settled `cascade.next` is painted on the commit tick, the
- * round boundary and settle fire there, and the attacker is never seen leaving
- * the hand.
+ * The player's contested placement now mirrors the adversary's: it paints the
+ * pre-resolution pairing, flies its attacker from the hand, and defers the
+ * settled outcome to the flight's landing plus `RISING_CASCADE_HOLD`
+ * (RISE-0MWMGCNPA0009ZTW). This suite pins that ordering entirely at the
+ * controller layer — the real rules, state machine, cascade and command history
+ * stay in play; only the renderer/animator display primitives are inert doubles.
  *
- * This suite is the **test-first** slice. It pins the ordering the
- * implementation child (`Player's contested placement flies from the hand`,
- * RISE-0MWMGCNPA0009ZTW) must satisfy, entirely at the controller layer —
- * the real rules, state machine, cascade and command history stay in play;
- * only the renderer/animator display primitives are inert doubles.
- *
- * Red-pinned with Vitest's `it.fails` (the repo's test-first convention,
- * RISE-0MV5QQZDD00112QN): each marked spec is green while the behaviour is
- * missing and red the moment it lands, so the implementer flips the marker
- * without rewriting an expectation. The green specs (AC1 and the fallbacks the
- * presentation already honours) must stay green throughout.
- *
- * What the red specs currently fail on:
- *
- * - the settled `cascade.next` is painted at the commit, before any flight;
- * - `emitRoundBoundary` and the settle notification fire at the commit;
- * - the player's contested flight carries no captured hand source, so
- *   `placeOnBoard` is a no-op at the destination;
- * - a redo re-applies the settled state but does not replay the flight from the
- *   captured hand position.
+ * The safe-floor fallbacks for the same paths are pinned here too
+ * (RISE-0MWMGCOF000049CF): reduced motion snaps both player placements on the
+ * commit tick, a missing sprite degrades to the settled repaint, and a repaint
+ * mid-flight can never strand the resolution gate.
  *
  * @module tests/the-rising/TheRisingProgressivePresentation.test
  */
@@ -433,6 +417,9 @@ function makeHarness(initial: RisingState, options: HarnessOptions = {}) {
     settleIndex: (): number => events.findIndex((event) => event.kind === 'settle'),
     hasTimer: (offset: number): boolean =>
       timers.some((timer) => timer.offset === offset && !timer.fired),
+    /** Every timer still pending, in scheduling order (0 = nothing is waiting). */
+    pendingTimers: (): number[] =>
+      timers.filter((timer) => !timer.fired).map((timer) => timer.offset),
     /** Fire the first unfired timer scheduled at `offset`. */
     fireOffset: (offset: number): void => {
       const timer = timers.find((candidate) => candidate.offset === offset && !candidate.fired);
@@ -706,5 +693,94 @@ describe('Missing sprites and undo/redo degrade safely (AC6)', () => {
       expect(defenderPresent(harness, ARENA_FIXTURE_SLOT)).toBe(false);
     },
   );
+
+  it('a redo after a lost attacker degrades to the settled repaint with no crash and no orphan', () => {
+    // arenaLostState: aoife-mac-murrough (1) loses to king-john (3) at slot 2,
+    // so the settled repaint removes the attacker from the board. A redo cannot
+    // fly a card that no longer exists: it must land the settled state and
+    // start no flight, never crash or strand a ghost flight.
+    const harness = makeHarness(arenaLostState());
+    const flight = startContestedPlay(harness);
+    settleContestedPlay(harness, flight);
+    expect(harness.current.board[ARENA_FIXTURE_SLOT]!.player).toHaveLength(0);
+
+    expect(harness.controller.undo()).toBe(true);
+    harness.resetEvents();
+    expect(harness.controller.redo()).toBe(true);
+
+    // No live sprite means no flight; the redo still leaves the settled board.
+    expect(harness.flights).toHaveLength(0);
+    expect(harness.pendingTimers()).toHaveLength(0);
+    expect(harness.current.board[ARENA_FIXTURE_SLOT]!.player).toHaveLength(0);
+    expect(defenderPresent(harness, ARENA_FIXTURE_SLOT)).toBe(true);
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+  });
+
+  it('AC6 — a repaint during the flight still lands the settled board and releases the gate once', () => {
+    const harness = makeHarness(arenaWonState());
+    const flight = startContestedPlay(harness);
+
+    // A repaint mid-flight (a Debug Tools reveal or a layout rebuild) rebuilds
+    // the board from the interim pairing. It must not strand the gate: the hold
+    // and the settled repaint still follow the flight's landing.
+    harness.controller.refresh();
+    expect(defenderPresent(harness, ARENA_FIXTURE_SLOT)).toBe(true);
+    expect(harness.controller.isResolutionSequencePlaying).toBe(true);
+
+    settleContestedPlay(harness, flight);
+
+    // The settled outcome replaces the pairing exactly once and the gate is
+    // released exactly once — no duplicated boundary, settle or release.
+    expect(defenderPresent(harness, ARENA_FIXTURE_SLOT)).toBe(false);
+    expect(harness.boundaries()).toBe(1);
+    expect(harness.settles()).toBe(1);
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+  });
+
+  it('an uncontested play with a missing board sprite still settles with no flight and no gate', () => {
+    // The uncontested path is fire-and-forget, so a missing sprite is an even
+    // quieter degradation: no flight, no hold, and the round still settles.
+    const harness = makeHarness(freshState([EARLIEST]), {
+      missingBoardSprites: new Set([EARLIEST]),
+    });
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(0).legal).toBe(true);
+
+    expect(harness.flights).toHaveLength(0);
+    expect(harness.pendingTimers()).toHaveLength(0);
+    expect(harness.current.hand).not.toContain(EARLIEST);
+    expect(harness.boundaries()).toBe(1);
+    expect(harness.settles()).toBe(1);
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+  });
+});
+
+describe('Reduced motion settles uncontested placements instantly (AC5)', () => {
+  it('snaps an uncontested placement on the commit tick with no travel and no hold', () => {
+    const harness = makeHarness(freshState([EARLIEST]), { reducedMotion: true });
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(0).legal).toBe(true);
+
+    // The shared placement entry point still runs (the animator plays
+    // SPIRIT_PLACE in its reduced-motion branch) and heads for the slot — the
+    // snap has no travel and never starts at the destination, so a real
+    // `placeCard` reduced-motion branch lands it on the same tick.
+    expect(harness.flights).toHaveLength(1);
+    const flight = harness.flights[0]!;
+    expect(flight.targetStart.x).toBeCloseTo(handBase(0).x, 5);
+    expect(flight.targetStart.y).toBeCloseTo(handBase(0).y, 5);
+    expect(flight.destination.x).toBeCloseTo(slotCentre(0).x, 5);
+    expect(flight.destination.y).toBeCloseTo(slotCentre(0).y, 5);
+    // No hold and nothing scheduled: the settled state and every beat land on
+    // the commit tick, and the gate is already released.
+    expect(harness.hasTimer(RISING_CASCADE_HOLD)).toBe(false);
+    expect(harness.pendingTimers()).toHaveLength(0);
+    expect(harness.current.hand).not.toContain(EARLIEST);
+    expect(harness.current.board[0]!.player).toHaveLength(1);
+    expect(harness.boundaries()).toBe(1);
+    expect(harness.settles()).toBe(1);
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+  });
 });
 
