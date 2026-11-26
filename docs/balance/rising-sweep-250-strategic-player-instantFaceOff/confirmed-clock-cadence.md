@@ -131,18 +131,21 @@ and be replayed. The sweep records both sides of that rule:
 - Face-off winners replayed after returning from the deck bottom: **2587** (25.9% of resolved face-offs; 124 of 250 seeds)
 - Deliberate adversary sacrifices chosen (a losing, coexisting contest whose removal is worth more than the card given up): **2697** across 249 of 250 seeds
 
-**Finding — re-entry is effectively invisible on the shipped 66-card roster.**
-A winner appended to the **bottom** of a deck sits under every un-drawn card,
-and a full-roster match ends before the deck is exhausted, so no committed
-seed of the 250-seed batch replays a returned winner. This is not a stall or
-a dead-end (every match terminates on a completed whole-timeline wall or on
-deck exhaustion — full immobility), and the deck-bottom recycling itself is
-pinned end to end: a resolved step sends the winner to the bottom of its
-owner's draw deck (`tests/the-rising/the-rising-interaction.browser.test.ts`),
-and the sweep harness records any winner replayed after such a return
-(`tests/the-rising/risingMatchHarness.ts`, `replayedAt`). **Producer question:** if the deck-bottom recycling is
-meant to be a *felt* mechanic, the current draw-last position makes it
-near-unobservable on the shipped roster; no rule was tuned here.
+**Finding — this batch does replay returned winners.**
+**2587** face-off winners were returned to the bottom of their owner's deck and
+drawn again (25.9% of resolved face-offs, across **124 of 250 seeds**), so the
+re-entry is **observable** — not invisible — wherever a seed draws deep enough
+to reach the appended winner. This is not a stall or a dead-end (every match
+terminates on a completed whole-timeline wall or on deck exhaustion — full
+immobility), and the deck-bottom recycling itself is pinned end to end: a
+resolved step sends the winner to the bottom of its owner's draw deck
+(`tests/the-rising/the-rising-interaction.browser.test.ts`), the sweep harness
+records any winner replayed after such a return
+(`tests/the-rising/risingMatchHarness.ts`, `replayedAt`), and the
+**shallow-deck seeded fixture** proves it deterministically
+(`tests/the-rising/TheRisingInstantFaceOffReentry.test.ts`, RISE-0MWXFYXX90099RYM).
+**Producer question:** if the deck-bottom recycling is meant to be a *felt*
+mechanic, its current draw-last position keeps it rare; no rule was tuned here.
 
 **Finding — the disposal favours the player materially.** The disposal board is
 sparser, and the player win rate (90.8%, ties counted as wins) matches the retired

@@ -126,16 +126,18 @@ and be replayed. The sweep records both sides of that rule:
 - Face-off winners replayed after returning from the deck bottom: **0** (0.0% of resolved face-offs; 0 of 250 seeds)
 - Deliberate adversary sacrifices chosen (a losing, coexisting contest whose removal is worth more than the card given up): **1127** across 227 of 250 seeds
 
-**Finding — re-entry is effectively invisible on the shipped 66-card roster.**
+**Finding — this batch replays no returned winner.**
 A winner appended to the **bottom** of a deck sits under every un-drawn card,
-and a full-roster match ends before the deck is exhausted, so no committed
-seed of the 250-seed batch replays a returned winner. This is not a stall or
-a dead-end (every match terminates via the last-slot rule), and the mechanism
-itself is proven end to end by the **shallow-deck seeded fixture** in
-`tests/the-rising/the-rising-match.test.ts` (the winner returns within the
-match and is replayed). **Producer question:** if the deck-bottom recycling is
+and a full-roster match usually ends on a completed whole-timeline wall before
+the deck is exhausted, so **none** of the 250 committed seeds replays a
+winner that returned to the deck bottom. This is not a stall or a dead-end
+(every match terminates via the last-slot rule), and the mechanism is recorded
+end to end where a re-entry happens: `HeadlessMatchSummary.winnerReentries`
+captures the replay, and the **shallow-deck seeded fixture** proves it
+deterministically (`tests/the-rising/TheRisingInstantFaceOffReentry.test.ts`,
+RISE-0MWXFYXX90099RYM). **Producer question:** if the deck-bottom recycling is
 meant to be a *felt* mechanic, the current draw-last position makes it
-near-unobservable on the shipped roster; no rule was tuned here.
+unobservable on this batch; no rule was tuned here.
 
 **Finding — the disposal favours the player materially.** The disposal board is
 sparser, but the player win rate (68.4%, ties counted as wins) matches the historical

@@ -1227,6 +1227,65 @@ export function buildReport(
   };
 }
 
+/**
+ * The live re-entry proof the disposal section cites: the shallow-deck seeded
+ * fixture restored with RISE-0MWXFYXX90099RYM (the spec the RISE-0MWKP0SOS003607R
+ * purge deleted is gone and must never be named again).
+ */
+const REENTRY_PROOF_SPEC = 'tests/the-rising/TheRisingInstantFaceOffReentry.test.ts';
+const REENTRY_PROOF_ITEM = 'RISE-0MWXFYXX90099RYM';
+
+/**
+ * The re-entry finding of the `instantFaceOff` disposal section.
+ *
+ * The narrative is **derived from the measured `disposal.replayedWinners`**
+ * (RISE-0MWXH4Q4E007L59K): a batch that reclaims winners can never be reported
+ * as one that does not, and a batch that reclaims none says so. Both readings
+ * name the live proof (`tests/the-rising/TheRisingInstantFaceOffReentry.test.ts`,
+ * RISE-0MWXFYXX90099RYM) rather than the spec the RISE-0MWKP0SOS003607R test
+ * purge deleted, so the section's evidence reference tracks the item that
+ * actually restores it.
+ */
+function renderReentryFinding(report: ReturnType<typeof buildReport>): readonly string[] {
+  const reclaimed = report.disposal.replayedWinners;
+  const reclaimedSeeds = report.disposal.replayedWinnerSeeds;
+  const reclaimRate = report.faceOffs === 0 ? 0 : reclaimed / report.faceOffs;
+  const finding =
+    reclaimed === 0
+      ? [
+          '**Finding — this batch replays no returned winner.**',
+          'A winner appended to the **bottom** of a deck sits under every un-drawn card,',
+          'and a full-roster match usually ends on a completed whole-timeline wall before',
+          'the deck is exhausted, so **none** of the',
+          `${report.seeds} committed seeds replays a`,
+          'winner that returned to the deck bottom.',
+        ]
+      : [
+          '**Finding — this batch does replay returned winners.**',
+          `**${reclaimed}** face-off winners were returned to the bottom of their owner's`,
+          `deck and drawn again (${(reclaimRate * 100).toFixed(1)}% of resolved face-offs, across`,
+          `**${reclaimedSeeds} of ${report.seeds} seeds**), so the re-entry is **observable**`,
+          '— not invisible — wherever a seed draws deep enough to reach the appended',
+          'winner.',
+        ];
+  const producerQuestion =
+    reclaimed === 0
+      ? 'the current draw-last position makes it unobservable on this batch'
+      : 'its current draw-last position keeps it rare';
+  return [
+    ...finding,
+    'This is not a stall or a dead-end (every match terminates on a completed',
+    'whole-timeline wall or on deck exhaustion — full immobility, RISE-0MW7V58ZP0058NMI),',
+    'and the mechanism is recorded end to end where a re-entry happens:',
+    '`HeadlessMatchSummary.winnerReentries` captures the replay, and the',
+    '**shallow-deck seeded fixture** proves it deterministically',
+    `(\`${REENTRY_PROOF_SPEC}\`, ${REENTRY_PROOF_ITEM}).`,
+    '**Producer question:** if the deck-bottom recycling is meant to be a *felt*',
+    `mechanic, ${producerQuestion}; no rule was tuned here.`,
+    '',
+  ];
+}
+
 /** Render the report payload as Markdown. */
 export function renderMarkdown(report: ReturnType<typeof buildReport>): string {
   const { cadence } = report;
@@ -1534,22 +1593,7 @@ function renderComparisonSections(
       `- Face-off winners replayed after returning from the deck bottom: **${report.disposal.replayedWinners}** (${pct(reclaimRate)} of resolved face-offs; ${report.disposal.replayedWinnerSeeds} of ${report.seeds} seeds)`,
       `- Deliberate adversary sacrifices chosen (a losing, coexisting contest whose removal is worth more than the card given up): **${report.disposal.sacrifices}** across ${report.disposal.sacrificeSeeds} of ${report.seeds} seeds`,
       '',
-      '**Finding — re-entry is effectively invisible on the shipped 66-card roster.**',
-      'A winner appended to the **bottom** of a deck sits under every un-drawn card,',
-      'and a full-roster match ends on a completed wall long before the deck is',
-      'exhausted, so no committed seed of the 250-seed batch replays a returned',
-      'winner. This is not a stall or',
-      'a dead-end (every match terminates on a completed whole-timeline wall or on',
-      'deck exhaustion — full immobility, RISE-0MW7V58ZP0058NMI), and the mechanism',
-      'itself is recorded end to end where a re-entry happens:',
-      '`HeadlessMatchSummary.winnerReentries` captures the replay, and the',
-      'former **shallow-deck seeded fixture** that proved it was retired with the',
-      'RISE-0MWKP0SOS003607R test purge (restoring that proof is tracked by',
-      'RISE-0MWX1XQJH001NUUY).',
-      '**Producer question:** if the deck-bottom recycling is',
-      'meant to be a *felt* mechanic, the current draw-last position makes it',
-      'near-unobservable on the shipped roster; no rule was tuned here.',
-      '',
+      ...renderReentryFinding(report),
       '**Finding — the disposal favours the player materially.** The disposal board is',
       `sparser, and the player win rate (${pct(report.outcomes.winRate)}, ties counted as wins) matches the retired`,
       "clock mechanic's figure and is materially above the shipped winner-stays",

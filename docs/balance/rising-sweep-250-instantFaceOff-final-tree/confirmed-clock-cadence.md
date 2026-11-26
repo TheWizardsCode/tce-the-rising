@@ -82,16 +82,17 @@ and be replayed. The sweep records both sides of that rule:
 - Face-off winners replayed after returning from the deck bottom: **28** (0.8% of resolved face-offs; 3 of 250 seeds)
 - Deliberate adversary sacrifices chosen (a losing, coexisting contest whose removal is worth more than the card given up): **1365** across 229 of 250 seeds
 
-**Finding — re-entry is effectively invisible on the shipped 66-card roster.**
-A winner appended to the **bottom** of a deck sits under every un-drawn card,
-and a full-roster match ends before the deck is exhausted, so no committed
-seed of the 250-seed batch replays a returned winner. This is not a stall or
-a dead-end (every match terminates via the last-slot rule), and the mechanism
-itself is proven end to end by the **shallow-deck seeded fixture** in
-`tests/the-rising/the-rising-match.test.ts` (the winner returns within the
-match and is replayed). **Producer question:** if the deck-bottom recycling is
-meant to be a *felt* mechanic, the current draw-last position makes it
-near-unobservable on the shipped roster; no rule was tuned here.
+**Finding — this batch does replay returned winners.**
+**28** face-off winners were returned to the bottom of their owner's deck and
+drawn again (0.8% of resolved face-offs, across **3 of 250 seeds**), so the
+re-entry is **observable** — not invisible — wherever a seed draws deep enough
+to reach the appended winner. This is not a stall or a dead-end (every match
+terminates via the last-slot rule), and the mechanism is recorded end to end
+where a re-entry happens: `HeadlessMatchSummary.winnerReentries` captures the
+replay, and the **shallow-deck seeded fixture** proves it deterministically
+(`tests/the-rising/TheRisingInstantFaceOffReentry.test.ts`, RISE-0MWXFYXX90099RYM).
+**Producer question:** if the deck-bottom recycling is meant to be a *felt*
+mechanic, its current draw-last position keeps it rare; no rule was tuned here.
 
 **Finding — the disposal favours the player materially.** The disposal board is
 sparser, and the player win rate (58.0%, ties counted as wins) matches the retired
