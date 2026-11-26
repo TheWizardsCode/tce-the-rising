@@ -134,10 +134,10 @@ ended on the `last-slot` rule with a **larger** deck-exhaustion tail (87.2% /
 12.8%) — a rule since retired in favour of the completed wall and full
 immobility (RISE-0MW7V58ZP0058NMI) — average
 length **68.35** player turns, and discards of **9.36 / 8.56** per side per
-match. The bands the unit suite pinned
-(`ACCEPTED_CADENCE_TARGETS`, in the 250-seed sweep spec retired with the
-RISE-0MWKP0SOS003607R test purge; restoration tracked by RISE-0MWX1XQJH001NUUY) are
-re-baselined to this measurement with headroom, and the ceiling still sits far
+match. The bands the unit suite pins
+(`ACCEPTED_CADENCE_TARGETS`, restored by RISE-0MWX1XQJH001NUUY in
+`tests/the-rising/TheRisingCadenceBands.test.ts`) were re-baselined to this
+measurement with headroom, and the ceiling still sits far
 below the grind this epic exists to prevent (~52 discards per side, 172.84
 turns):
 
@@ -149,6 +149,15 @@ turns):
 | `maxAverageTurns` | ≤ 85 | 68.35 |
 | `clock-1916` ends | exactly 0 (unchanged) | 0 |
 | masked stalls / `stuck` / `turn-cap` | exactly 0 (unchanged) | 0 |
+
+> **Superseded history.** The `87.2 % / 12.8 %` `last-slot` / deck-exhaustion
+> split above (and the `minLastSlotShare` / `maxDeckExhaustedShare` /
+> `maxDiscardsPerSidePerMatch` / `maxAverageTurns` figures derived from it) are a
+> record of the ruleset in force at `a6dc832`, not today's target: the
+> `last-slot` end was retired by RISE-0MW7V58ZP0058NMI and the face-off
+> arithmetic changed again in RISE-0MWKP0SOS003607R, so the batch was
+> re-measured and the bands re-derived on the current tree — see
+> [The restored pin on the current tree](#the-restored-pin-on-the-current-tree-rise-0mwx1xqjh001nuuy).
 
 ### The accepted balance envelope (producer ruling A, 2026-11-02)
 
@@ -182,24 +191,24 @@ The recorded position is therefore:
 3. **no rule or policy correction is made in this slice** (documentation and
    measurement only).
 
-### The band the suite should pin (follow-up test item, not this slice)
+### The win-rate and VP-spread bands the suite should pin (pinned by the restoration item)
 
-The cadence bands are pinned by `ACCEPTED_CADENCE_TARGETS` above (the 250-seed
-sweep spec that carried them was retired with the RISE-0MWKP0SOS003607R test
-purge; restoration tracked by RISE-0MWX1XQJH001NUUY); the win-rate
-and VP-spread bounds are **named here but not pinned by this slice**, because
-editing that spec is a test change and this
-item is measurement-and-decision only. Recommended additions, using the same
-headroom convention as the cadence bands:
+This slice named the win-rate and VP-spread bounds but could not pin them —
+editing a spec is a test change and this item was measurement-and-decision only.
+The recommendation used the same headroom convention as the cadence bands:
 
-| Proposed pinned target | Band | Measured |
+| Proposed pinned target | Band | Measured at `a6dc832` |
 | --- | --- | --- |
 | `minWinRate` / `maxWinRate` | **0.30 ≤ win rate ≤ 0.48** | 0.380 |
 | `maxAverageVpSpread` | **≤ 2.6** | 1.87 |
 
-Pinning them is carried as the follow-up test item named in
-[RISE-0MVZEOVQG0075XSU](#traceability); until it lands, a win-rate or
-VP-spread regression is visible only in a fresh sweep, not in the suite.
+**Both are now pinned, on a re-measured band** (RISE-0MWX1XQJH001NUUY): the
+restoration item re-drove the batch on the current tree and re-derived the two
+bounds from that measurement — `0.44 ≤ win rate ≤ 0.64` (measured **0.540**) and
+an absolute VP-spread ceiling **≤ 1.3** (measured **0.58**) — because the fresh
+win rate sits outside the band proposed here. The proposal is kept above as the
+record of its own era's measurement; the derivation and provenance are in
+[The restored pin on the current tree](#the-restored-pin-on-the-current-tree-rise-0mwx1xqjh001nuuy).
 
 ### Does AC3's operationalisation survive as specified? (the Q3 question)
 
@@ -219,6 +228,73 @@ This record neither hides the movement behind a widened envelope of its own
 making nor reverses a producer answer (Q1 = b) on the agent's own authority; the
 widen is the producer's recorded ruling (RISE-0MVZEOVQG0075XSU).
 
+## The restored pin on the current tree (RISE-0MWX1XQJH001NUUY)
+
+The bands this record pinned were enforced by a 250-seed sweep spec that the
+RISE-0MWKP0SOS003607R test purge deleted, so for a while the accepted cadence
+was documented but not tested. RISE-0MWX1XQJH001NUUY restored the guard and
+**re-measured instead of transcribing**: the `87.2 % / 12.8 %` split above, the
+`3.76 / 3.62`-style discard figures and the `0.380` win rate are history —
+two rule changes landed after them (the immobility/wall end,
+RISE-0MW7V58ZP0058NMI, and the symmetric face-off damage exchange,
+RISE-0MWKP0SOS003607R) — so the pinned bands are derived from a sweep on the
+current tree.
+
+**Provenance of the fresh measurement**
+
+| Item | Value |
+| --- | --- |
+| Base commit | `1582b55d` |
+| Seed batch | `rising-sweep-0` … `rising-sweep-249` (250 seeds, the committed batch) |
+| Mechanic | `progressiveFaceOff` (build-resolved, the shipped default) |
+| Reference player | `--player-policy legacy-single` (the configuration of every cadence figure in this record) |
+| Rulesets | face-off support sweep on, timeline victory on (the shipped defaults) |
+| Evidence | [`rising-sweep-250-progressiveFaceOff-cadence-pin/`](./rising-sweep-250-progressiveFaceOff-cadence-pin/confirmed-clock-cadence.md) and its JSON twin, generated by `scripts/rising-cadence-report.ts` |
+| Reproduce | `npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 --player-policy legacy-single --write docs/balance/rising-sweep-250-progressiveFaceOff-cadence-pin` |
+
+**The measurement (250 seeds, `progressiveFaceOff`, `legacy-single`,
+`1582b55d`)**
+
+| Metric | Measured |
+| --- | --- |
+| Ends by immobility (`deck-exhausted`) | **118 / 250** (47.2%) |
+| Ends on the completed wall (`timeline-control`) | **132 / 250** (52.8%) |
+| `last-slot` ends | **0** — the reason is retired and structurally absent |
+| `masked-stall` / `stuck` / `turn-cap` ends, illegal transitions | **0 / 0 / 0 / 0** |
+| Discards per match: player / adversary | **21.36 / 23.22** (5341 / 5804) |
+| Average player turns per match | **164.32** (p50 204, p90 232, max 239) |
+| Player win rate (ties count as wins) | **0.540** (135 wins, 38 level standings) |
+| Average VP: player / adversary | **10.86 / 11.44** (spread **−0.58**) |
+
+**How the bands were derived.** Every band is the measured figure with
+deliberate headroom, using the convention this directory has always used (a band
+looser than the measurement, so ordinary content and strength drift does not
+churn the suite; the retired block used `0.3` for a measured 0.400, `70` for
+27.1 discards and `260` for 147.16 turns):
+
+| Pinned target | Band | Measured | Derivation |
+| --- | --- | --- | --- |
+| `minDeckExhaustedShare` | ≥ **0.35** | 0.472 | −0.12, the retired block's headroom |
+| `maxDeckExhaustedShare` | ≤ **0.60** | 0.472 | +0.13; the two rule-driven ends sum to the batch, so this also pins the `timeline-control` remainder |
+| `maxDiscardsPerSidePerMatch` | ≤ **35** | 21.36 / 23.22 | ≈1.5× the measured maximum — the pre-purge block's ratio (14 for 9.36) |
+| `maxAverageTurns` | ≤ **230** | 164.32 | ≈1.4× the measured average, tighter than the retired 1.77× |
+| `minWinRate` / `maxWinRate` | **0.44 ≤ win rate ≤ 0.64** | 0.540 | ±0.10, the headroom the band proposed above used (`0.30` for a measured 0.380) |
+| `maxAverageVpSpread` | ≤ **1.3** (absolute) | 0.58 | +0.7, the headroom proposed above (`≤ 2.6` for 1.87); applied to the **absolute** gap because the player is behind here |
+
+**The accepted envelope is untouched.** The producer's ruling A envelope
+(RISE-0MVZEOVQG0075XSU — win-rate floor **0.38**, VP-spread ceiling **1.9**) is
+a balance position; the fresh measurement lands **inside** it (0.540 ≥ 0.38;
+|−0.58| ≤ 1.9) even though the win rate moved far above the 0.380 it was
+recorded at (the `last-slot` end's retirement moved both figures, not this
+policy). No movement outside the envelope is carried, no band is widened to hide
+one, and the pinned test bands are deliberately wider than the envelope so they
+guard regressions without restating a producer decision as a test constant.
+
+**Configuration caveat (coverage gap).** The pin measures the recorded
+`legacy-single` configuration; the shipped `strategic` opponent is not covered
+by a cadence band (a second 250-seed batch plus a second band set), recorded as
+a follow-up rather than folded silently into the restored pin.
+
 ## Rejected alternatives
 
 | Alternative | Why it lost |
@@ -236,9 +312,10 @@ widen is the producer's recorded ruling (RISE-0MVZEOVQG0075XSU).
   the re-baselined **0.38** floor, with 22 ties and 155 adversary `last-slot`
   wins of 218 — the accepted envelope records the current game and leaves almost
   no headroom below it, so any further win-rate slip fails the envelope on
-  evidence even though the suite does not pin it yet. The pinned cadence bands
-  do not cover the win rate, so the suite will not fail on it until the
-  follow-up test item lands.
+  evidence. The pinned win-rate band (**0.44 ≤ win rate ≤ 0.64**) now guards it
+  in the suite, but it is a wider regression guard than the envelope: a slip from
+  0.540 towards the 0.38 floor still passes the suite, so the envelope itself is
+  checked by a fresh sweep, not by the gate.
 - **The card-exhaustion tail nearly doubled** (1.2% → 12.8%). All 32 such
   matches are player wins, so the tail masks part of the win-rate movement; a
   shift in that tail will move the recorded win rate in either direction.

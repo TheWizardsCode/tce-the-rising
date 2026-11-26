@@ -81,6 +81,10 @@
  * seeds; the F12
  * discovery sweep, RISE-0MV9MDU8N006HC93, measured 1,000). A 1,000-seed run is
  * the reproducible dead-end baseline required by RISE-0MVLJDRFV009EQO7 (AC3).
+ * The 250-seed batch is also the one the unit suite re-drives to pin the
+ * accepted cadence bands (`tests/the-rising/TheRisingCadenceBands.test.ts`,
+ * RISE-0MWX1XQJH001NUUY), so a change to the default batch moves a test, not
+ * just a report.
  *
  * **Mechanic selection (RISE-0MVRZKK34008WTXJ).** The sweep measures the
  * **build-resolved** mechanic ({@link getProgressionMechanic}), selected with

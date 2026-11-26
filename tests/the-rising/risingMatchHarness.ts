@@ -2856,7 +2856,11 @@ export function runHeadlessMatch(
  * (RISE-0MVJZB2HT00239HH, AC1).
  *
  * Pure aggregation over {@link HeadlessMatchSummary} values — it measures the
- * confirmed loop's cadence, it does not change it.
+ * confirmed loop's cadence, it does not change it. The accepted bands these
+ * figures are asserted against live in
+ * `tests/the-rising/TheRisingCadenceBands.test.ts` (restored by
+ * RISE-0MWX1XQJH001NUUY), the one live consumer that fails the suite when the
+ * committed batch's cadence moves.
  */
 export interface CadenceSummary {
   /** How many matches were aggregated. */

@@ -473,9 +473,10 @@ any more.
   base commit `255132a` with `--compare` so `instantFaceOff` is measured on the
   same batch.
 - The **accepted cadence targets** the unit suite pins are recorded in the
-  decision and asserted in the unit suite's cadence spec — retired with the
-  RISE-0MWKP0SOS003607R test purge, with re-pinning tracked by
-  RISE-0MWX1XQJH001NUUY. On the
+  decision and asserted in the restored cadence-bands spec
+  (`tests/the-rising/TheRisingCadenceBands.test.ts`, RISE-0MWX1XQJH001NUUY — see
+  ["Cadence bands — restored and pinned by the suite"](#cadence-bands--restored-and-pinned-by-the-suite-rise-0mwx1xqjh001nuuy)).
+  On the
   committed 250-seed batch, `last-slot` ≥ 90% (measured 97.2%), deck exhaustion
   ≤ 10% (measured 2.8%), **zero** `clock-1916` ends, ≤ 8 discards per side per
   match (measured 3.76 / 3.62) and ≤ 60 average player turns (measured 42.09).
@@ -486,7 +487,11 @@ any more.
   [unplayable-discard policy](#unplayable-discard-policy--measured-re-baselined-and-envelope-accepted-rise-0mvttts5l0089fbm--rise-0mvwie76a007sc4k--rise-0mvzeovqg0075xsu)
   — `last-slot` ≥ 85%, deck exhaustion ≤ 15%, ≤ 14 discards per side per match
   and ≤ 85 average player turns — so the figures above are the coexistence-era
-  record, not today's targets.
+  record, not today's targets. **Those bands are themselves superseded history**
+  (the `last-slot` end was retired and the 250-seed batch re-measured); today's
+  pins are in
+  ["Cadence bands — restored and pinned by the suite"](#cadence-bands--restored-and-pinned-by-the-suite-rise-0mwx1xqjh001nuuy)
+  below.
 
 ## Unplayable-discard policy — measured, re-baselined and envelope-accepted (RISE-0MVTTTS5L0089FBM / RISE-0MVWIE76A007SC4K / RISE-0MVZEOVQG0075XSU)
 
@@ -507,12 +512,14 @@ any more.
   RISE-0MVR5OPTK006V05H, which is **superseded for the current game** (it stays
   the envelope of its own era's measurement). No figure in this directory
   claims the 0.40 floor or the ≤ 1 spread still applies to today's build.
-- **Band the suite should pin (follow-up test item).** The record names a
-  recommended win-rate band **0.30 ≤ win rate ≤ 0.48** (measured 0.380) and a
-  VP-spread ceiling **≤ 2.6** (measured 1.87) as `ACCEPTED_CADENCE_TARGETS`
-  additions, using the same headroom convention as the pinned cadence bands.
-  They are **not pinned yet** — that is a test change, carried as a follow-up
-  item rather than bundled into the measurement-and-decision item.
+- **Win-rate and VP-spread bounds — now pinned** (RISE-0MWX1XQJH001NUUY). The
+  record proposed a win-rate band **0.30 ≤ win rate ≤ 0.48** (measured 0.380) and
+  a VP-spread ceiling **≤ 2.6** (measured 1.87); both figures were re-measured on
+  the post-purge tree, so the pinned bands are **0.44 ≤ win rate ≤ 0.64**
+  (measured **0.540**) and an absolute VP-spread ceiling **≤ 1.3** (measured
+  **0.58**, the player 10.86 against the adversary 11.44). The proposed band is
+  kept above as history; the derivation, headroom and provenance are in
+  ["Cadence bands — restored and pinned by the suite"](#cadence-bands--restored-and-pinned-by-the-suite-rise-0mwx1xqjh001nuuy).
 - [`rising-sweep-250-progressiveFaceOff-unplayable-discard/`](./rising-sweep-250-progressiveFaceOff-unplayable-discard/confirmed-clock-cadence.md)
   — the evidence: the committed 250-seed sweep at base commit `a6dc832`, with
   its JSON twin and the like-for-like pre-trigger baseline
@@ -524,6 +531,73 @@ any more.
   **38.69 → 68.35**, player win rate (ties count as wins) **0.464 → 0.380**,
   average VP spread **2.33 → 1.87**. Zero masked stalls, illegal transitions,
   `stuck` or `turn-cap` ends on either side.
+
+## Cadence bands — restored and pinned by the suite (RISE-0MWX1XQJH001NUUY)
+
+The accepted cadence of the committed 250-seed batch is a **test again, not a
+note.** The RISE-0MWKP0SOS003607R test purge deleted the two suites that
+re-drove the batch, so the envelope this directory describes as "pinned by the
+suite" stopped being enforced. It is restored in
+[`tests/the-rising/TheRisingCadenceBands.test.ts`](../../tests/the-rising/TheRisingCadenceBands.test.ts),
+which re-drives the batch once per file on the recorded provenance
+(`progressiveFaceOff`, `--player-policy legacy-single`) and fails the dev-push
+gate when the end mix, the discard volume, the match length, the win rate or the
+VP spread leaves its band.
+
+- **Evidence:**
+  [`rising-sweep-250-progressiveFaceOff-cadence-pin/`](./rising-sweep-250-progressiveFaceOff-cadence-pin/confirmed-clock-cadence.md)
+  — the fresh measurement the bands are derived from, generated at base commit
+  `1582b55d` by `scripts/rising-cadence-report.ts`, with its JSON twin. Like every
+  sweep in this directory it is generated, never hand-edited.
+- **Reproduce** (one batch, ~7 minutes on a quiet host — the length the
+  immobility end implies; the `vite.config.ts` timeout already covers it):
+
+  ```bash
+  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+    --player-policy legacy-single \
+    --write docs/balance/rising-sweep-250-progressiveFaceOff-cadence-pin
+  ```
+
+- **What the fresh measurement records** (250 seeds, `progressiveFaceOff`,
+  `legacy-single`, base commit `1582b55d`): **118** matches end by immobility
+  (`deck-exhausted`, 47.2%) and **132** on the completed wall
+  (`timeline-control`, 52.8%); **0** `masked-stall`, `stuck`, `turn-cap` or
+  illegal-transition outcomes; **21.36 / 23.22** discards per side per match
+  (5341 / 5804); **164.32** average player turns (p50 204, p90 232, max 239);
+  player win rate **0.540** (135 wins, 38 of them level match-level standings —
+  ties count as wins, decision D2); average VP **10.86** player against
+  **11.44** adversary, a spread of **−0.58**.
+- **The pinned bands** (`ACCEPTED_CADENCE_TARGETS`, one documented constant per
+  band):
+
+  | Pinned target | Band | Measured `1582b55d` | Headroom |
+  | --- | --- | --- | --- |
+  | `minDeckExhaustedShare` | ≥ 0.35 | 0.472 | −0.12 |
+  | `maxDeckExhaustedShare` | ≤ 0.60 | 0.472 | +0.13 |
+  | `maxDiscardsPerSidePerMatch` | ≤ 35 | 21.36 / 23.22 | ≈1.5× |
+  | `maxAverageTurns` | ≤ 230 | 164.32 | ≈1.4× |
+  | `minWinRate` / `maxWinRate` | 0.44 ≤ win rate ≤ 0.64 | 0.540 | ±0.10 |
+  | `maxAverageVpSpread` (absolute) | ≤ 1.3 | 0.58 | +0.7 |
+
+  The deck-exhaustion band is two-sided because the two rule-driven ends sum to
+  the whole batch: a ceiling on the immobility share pins the completed-wall
+  remainder at the same time. `maxAverageVpSpread` bounds the **absolute**
+  player−adversary gap because the fresh measurement has the player *behind*, so
+  a signed one-sided ceiling would not catch a drift the other way.
+- **What this is not:** a balance position. The accepted envelope stays the
+  producer's (ruling A, RISE-0MVZEOVQG0075XSU — win-rate floor **0.38**,
+  VP-spread ceiling **1.9**), and the fresh measurement lands inside it
+  (0.540 ≥ 0.38; |−0.58| ≤ 1.9), so this re-baseline carries **no** producer
+  decision. The test bands are deliberately wider than the measurement so
+  ordinary content and strength changes do not churn the suite; a measurement
+  outside a band is a new balance item and a fresh sweep, never a band widened
+  inside the suite.
+- **Configuration caveat (coverage gap, recorded).** The pin measures the
+  `legacy-single` reference player — the configuration every cadence figure in
+  this directory was measured with, so the figures stay comparable. The shipped
+  `strategic` opponent is **not** guarded by a cadence band: pinning it is a
+  second 250-seed batch and a second band set, carried as a follow-up rather
+  than folded silently into this pin.
 
 ## Contested-slot gate cadence — post-split re-measurement and decision (RISE-0MVRN4V5H0015D7M)
 
@@ -679,6 +753,12 @@ only — the mechanic is deleted, so it is not re-measured or gated).
   parent epic's base commit, and the balance follow-up (RISE-0MVP7W0ZZ000PM3I),
   whose accept-and-re-baseline outcome is recorded in
   [`shared-timeline-cadence-decision.md`](./shared-timeline-cadence-decision.md).
+- [`rising-sweep-250-progressiveFaceOff-cadence-pin/`](./rising-sweep-250-progressiveFaceOff-cadence-pin/confirmed-clock-cadence.md)
+  — the fresh 250-seed sweep the **restored cadence bands** are derived from
+  (RISE-0MWX1XQJH001NUUY), measured at base commit `1582b55d` with
+  `--player-policy legacy-single`. Details in
+  ["Cadence bands — restored and pinned by the suite"](#cadence-bands--restored-and-pinned-by-the-suite-rise-0mwx1xqjh001nuuy)
+  above.
 - [`rising-sweep-250-key-moments/`](./rising-sweep-250-key-moments/key-moments.md)
   — the **key-moments 1–2 strength-range** balance sweep
   (RISE-0MWJ74OJI001RR53): a same-seed A/B of a figure-only **baseline arm**
@@ -800,7 +880,8 @@ so no figure above measures it.
    full-roster match ends before the deck is exhausted, so **none** of the 250
    committed seeds replays a returned winner. The mechanism was proven end to end
    by a shallow-deck seeded fixture (retired with the RISE-0MWKP0SOS003607R test
-   purge; restoring that proof is tracked by RISE-0MWX1XQJH001NUUY) — a winner
+   purge; restoring that proof is tracked by **RISE-0MWXFYXX90099RYM** — the
+   cadence-bands restoration RISE-0MWX1XQJH001NUUY is a different item) — a winner
    returned within the match
    and was replayed — and it is not a stall — but if the recycling is meant to be
    a *felt* mechanic, its draw-last position makes it near-unobservable.

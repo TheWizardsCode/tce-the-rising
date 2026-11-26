@@ -278,6 +278,11 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // (RISE-0MWT9SM3M0003GC3).
   'docs/balance/rising-sweep-250-key-moments/key-moments.json':
     'd04f7b88eef25ca240c3131e6c0a8a3e876ebffacf5dea48673177863768efa2',
+  // RISE-0MWX1XQJH001NUUY: the fresh 250-seed sweep the restored cadence bands
+  // are derived from — deliberate corpus growth (a new payload, pinned here per
+  // the AC3 note above), not a rewrite of a historical figure.
+  'docs/balance/rising-sweep-250-progressiveFaceOff-cadence-pin/confirmed-clock-cadence.json':
+    'aa639394aeeb5a50837db226bc6ee0eeb653066027424f4b801848f68ce773e6',
 };
 
 /** The committed payload paths of every artefact (labelled or not). */
