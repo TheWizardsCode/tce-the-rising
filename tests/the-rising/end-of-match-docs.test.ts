@@ -71,8 +71,24 @@ function commentText(source: string): string {
 }
 
 /**
+ * Modules whose comments state the match-end rules. Each must name both end
+ * conditions; a comment that words immobility alone reads as the only end.
+ */
+const END_RULE_MODULES = [
+  'src/TheRisingRules.ts',
+  'src/TheRisingEvents.ts',
+  'src/TheRisingState.ts',
+  'src/TheRisingTranscript.ts',
+  'src/TheRisingHelpContent.ts',
+] as const;
+
+/** Player-facing docs that state the end rules. */
+const END_RULE_DOCS = ['README.md', 'docs/end-of-match-dialog.md'] as const;
+
+/**
  * Retired-end claims built from fragments so this guard never flags itself:
- * nothing here may re-state the retired trigger as how a match ends.
+ * nothing here may re-state the retired trigger as how a match ends, or claim a
+ * single end condition when the shipped rules have two.
  */
 const RETIRED_END_CLAIMS: readonly (readonly [string, RegExp])[] = [
   ['rightmost-slot occupancy as the end', new RegExp('last \\\(rightmost\\) slot', 'i')],
@@ -146,6 +162,36 @@ describe('end-of-match documentation guards (AC9)', () => {
     expect(eventDoc).toMatch(/no legal action|immobil/i);
     // The second end: a completed whole-timeline wall.
     expect(eventDoc).toMatch(/wall/i);
+  });
+
+  it('names both ends in every module that documents the end rules', () => {
+    const offenders = END_RULE_MODULES.flatMap((path) => {
+      const comments = commentText(read(path));
+      const namesImmobility = /no legal action|immobil/i.test(comments);
+      const namesWall = /wall/i.test(comments);
+
+      return namesImmobility && namesWall
+        ? []
+        : [`${path} (immobility=${namesImmobility}, wall=${namesWall})`];
+    });
+
+    expect(offenders).toEqual([]);
+  });
+
+  it('never claims a single end condition in the player-facing docs', () => {
+    const singleEndClaims: readonly (readonly [string, RegExp])[] = [
+      ['a lone immobility end', new RegExp('the single immobility end', 'i')],
+      ['one shared end condition', new RegExp('the single shared end condition', 'i')],
+    ];
+    const offenders = END_RULE_DOCS.flatMap((path) => {
+      const source = read(path);
+
+      return singleEndClaims
+        .filter(([, pattern]) => pattern.test(source))
+        .map(([claim]) => `${path} — ${claim}`);
+    });
+
+    expect(offenders).toEqual([]);
   });
 
   it('describes the re-measured instantFaceOff cadence artefact with the shipped ends', () => {

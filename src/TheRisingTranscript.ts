@@ -1419,7 +1419,8 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
   /**
    * Resolve the state's match outcome.
    *
-   * A match ends when a side can make no legal action (`state.gameOver`).
+   * A match ends when a side can make no legal action, or when a single side
+   * completes the whole-timeline wall (`state.gameOver`).
    * While it is still running the outcome is `in-progress`; once over, the
    * **composed match outcome** ({@link evaluateMatchOutcome}) decides the
    * grade, so the transcript can never disagree with the sting, the dialog

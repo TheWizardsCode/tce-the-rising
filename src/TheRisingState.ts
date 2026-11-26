@@ -3113,9 +3113,9 @@ export function transition(
       if (state.phase === 'game-over') {
         return reject(state, 'The game is already over.');
       }
-      // The end condition is evaluated by the live caller (immobility — a
-      // side with no legal action); the state machine only records the
-      // terminal phase.
+      // The end condition is evaluated by the live caller — immobility (a side
+      // with no legal action) or a completed whole-timeline wall; the state
+      // machine only records the terminal phase.
       return accept({ ...state, phase: 'game-over', gameOver: true });
     }
 

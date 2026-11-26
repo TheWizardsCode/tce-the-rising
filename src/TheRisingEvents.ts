@@ -34,7 +34,7 @@
  * | `attrition-wipe`      | {@link TheRisingAttritionWipePayload}              | A won face-off's victor is wiped out by the damage it paid           | Dev overlay, replay |
  * | `both-card-vp`        | {@link TheRisingBothCardVpPayload}                 | Retired (own-stack VP removed, Q9/AC4) — never emitted                  | Dev overlay, replay |
  * | `timeline-shift`      | {@link TheRisingTimelineShiftPayload}              | A slot-0 resolution clears both cards and slides the timeline left   | Dev overlay, replay |
- * | `game-end`            | {@link TheRisingGameEndPayload}                    | The session ends (a side can make no legal action)                   | Dev overlay, replay |
+ * | `game-end`            | {@link TheRisingGameEndPayload}                    | The session ends (no legal action, or a completed whole-timeline wall) | Dev overlay, replay |
  * | `undo` / `redo`       | engine {@link UndoPayload} / {@link RedoPayload}   | The player undoes or redoes an action (engine names reused)          | Dev overlay, replay |
  *
  * Round boundaries reuse the **engine's** `turn-started` / `turn-completed`
@@ -244,7 +244,10 @@ export interface TheRisingBothCardVpPayload
 export interface TheRisingTimelineShiftPayload
   extends Omit<RisingTimelineShiftEvent, 'type'> {}
 
-/** The session ended (a side could make no legal action). */
+/**
+ * The session ended: a side could make no legal action (immobility), or a side
+ * completed the whole-timeline wall (timeline control, RISE-0MW7V58ZP0058NMI).
+ */
 export interface TheRisingGameEndPayload
   extends Omit<RisingGameEndEvent, 'type'> {}
 
@@ -402,7 +405,8 @@ export const THERISING_EVENT_CATALOGUE: readonly TheRisingEventCatalogueEntry[] 
   {
     name: 'game-end',
     payload: 'turn, outcome, both VP totals',
-    whenEmitted: 'The session ends (a side can make no legal action).',
+    whenEmitted:
+      'The session ends (a side can make no legal action, or a side completed the whole-timeline wall).',
     consumer: 'Dev "Game Events" overlay, replay',
   },
 ];

@@ -160,8 +160,8 @@
  * leaves the board — the loser to its owner's face-up discard pile, the winner
  * appended to the bottom of its owner's draw deck so it can be drawn and
  * replayed later, leaving a resolved slot outside slot 0 empty. The copy names
- * the shared immobility end condition (a side with no legal action) and the
- * adversary's strategic-sacrifice objective, so the player-facing rules never
+ * the shared end conditions — immobility (a side with no legal action) and the
+ * completed whole-timeline wall — plus the adversary's strategic-sacrifice objective, so the player-facing rules never
  * claim more than {@link ./TheRisingRules} and {@link ./TheRisingAdversary}
  * enforce.
  *

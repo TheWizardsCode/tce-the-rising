@@ -673,8 +673,9 @@ export function scorePlacement(
 // wins, each side deals its participating strength as damage, an exact tie is a
 // mutual destruction — both contested stacks removed, no VP — and the winner's
 // side scores the summed base strength of the opposing cards the resolution
-// removed) and an immobility end condition — the match ends when a side can make no
-// legal action at all, and the side with the most VP wins, a level standing
+// removed) and the two end conditions — the match ends when a side can make no
+// legal action at all, or the moment a single side completes the whole-timeline
+// wall; the side with the most VP wins, a level standing
 // being a player win (that match-level VP tie rule is unchanged, decision D2,
 // and distinct from a drawn duel's mutual destruction, RISE-0MVRMI9F0007HXBW).
 //

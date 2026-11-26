@@ -646,7 +646,8 @@ Gaelic, Old English and Anglo-Irish figures across communities.
 ### End-of-match dialog
 
 When the match ends — a side can make no legal action at all (an empty hand
-and an empty deck) — the result is presented in a **dialog centred on the game
+and an empty deck), or a single side completes the whole-timeline wall — the
+result is presented in a **dialog centred on the game
 viewport**. The dialog appears only after the deciding face-off beats finish, so
 the face-offs stay readable first (see
 [Face-off resolution feedback](#face-off-resolution-feedback)).
@@ -940,7 +941,7 @@ resolves contested slots immediately, but every resolved card leaves the board:
 the loser goes to its owner's face-up discard pile and the winner to the bottom
 of its owner's draw deck, so a winning card can be drawn and replayed later
 (RISE-0MVN2V6YO002AHL4). It reuses the `progressiveFaceOff` end condition
-(the single immobility end — a side with no legal action) and adds a
+(the shared ends — immobility, or a completed whole-timeline wall) and adds a
 **strategic-sacrifice** objective: the adversary
 will knowingly give up a card when the enemy card it removes is worth more
 (the exported `SACRIFICE_*` weights in `src/TheRisingAdversary.ts`, overridable
