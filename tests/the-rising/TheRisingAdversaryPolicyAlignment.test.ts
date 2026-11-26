@@ -295,3 +295,91 @@ describe('The Rising — aligned scoring stays deterministic (AC5)', () => {
     );
   });
 });
+
+// ── Slot-0 contest weight gated on getSlot0Shift flag (RISE-0MWIFXXKK003NUJ1 AC4) ──
+
+describe('The Rising — slot-0 contest weight gated on the shift flag (AC4)', () => {
+  it('scores slot 0 with zero contest weight when the flag is off (shipped default)', () => {
+    // Flag off: slot 0 plays as an ordinary slot, so the SLOT_ZERO_CONTEST_WEIGHT
+    // block is skipped and `slotZeroValue` stays `0`.
+    setSlot0ShiftOverride(false);
+
+    const state = policyState({
+      board: boardWith([
+        [0, { player: ['aoife-mac-murrough'] }],
+      ]),
+      hand: ['king-john'],
+    });
+
+    const score = scoreTimelinePlacement(state, 0, 'king-john');
+    expect(score!.slotZeroValue).toBe(0);
+  });
+
+  it('scores slot 0 with +contest weight when the flag is on and the play wins', () => {
+    // Flag on: a winning slot-0 contest earns +SLOT_ZERO_CONTEST_WEIGHT (3),
+    // reflecting the both-card bonus plus the cascade.
+    setSlot0ShiftOverride(true);
+
+    // King John (3) beats Aoife (1), so the adversary wins at slot 0.
+    const state = policyState({
+      board: boardWith([
+        [0, { player: ['aoife-mac-murrough'] }],
+      ]),
+      hand: ['king-john'],
+    });
+
+    const score = scoreTimelinePlacement(state, 0, 'king-john');
+    expect(score!.slotZeroValue).toBe(3);
+  });
+
+  it('scores slot 0 with −contest weight when the flag is on and the play loses', () => {
+    // Flag on: a losing slot-0 contest hands the player the both-card bonus,
+    // so the adversary scores −SLOT_ZERO_CONTEST_WEIGHT.
+    setSlot0ShiftOverride(true);
+
+    // Strongbow (3) beats William Marshal (2), so the adversary loses at slot 0.
+    const state = policyState({
+      board: boardWith([
+        [0, { player: ['richard-de-clare-strongbow'] }],
+      ]),
+      hand: ['william-marshal'],
+    });
+
+    const score = scoreTimelinePlacement(state, 0, 'william-marshal');
+    expect(score!.slotZeroValue).toBe(-3);
+  });
+
+  it('scores slot 0 with zero contest weight on a tie when the flag is on', () => {
+    // Flag on: a tie at slot 0 is neutral — both cards trade and nobody scores,
+    // so `slotZeroValue` stays `0`.
+    setSlot0ShiftOverride(true);
+
+    // Henry II (1) ties Aoife (1) at slot 0 — a neutral tie.
+    const state = policyState({
+      board: boardWith([
+        [0, { player: ['aoife-mac-murrough'] }],
+      ]),
+      hand: ['henry-ii'],
+    });
+
+    const score = scoreTimelinePlacement(state, 0, 'henry-ii');
+    // A tie is symmetric — the shift would be symmetric too, so value is 0.
+    expect(score!.slotZeroValue).toBe(0);
+  });
+
+  it('scores a non-zero slot with zero contest weight regardless of the flag', () => {
+    // SLOT_ZERO_CONTEST_WEIGHT applies only to slot 0; slot 2 never earns it,
+    // regardless of the flag state.
+    setSlot0ShiftOverride(true);
+
+    const state = policyState({
+      board: boardWith([
+        [CONTESTED_SLOT, { player: ['aoife-mac-murrough'] }],
+      ]),
+      hand: ['king-john'],
+    });
+
+    const score = scoreTimelinePlacement(state, CONTESTED_SLOT, 'king-john');
+    expect(score!.slotZeroValue).toBe(0);
+  });
+});
