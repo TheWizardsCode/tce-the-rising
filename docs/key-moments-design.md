@@ -18,6 +18,10 @@
 > (see the [Key moments](#relationship-to-the-shipped-rules) section below);
 > this page records the shipped decision rule an implementing work item
 > promoted from design intent.
+>
+> **Story arcs build on moments.** A moment that carries a `storylineId` opens
+> an authored story arc when it is played; the mechanic is designed in
+> [`story-arc-design.md`](./story-arc-design.md).
 
 A **moment** is a second, narrative card type that records *something a person
 did*: a point in time at which a figure acted. It is played onto a figure
