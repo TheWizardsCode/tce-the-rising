@@ -3465,16 +3465,23 @@ export class TheRisingRenderer {
    *
    * A disposed card that is already painted on the board is captured by
    * {@link detachBoardCardById}, so it keeps its own sprite, fan position and
-   * face. The card a side has **just played** is different: under an immediate
-   * cascade the placement's own flight is skipped (the cascade owns the
-   * motion), so the played card is never painted at the slot the settled
-   * repaint then clears. This builds the disposable copy its disposal flight
-   * animates instead — the same face the board would have shown, placed at the
-   * slot cell the card fought on, untracked in {@link boardSprites} (so a board
-   * rebuild cannot destroy it — it is tracked only as a transient duel sprite
-   * for the mid-duel repaint), non-interactive (it must never swallow a
-   * pointer) and named `disposal-flight-ghost-<cardId>` for tests and debugging.
-   * The caller destroys it on landing (`destroyAfter`).
+   * face. The card a side has **just played** is different: the disposal capture
+   * runs before the shared sequencer paints the interim pairing, so the played
+   * card has no tracked board sprite yet — its own contested flight starts from
+   * the hand and it is only painted on the contested slot at that flight's
+   * landing. This builds the disposable copy its disposal flight animates
+   * instead — the same face the board would have shown, placed at the slot cell
+   * the card fought on, untracked in {@link boardSprites} (so a board rebuild
+   * cannot destroy it — it is tracked only as a transient duel sprite for the
+   * mid-duel repaint), non-interactive (it must never swallow a pointer) and
+   * named `disposal-flight-ghost-<cardId>` for tests and debugging. The caller
+   * destroys it on landing (`destroyAfter`).
+   *
+   * The placement motion itself is never skipped for either side: the played
+   * card flies from the hand, then the settled repaint (after
+   * `RISING_CASCADE_HOLD`) clears a disposed card, so this ghost exists only so
+   * the disposal flight can start where the card fought rather than at the
+   * pile (RISE-0MWMCVM1E005MS54).
    *
    * **Truthful strength (RISE-0MWJNHO9O000C8C1 AC1/AC3).** A duel defender
    * ghost or a disposal-flight ghost must never advertise the card's authored

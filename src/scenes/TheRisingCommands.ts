@@ -85,7 +85,9 @@ export interface PlayPlacementFlight {
  * apply suppresses this command's flight replay — the cards already flew — so
  * the settled repaint and the cascade beats never paint over a card still in the
  * air. A redo reapplies the folded settled state and replays the flight from the
- * captured sources.
+ * captured sources. This is the player's half of the one shared placement beat,
+ * on the same `placeOnBoard` pace and audio as the adversary's
+ * (RISE-0MWMCVM1E005MS54).
  */
 export class PlaceSpiritCommand implements Command {
   readonly description: string;
@@ -145,6 +147,13 @@ export class PlaceSpiritCommand implements Command {
   }
 
   execute(): void {
+    // Apply the state this command currently represents — the settled state on
+    // a redo, or the interim pre-resolution pairing on the contested commit
+    // (folded to the settled state at the landing) — then replay each card's
+    // placement flight through the one entry point. The contested landing
+    // suppresses that replay because the cards already flew on the commit tick,
+    // preserving interim paint → flight → hold → settled repaint on both sides
+    // (RISE-0MWMCVM1E005MS54).
     this.host.applyState(this.after);
     if (this.skipFlightsOnce) {
       this.skipFlightsOnce = false;

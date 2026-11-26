@@ -1049,7 +1049,21 @@ export class TheRisingTurnController {
     this.eventLog.turnStarted(next.turn);
   }
 
-  /** Animate a just-played spirit from `source` to its board resting spot. */
+  /**
+   * Animate a just-played spirit from `source` to its board resting spot.
+   *
+   * This is the player side of the one shared placement beat. Whether the play
+   * is uncontested or contested, every card flies from its captured hand
+   * position through `placeOnBoard` — the same `RISING_ANIM_DURATION` slide
+   * and `SPIRIT_PLACE` beat the adversary's flight uses — and a contested
+   * flight ends exactly where the adversary's does: its `onLanding` hook opens
+   * the `RISING_CASCADE_HOLD`, after which the settled repaint and the
+   * face-off beats play. The order is therefore interim paint → flight → hold →
+   * settled repaint on both sides (RISE-0MWMCVM1E005MS54), never a cascade
+   * that owns or replaces the player's placement motion. Returns `false` when
+   * the board sprite is missing, so the caller degrades to the settled repaint
+   * instead of waiting on a flight that never runs.
+   */
   animatePlacement(
     spiritId: string,
     source: { x: number; y: number } | undefined,
@@ -2254,8 +2268,14 @@ export class TheRisingTurnController {
    *
    * A contested slot resolves inside the transition itself, presented through
    * the one shared contested-placement sequencer
-   * ({@link presentContestedPlacement}) so its beats are the adversary's; the
-   * adversary round is then offered through {@link onSpiritTurnSettled}.
+   * ({@link presentContestedPlacement}) so its beats are the adversary's. The
+   * player's contested placement follows the same **interim paint → hand →
+   * slot flight → `RISING_CASCADE_HOLD` → settled repaint → face-off cascade**
+   * order (RISE-0MWMCVM1E005MS54): every card of the batch flies from its
+   * captured hand position, the settled `cascade.next` is folded into the same
+   * one undo step and applied only at the landing plus hold, and the cascade
+   * never starts over a card still in the air. The adversary round is then
+   * offered through {@link onSpiritTurnSettled}.
    *
    * @param play    The cards laid together, in hand order.
    * @param slotIndex The single slot every card lands in.
@@ -2319,11 +2339,11 @@ export class TheRisingTurnController {
     // command starts on the interim pre-resolution pairing and the settled
     // `cascade.next` is folded into this same step at the landing; an
     // empty-slot play commits its already-settled state outright.
-    const cascadeOwnsMotion = cascade.resolution.steps.length > 0;
+    const contested = cascade.resolution.steps.length > 0;
     const command = new PlaceSpiritCommand(
       this,
       state,
-      cascadeOwnsMotion ? played.state : cascade.next,
+      contested ? played.state : cascade.next,
       play.map((spirit) => ({
         spiritId: spirit.id,
         source: sources.get(spirit.id),
@@ -2336,7 +2356,7 @@ export class TheRisingTurnController {
       }
       this.notifyTurnSettled(cascade.next, cascade.next.phase);
     };
-    if (!cascadeOwnsMotion) {
+    if (!contested) {
       // An empty-slot play has no contest to sequence: commit it, then hand the
       // turn on (the shared cascade entry immediately continues with no steps).
       this.undoRedo.execute(command);
@@ -2850,6 +2870,11 @@ export class TheRisingTurnController {
    * ({@link cascadeStepOffset}) with the slot-0 both-card indication and VP
    * pop. Under reduced motion every beat lands on the same tick and the slide
    * snaps (AC5); the gate releases on the derived final beat.
+   *
+   * The placement motion is already over by the time these beats play: the
+   * shared sequencer applies the settled state at the flight's landing plus
+   * `RISING_CASCADE_HOLD`, so the cascade presents the resolution **after** the
+   * placement flight rather than owning it (RISE-0MWMCVM1E005MS54).
    *
    * The **disposal** (`instantFaceOff`) flies each losing card from the board
    * position it fought on to its **owner's** discard pile, on that step's own
@@ -3878,10 +3903,12 @@ export class TheRisingTurnController {
    * duel choreography, RISE-0MWC4CAAE004KRTI AC9/AC1).
    *
    * An already-painted board card is detached by id, so it keeps its own
-   * sprite, fan position and face; the card just played has no board sprite
-   * (the cascade owned the motion) and gets a disposable copy at its slot cell
-   * instead. `undefined` means neither was available — the degraded path,
-   * where the settled repaint carries the card.
+   * sprite, fan position and face; the card a side just played has no board
+   * sprite yet — the capture runs before the interim pairing repaint, and a
+   * contested placement's flight starts from the hand, never the board — so it
+   * gets a disposable copy at its slot cell instead (RISE-0MWMCVM1E005MS54).
+   * `undefined` means neither was available — the degraded path, where the
+   * settled repaint carries the card.
    *
    * The captured start position is the slot cell the card **fought on**
    * (`slotIndex`): on the first step the detached sprite already stands there,

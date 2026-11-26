@@ -321,15 +321,27 @@ export function pairBeatFits(
 /** Interval (ms) between successive cascade step presentations. */
 export const RISING_CASCADE_STEP_INTERVAL = RISING_END_ROUND_SLOT_REVEAL_INTERVAL;
 
-/** Hold (ms) after the last cascade step's shift before the gate releases. */
+/**
+ * Hold (ms) on the shared contested-placement timeline.
+ *
+ * Opened from the placement flight's **landing**, before the settled repaint and
+ * the cascade beats play, on **both** sides: interim paint → flight → hold →
+ * settled repaint (RISE-0MWMCVM1E005MS54). {@link cascadeReleaseOffset} also
+ * counts it as the trailing read hold after the last step's shift, so a
+ * re-paced cascade keeps its measured release beat.
+ */
 export const RISING_CASCADE_HOLD = RISING_END_ROUND_REVEAL_HOLD;
 
 /**
  * Offset (ms) from the cascade commit to `stepIndex`'s presentation beat.
  *
- * The first step is presented immediately (the placement already landed);
+ * The first step is presented immediately once the settled repaint has landed;
  * each following step waits one per-slot interval so the cascade reads as
- * successive beats.
+ * successive beats. The offset is measured from the settled repaint — which the
+ * shared sequencer applies at the placement flight's landing plus
+ * {@link RISING_CASCADE_HOLD} — so a contested placement's total landing offset
+ * is derived from `RISING_ANIM_DURATION` + `RISING_CASCADE_HOLD` + this cadence,
+ * never a hardcoded millisecond window (RISE-0MWMCVM1E005MS54).
  */
 export function cascadeStepOffset(stepIndex: number): number {
   return Math.max(0, stepIndex) * RISING_CASCADE_STEP_INTERVAL;
@@ -346,7 +358,14 @@ export function cascadeShiftOffset(stepCount: number): number {
   return cascadeStepOffset(Math.max(1, stepCount));
 }
 
-/** Total (ms) of a cascade presentation — the controller's gate-release offset. */
+/**
+ * Total (ms) of a cascade presentation — the controller's gate-release offset.
+ *
+ * Measured from the settled repaint, so together with the placement flight
+ * (`RISING_ANIM_DURATION`) and the pre-repaint hold (`RISING_CASCADE_HOLD`) it
+ * is the derived whole-beat offset the presentation tests await, never a
+ * hardcoded window (RISE-0MWMCVM1E005MS54).
+ */
 export function cascadeReleaseOffset(stepCount: number): number {
   return (
     cascadeShiftOffset(stepCount)
@@ -1695,8 +1714,13 @@ export class TheRisingAnimator {
    * Animate a hand card snapping onto its shared-board slot.
    *
    * Plays `sfx-card-swap` at the start of the placement motion. This is the
-   * single placement entry point: the adversary's flight
-   * ({@link placeAdversaryOnBoard}) delegates to it.
+   * **single** placement entry point for both sides: the adversary's flight
+   * ({@link placeAdversaryOnBoard}) delegates to it, and the player's
+   * uncontested and contested flights (the contested one through
+   * `animatePlacement`) both use it too, so no side can pace or sound its
+   * placement differently (RISE-0MWMCVM1E005MS54). A contested flight's
+   * `onComplete` landing hook opens `RISING_CASCADE_HOLD`, keeping the order
+   * interim paint → flight → hold → settled repaint on both sides.
    *
    * Under reduced motion `placeCard` plays no SFX (it snaps instantly), so the
    * animator plays `SPIRIT_PLACE` itself to keep the "a card was played" signal
@@ -1747,6 +1771,13 @@ export class TheRisingAnimator {
    *    landed, so the contested hold and the settled repaint keep their order
    *    (AC4). The raised depth is settled back to the card's resting value on
    *    landing.
+   *
+   * The player's contested placement is not a separate beat: it uses the same
+   * {@link placeOnBoard} slide from its captured hand position, and its landing
+   * hook opens the same `RISING_CASCADE_HOLD` before the settled repaint, so the
+   * two sides share one pace, one entry point and one audio policy
+   * (RISE-0MWMCVM1E005MS54). This method adds only the hidden-hand turn-over
+   * prelude the adversary needs.
    *
    * Under reduced motion the card lands instantly: no travel, no flip and no
    * added delay (the reveal is applied on the same tick), while the placement

@@ -1090,9 +1090,10 @@ game-specific notes:
   side-agnostic (`ImmediatePlacement.side` is declared but deliberately never
   read, RISE-0MWMRBQCM008VZC6). The adversary's hidden hand adds one prelude,
   turning its card over in the hand before sliding it face-up, which is a
-  property of its hidden hand rather than a separate face-off beat; the
-  player's equivalent contested hand→slot flight is tracked separately
-  (RISE-0MWMCVM1E005MS54).
+  property of its hidden hand rather than a separate face-off beat. The
+  player's contested hand→slot flight is the same shipped beat, not a separate
+  one: every card of the batch flies from its captured hand position through
+  the one `placeOnBoard` entry point (RISE-0MWMCVM1E005MS54).
 - **Animated draw** — a drawn spirit flies **face-down** from the draw deck to
   its hand slot and then flips **face-up in place** (the reveal), while the
   adversary's drawn card flies face-down with no reveal. The flip is a
@@ -1116,21 +1117,22 @@ game-specific notes:
   flight stays face-up and adds no flip — a revealed hand is never forced back
   to a card back (RISE-0MVN2IDVL002NA9C, re-ordered by RISE-0MWBX68GF0066W77).
 - **Presentation only, never a gate** — the rules state settles first; every
-  flight is safety-net fire-and-forget with a **contested** exception: an
-  adversary placement that resolves a cascade is **flown** from the hand to
-  the contested slot — the attack is an event, not a repaint — and the pair
-  stays on the slot for the face-off hold (`RISING_CASCADE_HOLD` from
+  flight is safety-net fire-and-forget with a **contested** exception: a
+  contested placement — **either** side — is **flown** from the hand to the
+  contested slot (the attack is an event, not a repaint) through the one
+  `placeOnBoard` entry point: one shared slide at `RISING_ANIM_DURATION`
+  (380 ms) with the `SPIRIT_PLACE` beat, so the two sides cannot diverge in
+  pace or audio (RISE-0MWMCVM1E005MS54). The pair then stays on the slot for
+  the face-off hold (`RISING_CASCADE_HOLD` from
   `src/scenes/TheRisingAnimator.ts`) before the settled outcome repaints and
-  the face-off beats play. Under reduced motion the attack snaps to the slot
-  with no travel and the hold collapses — the settled outcome and the
-  face-off beats land on the same tick, with no added delay. The player's
-  contested placement joins the **same** sequencer, so its face-off beats
-  match the adversary's; it simply has no placement flight of its own yet (tracked
-  separately, RISE-0MWMCVM1E005MS54), so it settles on the commit tick and
-  the cascade drives the motion rather than leaving a hole in the beat
-  sequence
-  (RISE-0MVXBSR4I008N0PF,
-  RISE-0MVXBSRH4005HTCD).
+  the face-off beats play, in the fixed **interim paint → flight → hold →
+  settled repaint** order. The landing offset is **derived**, never a
+  hardcoded millisecond window: `RISING_ANIM_DURATION` +
+  `RISING_CASCADE_HOLD` + the cascade cadence helpers (`cascadeStepOffset` /
+  `cascadeReleaseOffset`). Under reduced motion both placements snap to the
+  slot with no travel and the hold collapses — the settled outcome and the
+  face-off beats land on the same tick, with no added delay.
+  (RISE-0MVXBSR4I008N0PF, RISE-0MVXBSRH4005HTCD.)
 - **Reduced motion** — the draw, the reveal, the placement and the discard
   settle instantly
   (the card lands painted correctly with no overlay, no travel and no added
