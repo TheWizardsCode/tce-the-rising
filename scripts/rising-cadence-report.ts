@@ -126,6 +126,8 @@ import {
   TIMELINE_COVERAGE_WEIGHT,
 } from '../src/TheRisingAdversary';
 import { ROSTER, type Seed } from '../src/TheRisingContent';
+import { FACE_OFF_VP_PER_STRENGTH } from '../src/TheRisingRules';
+import type { FaceOffDisposalPolicy } from '../src/TheRisingRules';
 import { getFaceOffSupportSweep } from '../src/TheRisingSupportSweep';
 import { getTimelineVictory } from '../src/TheRisingTimelineVictory';
 import {
@@ -316,6 +318,19 @@ export interface ReportOptions {
    */
   readonly slotZeroWeightCandidates: readonly number[];
   /**
+   * A measurement-only override for the VP the winner scores per point of
+   * opposing base strength (RISE-0MWXFK94X0035KEA child 2). Defaults to the
+   * shipped {@link FACE_OFF_VP_PER_STRENGTH}, so a plain run measures exactly
+   * what the build plays.
+   */
+  readonly faceOffVpPerStrength?: number;
+  /**
+   * A measurement-only override for the mechanic's disposal policy
+   * (RISE-0MWXFK94X0035KEA child 2). `null`/omitted means the mechanic's
+   * shipped policy is used; a value probes a candidate rule.
+   */
+  readonly disposalPolicy?: FaceOffDisposalPolicy | null;
+  /**
    * The reference player's placement policy (RISE-0MW3N3K65002K7EB AC1).
    *
    * Defaults to `'strategic'`, the harness's shipped opponent;
@@ -426,6 +441,8 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
   let compare = false;
   let slotZeroWeight = SLOT_ZERO_CONTEST_WEIGHT;
   let slotZeroWeightCandidates: readonly number[] = [];
+  let faceOffVpPerStrength = FACE_OFF_VP_PER_STRENGTH;
+  let disposalPolicy: FaceOffDisposalPolicy | null = null;
   let playerPolicy: PlayerPolicy = 'strategic';
   let deepStackThreshold = DEEP_STACK_THRESHOLD;
   let denialThreshold = DENIAL_NET_THRESHOLD;
@@ -463,6 +480,12 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
         argv[index + 1],
         '--slot-zero-weights',
       );
+      index += 1;
+    } else if (arg === '--face-off-vp-per-strength') {
+      faceOffVpPerStrength = parseFaceOffVpPerStrength(argv[index + 1]);
+      index += 1;
+    } else if (arg === '--disposal-policy') {
+      disposalPolicy = parseDisposalPolicy(argv[index + 1]);
       index += 1;
     } else if (arg === '--player-policy') {
       playerPolicy = parsePlayerPolicy(argv[index + 1]);
@@ -533,6 +556,8 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
     compare,
     slotZeroWeight,
     slotZeroWeightCandidates,
+    faceOffVpPerStrength,
+    disposalPolicy,
     playerPolicy,
     deepStackThreshold,
     denialThreshold,
@@ -586,6 +611,30 @@ function parseWeightList(raw: string | undefined, flag: string): readonly number
   return raw
     .split(',')
     .map((entry) => parseWeight(entry.trim(), flag));
+}
+
+/**
+ * Parse the `--face-off-vp-per-strength` override: a finite, non-negative
+ * number, so a sweep can never be measured with a negative VP rate
+ * (RISE-0MWXFK94X0035KEA child 2).
+ */
+function parseFaceOffVpPerStrength(raw: string | undefined): number {
+  return parseWeight(raw, '--face-off-vp-per-strength');
+}
+
+/**
+ * Parse the `--disposal-policy` override: one of the three declared policies,
+ * so a typo fails loudly naming the flag and the accepted values
+ * (RISE-0MWXFK94X0035KEA child 2).
+ */
+function parseDisposalPolicy(raw: string | undefined): FaceOffDisposalPolicy {
+  if (raw === 'winner-deck' || raw === 'winner-stays' || raw === 'both-discard') {
+    return raw;
+  }
+  throw new Error(
+    '--disposal-policy expects one of "winner-deck", "winner-stays" or "both-discard", ' +
+      `got "${raw}"`,
+  );
 }
 
 /** The base commit the measurement ran against (best effort, `-dirty` when the tree is dirty). */
@@ -813,6 +862,15 @@ export function reproduceCommand(
   if (options.slotZeroWeight !== SLOT_ZERO_CONTEST_WEIGHT) {
     parts.push(`--slot-zero-weight ${options.slotZeroWeight}`);
   }
+  if (
+    options.faceOffVpPerStrength !== undefined
+    && options.faceOffVpPerStrength !== FACE_OFF_VP_PER_STRENGTH
+  ) {
+    parts.push(`--face-off-vp-per-strength ${options.faceOffVpPerStrength}`);
+  }
+  if (options.disposalPolicy != null) {
+    parts.push(`--disposal-policy ${options.disposalPolicy}`);
+  }
   if (options.denialThreshold !== DENIAL_NET_THRESHOLD) {
     parts.push(`--denial-threshold ${options.denialThreshold}`);
   }
@@ -871,6 +929,27 @@ function weightsOf(options: ReportOptions) {
       denialNetThreshold: options.denialThreshold,
       followUpHeldCertainty: options.followUpCertainty,
     },
+  };
+}
+
+/**
+ * Measurement-only retune overrides forwarded to every harness match
+ * (RISE-0MWXFK94X0035KEA child 2).
+ *
+ * Only fields that differ from the shipped behaviour are included, so a plain
+ * run's payload and match behaviour are byte-identical to before. The overrides
+ * reach the resolver through the harness; the shipped constants never move.
+ */
+function retuneHarnessOptions(options: ReportOptions): {
+  readonly faceOffVpPerStrength?: number;
+  readonly disposalPolicy?: FaceOffDisposalPolicy;
+} {
+  return {
+    ...(options.faceOffVpPerStrength !== undefined
+      && options.faceOffVpPerStrength !== FACE_OFF_VP_PER_STRENGTH
+      ? { faceOffVpPerStrength: options.faceOffVpPerStrength }
+      : {}),
+    ...(options.disposalPolicy != null ? { disposalPolicy: options.disposalPolicy } : {}),
   };
 }
 
@@ -963,6 +1042,13 @@ export function buildReport(
         progressionMechanic: measuredMechanic,
         supportSweep: getFaceOffSupportSweep(),
         timelineVictory: getTimelineVictory(),
+        ...(options.faceOffVpPerStrength !== undefined
+          && options.faceOffVpPerStrength !== FACE_OFF_VP_PER_STRENGTH
+          ? { faceOffVpPerStrength: options.faceOffVpPerStrength }
+          : {}),
+        ...(options.disposalPolicy != null
+          ? { disposalPolicy: options.disposalPolicy }
+          : {}),
       },
     },
     /**
@@ -1713,6 +1799,10 @@ export interface WeightSensitivityReport {
       readonly progressionMechanic: ProgressionMechanic;
       readonly supportSweep: boolean;
       readonly timelineVictory: boolean;
+      /** Present only when a measurement-only retune override ran. */
+      readonly faceOffVpPerStrength?: number;
+      /** Present only when a measurement-only disposal override ran. */
+      readonly disposalPolicy?: FaceOffDisposalPolicy;
     };
   };
   readonly seeds: number;
@@ -1908,6 +1998,13 @@ export function buildWeightSensitivityReport(
         progressionMechanic: mechanic,
         supportSweep: getFaceOffSupportSweep(),
         timelineVictory: getTimelineVictory(),
+        ...(options.faceOffVpPerStrength !== undefined
+          && options.faceOffVpPerStrength !== FACE_OFF_VP_PER_STRENGTH
+          ? { faceOffVpPerStrength: options.faceOffVpPerStrength }
+          : {}),
+        ...(options.disposalPolicy != null
+          ? { disposalPolicy: options.disposalPolicy }
+          : {}),
       },
     },
     seeds: options.seeds,
@@ -1965,6 +2062,15 @@ export function weightSensitivityReproduceCommand(
   if (options.slotZeroWeight !== SLOT_ZERO_CONTEST_WEIGHT) {
     parts.push(`--slot-zero-weight ${options.slotZeroWeight}`);
   }
+  if (
+    options.faceOffVpPerStrength !== undefined
+    && options.faceOffVpPerStrength !== FACE_OFF_VP_PER_STRENGTH
+  ) {
+    parts.push(`--face-off-vp-per-strength ${options.faceOffVpPerStrength}`);
+  }
+  if (options.disposalPolicy != null) {
+    parts.push(`--disposal-policy ${options.disposalPolicy}`);
+  }
   if (options.writeDir !== null) {
     parts.push(`--write ${options.writeDir}`);
   }
@@ -2012,6 +2118,7 @@ export function runWeightSensitivity(options: ReportOptions): WeightSensitivityR
       playerPolicy: 'strategic',
       playerWeights: cellWeightOverride(cell),
       adversaryOptions,
+      ...retuneHarnessOptions(options),
     }),
   }));
   const mechanics = new Set(results.map((result) => result.sweep.cadence.mechanic));
@@ -2169,6 +2276,7 @@ export function main(): void {
     playerPolicy: options.playerPolicy,
     playerWeights: options.playerWeightOverrides,
     adversaryOptions,
+    ...retuneHarnessOptions(options),
   });
   // The armed/disarmed comparison runs the **same** seeds with the trigger
   // disarmed, at a threshold above every player stack the armed batch left
@@ -2185,6 +2293,7 @@ export function main(): void {
           // armed one, and the trigger must be provably unable to fire there.
           deepStackThreshold: MAX_REACHABLE_PLAYER_STACK_DEPTH + 1,
         },
+        ...retuneHarnessOptions(options),
       })
     : null;
   // `--compare` sweeps every shipped mechanic on the same batch so the report
@@ -2199,6 +2308,7 @@ export function main(): void {
             playerPolicy: options.playerPolicy,
             playerWeights: options.playerWeightOverrides,
             adversaryOptions,
+            ...retuneHarnessOptions(options),
           }),
         )
     : [];
@@ -2213,6 +2323,7 @@ export function main(): void {
           playerPolicy: options.playerPolicy,
           playerWeights: options.playerWeightOverrides,
           adversaryOptions: { ...adversaryOptions, slotZeroContestWeight: weight },
+          ...retuneHarnessOptions(options),
         }),
   }));
   const report = buildReport(sweep, options, companionSweeps, weightSweeps, triggerCompanionSweep);
