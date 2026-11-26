@@ -3038,8 +3038,7 @@ export const DEFAULT_SWEEP_SEED_PREFIX = 'rising-sweep';
 /**
  * Generate a deterministic sweep seed batch: `${prefix}-0` … `${prefix}-${count - 1}`.
  *
- * The same naming the committed 250-seed test
- * (`tests/the-rising/the-rising-match.test.ts`) and
+ * The same naming the committed 250-seed batch and
  * `scripts/rising-cadence-report.ts` have always used, exposed here so the
  * sweep entry points cannot drift apart (RISE-0MVLJDRFV009EQO7, AC3).
  */

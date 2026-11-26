@@ -77,8 +77,8 @@
  *     --player-policy strategic --weight-sensitivity \
  *     --write docs/balance/rising-sweep-250-strategic-player-sensitivity
  *
- * The default seed prefix and count match the committed sweep test
- * (`tests/the-rising/the-rising-match.test.ts` uses 250 seeds; the F12
+ * The default seed prefix and count match the committed sweep batch (250
+ * seeds; the F12
  * discovery sweep, RISE-0MV9MDU8N006HC93, measured 1,000). A 1,000-seed run is
  * the reproducible dead-end baseline required by RISE-0MVLJDRFV009EQO7 (AC3).
  *
@@ -89,7 +89,8 @@
  * flag: it was removed with the retired clock mechanic, and passing it is a
  * usage error naming its replacement. The meaningful cadence is
  * `averageImmediateFaceOffs`, `averageTimelineShifts`, the resolved face-off
- * count, `turns` and the `last-slot` end-reason split. `instantFaceOff`
+ * count, `turns` and the end-reason split (the retired `last-slot` field is
+ * kept at `0` so committed JSON stays readable, RISE-0MW7V58ZP0058NMI). `instantFaceOff`
  * additionally reports the disposal recycling: how many resolved face-offs
  * were replayed by a winner that had returned from the bottom of its owner's
  * deck (RISE-0MVPXOHUW0084KDL AC1/AC2).
@@ -1531,12 +1532,17 @@ function renderComparisonSections(
       '',
       '**Finding — re-entry is effectively invisible on the shipped 66-card roster.**',
       'A winner appended to the **bottom** of a deck sits under every un-drawn card,',
-      'and a full-roster match ends before the deck is exhausted, so no committed',
-      'seed of the 250-seed batch replays a returned winner. This is not a stall or',
-      'a dead-end (every match terminates via the last-slot rule), and the mechanism',
-      'itself is proven end to end by the **shallow-deck seeded fixture** in',
-      '`tests/the-rising/the-rising-match.test.ts` (the winner returns within the',
-      'match and is replayed). **Producer question:** if the deck-bottom recycling is',
+      'and a full-roster match ends on a completed wall long before the deck is',
+      'exhausted, so no committed seed of the 250-seed batch replays a returned',
+      'winner. This is not a stall or',
+      'a dead-end (every match terminates on a completed whole-timeline wall or on',
+      'deck exhaustion — full immobility, RISE-0MW7V58ZP0058NMI), and the mechanism',
+      'itself is recorded end to end where a re-entry happens:',
+      '`HeadlessMatchSummary.winnerReentries` captures the replay, and the',
+      'former **shallow-deck seeded fixture** that proved it was retired with the',
+      'RISE-0MWKP0SOS003607R test purge (restoring that proof is tracked by',
+      'RISE-0MWX1XQJH001NUUY).',
+      '**Producer question:** if the deck-bottom recycling is',
       'meant to be a *felt* mechanic, the current draw-last position makes it',
       'near-unobservable on the shipped roster; no rule was tuned here.',
       '',

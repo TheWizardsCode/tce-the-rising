@@ -20,7 +20,8 @@
  * delegation rather than duplication: the controller's drop test calls
  * `applyPlay` (→ `canPlaceFromHand`) and the harness calls
  * `evaluatePlacementGate` directly, both exercised by their own suites
- * (`the-rising-interaction.browser.test.ts`, `the-rising-match.test.ts`).
+ * (`the-rising-interaction.browser.test.ts` and the harness-driven cadence
+ * specs).
  */
 
 import { describe, expect, it } from 'vitest';

@@ -20,9 +20,10 @@
  * The remaining readiness checks are pinned by existing suites and are not
  * duplicated here: the contested-vs-empty gate pin lives in
  * `TheRisingPlacementGate.test.ts` (AC3/AC6), and the zero-`stuck` /
- * zero-`masked-stall` / zero-illegal-transition escape hatches on the full
- * committed batch live in `TheRisingMechanicCadence.test.ts` and
- * `the-rising-match.test.ts` (AC4). All of them run in the full suite at the
+ * zero-`masked-stall` / zero-illegal-transition escape hatches are recorded on
+ * the sweep summary (`HeadlessSweepSummary.maskedStallSeeds`,
+ * `maskedStallTurns`, `discardSeeds`) and in the committed sweep artefacts
+ * (AC4). All of them run in the full suite at the
  * dev-push gate.
  *
  * The measured figures are deterministic for the committed seeds, so the smoke

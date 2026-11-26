@@ -21,7 +21,8 @@ artefacts** (option (i)).
   which **remains open in RISE-0MVMX5GFK000AFFQ** and keeps its own mitigation track; this
   decision does not double-track that mitigation.
 - Re-baselining `docs/balance/rising-sweep-1000/`, `docs/balance/rising-sweep-250/` and the
-  cadence targets in `tests/the-rising/the-rising-match.test.ts` is delivered as one
+  cadence targets (then in a 250-seed sweep spec, retired with the
+  RISE-0MWKP0SOS003607R test purge) is delivered as one
   committed change by **RISE-0MVPXMKZI001I8E8**, citing the parent item RISE-0MVP7W0ZZ000PM3I
   and this record.
 
@@ -98,8 +99,9 @@ figures in this record remain the acceptance-time evidence and are unchanged.
 | Illegal transitions / masked stalls / `stuck` / `turn-cap` | 0 / 0 / 0 / 0 |
 
 These are the reference figures recorded by the committed
-`docs/balance/rising-sweep-1000/` artefacts and anchored by the re-pinned 250-seed targets in
-`tests/the-rising/the-rising-match.test.ts` (RISE-0MVPXMKZI001I8E8). The producer's
+`docs/balance/rising-sweep-1000/` artefacts and anchored by the re-pinned 250-seed targets that
+lived in the then-current 250-seed sweep spec (RISE-0MVPXMKZI001I8E8; retired with the
+RISE-0MWKP0SOS003607R test purge). The producer's
 acceptance was decided on the `b129298` measurement; the tree advanced **27 commits** of rule
 and harness work before the re-baseline (including RISE-0MVPXOELJ0039KAL), so the reference
 is refreshed to the shipping tree the artefacts record. The picture is unchanged in
@@ -177,8 +179,10 @@ The comparison above conflates this rule with the coexistence gate
 
 - The 250-seed committed artefacts are refreshed by **RISE-0MVPXMKZI001I8E8** (option (i)):
   the unit suite runs that batch, so its committed evidence must not stay at `ff55ab4`.
-- The cadence targets in `tests/the-rising/the-rising-match.test.ts` are re-pinned to the
-  accepted behaviour in that same change; no assertion may be loosened.
+- The cadence targets (then in the 250-seed sweep spec) were re-pinned to the
+  accepted behaviour in that same change; no assertion was loosened. That spec was
+  retired with the RISE-0MWKP0SOS003607R test purge, so the targets are currently
+  unpinned (restoration tracked by RISE-0MWX1XQJH001NUUY).
 - **No rule, test or generated artefact is modified by the decision record itself.**
 
 ## What would overturn this decision

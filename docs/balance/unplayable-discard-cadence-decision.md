@@ -129,11 +129,14 @@ host instead of weakening the evidence.
 ## The decision: accept and re-baseline the cadence, and accept the re-baselined envelope
 
 **Accepted and re-baselined (Q3 = b).** On the committed 250-seed batch the
-finished policy is recorded as the current cadence: matches end on the
-`last-slot` rule with a **larger** deck-exhaustion tail (87.2% / 12.8%), average
+finished policy is recorded as the cadence at the time of this decision: matches
+ended on the `last-slot` rule with a **larger** deck-exhaustion tail (87.2% /
+12.8%) — a rule since retired in favour of the completed wall and full
+immobility (RISE-0MW7V58ZP0058NMI) — average
 length **68.35** player turns, and discards of **9.36 / 8.56** per side per
-match. The bands the unit suite pins
-(`tests/the-rising/the-rising-match.test.ts`, `ACCEPTED_CADENCE_TARGETS`) are
+match. The bands the unit suite pinned
+(`ACCEPTED_CADENCE_TARGETS`, in the 250-seed sweep spec retired with the
+RISE-0MWKP0SOS003607R test purge; restoration tracked by RISE-0MWX1XQJH001NUUY) are
 re-baselined to this measurement with headroom, and the ceiling still sits far
 below the grind this epic exists to prevent (~52 discards per side, 172.84
 turns):
@@ -181,9 +184,11 @@ The recorded position is therefore:
 
 ### The band the suite should pin (follow-up test item, not this slice)
 
-The cadence bands are pinned by `ACCEPTED_CADENCE_TARGETS` above; the win-rate
+The cadence bands are pinned by `ACCEPTED_CADENCE_TARGETS` above (the 250-seed
+sweep spec that carried them was retired with the RISE-0MWKP0SOS003607R test
+purge; restoration tracked by RISE-0MWX1XQJH001NUUY); the win-rate
 and VP-spread bounds are **named here but not pinned by this slice**, because
-editing `tests/the-rising/the-rising-match.test.ts` is a test change and this
+editing that spec is a test change and this
 item is measurement-and-decision only. Recommended additions, using the same
 headroom convention as the cadence bands:
 

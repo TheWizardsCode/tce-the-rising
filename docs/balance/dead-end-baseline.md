@@ -54,9 +54,11 @@ Drawing while a side is full is **not** counted: drawing is a legal action.
   npx vite-node scripts/rising-cadence-report.ts --seeds 250 --json
   ```
 
-- Committed sweep test: `tests/the-rising/the-rising-match.test.ts` runs the same
+- Committed sweep test: the 250-seed batch spec runs the same
   250-seed batch (`rising-sweep-0` … `rising-sweep-249`) and asserts the masked-stall
-  count and seed names below.
+  count and seed names below. That spec was retired with the
+  RISE-0MWKP0SOS003607R test purge (re-pinning is tracked by
+  RISE-0MWX1XQJH001NUUY); the figures below are the measurement of record.
 - Samples: **1,000 seeds** (`rising-sweep-0` … `rising-sweep-999`) and the committed
   **250 seeds** (a subset). Deck: the shipped 66-spirit roster.
 

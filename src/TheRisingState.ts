@@ -217,7 +217,7 @@ export type RisingPhase =
   | 'draw'            /** A card was drawn from the deck into a hand. */
   | 'place'           /** A card was placed on the shared board. */
   | 'discard'         /** A hand card was discarded to its side's face-up discard pile (escape hatch when no legal placement exists, RISE-0MVLJDX0J0070QXV). */
-  | 'game-over';      /** The match has ended (a side can make no legal action). */
+  | 'game-over';      /** The match has ended: a side can make no legal action at all (immobility), or a side completed the whole-timeline wall (RISE-0MW7V58ZP0058NMI). */
 
 /** All phases. */
 export const RISING_PHASES: readonly RisingPhase[] = [

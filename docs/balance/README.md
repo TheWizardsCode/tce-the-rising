@@ -459,10 +459,15 @@ any more.
   base commit `255132a` with `--compare` so `instantFaceOff` is measured on the
   same batch.
 - The **accepted cadence targets** the unit suite pins are recorded in the
-  decision and asserted in `tests/the-rising/the-rising-match.test.ts`: on the
+  decision and asserted in the unit suite's cadence spec — retired with the
+  RISE-0MWKP0SOS003607R test purge, with re-pinning tracked by
+  RISE-0MWX1XQJH001NUUY. On the
   committed 250-seed batch, `last-slot` ≥ 90% (measured 97.2%), deck exhaustion
   ≤ 10% (measured 2.8%), **zero** `clock-1916` ends, ≤ 8 discards per side per
   match (measured 3.76 / 3.62) and ≤ 60 average player turns (measured 42.09).
+  **The `last-slot` end itself is retired** (RISE-0MW7V58ZP0058NMI): a completed
+  whole-timeline wall or full immobility now ends a match, so every `last-slot`
+  share quoted in this record is historical.
   **These bands were re-baselined for the current tree** by the
   [unplayable-discard policy](#unplayable-discard-policy--measured-re-baselined-and-envelope-accepted-rise-0mvttts5l0089fbm--rise-0mvwie76a007sc4k--rise-0mvzeovqg0075xsu)
   — `last-slot` ≥ 85%, deck exhaustion ≤ 15%, ≤ 14 discards per side per match
@@ -779,10 +784,11 @@ so no figure above measures it.
 1. **Winner recycling is effectively invisible on the shipped 66-card roster.**
    A winner is appended to the *bottom* of its owner's deck (drawn last), and a
    full-roster match ends before the deck is exhausted, so **none** of the 250
-   committed seeds replays a returned winner. The mechanism is proven end to end
-   by the shallow-deck seeded fixture in
-   `tests/the-rising/the-rising-match.test.ts` (a winner returns within the match
-   and is replayed), and it is not a stall — but if the recycling is meant to be
+   committed seeds replays a returned winner. The mechanism was proven end to end
+   by a shallow-deck seeded fixture (retired with the RISE-0MWKP0SOS003607R test
+   purge; restoring that proof is tracked by RISE-0MWX1XQJH001NUUY) — a winner
+   returned within the match
+   and was replayed — and it is not a stall — but if the recycling is meant to be
    a *felt* mechanic, its draw-last position makes it near-unobservable.
 2. **The disposal favours the player.** The player win rate (68.4%, ties counted
    as wins) matches the historical clock-era figure and is materially above

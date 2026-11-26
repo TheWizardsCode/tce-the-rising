@@ -265,9 +265,11 @@
  * policy: ends on the then-current rightmost-slot rule 98.8% → 87.2%, deck-exhaustion ends 1.2% → 12.8%,
  * discards 1.58 / 2.67 → 9.36 / 8.56 per side per match, average player turns
  * 38.69 → 68.35, and the lookahead costs ~1.5× per action. The re-baselined
- * bands are pinned in `tests/the-rising/the-rising-match.test.ts` and the
- * figures, the movement and the **win-rate envelope breach** (0.380 against an
- * accepted 0.40 floor, carried to the producer as RISE-0MVZEOVQG0075XSU) are
+ * bands were pinned by the 250-seed sweep spec, retired with the
+ * RISE-0MWKP0SOS003607R test purge (re-pinning them is tracked by
+ * RISE-0MWX1XQJH001NUUY); the figures, the movement and the **win-rate
+ * envelope breach** (0.380 against an accepted 0.40 floor, carried to the
+ * producer as RISE-0MVZEOVQG0075XSU) are
  * recorded in `docs/balance/unplayable-discard-cadence-decision.md`.
  *
  * The module is deliberately renderer-free and pure. It sits on top of:
