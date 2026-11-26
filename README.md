@@ -1443,21 +1443,27 @@ enough that each stage can be followed:
 - **Exit beat** (RISE-0MWOW7KL1003UFAW) — every card a face-off removes leaves
   with the same visible exit a paired duel defender plays, so no card ever just
   blinks away. A card struck down in an exchange already **crumbles** (see
-  *The duel*); this beat covers the cards an exchange never reaches. On the
-  in-place cascade path `finishStepPresentation` fades each removed card that
-  has no disposal flight where it stood — notably a supporter the support-sweep
-  ruleset takes with the lost contest — through
-  `fadeFlightlessRemovedCards` and the shipped `crumbleCards` /
-  `RISING_CRUMBLE_DURATION` (500 ms), matching a duelled defender exactly. A
-  `discard`-destined disposal flight keeps its own pile exit, a tie keeps the
-  mutual-destruction beat, survivors are never faded, a card whose sprite cannot
-  be resolved is skipped gracefully, and under reduced motion the settled
-  repaint still paints the removal with no new travel. Presentation only: the
-  VP award, the damage exchange, the settled board, the transcript and
-  save/load state are unchanged.
+  *The duel*); this beat covers the cards an exchange never reaches.
+  `fadeFlightlessRemovedCards` fades each removed card that has no disposal
+  flight where it stood — notably a supporter the support-sweep ruleset takes
+  with the lost contest — through the shipped `crumbleCards` /
+  `RISING_CRUMBLE_DURATION` (500 ms), matching a duelled defender exactly. Both
+  presentation paths run it: the in-place cascade tail (`finishStepPresentation`)
+  and the arena tail (`presentArenaStep`'s stage clear), which skips the cards
+  the arena already staged so a swept supporter still leaves visibly. A
+  `discard`-destined disposal flight keeps its own pile exit, a tie's own
+  contesting cards keep the mutual-destruction beat (while a helper that same
+  tie sweeps leaves through the exit beat), survivors are never faded, a card
+  whose sprite cannot be resolved is skipped gracefully, and under reduced
+  motion the settled repaint still paints the removal with no new travel.
+  Presentation only: the VP award, the damage exchange, the settled board, the
+  transcript and save/load state are unchanged.
 
-- **The arena** (RISE-0MWER4KHI0004GF4) — every decided face-off is presented on
-  a **full-screen stage** instead of in place on the board. The contesting cards
+- **The arena** (RISE-0MWER4KHI0004GF4) — every full-motion face-off, decided
+  **or drawn**, is presented on a **full-screen stage** instead of in place on
+  the board, so a face-off takes one path whichever initiator struck and
+  whatever its outcome (charted by `tests/the-rising/TheRisingFaceOffPathChart.test.ts`).
+  The contesting cards
   — each side's entire stack **plus the supporting cards that contributed** —
   lift into two opposing rows (the adversary's above, the player's below) on a
   black backdrop framed by a two-tone border: the top half Irish-tricolour
@@ -1487,7 +1493,10 @@ enough that each stage can be followed:
     same crumble beat where it stood, so it leaves exactly like a paired
     defender instead of vanishing when the stage clears; a straggler the record
     keeps is never faded, and one whose sprite cannot be resolved is skipped
-    gracefully. Ties keep the existing mutual-destruction beat.
+    gracefully. A **draw** presents here too: `arenaDuelSequence` reports
+    `tie: true` with no pairs and `duelPairs` plays the existing
+    mutual-destruction beat through its `tieRemoval`, so a drawn stand-off is
+    never a second, quieter class of face-off.
   - **Clear** — `stageClear` fades the backdrop out over
     `RISING_ARENA_CLEAR_FADE_DURATION` (500 ms) while the **surviving** cards fly
     home to their timeline slots and depths over

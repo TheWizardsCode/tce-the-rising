@@ -2857,9 +2857,11 @@ export class TheRisingTurnController {
    * `outcome` is the branch key (RISE-0MVRMID1B0098HAY): a decided step plays
    * the winner's fight beat and, on a slot-0 both-card resolution, its VP pop;
    * a **tied** step plays the mutual destruction instead — both tied cards
-   * struck down together, with no winner to lunge and no VP to pop. Neither
-   * branch reads the nullable `winner`/`loser` fields, so a draw can never be
-   * presented as a win for a side.
+   * struck down together on the arena, with no winner to lunge and no VP to
+   * pop. Neither branch reads the nullable `winner`/`loser` fields, so a draw
+   * can never be presented as a win for a side. Both classes take the **same**
+   * path: the arena when the renderer paints one, the in-place beat otherwise
+   * (RISE-0MWR0QDFW002I4LZ, charted by RISE-0MWMPAW9P002DGZF).
    *
    * The attacker sprite is resolved against the **settled** board by card id
    * (a later shift may have moved or removed the winner), so a removed winner
@@ -2993,12 +2995,16 @@ export class TheRisingTurnController {
     }
 
     if (step.outcome === 'tie') {
-      // A drawn duel keeps the existing in-place mutual-destruction beat: both
-      // tied cards are struck down together where they fought, with the panel
-      // already reading `DRAWN` (RISE-0MVRMID1B0098HAY). The arena stages
-      // **decided** contests (below); a tie has no attacker to walk a
-      // weakest-first sequence with, so staging it would only add travel to a
-      // beat whose whole point is the mutual destruction.
+      // A drawn duel takes the **same** presentation path as a decided step:
+      // the arena. The arena already carries a draw
+      // (`arenaDuelSequence` reports `tie: true` with no pairs, and the
+      // animator's `duelPairs` plays the mutual-destruction beat through its
+      // `tieRemoval`), so a draw is never a second, quieter class of stand-off
+      // (RISE-0MWR0QDFW002I4LZ, charted by RISE-0MWMPAW9P002DGZF). The in-place
+      // mutual-destruction beat survives only as the non-arena fallback — a
+      // headless/replay renderer with no stage to paint — and the panel still
+      // reads `DRAWN` with no winner flourish (RISE-0MVRMID1B0098HAY).
+      if (this.presentArenaStep(step, slotCentre, disposalFlights)) return;
       this.animator.playTieRemoval({ stepIndex: 0, strikes });
       this.finishStepPresentation(step, disposalFlights);
       return;
@@ -3087,8 +3093,11 @@ export class TheRisingTurnController {
    * - **the cards another beat consumed** (`alreadyPresented`) — the in-place
    *   duel's own defender crumbles through `duelExchange`, so the new beat adds
    *   only the swept supporters (parent AC1);
-   * - **a tie** — both tied cards keep the mutual-destruction beat unchanged
-   *   (parent AC3).
+   * - **a tie's contesting stacks** — both tied cards keep the
+   *   mutual-destruction beat unchanged (parent AC3). A tie also sweeps both
+   *   sides' supporters, and those are never staged by the arena rows, so the
+   *   exit beat **does** own them: it is the only beat that can present a
+   *   swept helper on a drawn stand-off.
    *
    * Under reduced motion nothing new travels: the settled repaint paints the
    * removal on the commit tick, so no crumble is scheduled (parent AC4). Every
@@ -3105,10 +3114,23 @@ export class TheRisingTurnController {
     disposalFlights: readonly CapturedDisposal[],
     alreadyPresented: readonly string[] = [],
   ): void {
-    if (step.outcome === 'tie') return;
     if (this.animator.reducedMotion) return;
     const flown = new Set(disposalFlights.map((flight) => flight.cardId));
     const presented = new Set(alreadyPresented);
+    if (step.outcome === 'tie') {
+      // The mutual-destruction beat presents both tied stacks wherever it runs
+      // (`playTieRemoval` in place, `duelPairs`'s `tieRemoval` on the arena), so
+      // the exit beat owns only what those beats cannot present: a supporter a
+      // **tie** also sweeps. Both support bonuses are swept on a draw, and the
+      // rows never stage a swept supporter, so without this the helper would
+      // blink away with the settled repaint.
+      for (const cardId of [
+        ...step.playerMembers.map((member) => member.cardId),
+        ...step.adversaryMembers.map((member) => member.cardId),
+      ]) {
+        presented.add(cardId);
+      }
+    }
     const slots = this.renderer.boardSlots();
     const targets: RisingCardTarget[] = [];
     /** Stand-in copies the beat created; destroyed once the last card lands. */
@@ -3503,9 +3525,25 @@ export class TheRisingTurnController {
               returns,
               onComplete: () => {
                 // The tail the in-place beat runs after its duel: the disposed
-                // losers leave for their piles on the arena's last beat, and the
-                // stand-in sprites the arena created leave with the stage.
+                // losers leave for their piles on the arena's last beat, every
+                // removed card the arena did **not** stage leaves with the
+                // shared crumble, and the stand-in sprites the arena created
+                // leave with the stage.
+                //
+                // The staged cards' removals are already presented by
+                // `duelPairs` (a paired defender crumbles; a removed straggler
+                // crumbles through the straggler pass), so they are excluded
+                // from the exit beat. What remains is a card the rows
+                // deliberately never staged — a **swept supporter**
+                // (`composeArenaSideRow` drops it) — which would otherwise blink
+                // away when the settled repaint lands
+                // (RISE-0MWOW7KL1003UFAW AC2/AC3, arena tail RISE-0MWR0QCV9000UWOC).
                 this.flyDisposalFlights(disposalFlights);
+                this.fadeFlightlessRemovedCards(
+                  step,
+                  disposalFlights,
+                  stagedCards.map((stagedCard) => stagedCard.card.cardId),
+                );
                 for (const ghost of ghosts) ghost.destroy?.();
               },
             });

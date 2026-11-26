@@ -3445,7 +3445,7 @@ describe('arena stand-off outcome-class fixtures (RISE-0MWR0QCA6007ZCKL)', () =>
     { outcomeClass: 'lost', fixture: arenaLostState, slotIndex: ARENA_FIXTURE_SLOT, playedCardId: 'aoife-mac-murrough', outcome: 'adversary' },
     { outcomeClass: 'decided-with-support', fixture: arenaDecidedWithSupportState, slotIndex: ARENA_FIXTURE_SLOT, playedCardId: 'john-de-courcy', outcome: 'player' },
     { outcomeClass: 'tie', fixture: arenaTieState, slotIndex: ARENA_FIXTURE_SLOT, playedCardId: 'john-de-courcy', outcome: 'tie' },
-    { outcomeClass: 'tie-with-support', fixture: arenaTieWithSupportState, slotIndex: ARENA_FIXTURE_SLOT, playedCardId: 'john-de-courcy', outcome: 'player' },
+    { outcomeClass: 'tie-with-support', fixture: arenaTieWithSupportState, slotIndex: ARENA_FIXTURE_SLOT, playedCardId: 'john-de-courcy', outcome: 'tie' },
     { outcomeClass: 'role-tie-slot-0', fixture: arenaRoleTieSlotZeroState, slotIndex: 0, playedCardId: 'john-de-courcy', outcome: 'tie' },
   ] as const;
 
@@ -3459,7 +3459,7 @@ describe('arena stand-off outcome-class fixtures (RISE-0MWR0QCA6007ZCKL)', () =>
 
   it('stages both sides\' supporters on the tie-with-support fixture', () => {
     const step = resolveFixture(arenaTieWithSupportState, ARENA_FIXTURE_SLOT, 'john-de-courcy');
-    expect(step.playerSupport.helperIds).toEqual(['diarmait-mac-murchada']);
+    expect(step.playerSupport.helperIds).toEqual(['ruaidri-ua-conchobair']);
     expect(step.adversarySupport.helperIds).toEqual(['henry-ii']);
   });
 });
