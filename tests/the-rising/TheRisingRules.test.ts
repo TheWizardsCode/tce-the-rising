@@ -1422,20 +1422,23 @@ function voidBoard(): LoopBoard {
 
 // ── Progressive-face-off end condition (progressiveFaceOff, AC5) ──────────
 //
-// Parent RISE-0MVLFZZDM006YXPI AC5 (this item RISE-0MVM8CLK000259CH). Under
-// `progressiveFaceOff` there is no death-date clock and no end-of-board
-// resolution, so the match ends on a different trigger: one side **occupies the
-// last (rightmost) slot** and the opposing side **cannot draw or play** — its
-// hand is at `HAND_CAP` (so it cannot draw) and it has no legal placement. The
-// draw deck need not be empty, and the unchanged outcome rule applies: most VP
-// wins, and a level **match-level** VP standing is a player win (decision D2 —
-// a different rule from a drawn **duel**, which destroys both cards;
+// Parent RISE-0MVLFZZDM006YXPI AC5 (this item RISE-0MVM8CLK000259CH) first
+// pinned this predicate: under `progressiveFaceOff` there is no death-date
+// clock and no end-of-board resolution, so the match needs its own end
+// trigger. RISE-0MW7V58ZP0058NMI replaced that trigger. The shared end is now
+// a side that can make **no legal action at all** — an empty hand and an empty
+// deck, so it can neither place, draw nor discard — plus, when
+// `VITE_RISING_TIMELINE_VICTORY` is on, a side completing the whole-timeline
+// **wall**, which ends the match immediately (decision Q2=A). Slot occupancy
+// no longer ends anything. The unchanged outcome rule applies: most VP wins,
+// and a level **match-level** VP standing is a player win (decision D2 — a
+// different rule from a drawn **duel**, which destroys both cards;
 // RISE-0MVRMIISC009TXYX AC4).
 //
 // `evaluateProgressiveEndCondition` is the pure, renderer-free predicate the
 // `progressiveFaceOff` turn controller evaluates after each action. These tests
-// pin each clause (last-slot occupancy, hand cap, legal placement, deck
-// independence, outcome) and the "not over" counterparts.
+// pin immobility (each side and both), the retirement of the slot-occupancy
+// trigger, deck and discard availability, and the outcome rule.
 
 /** Roster with high-death board spirits and low-death hand spirits. */
 const END_ROSTER: Roster = {

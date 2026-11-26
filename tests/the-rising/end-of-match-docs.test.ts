@@ -13,12 +13,18 @@
  *   exists (the retired 250-seed sweep spec was removed by
  *   RISE-0MWKP0SOS003607R);
  * - the `game-over` phase doc names both ends, not immobility alone;
+ * - the `game-end` transcript event doc names both ends too;
  * - the cadence report narrative names the shipped end rules instead of the
- *   retired last-slot rule.
+ *   retired last-slot rule;
+ * - no live-tree comment claims the retired trigger ended matches;
+ * - the instantFaceOff strategic cadence artefact this item re-measured names
+ *   the ends it actually measured.
  *
  * Historical decision records and generated sweep artefacts under `docs/` are
- * deliberately out of scope: they are dated measurements of the ruleset that
- * was in force when they were written.
+ * deliberately out of scope — they are dated measurements of the ruleset that
+ * was in force when they were written — EXCEPT an artefact this item
+ * re-recorded under the new rules, whose narrative must describe what it
+ * measured (RISE-0MWXF3IVC0097BRM).
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -52,6 +58,28 @@ function read(relativePath: string): string {
   return readFileSync(join(REPO_ROOT, relativePath), 'utf8');
 }
 
+/**
+ * The comment text of a source file — `//` lines, `/* … *\/` blocks and `*`
+ * continuation lines, joined. Code is excluded, so a regex literal or a test
+ * name that mentions a slot index never trips a comment guard.
+ */
+function commentText(source: string): string {
+  return source
+    .split('\n')
+    .filter((line) => /^\s*(\/\/|\/\*|\*)/.test(line))
+    .join('\n');
+}
+
+/**
+ * Retired-end claims built from fragments so this guard never flags itself:
+ * nothing here may re-state the retired trigger as how a match ends.
+ */
+const RETIRED_END_CLAIMS: readonly (readonly [string, RegExp])[] = [
+  ['rightmost-slot occupancy as the end', new RegExp('last \\\(rightmost\\) slot', 'i')],
+  ['termination via the retired rule', new RegExp('terminates via the last' + '-slot rule', 'i')],
+  ['a side holding the final slot', new RegExp('(?:occupies|occupied|holds|held) the last' + ' slot', 'i')],
+];
+
 describe('end-of-match documentation guards (AC9)', () => {
   it('never points a live source, script or test comment at the retired test module', () => {
     const offenders = LIVE_TREES.flatMap((tree) => walk(join(REPO_ROOT, tree)))
@@ -81,5 +109,51 @@ describe('end-of-match documentation guards (AC9)', () => {
     expect(source).toMatch(/every match terminates on/i);
     expect(source).toMatch(/wall/i);
     expect(source).toMatch(/deck exhaustion|immobility/i);
+  });
+
+  it('never claims the retired trigger ended a match in a live comment', () => {
+    const offenders = LIVE_TREES.flatMap((tree) => walk(join(REPO_ROOT, tree))).flatMap((path) => {
+      const comments = commentText(readFileSync(path, 'utf8'));
+      const relative = path.slice(REPO_ROOT.length);
+
+      return RETIRED_END_CLAIMS.filter(([, pattern]) => pattern.test(comments)).map(
+        ([claim]) => `${relative} — ${claim}`,
+      );
+    });
+
+    expect(offenders).toEqual([]);
+  });
+
+  it('documents the game-end transcript event as both ends', () => {
+    const lines = read('src/TheRisingTranscript.ts').split('\n');
+    const eventIndex = lines.findIndex((line) =>
+      line.includes('export interface RisingGameEndEvent'),
+    );
+
+    expect(eventIndex).toBeGreaterThan(0);
+    // Collect the whole JSDoc block above the interface, not just its last line.
+    const docLines: string[] = [];
+    for (let index = eventIndex - 1; index >= 0; index -= 1) {
+      const line = lines[index]!.trim();
+      const isDocLine = line.startsWith('/**') || line.startsWith('*');
+      if (!isDocLine) break;
+      docLines.unshift(line);
+      if (line.startsWith('/**')) break;
+    }
+
+    const eventDoc = docLines.join('\n');
+    // Immobility: no legal action at all.
+    expect(eventDoc).toMatch(/no legal action|immobil/i);
+    // The second end: a completed whole-timeline wall.
+    expect(eventDoc).toMatch(/wall/i);
+  });
+
+  it('describes the re-measured instantFaceOff cadence artefact with the shipped ends', () => {
+    const source = read(
+      'docs/balance/rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.md',
+    );
+
+    expect(source).not.toMatch(/terminates via the last-slot rule/i);
+    expect(source).toMatch(/terminates on[^\n]*(wall|deck exhaustion)/i);
   });
 });

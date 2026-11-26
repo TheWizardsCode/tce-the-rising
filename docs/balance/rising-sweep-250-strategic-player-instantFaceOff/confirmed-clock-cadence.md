@@ -135,10 +135,12 @@ and be replayed. The sweep records both sides of that rule:
 A winner appended to the **bottom** of a deck sits under every un-drawn card,
 and a full-roster match ends before the deck is exhausted, so no committed
 seed of the 250-seed batch replays a returned winner. This is not a stall or
-a dead-end (every match terminates via the last-slot rule), and the mechanism
-itself is proven end to end by the **shallow-deck seeded fixture** in
-`tests/the-rising/the-rising-match.test.ts` (the winner returns within the
-match and is replayed). **Producer question:** if the deck-bottom recycling is
+a dead-end (every match terminates on a completed whole-timeline wall or on
+deck exhaustion — full immobility), and the deck-bottom recycling itself is
+pinned end to end: a resolved step sends the winner to the bottom of its
+owner's draw deck (`tests/the-rising/the-rising-interaction.browser.test.ts`),
+and the sweep harness records any winner replayed after such a return
+(`tests/the-rising/risingMatchHarness.ts`, `replayedAt`). **Producer question:** if the deck-bottom recycling is
 meant to be a *felt* mechanic, the current draw-last position makes it
 near-unobservable on the shipped roster; no rule was tuned here.
 

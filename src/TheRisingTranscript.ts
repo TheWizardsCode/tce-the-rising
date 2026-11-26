@@ -709,7 +709,12 @@ export interface RisingTimelineShiftEvent {
   readonly cascaded: boolean;
 }
 
-/** The session ended (a side could make no legal action). */
+/**
+ * The session ended: a side could make no legal action (immobility), or a side
+ * completed the whole-timeline wall (timeline control,
+ * `VITE_RISING_TIMELINE_VICTORY` on) — the two shipped ends
+ * (RISE-0MW7V58ZP0058NMI).
+ */
 export interface RisingGameEndEvent {
   readonly type: 'game-end';
   readonly turn: number;
