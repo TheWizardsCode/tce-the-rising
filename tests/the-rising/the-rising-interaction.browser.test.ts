@@ -1797,7 +1797,7 @@ describe('TheRisingScene player placement flight (parent RISE-0MWMCVM1E005MS54)'
     })).toBe(true);
   });
 
-  it.fails(
+  it(
     'AC2 — a contested attacker is seen leaving the hand row and arrives before the face-off is called',
     async () => {
       const scene = await bootScene();
@@ -1846,7 +1846,7 @@ describe('TheRisingScene player placement flight (parent RISE-0MWMCVM1E005MS54)'
     },
   );
 
-  it.fails(
+  it(
     'AC3 — a contested play does not paint the destination while the card is still in the hand row',
     async () => {
       const scene = await bootScene();
@@ -1873,7 +1873,7 @@ describe('TheRisingScene player placement flight (parent RISE-0MWMCVM1E005MS54)'
     },
   );
 
-  it.fails(
+  it(
     'AC5 — reduced motion snaps a contested placement on the commit tick with the placement SFX still playing',
     async () => {
       localStorage.setItem('tce-ui-reduced-motion', 'true');
@@ -1924,7 +1924,7 @@ describe('TheRisingScene player placement flight (parent RISE-0MWMCVM1E005MS54)'
     expect(scene.risingState.hand).not.toContain('john-de-courcy');
   });
 
-  it.fails(
+  it(
     'AC6 — undo/redo keeps a contested play as one step and replays the flight on redo',
     async () => {
       const scene = await bootScene();
@@ -3112,12 +3112,13 @@ describe('TheRisingScene retire interaction (RISE-0MWKLL251002V7K8)', () => {
 
     expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
     await clickPointerAt(scene, adversaryCard.x, adversaryCard.y);
+    // A contested play now settles at its flight's landing plus the face-off
+    // hold, so the settled board is observed once the gate releases.
+    expect(await waitUntil(() => !scene.turnController.isResolutionSequencePlaying)).toBe(true);
 
     // The contest kept its meaning: the player's card won the slot and
     // Strongbow left the board.
-    expect(await waitUntil(
-      () => topOfStack(scene.risingState.board, 2, 'player')?.spiritId === CONTEMPORARY_WINNER,
-    )).toBe(true);
+    expect(topOfStack(scene.risingState.board, 2, 'player')?.spiritId).toBe(CONTEMPORARY_WINNER);
     expect(scene.risingState.board[2]?.adversary).toEqual([]);
     // …and an adversary face is never a retire selection.
     expect(retireGesture(scene).selectedTimelineSlot).toBeNull();
@@ -3587,6 +3588,9 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
 
     expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
     expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
+    // A contested play now settles at its flight's landing plus the face-off
+    // hold, so the settled board is observed once the flight lands.
+    expect(await waitUntil(() => scene.risingState.board[2]?.adversary.length === 0)).toBe(true);
 
     // The contest resolved immediately, the winner survived and only the
     // loser's strength scored — the slot-0 both-card rule does not apply off
@@ -4805,6 +4809,12 @@ describe('TheRisingScene immediate-resolution disposal (instantFaceOff)', () => 
 
     expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
     expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
+    // A contested play now settles at its flight's landing plus the face-off
+    // hold, so the settled board is observed once it lands.
+    expect(await waitUntil(
+      () => scene.risingState.board[2]?.player.length === 0
+        && scene.risingState.board[2]?.adversary.length === 0,
+    )).toBe(true);
 
     // AC1 — the same cascade resolved: the contest is decided immediately, but
     // this time **both** cards leave the resolved slot.
@@ -8385,6 +8395,9 @@ describe('TheRisingScene multi-card selection and drag landing (RISE-0MVSRUFHX00
     expect(Math.abs(follower.x - target.x)).toBeLessThan(RISING_CARD_W);
 
     await release();
+    // A contested landing settles at its flight's landing plus the face-off
+    // hold.
+    await waitForResolutionRelease(scene);
 
     // The drag lands exactly the stack the click path lands.
     expect(playerStack(scene, slot)).toEqual(MEAGHER_ANNA_STACK);
@@ -8728,6 +8741,9 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
     const aim = cardEdgeAim('adversary', adversary);
     await clickPointerAt(scene, aim.x, aim.y);
     await waitMs(60);
+    // The face-off presentation settles the turn at the flight's landing plus
+    // the hold, so wait for the gate before reading the settled board.
+    await waitForResolutionRelease(scene);
 
     // The face-off resolved as one action: the adversary is beaten off the
     // slot and the player's card now stands there alone.
@@ -8735,8 +8751,6 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
     expect(scene.risingState.board[slot].adversary).toEqual([]);
     expect(scene.risingState.hand).toEqual([]);
     expect(scene.turnController.selectedHandIndex).toBeNull();
-
-    await waitForResolutionRelease(scene);
 
     // One undo restores the adversary occupant and the whole hand.
     expect(scene.turnController.undo()).toBe(true);
@@ -8827,6 +8841,9 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
     const aim = cardFacePoint(adversary, { x: 0, y: 0 });
     const pressed = renderer.handView.getBasePosition(0)!;
     await dragPointerBetween(scene, { x: pressed.x, y: pressed.y }, aim);
+    // The contested landing settles at the flight's landing plus the face-off
+    // hold, so wait for the gate before reading the settled board.
+    await waitForResolutionRelease(scene);
 
     expect(playerStack(scene, slot)).toEqual([EARLIEST]);
     expect(scene.risingState.board[slot].adversary).toEqual([]);
@@ -11837,6 +11854,10 @@ describe('TheRisingScene instantFaceOff disposal flights (parent AC7, slice RISE
     expect(resolution?.steps[0]?.tie).toBe(true);
     expect(resolution?.steps[0]?.winner).toBeNull();
 
+    // The contested tie settles at its flight's landing plus the hold, so the
+    // settled discards are observed once it lands.
+    expect(await waitUntil(() => scene.risingState.playerDiscard.includes('john-de-courcy'))).toBe(true);
+
     // Both tied cards are disposed of to their owners' discard piles (the
     // tie's disposal record) and leave the board.
     expect(scene.risingState.playerDiscard).toContain('john-de-courcy');
@@ -12358,8 +12379,13 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
     expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
     expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
 
-    // The rules settled on the click; every award, the round count, the clock
-    // verdict and the transcript are already true before a single beat runs.
+    // The contested placement settles at its flight's landing plus the hold, so
+    // the settled record is captured once the round advances (turn 1) and
+    // before the cascade's exit beat plays.
+    expect(await waitForCondition(
+      () => scene.risingState.turn === 1,
+      SCENE_WAIT_WALL_LIMIT_MS,
+    )).toBe(true);
     const settled = recordNow();
     expect(settled.events.length).toBeGreaterThan(0);
 

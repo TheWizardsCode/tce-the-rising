@@ -521,7 +521,7 @@ describe('Player uncontested placement flight (AC1)', () => {
 });
 
 describe('Player contested placement flies before the face-off (AC2)', () => {
-  it.fails(
+  it(
     'AC2 — paints the pairing first, flies the attacker, and defers the settled state to the landing plus RISING_CASCADE_HOLD',
     () => {
       const harness = makeHarness(arenaWonState());
@@ -538,8 +538,10 @@ describe('Player contested placement flies before the face-off (AC2)', () => {
       expect(harness.boundaries()).toBe(0);
       expect(harness.settles()).toBe(0);
 
-      // The flight carries the captured hand source and the landing hook.
-      expect(flight.targetStart.y).toBeLessThan(slotCentre(ARENA_FIXTURE_SLOT).y);
+      // The flight carries the captured hand source and the landing hook. The
+      // hand row sits below the timeline, so the source is further down than
+      // the contested slot.
+      expect(flight.targetStart.y).toBeGreaterThan(slotCentre(ARENA_FIXTURE_SLOT).y);
       expect(typeof flight.onComplete).toBe('function');
 
       // The gate is closed from the commit, before the flight.
@@ -571,7 +573,7 @@ describe('Player contested placement flies before the face-off (AC2)', () => {
     },
   );
 
-  it.fails(
+  it(
     'AC2 — emitRoundBoundary and the settle notification fire exactly once, at the landing',
     () => {
       const harness = makeHarness(arenaWonState());
@@ -604,7 +606,7 @@ describe('Player contested placement flies before the face-off (AC2)', () => {
 });
 
 describe('No hand → timeline teleport on a contested play (AC3)', () => {
-  it.fails(
+  it(
     'AC3 — the destination is not painted in the frame the card leaves the hand',
     () => {
       const harness = makeHarness(arenaWonState());
@@ -627,7 +629,7 @@ describe('No hand → timeline teleport on a contested play (AC3)', () => {
 });
 
 describe('Reduced motion settles contested placements instantly (AC5)', () => {
-  it.fails(
+  it(
     'AC5 — a lost contested placement snaps on the commit tick while the placement beat still plays',
     () => {
       // arenaLostState: aoife-mac-murrough (1) loses to king-john (3) at slot 2,
@@ -642,7 +644,9 @@ describe('Reduced motion settles contested placements instantly (AC5)', () => {
       // SPIRIT_PLACE in its reduced-motion branch), exactly once.
       expect(harness.flights).toHaveLength(1);
       // The settled state lands on the commit tick: no flight, no hold delay.
-      expect(harness.current.board[2]!.adversary).toHaveLength(0);
+      // The player attacker (aoife) is the loser, so the settled repaint empties
+      // the player side of the contested slot; king-john stays.
+      expect(harness.current.board[2]!.player).toHaveLength(0);
       expect(harness.current.hand).not.toContain('aoife-mac-murrough');
       // No timer is scheduled for a flight that cannot happen.
       expect(harness.hasTimer(RISING_CASCADE_HOLD)).toBe(false);
@@ -675,7 +679,7 @@ describe('Missing sprites and undo/redo degrade safely (AC6)', () => {
     expect(harness.controller.isResolutionSequencePlaying).toBe(false);
   });
 
-  it.fails(
+  it(
     'AC6 — undo/redo keeps the play as one step and a redo replays the flight from the hand',
     () => {
       const harness = makeHarness(arenaWonState());
