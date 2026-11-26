@@ -219,6 +219,22 @@ states `reduced from N`; a mutual wipe's badge reads `WIPED` rather than
 `DRAWN`. Under `instantFaceOff` every resolved card leaves the board on the same
 beat, so the panel read-out is the only on-screen report.
 
+**Entry badge, then the exchange (RISE-0MWNE4ZH3008AACX).** Below the panel, the
+card badges follow the same record in reveal order. The settled repaint has
+already folded the attrition into the board, so a live sprite is built at its
+**post-attrition** value; the Face-Off reveal therefore paints each staged
+card's badge back to the strength it holds **going in** — the resolution
+record's pre-resolution `playerMembers` / `adversaryMembers` strength — before
+the first exchange. The existing per-exchange repaint then carries the badge
+down to the recorded reduced strength at the exchange that applies the damage.
+So a `2`-strength winner that will survive at `1` reads `2` when the Skirmish
+opens and drops to `1` only when the blow lands, never the other way around, and
+the badge can never contradict the panel's `2 → 1` read-out. The rule holds on
+both presentation paths (the full-screen arena and the in-place duel fallback).
+Under reduced motion the entry repaint is skipped, so the static path settles on
+the recorded final value with no countdown. Every painted value — entry and
+intermediate alike — comes from the resolution record, never an invented one.
+
 ## Repositioning a stack on the timeline
 
 A stack on the shared board is not fixed: the player may **reposition the whole

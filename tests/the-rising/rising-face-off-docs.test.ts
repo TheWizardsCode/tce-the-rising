@@ -181,3 +181,18 @@ describe('rules documentation — retired rules are not advertised (AC1/AC2/AC4)
     expect(BALANCE_README).toContain('face-off-damage-exchange-decision.md');
   });
 });
+
+describe('face-off entry-badge contract is documented (RISE-0MWNE4ZH3008AACX AC5)', () => {
+  it('the card-stacking design note states the entry → exchange badge order', () => {
+    // The reveal now paints each staged badge to the strength the card holds
+    // **going in** and lets the exchange repaint carry it to the recorded final
+    // value. Pin that contract so a future repaint-order change must update the
+    // live design note rather than silently regress the badge.
+    expect(CARD_STACKING).toMatch(/Entry badge, then the exchange/);
+    expect(CARD_STACKING).toMatch(/pre-resolution/i);
+    expect(CARD_STACKING).toMatch(/going in/);
+    expect(CARD_STACKING).toMatch(/per-exchange repaint/i);
+    expect(CARD_STACKING).toMatch(/reduced motion/i);
+    expect(CARD_STACKING).toContain('RISE-0MWNE4ZH3008AACX');
+  });
+});
