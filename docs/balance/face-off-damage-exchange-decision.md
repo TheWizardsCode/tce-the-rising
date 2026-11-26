@@ -59,6 +59,24 @@ ruleset and are deliberately not regenerated. Current-tree figures are the
 `-final-tree` and post-exchange batches described in
 [`README.md`](./README.md).
 
+## Measured consequences (RISE-0MWT9SM3M0003GC3)
+
+The committed evidence was regenerated on a clean commit of the shipped tree
+(the 250-seed `rising-sweep` batch, `--player-policy strategic`). The move is
+material — the retired arithmetic is quoted for comparison:
+
+| Mechanic | Win rate (was → now) | Player / adversary VP (now) | VP spread (was → now) | Envelope (≥ 0.38 / ≤ 1.9) |
+| --- | --- | --- | --- | --- |
+| `progressiveFaceOff` | 0.744 → **0.524** | 15.92 / 14.52 | 7.12 → **1.40** | **met** |
+| `instantFaceOff` | 0.948 → **0.908** | 32.84 / 19.40 | 22.40 → **13.44** | **breached (VP spread)** |
+
+`progressiveFaceOff` now sits inside the accepted envelope (win rate ≥ 0.38,
+VP spread ≤ 1.9). `instantFaceOff` still breaches the VP-spread ceiling — a
+pre-existing residual breach the rules change reduced (22.40 → 13.44) but did
+not clear. It is recorded here and carried by the named follow-up
+**RISE-0MWXFK94X0035KEA** (retune the mechanic, never relax the envelope
+constant, never quietly re-baseline the breach).
+
 ## Related records
 
 - [`support-bonus-retune-decision.md`](./support-bonus-retune-decision.md) —

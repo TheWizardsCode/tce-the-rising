@@ -1,5 +1,14 @@
 # Reference-player calibration: decision record and re-baselined VP-spread ceiling
 
+> **Superseded verdict — the spread numbers here are pre-exchange history.**
+> Under the symmetric damage-exchange ruleset (RISE-0MWKP0SOS003607R) the
+> `progressiveFaceOff` strategic configuration measures **0.524 win rate / 1.40
+> VP spread**, now **inside** the accepted envelope (≥ 0.38 / ≤ 1.9;
+> RISE-0MWT9SM3M0003GC3 AC7). The residual `instantFaceOff` breach
+> (**0.908 / 13.44**) is carried by **RISE-0MWXFK94X0035KEA**. The figures below
+> (0.744 / 7.12 and 0.948 / 22.40) are the retired-arithmetic record and are
+> annotated, not rewritten — see [`face-off-damage-exchange-decision.md`](./face-off-damage-exchange-decision.md).
+
 Work items: **RISE-0MW3GUBZA009EKRE** (*Balance: close the progressiveFaceOff
 envelope via reference-player calibration and adversary appetite*), producer
 decision **path B**; the residual spread is tracked by

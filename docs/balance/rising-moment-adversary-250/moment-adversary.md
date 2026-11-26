@@ -1,6 +1,6 @@
 # Moment-aware adversary measurement
 
-Generated 2026-11-26T04:53:02.014Z from base commit `1268dbad-dirty` by `scripts/rising-moment-adversary-report.ts`.
+Generated 2026-11-26T11:08:08.546Z from base commit `1582b55d` by `scripts/rising-moment-adversary-report.ts`.
 
 ## Sample
 

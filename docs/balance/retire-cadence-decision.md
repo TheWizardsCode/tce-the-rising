@@ -1,5 +1,15 @@
 # Retire parity: the harness measures the action and the cadence is re-baselined
 
+> **Historical baseline — superseded by the symmetric damage-exchange ruleset.**
+> The `rising-sweep-250-retire-parity{,-instantFaceOff}` payloads were measured
+> at base `959c84a` **before** the face-off rules replacement
+> (RISE-0MWKP0SOS003607R). The figures below are the record of that re-baseline
+> and are no longer reproducible on the shipped tree; the current-tree baseline
+> is recorded in [`face-off-damage-exchange-decision.md`](./face-off-damage-exchange-decision.md)
+> and reflected in the regenerated
+> [`rising-sweep-250-strategic-player/`](./rising-sweep-250-strategic-player/confirmed-clock-cadence.md)
+> payloads (RISE-0MWT9SM3M0003GC3). History is annotated, never rewritten.
+
 Work item: **RISE-0MWKLL5IN007W3M1** — *Harness parity for retiring on both sides
 and cadence evidence re-pin*. Parent: **RISE-0MWJNKOGN006RSS0** — *Allow a player
 to discard a card from the timeline*.

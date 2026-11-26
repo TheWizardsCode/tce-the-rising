@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-26T04:53:02.014Z",
-  "baseCommit": "1268dbad-dirty",
+  "generatedAt": "2026-11-26T11:08:08.546Z",
+  "baseCommit": "1582b55d",
   "mechanic": "progressiveFaceOff",
   "seeds": 250,
   "seedPrefix": "rising-moment-adversary",

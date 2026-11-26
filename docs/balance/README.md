@@ -156,22 +156,33 @@ sweeps record:
 
 | Player | Win rate | Player / adversary VP | VP spread | Verdict vs current 1.9 ceiling |
 | --- | --- | --- | --- | --- |
-| strategic (calibrated, `hold: 0.25`) | **0.744** | **21.69 / 14.57** | **7.12** | **BREACH** |
+| strategic (calibrated, `hold: 0.25`), symmetric damage-exchange ruleset | **0.524** | **15.92 / 14.52** | **1.40** | met |
 | legacy-single (non-stacking) | **0.472** | **15.73 / 16.57** | **0.84** | met |
 
-The immobility end and the wall end raised the VP totals and let the strategic
-instrument run away (a multi-point spread), while the non-stacking player is
-inside the envelope. **The ceiling is scoped to the configuration it was measured on.** The
+The retired arithmetic measured the strategic instrument at **0.744 / 21.69 /
+14.57 / spread 7.12** — a breach. The **symmetric damage-exchange ruleset**
+(RISE-0MWKP0SOS003607R) re-recorded that sweep
+(`docs/balance/rising-sweep-250-strategic-player/`, base `f243089`) at
+**0.524 / 15.92 / 14.52 / spread 1.40**, now **inside** the accepted envelope
+(win rate ≥ 0.38, VP spread ≤ 1.9 — RISE-0MWT9SM3M0003GC3 AC7). The
+`instantFaceOff` strategic configuration still breaches on the spread
+(**0.908 / 32.84 / 19.40 / spread 13.44**) — a pre-existing residual breach,
+recorded here and carried by the named follow-up **RISE-0MWXFK94X0035KEA**
+(AC8; no envelope constant relaxed, no breach re-baselined).
+
+The immobility end and the wall end raised the VP totals; on the retired
+arithmetic they let the strategic instrument run away (a 7.12 spread). The
 **≤ 6.0** re-baselined ceiling is **retired as a shipped-game ceiling** (it is the
-non-shipped calibration ruleset's historical bar; the shipped config now exceeds
-even it). The **current accepted** ceiling is a win-rate floor **0.38** and a
-VP-spread ceiling **1.9** (producer ruling A, RISE-0MVZEOVQG0075XSU), which
-supersedes the 0.40–0.60 / ≤ 1 retune envelope. On the shipped configuration the
-strategic spread **breaches 1.9**, so a deck-neutral, policy-first retune is
-**required** and is carried by **RISE-0MWC9J1OD001CT26** (the producer directed
-a new rebalance item; no tuning lever ships in this record-correction slice). The
-figures above track the committed payloads — those are authoritative if a later
-re-record moves them; the breach verdict is what this record corrects.
+non-shipped calibration ruleset's historical bar). The **current accepted**
+ceiling remains a win-rate floor **0.38** and a VP-spread ceiling **1.9**
+(producer ruling A, RISE-0MVZEOVQG0075XSU), which supersedes the 0.40–0.60 /
+≤ 1 retune envelope. On the shipped configuration the strategic `progressiveFaceOff`
+spread is now inside 1.9; the residual `instantFaceOff` breach is the retune
+surface carried by RISE-0MWXFK94X0035KEA. The legacy rebalance item
+**RISE-0MWC9J1OD001CT26** is retained for the historical record; its
+`progressiveFaceOff` concern is resolved by the rules change. The figures above
+track the committed payloads — those are authoritative if a later re-record
+moves them.
 
 ### Retune attempt and park decision (RISE-0MWC9J1OD001CT26)
 
@@ -200,8 +211,11 @@ Committed evidence:
   — calibrated sweep on the calibration ruleset (`hold: 0.25`): 55.2% win rate,
   spread 5.81.
 - [`rising-sweep-250-strategic-player/`](./rising-sweep-250-strategic-player/confirmed-clock-cadence.md)
-  — the **current-configuration** strategic sweep (base `de13142`): 0.744 win
-  rate, VP 21.69 / 14.57, spread **7.12** (breach).
+  — the **current-configuration** strategic sweep. The pre-exchange payload
+  (base `de13142`) measured 0.744 win rate, VP 21.69 / 14.57, spread **7.12**
+  (breach); the **regenerated** payload under the symmetric damage-exchange
+  ruleset (base `f243089`) measures **0.524**, VP **15.92 / 14.52**, spread
+  **1.40** (met — RISE-0MWT9SM3M0003GC3).
 - [`rising-sweep-250-legacy-single/`](./rising-sweep-250-legacy-single/confirmed-clock-cadence.md)
   — the **current-configuration** non-stacking sweep (base `6dc17bf`): 0.472 win
   rate, VP 15.73 / 16.57, spread **0.84** (met).

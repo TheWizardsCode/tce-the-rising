@@ -1,6 +1,8 @@
 # Key-moments 1–2 strength-range balance sweep
 
-Generated 2026-11-23T00:02:28.131Z from base commit `e1f2e1e` by `scripts/rising-moments-sweep.ts`.
+Generated 2026-11-26T11:00:04.993Z from base commit `1582b55d` by `scripts/rising-moments-sweep.ts`.
+
+> This sweep was measured with the **strategic** reference player — the scoring opponent that stacks when stacking pays. Reproduce: `npx vite-node --script scripts/rising-cadence-report.ts --player-policy strategic --seeds <count> --write docs/balance/<directory>`.
 
 ## Sample
 
@@ -19,22 +21,22 @@ The baseline arm is re-run on the same seeds and tree as the moments arm, so the
 
 | Measure | Baseline | Moments |
 |---|---|---|
-| Face-offs resolved | 7257 | 8320 |
-| Tie (mutual destruction) face-offs | 2363 | 2775 |
-| Tie rate | 32.6% | 33.4% |
-| Mean player total | 2.6676 | 2.5499 |
-| Mean adversary total | 2.2994 | 2.1579 |
-| Mean |total margin| | 1.3295 | 1.2044 |
-| Tie-rate delta | — | +0.79 pp |
+| Face-offs resolved | 7052 | 8538 |
+| Tie (mutual destruction) face-offs | 1833 | 2214 |
+| Tie rate | 26.0% | 25.9% |
+| Mean player total | 2.9073 | 2.5596 |
+| Mean adversary total | 2.362 | 2.1924 |
+| Mean |total margin| | 1.558 | 1.2871 |
+| Tie-rate delta | — | -0.06 pp |
 
 Margin histogram — how often a face-off lands on an exact tie (bucket 0) or one / two / three-plus points apart. A `+N` cluster on equal values shows up as a fatter zero bucket in the moments arm.
 
 | |margin| bucket | Baseline | Moments |
 |---|---|---|
-| 0 (exact tie) | 1878 | 2263 |
-| 1 | 3169 | 3629 |
-| 2 | 1359 | 1572 |
-| 3+ | 851 | 856 |
+| 0 (exact tie) | 1833 | 2214 |
+| 1 | 2863 | 3638 |
+| 2 | 1299 | 1651 |
+| 3+ | 1057 | 1035 |
 
 ## 2. Attrition and attenuation interaction
 
@@ -42,26 +44,26 @@ A won face-off pays attrition damage equal to the losing stack's summed base str
 
 | Measure | Baseline | Moments |
 |---|---|---|
-| Genuine wins | 4894 | 5545 |
-| Mean attrition damage (losing base strength) | 1.6295 | 1.5693 |
-| Mean attenuation budget (winning base strength) | 3.3974 | 3.2036 |
-| Cards removed (face-off aftermath) | 12160 | 13249 |
-| Mean removals per face-off | 1.6756 | 1.5924 |
-| Removals — player figures | 6078 | 6402 |
-| Removals — adversary figures | 5458 | 6324 |
-| Mean attrition-damage delta | — | -0.0602 |
-| Mean attenuation-budget delta | — | -0.1938 |
+| Genuine wins | 5219 | 6324 |
+| Mean attrition damage (losing base strength) | 1.7147 | 1.6093 |
+| Mean attenuation budget (winning base strength) | 3.201 | 2.9815 |
+| Cards removed (face-off aftermath) | 11982 | 13404 |
+| Mean removals per face-off | 1.6991 | 1.5699 |
+| Removals — player figures | 6138 | 6643 |
+| Removals — adversary figures | 5451 | 6428 |
+| Mean attrition-damage delta | — | -0.1054 |
+| Mean attenuation-budget delta | — | -0.2195 |
 
 ## 3. VP inflation and removal rate for `−N` reductions
 
 | Measure | Baseline | Moments |
 |---|---|---|
-| `−N` reduction plays (both sides) | 0 | 48 |
-| `−N` reductions that removed a figure | 0 | 21 |
-| `−N` removal rate | 0.0% | 43.8% |
-| Adversary figures reduced by a player `−N` and later lost | 0 | 3 |
-| Avg VP conceded — reduced adversary figure | 0 | 1.3333 |
-| Avg VP conceded — unreduced adversary figure | 1.5973 | 1.6157 |
+| `−N` reduction plays (both sides) | 0 | 49 |
+| `−N` reductions that removed a figure | 0 | 24 |
+| `−N` removal rate | 0.0% | 49.0% |
+| Adversary figures reduced by a player `−N` and later lost | 0 | 6 |
+| Avg VP conceded — reduced adversary figure | 0 | 1 |
+| Avg VP conceded — unreduced adversary figure | 1.4827 | 1.4777 |
 
 A `−N` reduction lowers the VP an adversary figure concedes when it later loses (it fights, and scores its loss, at the reduced base strength), and a reduction that reaches zero removes the figure from the board without a face-off.
 
@@ -69,19 +71,19 @@ A `−N` reduction lowers the VP an adversary figure concedes when it later lose
 
 | Measure | Baseline | Moments |
 |---|---|---|
-| Player win rate | 56.0% | 86.4% |
-| Adversary win rate | 44.0% | 13.6% |
-| Match-level ties | 16 | 10 |
-| Average player VP | 16.772 | 21.608 |
-| Average adversary VP | 15.128 | 13.2 |
-| VP spread (player − adversary) | 1.644 | 8.408 |
-| Player win-rate delta | — | +30.40 pp |
-| Adversary win-rate delta | — | -30.40 pp |
+| Player win rate | 52.4% | 84.4% |
+| Adversary win rate | 47.6% | 15.6% |
+| Match-level ties | 11 | 10 |
+| Average player VP | 15.924 | 21.096 |
+| Average adversary VP | 14.52 | 14.044 |
+| VP spread (player − adversary) | 1.404 | 7.052 |
+| Player win-rate delta | — | +32.00 pp |
+| Adversary win-rate delta | — | -32.00 pp |
 
-- Adversary moment plays: **215** across the batch
-- Player moment plays: **340** across the batch
-- Moments of each polarity: single-person 462, two-person 93
-- Moment targets: spirit-side figures 338, adversary-side figures 217
+- Adversary moment plays: **228** across the batch
+- Player moment plays: **344** across the batch
+- Moments of each polarity: single-person 484, two-person 88
+- Moment targets: spirit-side figures 337, adversary-side figures 235
 
 ## Dead-ends and legality
 
@@ -94,6 +96,6 @@ A `−N` reduction lowers the VP an adversary figure concedes when it later lose
 
 ## Decision
 
-The 1–2 strength range behaves within the design's arithmetic envelope. Tie inflation is modest: the face-off tie rate rises 32.56% → 33.35% (+0.8 pp) and exact ties rise 1,878 → 2,263, while the mean margin narrows 1.33 → 1.20 — `+N` moments do cluster totals nearer equal values, but not enough to need tie mitigation. The attrition/attenuation interaction is clean: removals rise 12,160 → 13,249 (+9%) with attrition damage and attenuation budget essentially flat (1.63 → 1.57 and 3.40 → 3.20), so moment-modified totals flow through the existing arithmetic. For `−N` reductions, 48 were played and 21 removed a figure (43.8% removal rate), and a reduced adversary figure concedes ~0.28 VP less when it loses (1.33 vs 1.62) — the VP deflation the design predicts. The clear imbalance is **adversary fairness**: with both sides playing moments the reference player's win rate rises 56.0% → 86.4% (+30.4 pp) and the adversary's falls 44.0% → 13.6%, driven by the player out-playing the adversary on moments (340 vs 215 fires). Recommendation: the 1–2 values and the one-moment cap are balanced as measured (no value tweak, cap change or tie mitigation needed), but **do not ship as-is on fairness** — open a follow-up to re-tune the adversary moment policy (and review the reference player's moment aggressiveness) for win symmetry. All follow-ups are separate work items; this report changes no rule.
+_To be recorded on the work item._
 
 MEASUREMENT-ONLY: this report changes no rule. Any recommended follow-up (tie mitigation, value tweak, cap enforcement) is a separate work item.

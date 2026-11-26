@@ -213,9 +213,9 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   'docs/balance/rising-sweep-250-progressiveFaceOff/confirmed-clock-cadence.json':
     '730c29ab42897d7e14f663ca001a877b14676a2884bc20481974210b58bd49a8',
   'docs/balance/rising-sweep-250-strategic-player-sensitivity/weight-sensitivity.json':
-    'c48937ce2da1d82ae53bdd29a9007271f3e6f74bb4954c4c3087b1d203fc4337',
+    '5233575a3fc886da979cfb15ee59700a8911501ca1e709aedff2857d3d5e0ead',
   'docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.json':
-    'd42299a76db34d9ce91f96d472d3fb58f13b36241f5d0d10331925f38aad673e',
+    '8d4059c2f13cb0626fe687872a44e4982cae2b3c45324e2400f270848586d484',
   // RISE-0MW9NLYJV00113AC: the two strategic baselines were re-recorded at a
   // clean commit under the shipped default (loser attenuation on), growing the
   // structured `generation.ruleset` block with the flag they measured. The
@@ -226,10 +226,18 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // rules change that moves the strategic cadence and weight-sensitivity
   // figures. All four strategic evidence payloads were re-recorded under the
   // new ruleset; these pins track that deliberate re-record.
+  //
+  // RISE-0MWT9SM3M0003GC3: the symmetric damage-exchange rules replacement
+  // (RISE-0MWKP0SOS003607R) retired the passive capped support and winner-pays
+  // attrition in favour of full-strength support and a simultaneous damage
+  // exchange. All four strategic evidence payloads were re-recorded under the
+  // shipped ruleset and the key-moments sweep re-run; these pins track that
+  // deliberate re-record (history is annotated, never rewritten — the
+  // pre-change digests above are the historical record, not this one).
   'docs/balance/rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.json':
-    'cd4b9c6d31994a730d5c6667f1abbb6a1c22480c8fd10c65d4f62d00283c5b5e',
+    'baa2f9e1c3c5361269b30324509e9c68d1b08ea9ce73526d336cb3834dafe6cf',
   'docs/balance/rising-sweep-250-strategic-player/confirmed-clock-cadence.json':
-    '22674ff6c3c876630bfde0783543bb30ea9d299a285a959b9b0ad5f020d7d26e',
+    'd562d5caf232d4072830ac0f7517a700b324330452ad3ea426575e00248eb2c1',
   // RISE-0MWAVDPYP009O77V: the current-configuration non-stacking sweep, added
   // as deliberate corpus growth (a payload added is pinned here per the AC3
   // note above), not a rewrite of a historical figure.
@@ -266,8 +274,10 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // RISE-0MWJ74OJI001RR53: the key-moments 1-2 balance sweep — a new
   // same-seed A/B evidence payload, added as deliberate corpus growth (pinned
   // here per the AC3 note above), not a rewrite of a historical figure.
+  // Re-recorded under the symmetric damage-exchange ruleset
+  // (RISE-0MWT9SM3M0003GC3).
   'docs/balance/rising-sweep-250-key-moments/key-moments.json':
-    'd198748c9d53792bb11fd98ea1758c44a143396aaf3d674882970589e78a3417',
+    'd04f7b88eef25ca240c3131e6c0a8a3e876ebffacf5dea48673177863768efa2',
 };
 
 /** The committed payload paths of every artefact (labelled or not). */

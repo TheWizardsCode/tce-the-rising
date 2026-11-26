@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-23T00:02:28.131Z",
-  "baseCommit": "e1f2e1e",
+  "generatedAt": "2026-11-26T11:00:04.993Z",
+  "baseCommit": "1582b55d",
   "mechanic": "progressiveFaceOff",
   "seeds": 250,
   "seedPrefix": "rising-sweep",
@@ -24,36 +24,36 @@
     "baseline": {
       "matches": 250,
       "outcomes": {
-        "playerWins": 140,
-        "adversaryWins": 110,
-        "ties": 16,
-        "playerWinRate": 0.56,
-        "adversaryWinRate": 0.44,
-        "averagePlayerVp": 16.772,
-        "averageAdversaryVp": 15.128,
-        "vpSpread": 1.644
+        "playerWins": 131,
+        "adversaryWins": 119,
+        "ties": 11,
+        "playerWinRate": 0.524,
+        "adversaryWinRate": 0.476,
+        "averagePlayerVp": 15.924,
+        "averageAdversaryVp": 14.52,
+        "vpSpread": 1.404
       },
       "faceOffs": {
-        "total": 7257,
-        "ties": 2363,
-        "tieRate": 0.3256,
-        "meanPlayerTotal": 2.6676,
-        "meanAdversaryTotal": 2.2994,
-        "meanWinningMargin": 1.3295,
+        "total": 7052,
+        "ties": 1833,
+        "tieRate": 0.2599,
+        "meanPlayerTotal": 2.9073,
+        "meanAdversaryTotal": 2.362,
+        "meanWinningMargin": 1.558,
         "marginHistogram": {
-          "exactTie": 1878,
-          "one": 3169,
-          "two": 1359,
-          "threeOrMore": 851
+          "exactTie": 1833,
+          "one": 2863,
+          "two": 1299,
+          "threeOrMore": 1057
         },
-        "wins": 4894,
-        "meanAttritionDamage": 1.6295,
-        "meanAttenuationBudget": 3.3974,
-        "totalRemoved": 12160,
-        "meanRemovedPerFaceOff": 1.6756,
+        "wins": 5219,
+        "meanAttritionDamage": 1.7147,
+        "meanAttenuationBudget": 3.201,
+        "totalRemoved": 11982,
+        "meanRemovedPerFaceOff": 1.6991,
         "removalsBySide": {
-          "player": 6078,
-          "adversary": 5458
+          "player": 6138,
+          "adversary": 5451
         }
       },
       "moments": {
@@ -74,8 +74,8 @@
       "reducedLossVp": {
         "reducedAdversaryLosses": 0,
         "averageVpConcededByReducedAdversary": 0,
-        "unreducedAdversaryLosses": 2625,
-        "averageVpConcededByUnreducedAdversary": 1.5973
+        "unreducedAdversaryLosses": 2685,
+        "averageVpConcededByUnreducedAdversary": 1.4827
       },
       "deadEnds": {
         "maskedStallMatches": 0,
@@ -87,58 +87,58 @@
     "moments": {
       "matches": 250,
       "outcomes": {
-        "playerWins": 216,
-        "adversaryWins": 34,
+        "playerWins": 211,
+        "adversaryWins": 39,
         "ties": 10,
-        "playerWinRate": 0.864,
-        "adversaryWinRate": 0.136,
-        "averagePlayerVp": 21.608,
-        "averageAdversaryVp": 13.2,
-        "vpSpread": 8.408
+        "playerWinRate": 0.844,
+        "adversaryWinRate": 0.156,
+        "averagePlayerVp": 21.096,
+        "averageAdversaryVp": 14.044,
+        "vpSpread": 7.052
       },
       "faceOffs": {
-        "total": 8320,
-        "ties": 2775,
-        "tieRate": 0.3335,
-        "meanPlayerTotal": 2.5499,
-        "meanAdversaryTotal": 2.1579,
-        "meanWinningMargin": 1.2044,
+        "total": 8538,
+        "ties": 2214,
+        "tieRate": 0.2593,
+        "meanPlayerTotal": 2.5596,
+        "meanAdversaryTotal": 2.1924,
+        "meanWinningMargin": 1.2871,
         "marginHistogram": {
-          "exactTie": 2263,
-          "one": 3629,
-          "two": 1572,
-          "threeOrMore": 856
+          "exactTie": 2214,
+          "one": 3638,
+          "two": 1651,
+          "threeOrMore": 1035
         },
-        "wins": 5545,
-        "meanAttritionDamage": 1.5693,
-        "meanAttenuationBudget": 3.2036,
-        "totalRemoved": 13249,
-        "meanRemovedPerFaceOff": 1.5924,
+        "wins": 6324,
+        "meanAttritionDamage": 1.6093,
+        "meanAttenuationBudget": 2.9815,
+        "totalRemoved": 13404,
+        "meanRemovedPerFaceOff": 1.5699,
         "removalsBySide": {
-          "player": 6402,
-          "adversary": 6324
+          "player": 6643,
+          "adversary": 6428
         }
       },
       "moments": {
-        "playerFires": 340,
-        "adversaryFires": 215,
+        "playerFires": 344,
+        "adversaryFires": 228,
         "byPolarity": {
-          "single": 462,
-          "twoPerson": 93
+          "single": 484,
+          "twoPerson": 88
         },
-        "negativeReductions": 48,
-        "negativeRemovals": 21,
-        "negativeRemovalRate": 0.4375,
+        "negativeReductions": 49,
+        "negativeRemovals": 24,
+        "negativeRemovalRate": 0.4898,
         "targets": {
-          "spiritSide": 338,
-          "adversarySide": 217
+          "spiritSide": 337,
+          "adversarySide": 235
         }
       },
       "reducedLossVp": {
-        "reducedAdversaryLosses": 3,
-        "averageVpConcededByReducedAdversary": 1.3333,
-        "unreducedAdversaryLosses": 3341,
-        "averageVpConcededByUnreducedAdversary": 1.6157
+        "reducedAdversaryLosses": 6,
+        "averageVpConcededByReducedAdversary": 1,
+        "unreducedAdversaryLosses": 3565,
+        "averageVpConcededByUnreducedAdversary": 1.4777
       },
       "deadEnds": {
         "maskedStallMatches": 0,
@@ -149,15 +149,15 @@
     }
   },
   "comparison": {
-    "tieRateDelta": 0.0079,
-    "meanWinningMarginDelta": -0.1251,
-    "meanAttritionDamageDelta": -0.0602,
-    "meanAttenuationBudgetDelta": -0.1938,
-    "playerWinRateDelta": 0.304,
-    "adversaryWinRateDelta": -0.304,
-    "totalRemovedDelta": 1089
+    "tieRateDelta": -0.0006,
+    "meanWinningMarginDelta": -0.2709,
+    "meanAttritionDamageDelta": -0.1054,
+    "meanAttenuationBudgetDelta": -0.2195,
+    "playerWinRateDelta": 0.32,
+    "adversaryWinRateDelta": -0.32,
+    "totalRemovedDelta": 1422
   },
-  "decision": "The 1–2 strength range behaves within the design's arithmetic envelope. Tie inflation is modest: the face-off tie rate rises 32.56% → 33.35% (+0.8 pp) and exact ties rise 1,878 → 2,263, while the mean margin narrows 1.33 → 1.20 — `+N` moments do cluster totals nearer equal values, but not enough to need tie mitigation. The attrition/attenuation interaction is clean: removals rise 12,160 → 13,249 (+9%) with attrition damage and attenuation budget essentially flat (1.63 → 1.57 and 3.40 → 3.20), so moment-modified totals flow through the existing arithmetic. For `−N` reductions, 48 were played and 21 removed a figure (43.8% removal rate), and a reduced adversary figure concedes ~0.28 VP less when it loses (1.33 vs 1.62) — the VP deflation the design predicts. The clear imbalance is **adversary fairness**: with both sides playing moments the reference player's win rate rises 56.0% → 86.4% (+30.4 pp) and the adversary's falls 44.0% → 13.6%, driven by the player out-playing the adversary on moments (340 vs 215 fires). Recommendation: the 1–2 values and the one-moment cap are balanced as measured (no value tweak, cap change or tie mitigation needed), but **do not ship as-is on fairness** — open a follow-up to re-tune the adversary moment policy (and review the reference player's moment aggressiveness) for win symmetry. All follow-ups are separate work items; this report changes no rule.",
+  "decision": null,
   "reproduction": {
     "seeds": [
       "rising-sweep-0",
@@ -169,92 +169,92 @@
       {
         "arm": "baseline",
         "seed": "rising-sweep-0",
-        "turns": 111,
-        "endReason": "timeline-control",
-        "playerVp": 9,
-        "adversaryVp": 11,
+        "turns": 240,
+        "endReason": "deck-exhausted",
+        "playerVp": 27,
+        "adversaryVp": 29,
         "winner": "adversary",
         "tie": false,
-        "faceOffs": 19,
-        "faceOffTies": 7,
+        "faceOffs": 48,
+        "faceOffTies": 11,
         "playerMomentFires": 0,
         "adversaryMomentFires": 0,
-        "cardsRemoved": 36
+        "cardsRemoved": 78
       },
       {
         "arm": "baseline",
         "seed": "rising-sweep-1",
-        "turns": 235,
-        "endReason": "deck-exhausted",
-        "playerVp": 37,
-        "adversaryVp": 23,
+        "turns": 142,
+        "endReason": "timeline-control",
+        "playerVp": 27,
+        "adversaryVp": 16,
         "winner": "player",
         "tie": false,
-        "faceOffs": 44,
-        "faceOffTies": 11,
+        "faceOffs": 25,
+        "faceOffTies": 5,
         "playerMomentFires": 0,
         "adversaryMomentFires": 0,
-        "cardsRemoved": 74
+        "cardsRemoved": 54
       },
       {
         "arm": "baseline",
         "seed": "rising-sweep-2",
-        "turns": 37,
-        "endReason": "timeline-control",
-        "playerVp": 0,
-        "adversaryVp": 2,
-        "winner": "adversary",
+        "turns": 256,
+        "endReason": "deck-exhausted",
+        "playerVp": 24,
+        "adversaryVp": 14,
+        "winner": "player",
         "tie": false,
-        "faceOffs": 3,
-        "faceOffTies": 2,
+        "faceOffs": 46,
+        "faceOffTies": 9,
         "playerMomentFires": 0,
         "adversaryMomentFires": 0,
-        "cardsRemoved": 5
+        "cardsRemoved": 78
       },
       {
         "arm": "moments",
         "seed": "rising-sweep-0",
-        "turns": 275,
+        "turns": 236,
         "endReason": "timeline-control",
-        "playerVp": 35,
-        "adversaryVp": 32,
+        "playerVp": 24,
+        "adversaryVp": 20,
         "winner": "player",
         "tie": false,
-        "faceOffs": 59,
-        "faceOffTies": 17,
+        "faceOffs": 46,
+        "faceOffTies": 11,
         "playerMomentFires": 1,
-        "adversaryMomentFires": 2,
-        "cardsRemoved": 92
+        "adversaryMomentFires": 3,
+        "cardsRemoved": 75
       },
       {
         "arm": "moments",
         "seed": "rising-sweep-1",
-        "turns": 80,
+        "turns": 79,
         "endReason": "timeline-control",
-        "playerVp": 5,
-        "adversaryVp": 11,
+        "playerVp": 7,
+        "adversaryVp": 15,
         "winner": "adversary",
         "tie": false,
-        "faceOffs": 14,
-        "faceOffTies": 5,
+        "faceOffs": 19,
+        "faceOffTies": 3,
         "playerMomentFires": 0,
         "adversaryMomentFires": 0,
-        "cardsRemoved": 26
+        "cardsRemoved": 29
       },
       {
         "arm": "moments",
         "seed": "rising-sweep-2",
-        "turns": 79,
+        "turns": 184,
         "endReason": "timeline-control",
-        "playerVp": 9,
-        "adversaryVp": 1,
+        "playerVp": 23,
+        "adversaryVp": 5,
         "winner": "player",
         "tie": false,
-        "faceOffs": 12,
+        "faceOffs": 29,
         "faceOffTies": 7,
-        "playerMomentFires": 0,
-        "adversaryMomentFires": 1,
-        "cardsRemoved": 20
+        "playerMomentFires": 1,
+        "adversaryMomentFires": 0,
+        "cardsRemoved": 48
       }
     ]
   }

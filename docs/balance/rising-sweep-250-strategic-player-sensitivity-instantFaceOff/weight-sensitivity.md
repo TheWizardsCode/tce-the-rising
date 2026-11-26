@@ -1,6 +1,8 @@
 # Strategic-player weight sensitivity sweep
 
-Generated 2026-11-13T18:07:39.442Z from base commit `de13142` by `scripts/rising-cadence-report.ts`.
+Generated 2026-11-24T06:46:11.317Z from base commit `f243089` by `scripts/rising-cadence-report.ts`.
+
+> This sweep was measured with the **strategic** reference player — the scoring opponent that stacks when stacking pays. Reproduce: `npx vite-node --script scripts/rising-cadence-report.ts --player-policy strategic --seeds <count> --weight-sensitivity --write docs/balance/<directory>`.
 
 ## Sample
 
@@ -10,7 +12,7 @@ Generated 2026-11-13T18:07:39.442Z from base commit `de13142` by `scripts/rising
 - Deep-stack threshold: **2**
 - Slot-0 contest weight: **3**
 - Grid: **17 cells** — the declared default vector plus each of the 8 weights at x0.5 and x2 of its default, one weight at a time (declared in `scripts/rising-cadence-report.ts`)
-- Reproduce: `VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff VITE_RISING_FACE_OFF_ATTRITION=true VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true VITE_RISING_FACE_OFF_LOSER_ATTENUATION=true npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 --seed-prefix rising-sweep --player-policy strategic --weight-sensitivity --write docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff`
+- Reproduce: `VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 --seed-prefix rising-sweep --player-policy strategic --weight-sensitivity --write docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff`
 - Reproduction sub-batch: `rising-sweep-0`, `rising-sweep-1`, `rising-sweep-2` (the committed per-cell, per-seed figures are in the `reproduction` payload block)
 
 ## Declared default weight vector
@@ -42,38 +44,38 @@ selected, ranked or preferred because it produces more trigger hits.
 
 | Cell | Changed weight | Factor | Value | Stacking rate | Mean stack depth | Max stack depth | Contest stacks | Deep-contest placements | Player win rate |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| default (**default**) | default vector | x1 | - | 13.8% | 0.85 | 6 | 312 | 312 | 94.8% |
-| vpSwingx0.5 | `vpSwing` | x0.5 | 0.5 | 13.9% | 0.86 | 6 | 314 | 314 | 95.2% |
-| vpSwingx2 | `vpSwing` | x2 | 2 | 13.8% | 0.85 | 6 | 311 | 311 | 94.4% |
-| denialx0.5 | `denial` | x0.5 | 0.25 | 13.9% | 0.90 | 7 | 312 | 312 | 96.0% |
-| denialx2 | `denial` | x2 | 1 | 14.5% | 0.78 | 6 | 336 | 336 | 92.4% |
-| ownLossx0.5 | `ownLoss` | x0.5 | 0.25 | 13.8% | 0.81 | 7 | 313 | 313 | 94.8% |
-| ownLossx2 | `ownLoss` | x2 | 1 | 13.8% | 0.91 | 7 | 319 | 319 | 96.0% |
-| claimx0.5 | `claim` | x0.5 | 0.5 | 13.6% | 0.85 | 6 | 314 | 314 | 94.4% |
-| claimx2 | `claim` | x2 | 2 | 13.6% | 0.86 | 6 | 313 | 313 | 94.8% |
-| holdx0.5 | `hold` | x0.5 | 0.125 | 13.8% | 0.85 | 6 | 312 | 312 | 94.8% |
-| holdx2 | `hold` | x2 | 0.5 | 13.8% | 0.85 | 6 | 312 | 312 | 94.8% |
-| supportDeltax0.5 | `supportDelta` | x0.5 | 0.25 | 13.8% | 0.85 | 6 | 312 | 312 | 95.2% |
-| supportDeltax2 | `supportDelta` | x2 | 1 | 13.7% | 0.85 | 6 | 312 | 312 | 94.8% |
-| tempox0.5 | `tempo` | x0.5 | 0.25 | 3.8% | 0.81 | 6 | 101 | 101 | 97.6% |
-| tempox2 | `tempo` | x2 | 1 | 13.9% | 0.85 | 6 | 310 | 310 | 94.8% |
-| handScarcityx0.5 | `handScarcity` | x0.5 | 0.125 | 13.8% | 0.85 | 6 | 312 | 312 | 94.8% |
-| handScarcityx2 | `handScarcity` | x2 | 0.5 | 3.8% | 0.81 | 6 | 101 | 101 | 97.6% |
+| default (**default**) | default vector | x1 | - | 17.5% | 1.00 | 6 | 400 | 392 | 90.8% |
+| vpSwingx0.5 | `vpSwing` | x0.5 | 0.5 | 17.8% | 1.00 | 6 | 430 | 421 | 88.4% |
+| vpSwingx2 | `vpSwing` | x2 | 2 | 17.1% | 1.00 | 6 | 406 | 394 | 90.4% |
+| denialx0.5 | `denial` | x0.5 | 0.25 | 17.5% | 1.00 | 6 | 388 | 377 | 90.4% |
+| denialx2 | `denial` | x2 | 1 | 18.7% | 0.94 | 7 | 424 | 414 | 88.8% |
+| ownLossx0.5 | `ownLoss` | x0.5 | 0.25 | 17.3% | 0.98 | 7 | 413 | 401 | 92.0% |
+| ownLossx2 | `ownLoss` | x2 | 1 | 17.1% | 1.01 | 6 | 403 | 393 | 90.0% |
+| claimx0.5 | `claim` | x0.5 | 0.5 | 17.4% | 1.00 | 7 | 409 | 401 | 88.8% |
+| claimx2 | `claim` | x2 | 2 | 17.4% | 1.01 | 6 | 396 | 385 | 92.0% |
+| holdx0.5 | `hold` | x0.5 | 0.125 | 17.5% | 1.00 | 6 | 400 | 392 | 90.8% |
+| holdx2 | `hold` | x2 | 0.5 | 17.5% | 1.00 | 6 | 400 | 392 | 90.8% |
+| supportDeltax0.5 | `supportDelta` | x0.5 | 0.25 | 17.3% | 1.00 | 7 | 416 | 404 | 90.0% |
+| supportDeltax2 | `supportDelta` | x2 | 1 | 17.5% | 1.01 | 6 | 423 | 415 | 90.0% |
+| tempox0.5 | `tempo` | x0.5 | 0.25 | 4.2% | 0.89 | 6 | 163 | 145 | 87.6% |
+| tempox2 | `tempo` | x2 | 1 | 17.7% | 1.00 | 6 | 396 | 389 | 90.0% |
+| handScarcityx0.5 | `handScarcity` | x0.5 | 0.125 | 17.5% | 1.00 | 6 | 395 | 388 | 90.8% |
+| handScarcityx2 | `handScarcity` | x2 | 0.5 | 4.2% | 0.89 | 6 | 163 | 145 | 87.6% |
 
 ## Weight robustness of the stacking/trigger finding
 
 - Verdict: **materially weight-dependent**
-- Stacking rate across the grid: 3.8%–14.5% (declared default 13.8%)
-- Mean player stack depth across the grid: 0.78–0.91 (declared default 0.85)
-- Contest stacks across the grid: 101–336 (declared default 312)
-- Deep-contest placements across the grid: 101–336 (declared default 312)
+- Stacking rate across the grid: 4.2%–18.7% (declared default 17.5%)
+- Mean player stack depth across the grid: 0.89–1.01 (declared default 1.00)
+- Contest stacks across the grid: 163–430 (declared default 400)
+- Deep-contest placements across the grid: 145–421 (declared default 392)
 - Existence in every cell (every cell stacks and fires): yes
 - Declared parity band: a cell is at parity when its stacking rate and trigger-hit count are each at least 50.0% of the default cell's
 - Cells below the parity band: tempox0.5, handScarcityx2
 - Cells with no player stacking: — (none)
 - Cells with no deep-contest placement: — (none)
 
-The stacking/trigger finding exists in every one of the 17 declared grid cells under instantFaceOff (every cell forms player stacks and produces deep-contest hits), but its magnitude is materially weight-dependent: stacking rate spans 3.8%-14.5% and deep-contest placements span 101-336, and 2 cell(s) (tempox0.5, handScarcityx2) fall below the declared parity band of 50.0% of the default cell (stacking rate 13.8%, 312 deep-contest placements). No cell is preferred; the default is one cell among the grid.
+The stacking/trigger finding exists in every one of the 17 declared grid cells under instantFaceOff (every cell forms player stacks and produces deep-contest hits), but its magnitude is materially weight-dependent: stacking rate spans 4.2%-18.7% and deep-contest placements span 145-421, and 2 cell(s) (tempox0.5, handScarcityx2) fall below the declared parity band of 50.0% of the default cell (stacking rate 17.5%, 392 deep-contest placements). No cell is preferred; the default is one cell among the grid.
 
 > **No weight is selected from this table.** Each term is varied one at a time
 > around its declared default precisely so the finding can be attributed to the

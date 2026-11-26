@@ -24,6 +24,8 @@ The corpus baseline (F3, `docs/balance/rising-sweep-250-retune-before/`):
 Envelope: win rate **≥ 0.38** and VP spread **≤ 1.9** for both policies
 (producer ruling A, RISE-0MVZEOVQG0075XSU; floor Q2 = A, 0.38).
 
+> This sweep was measured with the **legacy-single** reference player — the constructive pre-seam opponent that never stacked contest cards. Reproduce: `npx vite-node --script scripts/rising-cadence-report.ts --player-policy legacy-single --seeds <count> --write docs/balance/<directory>`.
+
 ## Verdict
 
 **No candidate inside the authorised levers reaches spread ≤ 1.9 with both win
