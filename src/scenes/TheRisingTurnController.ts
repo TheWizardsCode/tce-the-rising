@@ -3223,6 +3223,14 @@ export class TheRisingTurnController {
    * transcript and end-condition evaluation are exactly what the rules layer
    * produced — the duel is derived from the step record and never mutates it.
    *
+   * **Reveal-order contract (RISE-0MWNE4ZH3008AACX AC1).** The settled repaint
+   * has already built the winner's sprite at its post-attrition value, so the
+   * winner's badge is painted to the strength it holds **going in** (the
+   * record's pre-resolution `displayedStrength`) before `duelExchange` derives
+   * its plan; the per-exchange `onStrengthChange` repaint then walks it down to
+   * the recorded final value. The defender's staged sprite already paints its
+   * own pre-resolution value, so only the winner needs the restore.
+   *
    * When the loser also flies (a `discard`-destined capture), its own sprite
    * is the duel's defender: it counter-strikes and crumbles where it fought,
    * and the captured flight then leaves for the owner's pile on the duel's
@@ -3266,6 +3274,21 @@ export class TheRisingTurnController {
       this.finishStepPresentation(step, disposalFlights);
       return;
     }
+
+    // Entry-badge restore (RISE-0MWNE4ZH3008AACX AC1) on the in-place fallback:
+    // the settled repaint built the winner's board sprite at its post-attrition
+    // value, so paint the strength it holds going in (`displayedStrength`, the
+    // record's pre-resolution value) before the exchange plan starts — the
+    // plan's first step is then a visible drop, never a jump back up to it. The
+    // defender's staged sprite already paints its own pre-resolution value
+    // (a ghost is created with `loserDisplayed`). `repaintCardStrength` no-ops
+    // under reduced motion, leaving the recorded final value (AC3).
+    this.renderer.repaintCardStrength(
+      combatants.attacker.cardId,
+      combatants.attacker.side,
+      combatants.attacker.slotIndex,
+      combatants.attacker.displayedStrength,
+    );
 
     // The both-card award pop the legacy beat carried, played at the duel's
     // start (the slot-0 own-strength award only).
@@ -3338,6 +3361,12 @@ export class TheRisingTurnController {
    * reads or writes rules state, so the settled board, VP, transcript and
    * end-condition evaluation are exactly what the rules layer produced:
    *
+   * 0. **Entry badges** — before the reveal, every staged card's badge is
+   *    painted to the strength its row card holds **going in**
+   *    (`ArenaRowCard.strength`, the record's pre-resolution value), because the
+   *    settled repaint built the live sprites at their post-attrition value
+   *    (RISE-0MWNE4ZH3008AACX AC1). The per-exchange repaint then carries each
+   *    badge down to the recorded final value.
    * 1. **Reveal** — the backdrop fades in while each staged card lifts from its
    *    board slot into its row seat (`composeArenaRows`).
    * 2. **Duels** — the weakest pair duels first with the existing exchange
@@ -3430,6 +3459,27 @@ export class TheRisingTurnController {
     }
     if (staged.size === 0) return false;
     const stagedCards = [...staged.values()];
+
+    // Entry-badge restore (RISE-0MWNE4ZH3008AACX AC1): the settled repaint
+    // built every live board sprite at its **post-attrition** value, so a card
+    // the contest lowered would otherwise show its end strength from the first
+    // frame. Paint each staged card's badge back to the strength its row card
+    // holds **going in** (the resolution record's pre-resolution value) before
+    // the reveal lifts it; the existing per-exchange repaint
+    // (`duelPairs` → `onStrengthChange` → `repaintCardStrength`) then carries it
+    // down to the recorded final value at the exchange that lands the damage.
+    // The value is the record's own (`ArenaRowCard.strength`, from the step's
+    // members), never invented, so the truthful-display invariant holds. Under
+    // reduced motion `repaintCardStrength` no-ops and the settled repaint's
+    // recorded final value stands — the snap path (AC3).
+    for (const stagedCard of stagedCards) {
+      this.renderer.repaintCardStrength(
+        stagedCard.card.cardId,
+        stagedCard.side,
+        stagedCard.slotIndex,
+        stagedCard.card.strength,
+      );
+    }
 
     this.animator.stageReveal({
       revealBackdrop: (settled) => this.renderer.revealArenaBackdrop(settled),
