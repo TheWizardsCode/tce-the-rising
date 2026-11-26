@@ -1683,6 +1683,280 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
   // the slot through the face-off before the settled outcome repaints.
 });
 
+// ── Player placement flight (parent RISE-0MWMCVM1E005MS54) ─────────
+//
+// Test-first slice RISE-0MWMGCJ1U007CHZQ. The player's **uncontested** flight
+// already ships (`placeOnBoard` → core `placeCard`); the **contested** one does
+// not: the settled outcome is painted on the commit tick and the attacker is
+// never seen leaving the hand. Each contested spec is marked `it.fails` (the
+// repo's test-first convention, RISE-0MV5QQZDD00112QN): green while the
+// behaviour is missing and red the moment RISE-0MWMGCNPA0009ZTW lands it, so
+// the implementer flips the marker without rewriting an expectation. The
+// uncontested and degradation specs are plain `it` — they pin behaviour that
+// already ships and must stay green.
+describe('TheRisingScene player placement flight (parent RISE-0MWMCVM1E005MS54)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  /** Poll for an observable outcome, capped by the shared safety ceiling. */
+  async function waitUntil(predicate: () => boolean): Promise<boolean> {
+    return waitForCondition(predicate, SCENE_WAIT_WALL_LIMIT_MS);
+  }
+
+  /** Wait until the gated face-off presentation releases player input. */
+  async function waitForResolutionRelease(scene: TheRisingScene): Promise<void> {
+    expect(
+      await waitForCondition(
+        () => !scene.turnController.isResolutionSequencePlaying,
+        SCENE_WAIT_WALL_LIMIT_MS,
+      ),
+    ).toBe(true);
+  }
+
+  /** The painted player board card for an id, with the slot it occupies. */
+  function playedCardOf(scene: TheRisingScene, cardId: string) {
+    return scene.boardRenderer.findBoardCardAtSlot('player', cardId);
+  }
+
+  it('AC1 — an uncontested play flies the card from its captured hand position to the slot centre', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({
+      hand: [EARLIEST],
+      adversaryHand: [],
+      adversaryDeck: ['robert-fitzstephen'],
+    }));
+    const slot = scene.boardRenderer.boardSlots()[0];
+    const expected = { x: slot.x, y: slot.y + RISING_BOARD_CARD_OFFSET };
+    // The resting hand position the player just saw, captured before the play.
+    const source = scene.boardRenderer.handView.getBasePosition(0)!;
+    expect(source.y).toBeGreaterThan(expected.y);
+
+    const placeOnBoard = vi.spyOn(scene.animator, 'placeOnBoard');
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(0).legal).toBe(true);
+
+    // The shared placement entry point runs exactly once, starting where the
+    // player saw the card and heading for the slot — never a teleport.
+    expect(placeOnBoard).toHaveBeenCalledTimes(1);
+    const options = placeOnBoard.mock.calls[0]![0] as unknown as {
+      target: { x: number; y: number };
+      destination: { x: number; y: number };
+    };
+    expect(options.target.x).toBeCloseTo(source.x, 0);
+    expect(options.target.y).toBeCloseTo(source.y, 0);
+    expect(options.destination.x).toBeCloseTo(expected.x, 0);
+    expect(options.destination.y).toBeCloseTo(expected.y, 0);
+
+    // The card comes to rest on its slot once the flight lands.
+    expect(await waitUntil(() => {
+      const live = playedCardOf(scene, EARLIEST)?.sprite as unknown as
+        | { x: number; y: number }
+        | undefined;
+      return Boolean(
+        live
+        && Math.abs(live.x - expected.x) < 2
+        && Math.abs(live.y - expected.y) < 2,
+      );
+    })).toBe(true);
+  });
+
+  it.fails(
+    'AC2 — a contested attacker is seen leaving the hand row and arrives before the face-off is called',
+    async () => {
+      const scene = await bootScene();
+      // john-de-courcy (3) contests strongbow (2) at slot 2 and wins it.
+      setState(scene, arenaWonState());
+      const slot = scene.boardRenderer.boardSlots()[ARENA_FIXTURE_SLOT]!;
+      const expected = { x: slot.x, y: slot.y + RISING_BOARD_CARD_OFFSET };
+      const source = scene.boardRenderer.handView.getBasePosition(0)!;
+
+      const placeOnBoard = vi.spyOn(scene.animator, 'placeOnBoard');
+      const startReveal = vi.spyOn(scene.animator, 'stageReveal');
+      expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+      expect(scene.turnController.handleBoardSlotClick(ARENA_FIXTURE_SLOT).legal).toBe(true);
+
+      // The pairing is still painted: the defender is on the contested slot and
+      // the attacker is in the air, not already resolved. The gate is closed
+      // from the commit, before any beat.
+      expect(scene.turnController.isResolutionSequencePlaying).toBe(true);
+      expect(scene.boardRenderer.findBoardCardAtSlot('adversary', 'strongbow')).toBeTruthy();
+      expect(placeOnBoard).toHaveBeenCalledTimes(1);
+      const options = placeOnBoard.mock.calls[0]![0] as unknown as {
+        target: { x: number; y: number };
+        destination: { x: number; y: number };
+      };
+      expect(options.target.x).toBeCloseTo(source.x, 0);
+      expect(options.target.y).toBeCloseTo(source.y, 0);
+      expect(options.destination.x).toBeCloseTo(expected.x, 0);
+      expect(options.destination.y).toBeCloseTo(expected.y, 0);
+      // The face-off presentation has not been called yet: the attacker must
+      // arrive first.
+      expect(startReveal).not.toHaveBeenCalled();
+
+      // The attacker comes to rest on the contested slot before the settled
+      // outcome repaints, then the face-off runs and the round releases.
+      expect(await waitUntil(() => {
+        const live = playedCardOf(scene, 'john-de-courcy')?.sprite as unknown as
+          | { x: number; y: number }
+          | undefined;
+        return Boolean(
+          live
+          && Math.abs(live.x - expected.x) < 2
+          && Math.abs(live.y - expected.y) < 2,
+        );
+      })).toBe(true);
+      await waitForResolutionRelease(scene);
+    },
+  );
+
+  it.fails(
+    'AC3 — a contested play does not paint the destination while the card is still in the hand row',
+    async () => {
+      const scene = await bootScene();
+      setState(scene, arenaWonState());
+      const slot = scene.boardRenderer.boardSlots()[ARENA_FIXTURE_SLOT]!;
+      const expected = { x: slot.x, y: slot.y + RISING_BOARD_CARD_OFFSET };
+      const source = scene.boardRenderer.handView.getBasePosition(0)!;
+
+      expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+      expect(scene.turnController.handleBoardSlotClick(ARENA_FIXTURE_SLOT).legal).toBe(true);
+
+      // The played card's live board sprite is still in the hand row, far from
+      // its destination: the flight starts from the captured source and the
+      // settled repaint cannot have moved it yet.
+      const live = playedCardOf(scene, 'john-de-courcy')?.sprite as unknown as {
+        x: number;
+        y: number;
+      } | undefined;
+      expect(live).toBeTruthy();
+      expect(live!.y).toBeCloseTo(source.y, 0);
+      expect(Math.abs(live!.y - expected.y)).toBeGreaterThan(RISING_CARD_H / 2);
+
+      await waitForResolutionRelease(scene);
+    },
+  );
+
+  it.fails(
+    'AC5 — reduced motion snaps a contested placement on the commit tick with the placement SFX still playing',
+    async () => {
+      localStorage.setItem('tce-ui-reduced-motion', 'true');
+      const scene = await bootScene();
+      // aoife-mac-murrough (1) loses to king-john (3): the settled repaint
+      // removes the attacker, so the placement beat must be presented before
+      // that repaint.
+      setState(scene, arenaLostState());
+      expect((scene.animator as unknown as { reducedMotion: boolean }).reducedMotion).toBe(true);
+      const playSfx = vi.spyOn(
+        scene.animator as unknown as { playSfx: (key: string) => void },
+        'playSfx',
+      );
+
+      expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+      expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
+
+      // The placement beat still plays (the shared entry point runs) even
+      // though there is no travel and no added hold delay.
+      expect(playSfx.mock.calls.some(([key]) => key === THERISING_SFX_KEYS.SPIRIT_PLACE)).toBe(true);
+      // Every cascade beat is present and the round has already settled.
+      expect(scene.turnController.lastImmediateResolution?.steps.length).toBeGreaterThan(0);
+      expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
+      expect(scene.risingState.hand).not.toContain('aoife-mac-murrough');
+    },
+  );
+
+  it('AC6 — a missing attacker sprite falls back to the settled repaint with no hung gate', async () => {
+    const scene = await bootScene();
+    setState(scene, arenaWonState());
+    // Simulate a removed attacker: the flight cannot resolve a live board
+    // sprite, so the presentation must degrade to the settled repaint instead
+    // of waiting on a flight that cannot run.
+    const originalFind = scene.boardRenderer.findSpiritSprite.bind(scene.boardRenderer);
+    vi.spyOn(scene.boardRenderer, 'findSpiritSprite').mockImplementation((zone, cardId) =>
+      zone === 'board' && cardId === 'john-de-courcy'
+        ? undefined
+        : originalFind(zone, cardId),
+    );
+    const placeOnBoard = vi.spyOn(scene.animator, 'placeOnBoard');
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(ARENA_FIXTURE_SLOT).legal).toBe(true);
+    expect(placeOnBoard).not.toHaveBeenCalled();
+    expect(scene.boardRenderer.findBoardCardAtSlot('adversary', 'strongbow')).toBeFalsy();
+    // The gate still releases: the missing flight cannot strand the round.
+    await waitForResolutionRelease(scene);
+    expect(scene.risingState.hand).not.toContain('john-de-courcy');
+  });
+
+  it.fails(
+    'AC6 — undo/redo keeps a contested play as one step and replays the flight on redo',
+    async () => {
+      const scene = await bootScene();
+      setState(scene, arenaWonState());
+      const slot = scene.boardRenderer.boardSlots()[ARENA_FIXTURE_SLOT]!;
+      const expected = { x: slot.x, y: slot.y + RISING_BOARD_CARD_OFFSET };
+      const source = scene.boardRenderer.handView.getBasePosition(0)!;
+
+      expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+      expect(scene.turnController.handleBoardSlotClick(ARENA_FIXTURE_SLOT).legal).toBe(true);
+      await waitForResolutionRelease(scene);
+
+      // One undo restores the play; a redo replays it — including the flight
+      // from the captured hand position, not a teleport.
+      expect(await waitUntil(() => scene.turnController.undo())).toBe(true);
+      expect(scene.risingState.hand).toContain('john-de-courcy');
+      const placeOnBoard = vi.spyOn(scene.animator, 'placeOnBoard');
+      expect(scene.turnController.redo()).toBe(true);
+      expect(placeOnBoard).toHaveBeenCalledTimes(1);
+      const options = placeOnBoard.mock.calls[0]![0] as unknown as {
+        target: { x: number; y: number };
+        destination: { x: number; y: number };
+      };
+      expect(options.target.x).toBeCloseTo(source.x, 0);
+      expect(options.target.y).toBeCloseTo(source.y, 0);
+      expect(options.destination.y).toBeCloseTo(expected.y, 0);
+      // Still one step: the settled outcome is what the redo leaves behind.
+      expect(scene.boardRenderer.findBoardCardAtSlot('adversary', 'strongbow')).toBeFalsy();
+    },
+  );
+});
+
 /** Recursively collect every text object inside a Settings panel container. */
 function findPanelTextObjects(
   container: Phaser.GameObjects.Container,
