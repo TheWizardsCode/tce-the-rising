@@ -4382,6 +4382,200 @@ describe('TheRisingScene arena badge truthfulness (parent AC3, RISE-0MWGQIYRE002
   });
 });
 
+describe('TheRisingScene face-off entry badge (parent RISE-0MWNE4ZH3008AACX, RISE-0MWO6D48C007S91J)', () => {
+  let game: Phaser.Game | null = null;
+
+  /** The 2-vs-1 fixture: the winner (authored 2) and the loser (1). */
+  const WINNER = 'diarmait-mac-murchada';
+  const LOSER = 'henry-ii';
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** One contested slot-2 fixture: a strength-2 winner plays a strength-1 loser. */
+  function entryBadgeState(): RisingState {
+    const base = createInitialState({
+      seed: 'face-off-entry-badge',
+      drawDeck: ['hugh-de-lacy'],
+      startingHand: [],
+      adversaryDeck: [],
+      adversaryHand: [],
+    });
+    const empty: BoardSlot = { player: [], adversary: [] };
+    const board: BoardSlot[] = [
+      empty,
+      empty,
+      { player: [], adversary: [{ adversaryId: LOSER, eraId: 'norman-lordship' }] },
+      empty,
+      empty,
+    ];
+    return { ...base, board, hand: [WINNER], playerVp: 0, adversaryVp: 0 };
+  }
+
+  /** The **visible** winner-badge numeral, resolved from its live board sprite. */
+  function winnerNumeral(scene: TheRisingScene): string | undefined {
+    const found = scene.boardRenderer.findBoardCardAtSlot('player', WINNER);
+    return found ? visibleBadgeNumeral(found.sprite as Phaser.GameObjects.Container, WINNER) : undefined;
+  }
+
+  function playWinner(scene: TheRisingScene): void {
+    scene.risingState = entryBadgeState();
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
+  }
+
+  /**
+   * Parent AC1/AC2/AC4 — the winner **visible** badge reads its going-in
+   * strength (2) at the arena entry and the recorded final strength (1) once
+   * the decisive exchange has landed. The numeral is read as each repaint is
+   * applied, so the assertion is the badge the player sees — never the internal
+   * `duelCardStrength` map.
+   */
+  it('AC1/AC2/AC4 — the arena shows 2 at entry and 1 after the decisive exchange', async () => {
+    const scene = await bootScene();
+    const snaps: Array<{ strength: number; numeral: string | undefined }> = [];
+    const repaint = scene.boardRenderer.repaintCardStrength.bind(scene.boardRenderer);
+    vi.spyOn(scene.boardRenderer, 'repaintCardStrength').mockImplementation(
+      (cardId, side, slotIndex, strength) => {
+        repaint(cardId, side, slotIndex, strength);
+        if (cardId === WINNER) {
+          snaps.push({ strength, numeral: winnerNumeral(scene) });
+        }
+      },
+    );
+
+    playWinner(scene);
+
+    const step = scene.turnController.lastImmediateResolution?.steps[0];
+    expect(step, 'the contest resolved').toBeDefined();
+    expect(step!.playerMembers.find((member) => member.cardId === WINNER)?.strength).toBe(2);
+    expect(
+      step!.exchange.player.absorbed.find((entry) => entry.cardId === WINNER)?.strengthAfter,
+    ).toBe(1);
+
+    expect(
+      await waitForCondition(
+        () => snaps.some((snap) => snap.strength === 2),
+        RISING_ARENA_STAGE_REVEAL_MS + 30_000,
+      ),
+    ).toBe(true);
+    const entry = snaps.find((snap) => snap.strength === 2)!;
+    expect(entry.numeral, 'the entry badge shows the going-in strength').toBe('2');
+
+    expect(
+      await waitForCondition(
+        () => !scene.turnController.isResolutionSequencePlaying,
+        RISING_ARENA_STAGE_CLEAR_MS + 40_000,
+      ),
+    ).toBe(true);
+    expect(
+      winnerNumeral(scene),
+      'the settled badge holds the recorded final strength',
+    ).toBe('1');
+  });
+
+  /**
+   * Parent AC1/AC3 — the in-place duel fallback shares the same entry rule:
+   * the winner badge reads 2 when the duel starts and 1 when it settles. The
+   * arena hook is removed so the in-place beat is the reachable path.
+   */
+  it('AC1/AC3 — the in-place fallback shows 2 before the duel and 1 after it', async () => {
+    const scene = await bootScene();
+    // No arena backdrop hook: `presentArenaStep` degrades to the in-place beat.
+    (scene.boardRenderer as unknown as { revealArenaBackdrop?: unknown }).revealArenaBackdrop = undefined;
+
+    const before: Array<string | undefined> = [];
+    const after: Array<string | undefined> = [];
+    const realDuel = scene.animator.duelExchange.bind(scene.animator);
+    vi.spyOn(scene.animator, 'duelExchange').mockImplementation((options) => {
+      before.push(winnerNumeral(scene));
+      realDuel({
+        ...options,
+        onComplete: () => {
+          after.push(winnerNumeral(scene));
+          options.onComplete?.();
+        },
+      });
+    });
+
+    playWinner(scene);
+
+    expect(
+      await waitForCondition(
+        () => after.length > 0,
+        RISING_ARENA_STAGE_CLEAR_MS + 40_000,
+      ),
+    ).toBe(true);
+    expect(before[0], 'the entry badge shows 2 when the duel starts').toBe('2');
+    expect(after[0], 'the badge settles on the recorded final value').toBe('1');
+  });
+
+  /**
+   * Parent AC3 — reduced motion snaps: the badge already reads the recorded
+   * final value when the fight beat starts, with no countdown from 2.
+   */
+  it('AC3 — reduced motion settles on the recorded final value with no countdown', async () => {
+    localStorage.setItem('tce-ui-reduced-motion', 'true');
+    const scene = await bootScene();
+    expect((scene.animator as unknown as { reducedMotion: boolean }).reducedMotion).toBe(true);
+
+    let numeralAtFight: string | undefined;
+    const realDuelPairs = scene.animator.duelPairs.bind(scene.animator);
+    vi.spyOn(scene.animator, 'duelPairs').mockImplementation((options) => {
+      numeralAtFight = winnerNumeral(scene);
+      realDuelPairs(options);
+    });
+
+    playWinner(scene);
+
+    expect(
+      await waitForCondition(
+        () => numeralAtFight !== undefined,
+        RISING_ARENA_STAGE_REVEAL_MS + 30_000,
+      ),
+    ).toBe(true);
+    expect(numeralAtFight, 'no countdown: the badge is already the final value').toBe('1');
+    expect(
+      await waitForCondition(
+        () => !scene.turnController.isResolutionSequencePlaying,
+        RISING_ARENA_STAGE_CLEAR_MS + 40_000,
+      ),
+    ).toBe(true);
+    expect(winnerNumeral(scene), 'the settled badge holds the final value').toBe('1');
+  });
+});
+
 describe('TheRisingScene reduced-motion arena (parent AC5, RISE-0MWGQJA1E003X3FN)', () => {
   let game: Phaser.Game | null = null;
 
