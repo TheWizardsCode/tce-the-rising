@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest';
 import {
   THE_RISING_LAYOUT,
   THE_RISING_VIEWPORT,
+  arenaRowCentres,
   boardSlotCentres,
   createTheRisingLayout,
   parseTheRisingLayout,
@@ -25,6 +26,9 @@ import {
   resolveDiscardAnchor,
   resolveAdversaryDiscardAnchor,
   resolveAnchor,
+  resolveArenaAdversaryRowAnchor,
+  resolveArenaBackdropAnchor,
+  resolveArenaPlayerRowAnchor,
   resolveZoneBounds,
   BOARD_SLOT_CARD_SLACK_MARGIN_PX,
   RISING_STACK_FAN_MAX_SPREAD_PX,
@@ -568,6 +572,129 @@ describe('TheRisingLayoutAdapter — discard piles (AC1)', () => {
       expect(bounds.width).toBe(VIEWPORT.width);
       expect(bounds.height).toBeGreaterThan(0);
     }
+  });
+});
+
+// ── Arena stage (RISE-0MWGQJQK7007M6W3, parent AC1/AC2) ──────
+//
+// Every face-off resolution presents on a full-screen arena: a black backdrop
+// with a two-tone border and two opposing rows of contesting cards (adversary
+// row above, player row below). The backdrop zone and both row zones must be
+// required zones in the shipped document, resolve from the document's anchors
+// (never hard-coded pixels) and degrade to viewport-relative anchors when
+// missing.
+
+describe('TheRisingLayoutAdapter — arena stage (AC1/AC2)', () => {
+  const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
+
+  it('lists the backdrop and both row zones as required in the shipped document', () => {
+    expect(THE_RISING_LAYOUT.requiredZones).toContain('arena');
+    expect(THE_RISING_LAYOUT.requiredZones).toContain('arenaAdversaryRow');
+    expect(THE_RISING_LAYOUT.requiredZones).toContain('arenaPlayerRow');
+  });
+
+  it('centres the backdrop on the full viewport', () => {
+    const backdrop = resolveArenaBackdropAnchor('backdrop', VIEWPORT);
+    expect(backdrop).toEqual({
+      x: 0.5 * VIEWPORT.width,
+      y: 0.5 * VIEWPORT.height,
+    });
+    // The arena zone covers the whole viewport so the stage can obscure the
+    // entire tableau (parent AC1: “full-screen”).
+    const bounds = resolveZoneBounds('arena', VIEWPORT);
+    expect(bounds.x).toBe(0);
+    expect(bounds.y).toBe(0);
+    expect(bounds.width).toBe(VIEWPORT.width);
+    expect(bounds.height).toBe(VIEWPORT.height);
+  });
+
+  it('places the adversary row above the player row', () => {
+    const adversary = resolveArenaAdversaryRowAnchor('center', VIEWPORT);
+    const player = resolveArenaPlayerRowAnchor('center', VIEWPORT);
+
+    // The two opposing rows: adversary above, player below (matching the
+    // two-tone border — adversary orange on top, player green below).
+    expect(adversary.y).toBeLessThan(player.y);
+    expect(adversary.y).toBeLessThan(VIEWPORT.height / 2);
+    expect(player.y).toBeGreaterThan(VIEWPORT.height / 2);
+
+    // Both rows mirror the board band's horizontal envelope, so an arena row
+    // and a board row seat the same card pitch.
+    expect(adversary.x).toBe(player.x);
+    expect(adversary.x).toEqual({ x: 0.5 * VIEWPORT.width, y: adversary.y }.x);
+  });
+
+  it('composes both arena rows as band layouts with left < centre < right', () => {
+    for (const row of [layout.arena.adversaryRow, layout.arena.playerRow]) {
+      expect(row.left.x).toBeLessThan(row.center.x);
+      expect(row.center.x).toBeLessThan(row.right.x);
+      expect(row.maxWidth).toBeGreaterThan(0);
+      expect(row.bounds.height).toBeGreaterThan(0);
+    }
+    expect(layout.arena.adversaryRow.center.y).toBeLessThan(
+      layout.arena.playerRow.center.y,
+    );
+    expect(layout.arena.backdrop.center).toEqual({
+      x: 0.5 * VIEWPORT.width,
+      y: 0.5 * VIEWPORT.height,
+    });
+  });
+
+  it('scales both arena rows with the viewport (no hard-coded pixels)', () => {
+    const wide = { width: 1920, height: 1080 };
+    const wideLayout = createTheRisingLayout(THE_RISING_LAYOUT, wide);
+    expect(wideLayout.arena.adversaryRow.center.y).toEqual(0.3 * wide.height);
+    expect(wideLayout.arena.playerRow.center.y).toEqual(0.7 * wide.height);
+    expect(wideLayout.arena.backdrop.center).toEqual({
+      x: 0.5 * wide.width,
+      y: 0.5 * wide.height,
+    });
+  });
+
+  it('falls back to viewport-relative anchors when the arena zones are missing', () => {
+    const zones: Record<string, (typeof THE_RISING_LAYOUT.zones)[string]> = {
+      ...THE_RISING_LAYOUT.zones,
+    };
+    delete zones.arena;
+    delete zones.arenaAdversaryRow;
+    delete zones.arenaPlayerRow;
+    const stripped = { ...THE_RISING_LAYOUT, zones, requiredZones: [] };
+
+    const backdrop = resolveAnchor('arena', 'backdrop', VIEWPORT, stripped);
+    const adversary = resolveAnchor('arenaAdversaryRow', 'center', VIEWPORT, stripped);
+    const player = resolveAnchor('arenaPlayerRow', 'center', VIEWPORT, stripped);
+    expect(backdrop).toEqual({
+      x: 0.5 * VIEWPORT.width,
+      y: 0.5 * VIEWPORT.height,
+    });
+    expect(adversary.y).toBeLessThan(player.y);
+  });
+
+  it('derives even-spaced row targets for the contesting cards from the row bands (AC2)', () => {
+    const adversary = arenaRowCentres(layout.arena.adversaryRow, 2);
+    const player = arenaRowCentres(layout.arena.playerRow, 2);
+
+    // Two contesting cards seat one centre per card, left → right, on the
+    // row's centre line; the two rows stand opposite one another (adversary
+    // above, player below).
+    expect(adversary).toHaveLength(2);
+    expect(player).toHaveLength(2);
+    expect(adversary[0]!.x).toBeLessThan(adversary[1]!.x);
+    expect(player[0]!.x).toBeLessThan(player[1]!.x);
+    expect(adversary[0]!.y).toBe(adversary[1]!.y);
+    expect(player[0]!.y).toBe(player[1]!.y);
+    expect(adversary[0]!.y).toBeLessThan(player[0]!.y);
+  });
+
+  it('scales the arena row targets with the viewport (no hard-coded pixels)', () => {
+    const wide = createTheRisingLayout(THE_RISING_LAYOUT, { width: 1920, height: 1080 });
+    const adversary = arenaRowCentres(wide.arena.adversaryRow, 2);
+    // A single row sits on its centre line, so both cards share the row's y
+    // (0.3 × 1080 = 324 at the wide viewport) while their x spreads evenly.
+    expect(adversary[0]!.y).toBeGreaterThan(0);
+    expect(adversary[0]!.y).toBe(adversary[1]!.y);
+    expect(adversary[0]!.y).toBeCloseTo(0.3 * wide.viewport.height, 5);
+    expect(adversary[0]!.x).toBeLessThan(adversary[1]!.x);
   });
 });
 

@@ -22,7 +22,8 @@
  * @module tests/the-rising/TheRisingTranscript.test
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { TranscriptStore } from '@core-engine/transcript';
 import {
   createInitialState,
   type RisingState,
@@ -39,20 +40,10 @@ import {
 } from '../../src/TheRisingRules';
 import {
   TheRisingTranscriptRecorder,
-  type RisingAttritionEvent,
-  type RisingAttritionWipeEvent,
   type RisingFaceOffEvent,
   type RisingImmediateFaceOffEvent,
   type RisingPlacementAttemptedEvent,
 } from '../../src/TheRisingTranscript';
-import { pinLegacyAttrition } from './attritionConditioning';
-import { pinLegacyLoserAttenuation } from './loserAttenuationConditioning';
-
-// The legacy (pre-attrition-default) ruleset is pinned per spec; the explicit
-// attrition transcript specs pass `attrition: true`, which wins over this
-// default.
-pinLegacyAttrition();
-pinLegacyLoserAttenuation();
 
 /** Ruaidrí Ua Conchobair — strength 3, dies 1198. */
 const STRONG_SPIRIT = 'ruaidri-ua-conchobair';
@@ -238,6 +229,14 @@ describe('face-off entries expose the stacks (AC2)', () => {
     expect(event.spiritBaseStrength).toBe(step.playerBaseStrength);
     expect(event.adversaryBaseStrength).toBe(step.adversaryBaseStrength);
     expect(event.spiritBaseStrength).toBe(3);
+    // The damage-based award and the removal ids it was derived from ride on the
+    // same entry (RISE-0MWKP0U1U008KN6T AC5), copied from the resolution step.
+    expect(event.playerVp).toBe(step.playerVp);
+    expect(event.adversaryVp).toBe(step.adversaryVp);
+    expect(event.removedCardIds).toEqual([...step.removedCardIds]);
+    expect(event.vpBasisCardIds).toEqual([...(step.vpBasisCardIds ?? [])]);
+    // No own-stack (both-card) award exists any more (Q9/AC4).
+    expect(event.bothCardVp).toBe(false);
   });
 
   it('keeps a pre-stacking face-off entry readable: the stack fields are simply absent', () => {
@@ -336,220 +335,6 @@ describe('face-off entries express a drawn duel (RISE-0MVRMID1B0098HAY)', () => 
 // distinguish an attrition **wipe** (the victor destroyed too) from an ordinary
 // damaged win, because the slot itself reads exactly like an exact-strength tie.
 
-describe('transcript records the attrition aftermath (RISE-0MVXY8JUX004RBAK)', () => {
-  /** Strongbow — spirit, strength 3, dies 1176 (contemporary with `strongbow`). */
-  const DAMAGED_SPIRIT = 'richard-de-clare-strongbow';
-  /** Hugh de Lacy — spirit, strength 2, dies 1194 (the wipe's champion). */
-  const WIPE_SPIRIT = 'hugh-de-lacy';
-  /** John de Courcy — spirit, strength 3, dies 1219 (the wipe's support helper). */
-  const HELPER_SPIRIT = 'john-de-courcy';
-  /** Strongbow — adversary, strength 2, dies 1176. */
-  const DAMAGE_ADVERSARY = 'strongbow';
-  /** King John — adversary, strength 3, dies 1216. */
-  const WIPE_ADVERSARY = 'king-john';
-  const ERA = 'norman-lordship';
-
-  /** An idle state with empty piles, so the board is exactly the fixture. */
-  function idleState(): RisingState {
-    return {
-      ...createInitialState({
-        startingHand: [],
-        adversaryHand: [],
-        drawDeck: [],
-        adversaryDeck: [],
-      }),
-      phase: 'idle',
-    };
-  }
-
-  /** Place a player card on the board (test fixture only). */
-  function withPlayer(state: RisingState, slot: number, spiritId: string, year: number): RisingState {
-    return {
-      ...state,
-      board: state.board.map((entry, index) =>
-        index === slot ? { ...entry, player: [{ spiritId, eraId: ERA, year }] } : entry,
-      ),
-    };
-  }
-
-  /** Place an adversary card on the board (test fixture only). */
-  function withAdversary(state: RisingState, slot: number, adversaryId: string): RisingState {
-    return {
-      ...state,
-      board: state.board.map((entry, index) =>
-        index === slot ? { ...entry, adversary: [{ adversaryId, eraId: ERA }] } : entry,
-      ),
-    };
-  }
-
-  /**
-   * A contested slot 2 the player wins 3–2, so the victor pays 2 and survives at
-   * 1 — the ordinary "damaged win" shape.
-   */
-  function damagedWinState(): RisingState {
-    const state = withPlayer(idleState(), 2, DAMAGED_SPIRIT, 1116);
-    return withAdversary(state, 2, DAMAGE_ADVERSARY);
-  }
-
-  /**
-   * A slot-0 contest the player wins only through support: Hugh de Lacy (2) +2
-   * from John de Courcy next door beats King John (3), and the damage of 3 is at
-   * least the winner's whole strength, so the victor is wiped out.
-   */
-  function wipeState(): RisingState {
-    let state = idleState();
-    state = withPlayer(state, 1, HELPER_SPIRIT, 1168);
-    state = withAdversary(state, 0, WIPE_ADVERSARY);
-    return withPlayer(state, 0, WIPE_SPIRIT, 1194);
-  }
-
-  /** Resolve a slot's contest under the attrition ruleset (optionally seeded). */
-  function resolveWithAttrition(
-    state: RisingState,
-    placement: { readonly side: 'player' | 'adversary'; readonly slotIndex: number },
-    options: { readonly attrition?: boolean; readonly seed?: number } = {},
-  ) {
-    return resolveImmediateFaceOffs(stateBoardToLoopBoard(state), placement, {
-      mechanic: 'progressiveFaceOff',
-      attrition: options.attrition ?? true,
-      ...(options.seed === undefined ? {} : { seed: options.seed }),
-    });
-  }
-
-  /** Record a resolution's cascade and return the transcript's events. */
-  function recordCascade(state: RisingState, resolution: ReturnType<typeof resolveWithAttrition>) {
-    const recorder = new TheRisingTranscriptRecorder(state);
-    recorder.recordImmediateResolution(state.turn, resolution, {
-      direction: 'player-play',
-      startingPlayerVp: 0,
-      startingAdversaryVp: 0,
-    });
-    return recorder.getTranscript().events;
-  }
-
-  it('records a won contest’s damage: who paid, how much and which member absorbed it', () => {
-    const state = damagedWinState();
-    const resolution = resolveWithAttrition(state, { side: 'player', slotIndex: 2 });
-    expect(resolution.steps).toHaveLength(1);
-
-    const events = recordCascade(state, resolution);
-    const [attrition] = events.filter(
-      (event): event is RisingAttritionEvent => event.type === 'attrition',
-    );
-
-    expect(attrition).toEqual({
-      type: 'attrition',
-      turn: state.turn,
-      slotIndex: 2,
-      cascadeStep: 0,
-      side: 'player',
-      damage: 2,
-      absorbed: [
-        {
-          cardId: DAMAGED_SPIRIT,
-          side: 'player',
-          stackIndex: 0,
-          strengthBefore: 3,
-          strengthAfter: 1,
-          removed: false,
-        },
-      ],
-      // No member left play: the victor survived at a reduced strength.
-      removedCardIds: [],
-    });
-    // A surviving damage report is never a wipe.
-    expect(events.some((event) => event.type === 'attrition-wipe')).toBe(false);
-  });
-
-  it('records an attrition wipe as its own distinguishable entry', () => {
-    const state = wipeState();
-    const resolution = resolveWithAttrition(state, { side: 'adversary', slotIndex: 0 });
-    expect(resolution.steps[0]?.attrition?.wiped).toBe(true);
-
-    const events = recordCascade(state, resolution);
-    const [wipe] = events.filter(
-      (event): event is RisingAttritionWipeEvent => event.type === 'attrition-wipe',
-    );
-
-    expect(wipe).toEqual({
-      type: 'attrition-wipe',
-      turn: state.turn,
-      slotIndex: 0,
-      cascadeStep: 0,
-      side: 'player',
-      damage: 3,
-      absorbed: [
-        {
-          cardId: WIPE_SPIRIT,
-          side: 'player',
-          stackIndex: 0,
-          strengthBefore: 2,
-          strengthAfter: 0,
-          removed: true,
-        },
-      ],
-      removedCardIds: [WIPE_SPIRIT],
-      wiped: true,
-    });
-    // The wipe is recorded instead of — never as well as — an ordinary report,
-    // so the two entries can never be confused.
-    expect(events.some((event) => event.type === 'attrition')).toBe(false);
-  });
-
-  it('records the same absorption sequence for the same seed', () => {
-    // An equal-strength winning stack makes the absorption order the seeded
-    // tie-break's decision, so determinism is a real property here.
-    let state = idleState();
-    state = withPlayer(state, 2, DAMAGED_SPIRIT, 1116);
-    state = {
-      ...state,
-      board: state.board.map((slot, index) =>
-        index === 2
-          ? {
-              ...slot,
-              player: [
-                ...slot.player,
-                { spiritId: 'aoife-mac-murrough', eraId: ERA, year: 1188 },
-              ],
-            }
-          : slot,
-      ),
-    };
-    state = withAdversary(state, 2, DAMAGE_ADVERSARY);
-
-    const first = recordCascade(
-      state,
-      resolveWithAttrition(state, { side: 'player', slotIndex: 2 }, { seed: 7 }),
-    ).filter((event) => event.type === 'attrition' || event.type === 'attrition-wipe');
-    const replay = recordCascade(
-      state,
-      resolveWithAttrition(state, { side: 'player', slotIndex: 2 }, { seed: 7 }),
-    ).filter((event) => event.type === 'attrition' || event.type === 'attrition-wipe');
-
-    expect(first).toHaveLength(1);
-    expect(replay).toEqual(first);
-    // The entry is a real damage report, not an empty placeholder.
-    const [entry] = first as (RisingAttritionEvent | RisingAttritionWipeEvent)[];
-    expect(entry!.damage).toBeGreaterThan(0);
-    expect(entry!.absorbed.length).toBeGreaterThan(0);
-  });
-
-  it('records nothing when the attrition ruleset is off (flag-off regression)', () => {
-    const state = damagedWinState();
-    const resolution = resolveWithAttrition(
-      state,
-      { side: 'player', slotIndex: 2 },
-      { attrition: false },
-    );
-
-    const events = recordCascade(state, resolution);
-    expect(events.some((event) => event.type === 'attrition')).toBe(false);
-    expect(events.some((event) => event.type === 'attrition-wipe')).toBe(false);
-    // The flag-off cascade still records its battle and its VP award, exactly
-    // as before.
-    expect(events.map((event) => event.type)).toEqual(['immediate-face-off', 'vp-awarded']);
-  });
-});
 
 // ── Composed match outcome in the game-end record (RISE-0MW2AYWD3002KEV6) ──
 //
@@ -679,5 +464,75 @@ describe('game-end decision reason (RISE-0MW2AYWD3002KEV6)', () => {
 
     expect(event).toMatchObject({ outcome: 'in-progress' });
     expect(event).not.toHaveProperty('decidedBy');
+  });
+});
+
+// ── Retire transcript record (RISE-0MWKLL0HS006M2HL) ──────
+//
+// Parent RISE-0MWJNKOGN006RSS0 (AC5; plan decision PD1). Retiring reuses the
+// `discard` phase, the settle path and the auto-save machinery, but records a
+// **distinct** `retire` event: a retired card came off the timeline, not out
+// of the hand, and the record names the slot so the transcript stays honest.
+// One record per retired card, carrying the turn, the side, the card id and
+// the slot index.
+//
+// These specs were red-pinned in RISE-0MWKLL0HS006M2HL (test-first, precedent
+// RISE-0MVKU0RPE0072VAT); the `retire` record and the `recordRetire` helper
+// landed in RISE-0MWKLL1DN003563D, which flipped both pins to real passes. They
+// pin the same two facts the existing `discard` record tests pin: the record
+// shape, and the `retire` entry in the recorder's auto-save event set.
+
+interface RetireRecord {
+  readonly type: 'retire';
+  readonly turn: number;
+  readonly side: 'player' | 'adversary';
+  readonly cardId: string;
+  readonly slotIndex: number;
+}
+
+describe('retire transcript record (RISE-0MWKLL0HS006M2HL)', () => {
+  it('records one retire event per retired card with the turn, side, card id and slot index (AC4)', () => {
+    const recorder = new TheRisingTranscriptRecorder(
+      createInitialState({ seed: 'retire-record' }),
+    );
+
+    recorder.recordRetire(2, 'player', WEAK_SPIRIT, 0);
+    recorder.recordRetire(4, 'adversary', COEXISTING_ADVERSARY, 3);
+
+    const events = recorder.getTranscript().events as unknown as RetireRecord[];
+    expect(events).toHaveLength(2);
+    expect(events[0]).toEqual({
+      type: 'retire',
+      turn: 2,
+      side: 'player',
+      cardId: WEAK_SPIRIT,
+      slotIndex: 0,
+    });
+    expect(events[1]).toEqual({
+      type: 'retire',
+      turn: 4,
+      side: 'adversary',
+      cardId: COEXISTING_ADVERSARY,
+      slotIndex: 3,
+    });
+  });
+
+  it('auto-saves a retire, mirroring the discard record (AC4)', () => {
+    const save = vi.fn((_gameType: string, _transcript: unknown) => Promise.resolve(null));
+    const store = { save } as unknown as TranscriptStore;
+    const recorder = new TheRisingTranscriptRecorder(
+      createInitialState({ seed: 'retire-autosave' }),
+    );
+    recorder.attachAutoSave(store);
+
+    recorder.recordRetire(1, 'player', WEAK_SPIRIT, 0);
+
+    expect(save).toHaveBeenCalledTimes(1);
+    const transcript = save.mock.calls[0][1] as {
+      events: ReadonlyArray<{ type: string; cardId?: string }>;
+    };
+    expect(transcript.events).toContainEqual(
+      expect.objectContaining({ type: 'retire', cardId: WEAK_SPIRIT }),
+    );
   });
 });

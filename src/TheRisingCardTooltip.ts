@@ -33,8 +33,9 @@
  * @module TheRisingCardTooltip
  */
 
-import type { Adversary, Spirit } from './TheRisingContent';
+import type { Adversary, MomentCard, Spirit } from './TheRisingContent';
 import { effectiveStrength } from './TheRisingState';
+import { formatSignedMomentValue, momentValuePhrase } from './scenes/TheRisingCardFace';
 
 /** The DOM tooltip's usable content width: 320 px cap minus 8 px padding each side. */
 export const CARD_TOOLTIP_MAX_WIDTH_PX = 304;
@@ -412,6 +413,119 @@ export function cardTooltipContent(
   budget: TooltipWidthBudget = DEFAULT_TOOLTIP_WIDTH_BUDGET,
 ): string {
   return cardTooltipLines(source, extraLines, stackLines)
+    .map((line) => wrapTooltipText(line, budget).join('\n'))
+    .join('\n');
+}
+
+// ── Moment-card tooltip ─────────────────────────────────────────────────────
+//
+// A moment card is not a figure: it has no dates, no era and no authored
+// strength. Its tooltip carries the three facts the key-moments design deferred
+// to the implementation (`docs/key-moments-design.md`): the **full historical
+// text**, the **figures involved**, and the **polarity rule**. It reuses this
+// module's width-wrapping so a long moment text stays inside the same
+// {@link CARD_TOOLTIP_MAX_WIDTH_PX} budget as every figure tooltip
+// (`RISE-0MWJ74HD700475S1` AC5).
+
+/** Every fact a moment card tooltip must show. */
+export interface MomentTooltipSource {
+  /** The moment card's title (its face name). */
+  readonly title: string;
+  /** The **full** historical moment text, unmodified. */
+  readonly text: string;
+  /** The display names of the figures involved, in the moment's declared order. */
+  readonly figures: readonly string[];
+  /** The moment's strength magnitude. */
+  readonly value: number;
+  /** Whether the moment is single-person or two-person. */
+  readonly polarity: 'single' | 'two-person';
+}
+
+/**
+ * Resolve the tooltip facts for a moment card.
+ *
+ * @param moment The moment card.
+ * @param figureNames The display names of `moment.figures`, already resolved
+ *   through the shared figure namespace by the caller.
+ */
+export function momentTooltipSource(
+  moment: MomentCard,
+  figureNames: readonly string[],
+): MomentTooltipSource {
+  return {
+    title: moment.title,
+    text: moment.text,
+    figures: figureNames,
+    value: moment.value,
+    polarity: moment.polarity,
+  };
+}
+
+/**
+ * The polarity rule sentence a moment tooltip ends with.
+ *
+ * This is the GDD's deferred "polarity rule" field, written from the same
+ * {@link formatSignedMomentValue} helper the face badge and text use, so a
+ * player reading the tooltip and looking at the badge can never see two
+ * different values (`RISE-0MWJ74HD700475S1` AC2, AC5).
+ *
+ * @param polarity Whether the moment is single-person or two-person.
+ * @param value The moment's strength magnitude.
+ */
+export function momentPolarityRule(
+  polarity: 'single' | 'two-person',
+  value: number,
+): string {
+  if (polarity === 'single') {
+    return `Single-person: adds ${formatSignedMomentValue(
+      value,
+    )} strength to the figure it is played on (positive only).`;
+  }
+  return `Two-person: play on either participant — ${formatSignedMomentValue(
+    value,
+  )} strength on the spirit participant, ${formatSignedMomentValue(
+    value,
+    true,
+  )} on the adversary participant.`;
+}
+
+/**
+ * Compose the logical (pre-wrap) moment tooltip lines.
+ *
+ * Composition (one logical line per fact):
+ *
+ *   <title>
+ *   Figures: <name, name>
+ *   Value: +N strength | +N spirit / −N adversary
+ *   <full historical text>
+ *   <polarity rule>
+ *
+ * @param source The moment facts (figure names already resolved).
+ */
+export function momentTooltipLines(source: MomentTooltipSource): readonly string[] {
+  const figures = source.figures.length > 0 ? source.figures.join(', ') : 'unknown';
+  return [
+    source.title,
+    `Figures: ${figures}`,
+    `Value: ${momentValuePhrase(source)}`,
+    source.text,
+    '',
+    momentPolarityRule(source.polarity, source.value),
+  ];
+}
+
+/**
+ * Compose the final wrapped moment tooltip text, ready for
+ * `TooltipManager.show()`.
+ *
+ * Every fact line is width-wrapped, so the longest moment texts stay inside the
+ * tooltip's own budget.
+ */
+export function momentTooltipContent(
+  source: MomentTooltipSource,
+  budget: TooltipWidthBudget = DEFAULT_TOOLTIP_WIDTH_BUDGET,
+): string {
+  return momentTooltipLines(source)
     .map((line) => wrapTooltipText(line, budget).join('\n'))
     .join('\n');
 }

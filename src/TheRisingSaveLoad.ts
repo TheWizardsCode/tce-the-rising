@@ -49,7 +49,7 @@
  * (folded from the resolution's chronological bonus) is dropped, and
  * `RISING_STATE_VERSION` moves `5` → `6`.
  *
- * The **persisted attrition reduction** (`RISE-0MVXY8I670004VOV`) is another
+ * The **persisted damage reduction** (`RISE-0MVXY8I670004VOV`) is another
  * **additive** extension, so no version bump is due at v6: a damaged card's
  * damage rides on its own board placement as an optional
  * `strengthReduction`, and `deserializeRisingState` treats its absence as "no
@@ -58,6 +58,14 @@
  * malformed value is dropped rather than failing the load, exactly as an
  * absent field is tolerated — the same normalise-on-load discipline the dual
  * board-slot shape and the discard piles use.
+ *
+ * **v6 → v7: the key-moments deck plumbing (RISE-0MWJ74HWP002J54C).** Each
+ * side's draw deck and hand become a composed draw stream (figure ids and
+ * moment ids interleaved in one string array) and a board placement gains an
+ * optional `momentId`. Both are additive — the streams are still plain string
+ * arrays and an absent `momentId` means no moment — so the v6→v7 `migrate`
+ * step is a version stamp rather than a data transform: a v6 save loads
+ * unchanged and simply reports as v7.
  *
  * Migration stays **forward-only** (the core rejects a payload from a newer
  * schema), and it is a **pure function of the payload**: no I/O,
@@ -102,6 +110,11 @@ export type RisingSerializedState = string;
  * `lastFaceOff.placementBonus` (the chronological bonus is gone). A v5 payload
  * whose record already lacks the field migrates to the same shape, and an
  * absent `lastFaceOff` (`null`) is untouched.
+ *
+ * **v6 → v7 (RISE-0MWJ74HWP002J54C):** the key-moments deck plumbing is
+ * additive (composed draw streams stay plain string arrays; `momentId` is an
+ * optional placement field), so nothing is dropped or rewritten — the payload
+ * is simply re-stamped as v7.
  *
  * Finally, the payload is stamped with {@link RISING_STATE_VERSION}. The
  * migration is **total** — it never throws on a well-formed payload, whatever
@@ -170,8 +183,10 @@ export function serializeRisingStateVersioned(
 /**
  * Restore a state from a version-tagged payload.
  *
- * A v4 payload is forward-migrated (its retired `clock` is dropped) before the
- * structural guard runs, so existing v4 saves keep loading after the v5 bump.
+ * An older payload is forward-migrated (a v4 payload drops its retired `clock`,
+ * a v5 payload drops `lastFaceOff.placementBonus`, and a v6 payload is
+ * re-stamped as v7) before the structural guard runs, so existing saves keep
+ * loading after the v7 bump.
  *
  * @throws {Error} When the payload's schema version is newer than the
  *   serializer (forward compatibility is not offered) or the payload fails the

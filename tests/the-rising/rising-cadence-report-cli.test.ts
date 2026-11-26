@@ -318,6 +318,27 @@ describe('rising-cadence-report CLI contract (RISE-0MVRZKK34008WTXJ)', () => {
     });
   });
 
+  it('reports the per-side retire counts and their seeds beside the discard figures (RISE-0MWKLL5IN007W3M1)', () => {
+    const options = parseArgs(['--seeds', '6']);
+    const seeds = sweepSeeds(options.seeds, options.seedPrefix);
+    const sweep = runHeadlessSweep(seeds, { playerPolicy: 'strategic' });
+    const report = buildReport(sweep, options, []);
+
+    // The payload's dead-end block carries the retire figures beside the discard
+    // ones, read off the harness's own per-side counters.
+    expect(report.deadEnds.retires).toEqual(sweep.retires);
+    expect(report.deadEnds.retireSeeds).toEqual(sweep.retireSeeds);
+    expect(report.deadEnds.retires.player + report.deadEnds.retires.adversary).toBeGreaterThan(0);
+    expect(report.deadEnds.retireSeeds.length).toBeGreaterThan(0);
+
+    // The rendered twin states both sides and the seed count, so the table cannot
+    // drift from the payload it is rendered from.
+    const markdown = renderMarkdown(report);
+    expect(markdown).toContain(
+      `- Retires taken (whole own stack off the timeline): player ${report.deadEnds.retires.player}, adversary ${report.deadEnds.retires.adversary} (${report.deadEnds.retireSeeds.length} of ${report.seeds} seeds)`,
+    );
+  });
+
   it('parses --trigger-companion and keeps it off by default', () => {
     expect(parseArgs([]).triggerCompanion).toBe(false);
     expect(parseArgs(['--trigger-companion']).triggerCompanion).toBe(true);

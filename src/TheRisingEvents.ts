@@ -25,13 +25,14 @@
  * | `draw`                | {@link TheRisingDrawPayload}                       | The moment the rules commit a player draw (never on animation end)   | Dev "Game Events" overlay, replay |
  * | `placement-attempted` | {@link TheRisingPlacementAttemptedPayload}         | A shared-board play is attempted (legal, or illegal with the reason) | Dev overlay, replay |
  * | `discard`             | {@link TheRisingDiscardPayload}                    | A hand card is discarded to its side's face-up discard pile          | Dev overlay, replay |
+ * | `retire`              | {@link TheRisingRetirePayload}                     | A whole own stack is retired from an uncontested timeline slot       | Dev overlay, replay |
  * | `adversary-played`    | {@link TheRisingAdversaryPlayedPayload}            | The adversary plays its next card under the shared-board policy      | Dev overlay, replay |
  * | `face-off`            | {@link TheRisingFaceOffPayload}                    | One slot of a face-off resolution resolves                           | Dev overlay, replay |
  * | `vp-awarded`          | {@link TheRisingVpAwardedPayload}                  | Victory points are awarded to one side                               | Dev overlay, replay |
  * | `immediate-face-off`  | {@link TheRisingImmediateFaceOffPayload}           | One `progressiveFaceOff` cascade step resolves on placement          | Dev overlay, replay |
  * | `attrition`           | {@link TheRisingAttritionPayload}                  | A won face-off's victor survives the damage it paid                  | Dev overlay, replay |
  * | `attrition-wipe`      | {@link TheRisingAttritionWipePayload}              | A won face-off's victor is wiped out by the damage it paid           | Dev overlay, replay |
- * | `both-card-vp`        | {@link TheRisingBothCardVpPayload}                 | A slot-0 resolution scores the winner for **both** cards             | Dev overlay, replay |
+ * | `both-card-vp`        | {@link TheRisingBothCardVpPayload}                 | Retired (own-stack VP removed, Q9/AC4) — never emitted                  | Dev overlay, replay |
  * | `timeline-shift`      | {@link TheRisingTimelineShiftPayload}              | A slot-0 resolution clears both cards and slides the timeline left   | Dev overlay, replay |
  * | `game-end`            | {@link TheRisingGameEndPayload}                    | The session ends (a side can make no legal action)                   | Dev overlay, replay |
  * | `undo` / `redo`       | engine {@link UndoPayload} / {@link RedoPayload}   | The player undoes or redoes an action (engine names reused)          | Dev overlay, replay |
@@ -100,7 +101,9 @@ import type {
   RisingFaceOffEvent,
   RisingGameEndEvent,
   RisingImmediateFaceOffEvent,
+  RisingMomentPlayedEvent,
   RisingPlacementAttemptedEvent,
+  RisingRetireEvent,
   RisingTimelineShiftEvent,
   RisingVpAwardedEvent,
 } from './TheRisingTranscript';
@@ -116,6 +119,14 @@ import type {
 /**
  * A player drew the front card of the spirit draw deck (free, no Memory).
  *
+ * The deck is a **composed stream** of figure ids and moment ids
+ * (RISE-0MWR1A414003RSF3), so the drawn card may be either kind: `spiritId`
+ * carries a moment id unchanged and `spiritName` carries that moment's title
+ * (resolved by the economy's `findMomentById`, RISE-0MWT53JRE0080EAK AC4). The
+ * field names stay figure-flavoured for schema stability — the transcript's
+ * `draw` event has always used them — while both kinds are recorded through
+ * them, so the dev feed and the balance analysis see a moment draw too.
+ *
  * Emitted at the draw commit point — after the state transition and **before**
  * the deal animation — never from the animation's completion callback.
  */
@@ -124,9 +135,9 @@ export interface TheRisingDrawPayload {
   readonly turn: number;
   /** The acting side (the free draw is always the player's). */
   readonly side: 'player';
-  /** The drawn spirit's id. */
+  /** The drawn card's id — a spirit (figure) id or a moment id. */
   readonly spiritId: string;
-  /** The drawn spirit's display name. */
+  /** The drawn card's display name — a spirit's name or a moment's title. */
   readonly spiritName: string;
   /** The Memory cost paid (`0` — the confirmed free draw). */
   readonly memoryCost: number;
@@ -177,6 +188,25 @@ export interface TheRisingDiscardPayload
   readonly handSize: number;
 }
 
+/**
+ * A whole own stack was retired from an uncontested timeline slot to its
+ * side's face-up discard pile (RISE-0MWKLL1DN003563D).
+ */
+export interface TheRisingRetirePayload
+  extends Omit<RisingRetireEvent, 'type'> {
+  /** The retired card's display name. */
+  readonly cardName: string;
+}
+
+/**
+ * A moment card was played onto a board figure (RISE-0MWR1A414003RSF3).
+ *
+ * Carries the moment, the target figure and the slot it sat in, plus the
+ * signed base-strength change, so the live feed can narrate the play.
+ */
+export interface TheRisingMomentPlayedPayload
+  extends Omit<RisingMomentPlayedEvent, 'type'> {}
+
 /** The adversary played its next card to a shared-board slot. */
 export interface TheRisingAdversaryPlayedPayload
   extends Omit<RisingAdversaryPlayedEvent, 'type'> {
@@ -206,7 +236,7 @@ export interface TheRisingAttritionPayload
 export interface TheRisingAttritionWipePayload
   extends Omit<RisingAttritionWipeEvent, 'type'> {}
 
-/** A slot-0 resolution scored the winner for both cards. */
+/** A slot-0 resolution scored the winner for both cards. Retired (Q9/AC4). */
 export interface TheRisingBothCardVpPayload
   extends Omit<RisingBothCardVpEvent, 'type'> {}
 
@@ -232,6 +262,8 @@ export interface TheRisingEventMap {
   'adversary-draw': TheRisingAdversaryDrawPayload;
   'placement-attempted': TheRisingPlacementAttemptedPayload;
   discard: TheRisingDiscardPayload;
+  retire: TheRisingRetirePayload;
+  'moment-played': TheRisingMomentPlayedPayload;
   'adversary-played': TheRisingAdversaryPlayedPayload;
   'face-off': TheRisingFaceOffPayload;
   'vp-awarded': TheRisingVpAwardedPayload;
@@ -304,6 +336,18 @@ export const THERISING_EVENT_CATALOGUE: readonly TheRisingEventCatalogueEntry[] 
     consumer: 'Dev "Game Events" overlay, replay',
   },
   {
+    name: 'retire',
+    payload: 'turn, side, cardId, cardName, slotIndex',
+    whenEmitted: 'A whole own stack is retired from an uncontested timeline slot to its side face-up discard pile.',
+    consumer: 'Dev "Game Events" overlay, replay',
+  },
+  {
+    name: 'moment-played',
+    payload: 'turn, side, momentId, momentTitle, targetFigureId, targetSlotIndex, signedValue',
+    whenEmitted: 'A moment card is played onto a board figure (either side).',
+    consumer: 'Dev "Game Events" overlay, replay',
+  },
+  {
     name: 'adversary-played',
     payload: 'turn, side, adversaryId, adversaryName, strength, slotIndex?, VP fields',
     whenEmitted: 'The adversary plays its next card under the shared-board policy.',
@@ -311,7 +355,8 @@ export const THERISING_EVENT_CATALOGUE: readonly TheRisingEventCatalogueEntry[] 
   },
   {
     name: 'face-off',
-    payload: 'slotIndex, both card ids, both totals, playerWon, loserRemoved, both VP totals, direction',
+    payload:
+      'slotIndex, both card ids, both totals, both supports (totalStrength, bonus, per-member memberStrengths), playerWon, loserRemoved, both VP totals, the symmetric exchange (per-side dealt/absorbed/discarded), direction',
     whenEmitted: 'One contested slot resolves (immediately, on the placement that forms it).',
     consumer: 'Dev "Game Events" overlay, replay',
   },
@@ -323,21 +368,24 @@ export const THERISING_EVENT_CATALOGUE: readonly TheRisingEventCatalogueEntry[] 
   },
   {
     name: 'immediate-face-off',
-    payload: 'slot, both card ids, both strengths/supports/totals, winner, loser, both VP totals, cascadeStep',
+    payload:
+      'slot, both card ids, both strengths/supports/totals, per-member support detail (memberStrengths beside totalStrength and bonus), winner, loser, both VP totals, the symmetric exchange (per-side dealt/absorbed/discarded), cascadeStep',
     whenEmitted: 'One progressiveFaceOff cascade step resolves on placement.',
     consumer: 'Dev "Game Events" overlay, replay',
   },
   {
     name: 'attrition',
     payload: 'turn, slotIndex, cascadeStep, side, damage, absorbed[], removedCardIds[]',
-    whenEmitted: 'A won face-off under the attrition ruleset leaves its victor damaged but alive.',
-    consumer: 'Dev "Game Events" overlay, replay, balance analysis',
+    whenEmitted:
+      'Retired from new feeds: the symmetric exchange is carried on the face-off payload. Retained so an older feed/replay still parses.',
+    consumer: 'Dev "Game Events" overlay, replay',
   },
   {
     name: 'attrition-wipe',
     payload: 'turn, slotIndex, cascadeStep, side, damage, absorbed[], removedCardIds[], wiped',
-    whenEmitted: 'A won face-off under the attrition ruleset destroys its victor too (a mutual destruction).',
-    consumer: 'Dev "Game Events" overlay, replay, balance analysis',
+    whenEmitted:
+      'Retired from new feeds (see `attrition`); a mutual wipe is described by the exchange record.',
+    consumer: 'Dev "Game Events" overlay, replay',
   },
   {
     name: 'both-card-vp',
@@ -419,12 +467,18 @@ export class TheRisingEventLog {
    *
    * Call this at the **commit point** — immediately after the rules transition
    * that moves the card into the hand, and before the deal animation — so the
-   * event fires exactly once and never from the animation's completion
-   * callback (parent AC3).
+   * event fires exactly once and never from the animation's completion callback
+   * (parent AC3).
+   *
+   * The deck is a composed stream of both card kinds, so the id and name may
+   * describe **a figure or a moment** (a moment arrives as its own id and its
+   * title); the recorder and the payload treat both identically
+   * (RISE-0MWT53JRE0080EAK AC4).
    *
    * @param turn         - The turn the draw was committed on.
-   * @param spiritId     - The drawn spirit's id.
-   * @param spiritName   - The drawn spirit's display name.
+   * @param spiritId     - The drawn card's id — a spirit (figure) or moment id.
+   * @param spiritName   - The drawn card's display name (a spirit's name or a
+   *                       moment's title).
    * @param memoryCost   - The Memory cost paid (always `0` in the confirmed loop).
    * @param handSize     - The player's hand size **after** the draw.
    * @param deckIndex    - The drawn card's 0-based deck position, when known.
@@ -480,6 +534,84 @@ export class TheRisingEventLog {
       handSize,
     };
     this.emitter?.emit('discard', payload);
+  }
+
+  /**
+   * Record and emit a retired timeline card (either side).
+   *
+   * Call at the **commit point** — after the retire transition, before its
+   * settle/animation — one call per retired card, in stack order, so the
+   * retired stack appears in the feed exactly once each. Mirrors
+   * {@link discard}; the payload names the slot the card left, which a hand
+   * discard never has (RISE-0MWKLL1DN003563D, parent AC5).
+   *
+   * @param turn      - The turn the retire was committed on.
+   * @param side      - The retiring side (`player` or `adversary`).
+   * @param cardId    - The retired spirit/adversary card id.
+   * @param cardName  - The retired card's display name.
+   * @param slotIndex - The shared-board slot the card left.
+   */
+  retire(
+    turn: number,
+    side: 'player' | 'adversary',
+    cardId: string,
+    cardName: string,
+    slotIndex: number,
+  ): void {
+    this.recorder?.recordRetire(turn, side, cardId, slotIndex);
+    const payload: TheRisingRetirePayload = {
+      turn,
+      side,
+      cardId,
+      cardName,
+      slotIndex,
+    };
+    this.emitter?.emit('retire', payload);
+  }
+
+  /**
+   * Record and emit a moment played onto a board figure (either side).
+   *
+   * Call at the **commit point** — after the moment-play transition, before its
+   * settle/presentation — so the play appears exactly once in both sinks
+   * (RISE-0MWR1A414003RSF3 AC4/AC5).
+   *
+   * @param turn             - The turn the moment was played on.
+   * @param side             - The playing side (`player` or `adversary`).
+   * @param momentId         - The played moment card's id.
+   * @param momentTitle      - The moment's title, for a readable feed.
+   * @param targetFigureId   - The figure the moment landed on.
+   * @param targetSlotIndex  - The board slot the target figure sat in.
+   * @param signedValue      - The base-strength change the play applied.
+   */
+  momentPlayed(
+    turn: number,
+    side: 'player' | 'adversary',
+    momentId: string,
+    momentTitle: string,
+    targetFigureId: string,
+    targetSlotIndex: number,
+    signedValue: number,
+  ): void {
+    this.recorder?.recordMomentPlayed(
+      turn,
+      side,
+      momentId,
+      momentTitle,
+      targetFigureId,
+      targetSlotIndex,
+      signedValue,
+    );
+    const payload: TheRisingMomentPlayedPayload = {
+      turn,
+      side,
+      momentId,
+      momentTitle,
+      targetFigureId,
+      targetSlotIndex,
+      signedValue,
+    };
+    this.emitter?.emit('moment-played', payload);
   }
 
   /**
@@ -643,6 +775,13 @@ export class TheRisingEventLog {
    * step shifted — in the same order the transcript records them, from the one
    * commit-time call site (never from the per-step presentation beats).
    *
+   * Each step forwards its `playerSupport` / `adversarySupport` record
+   * unchanged, so the emitted payload carries the **per-member** support detail
+   * (`helpers[].memberStrengths`) alongside the summed `totalStrength` and the
+   * capped `bonus` — the same detail the face-off panel's read-out paints, so
+   * the log and the panel cannot explain one duel differently
+   * (RISE-0MWJPCUQY001WV1G, documented RISE-0MWJP9I3F002SR5B).
+   *
    * The recording is the transcript recorder's own single implementation; the
    * emission walks the same steps with the same running-total rules, so the two
    * channels cannot reorder.
@@ -691,17 +830,24 @@ export class TheRisingEventLog {
         loserRemoved: isTie ? null : step.outcome === 'player' ? 'adversary' : 'player',
         loserCardId: step.loserCardId,
         removedCardIds: [...step.removedCardIds],
+        playerVp: step.playerVp,
+        adversaryVp: step.adversaryVp,
+        vpBasisCardIds: [...(step.vpBasisCardIds ?? [])],
+        // The slot's symmetric exchange rides on the battle payload (parent
+        // AC4): each side's dealt damage and every absorption, in absorption
+        // order, so the feed and the transcript cannot explain one duel
+        // differently.
+        exchange: step.exchange,
         bothCardVp: step.bothCardVp,
         shifted: step.shifted,
         cascadeStep,
         direction: options.direction,
       });
 
-      // The step's attrition aftermath (RISE-0MVXY8JUX004RBAK): the damage the
-      // victor paid, or the distinguishable wipe entry. Emitted straight after
-      // the battle it belongs to, from the same step record the transcript
-      // writes, so the feed and the transcript cannot disagree.
-      this.attritionSettled(turn, step, cascadeStep);
+      // The symmetric damage exchange is carried on the `immediate-face-off`
+      // payload above (its `exchange` field), so no winner-only attrition event
+      // is emitted any more. The retired `attritionSettled` emitter is retained
+      // only so an older feed consumer keeps working.
 
       const amount = step.outcome === 'player' ? step.playerVp : step.adversaryVp;
       if (amount > 0 && !isTie) {
@@ -711,7 +857,9 @@ export class TheRisingEventLog {
           amount,
           playerVpTotal,
           adversaryVpTotal,
-          source: step.bothCardVp ? 'slot-0-both-card' : 'immediate-face-off',
+          // The own-stack (both-card) award is retired (Q9/AC4), so every
+          // immediate award is the damage-based face-off award.
+          source: 'immediate-face-off',
         });
       }
 
@@ -744,6 +892,13 @@ export class TheRisingEventLog {
   /**
    * Emit one cascade step's attrition aftermath (RISE-0MVXY8JUX004RBAK).
    *
+   * **Retired from the live feed.** The symmetric damage exchange is emitted on
+   * the `immediate-face-off` payload's `exchange` field, which describes
+   * **both** sides' dealt damage, absorptions and removals; no winner-only
+   * attrition event is emitted any more. This emitter is retained so an
+   * external consumer (or an older feed) that still listens for the channel
+   * works unchanged.
+   *
    * The damage a **won** face-off cost its victor, with every member it touched:
    * who paid, how much, the strength each absorbed member fought at and kept, and
    * which members left play. A victor the damage destroyed is emitted as the
@@ -756,24 +911,37 @@ export class TheRisingEventLog {
    * `both-card-vp` emissions rely on that one recording pass — so the two
    * channels cannot double-record or reorder.
    *
-   * A step with no attrition record (the ruleset is off, the slot was a tie, or
-   * a survivor lost no strength) emits nothing, so a flag-off feed is identical
-   * to the pre-attrition one.
+   * A step whose slot tied, or whose winner absorbed no damage, emits nothing.
    *
    * @param turn        - The turn the contest resolved on.
-   * @param step        - The resolved step whose `attrition` record to report.
+   * @param step        - The resolved step whose `exchange` record to report.
    * @param cascadeStep - The 0-based index of the step inside the cascade.
    */
   attritionSettled(turn: number, step: ImmediateFaceOffStep, cascadeStep: number): void {
-    const attrition = step.attrition;
-    if (!attrition) return;
+    const side = step.winner;
+    if (side === null) return;
+    const half = step.exchange[side];
+    if (half.absorbed.length === 0) return;
+    const members = side === 'player' ? step.playerMembers : step.adversaryMembers;
+    const wiped = members.length > 0 && members.every((member) =>
+      half.absorbed.some(
+        (entry) =>
+          entry.removed
+          && entry.slotIndex === step.slotIndex
+          && entry.cardId === member.cardId
+          && entry.stackIndex === member.stackIndex,
+      ),
+    );
     const record = {
       turn,
       slotIndex: step.slotIndex,
       cascadeStep,
-      side: attrition.winner,
-      damage: attrition.damage,
-      absorbed: attrition.absorbed.map((entry) => ({
+      side,
+      damage: half.absorbed.reduce(
+        (total, entry) => total + (entry.strengthBefore - entry.strengthAfter),
+        half.discarded,
+      ),
+      absorbed: half.absorbed.map((entry) => ({
         cardId: entry.cardId,
         side: entry.side,
         stackIndex: entry.stackIndex,
@@ -781,11 +949,11 @@ export class TheRisingEventLog {
         strengthAfter: entry.strengthAfter,
         removed: entry.removed,
       })),
-      removedCardIds: attrition.absorbed
+      removedCardIds: half.absorbed
         .filter((entry) => entry.removed)
         .map((entry) => entry.cardId),
     };
-    if (attrition.wiped) {
+    if (wiped) {
       this.emitter?.emit('attrition-wipe', { ...record, wiped: true });
       return;
     }

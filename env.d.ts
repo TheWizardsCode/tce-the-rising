@@ -28,24 +28,6 @@ interface ImportMetaEnv {
    */
   readonly VITE_RISING_PROGRESSION_MECHANIC?: string;
 
-  /**
-   * Whether this build plays the face-off **attrition** ruleset.
-   *
-   * A standalone boolean build-time flag: `true` — and every unset, blank or
-   * unrecognised value — enables attrition (a won face-off damages the winning
-   * stack, weakest member first, instead of only removing the losing stack, and
-   * a slot-0 winner that survives holds slot 0 at its reduced strength), while
-   * `false` plays the established ruleset. The value is trimmed and matched
-   * case-insensitively; a fallback is reported once as a diagnostic and parsing
-   * never throws.
-   *
-   * It is orthogonal to `VITE_RISING_PROGRESSION_MECHANIC`, so it composes
-   * with both shipped mechanics. There is no Settings entry and no runtime
-   * toggle (a build-time decision only). Read through
-   * `src/TheRisingAttrition.ts` (via `getFaceOffAttrition`) — never parse this
-   * variable anywhere else.
-   */
-  readonly VITE_RISING_FACE_OFF_ATTRITION?: string;
 
   /**
    * Whether this build plays the **timeline-victory** win condition.
@@ -74,35 +56,34 @@ interface ImportMetaEnv {
    * trimmed and matched case-insensitively; a fallback is reported once as a
    * diagnostic and parsing never throws.
    *
-   * It is orthogonal to `VITE_RISING_PROGRESSION_MECHANIC`,
-   * `VITE_RISING_FACE_OFF_ATTRITION` and `VITE_RISING_TIMELINE_VICTORY`, so it
-   * composes with both shipped mechanics and both other rulesets. There is no
+   * It is orthogonal to `VITE_RISING_PROGRESSION_MECHANIC` and
+   * `VITE_RISING_TIMELINE_VICTORY`, so it composes with both shipped mechanics
+   * and the other ruleset. There is no
    * Settings entry and no runtime toggle (a build-time decision only). Read
    * through `src/TheRisingSupportSweep.ts` (via `getFaceOffSupportSweep`) —
    * never parse this variable anywhere else.
    */
   readonly VITE_RISING_FACE_OFF_SUPPORT_SWEEP?: string;
 
+
   /**
-   * Whether this build plays the **loser-attenuation** face-off ruleset.
+   * Whether this build plays the **slot-0 shift** mechanic.
    *
-   * A standalone boolean build-time flag: `true` — and every unset, blank or
-   * unrecognised value — attenuates a defeated side's participating cards
-   * (reducing their strength instead of removing them), while `false` plays the
-   * established ruleset in which the losing champion stack and its contributing
-   * supporters are swept from the board. The value is trimmed and matched
-   * case-insensitively; a fallback is reported once as a diagnostic and parsing
-   * never throws.
+   * A standalone boolean build-time flag: `true` enables the slot-0
+   * "shift-left" mechanic (a resolved slot 0 shifts the timeline left), while
+   * `false` — and every unset, blank or unrecognised value — disables it, so
+   * slot 0 plays as an ordinary slot with no extra configuration. The value is
+   * trimmed and matched case-insensitively; a fallback is reported once as a
+   * diagnostic and parsing never throws.
    *
    * It is orthogonal to `VITE_RISING_PROGRESSION_MECHANIC`,
-   * `VITE_RISING_FACE_OFF_ATTRITION`, `VITE_RISING_TIMELINE_VICTORY` and
-   * `VITE_RISING_FACE_OFF_SUPPORT_SWEEP`, so it composes with both shipped
-   * mechanics and all other rulesets. There is no Settings entry and no runtime
-   * toggle (a build-time decision only). Read through
-   * `src/TheRisingLoserAttenuation.ts` (via `getFaceOffLoserAttenuation`) —
-   * never parse this variable anywhere else.
+   * `VITE_RISING_TIMELINE_VICTORY` and `VITE_RISING_FACE_OFF_SUPPORT_SWEEP`, so
+   * it composes with both shipped mechanics and the other ruleset. There is no Settings entry and no
+   * runtime toggle (a build-time decision only). Read through
+   * `src/TheRisingSlot0Shift.ts` (via `getSlot0Shift`) — never parse this
+   * variable anywhere else.
    */
-  readonly VITE_RISING_FACE_OFF_LOSER_ATTENUATION?: string;
+  readonly VITE_RISING_SLOT0_SHIFT?: string;
 }
 
 /**

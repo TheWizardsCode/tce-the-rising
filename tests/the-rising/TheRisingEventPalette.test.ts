@@ -165,6 +165,7 @@ describe('The Rising event palette — ASCII category tags', () => {
       placement: 'PLACE',
       draw: 'DRAW',
       discard: 'DISCARD',
+      moment: 'MOMENT',
       contest: 'CONTEST',
       score: 'SCORE',
       lifecycle: 'END',

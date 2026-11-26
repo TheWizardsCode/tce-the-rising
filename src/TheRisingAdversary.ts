@@ -61,15 +61,16 @@
  *
  * **Denial pricing and the follow-up gate (RISE-0MW18TL9N000NHS2, producer Q1).**
  * Winning the slot is not the only reason to commit a contest stack. Removing
- * the player's stack denies its **VP source**, the **support** it lends its
- * neighbouring stacks and, under the attrition ruleset, the **damage it
- * sponges**; the producer's rule is that the AI may launch such an attack but
- * only when it has a **plan to follow up**. {@link scoreDenialAttack} prices a
- * hypothetical attack **net** — denial value
- * ({@link DENIAL_ENEMY_STACK_WEIGHT} × enemy base strength plus
- * {@link DENIAL_SUPPORT_WEIGHT} × the support the stack was lending) minus the
- * VP a lost play concedes, {@link DENIAL_COMMIT_COST_WEIGHT} × every own card
- * committed and the attrition damage a surviving winner absorbs — and admits it
+ * the player's force denies its **VP source**, the **support** it lends its
+ * neighbouring stacks and the **damage it sponges**; the producer's rule is
+ * that the AI may launch such an attack but only when it has a **plan to follow
+ * up**. {@link scoreDenialAttack} prices a hypothetical attack **net** — denial
+ * value ({@link DENIAL_ENEMY_STACK_WEIGHT} × the enemy cards the symmetric
+ * exchange **actually removes**, plus {@link DENIAL_SUPPORT_WEIGHT} × the
+ * support the stack was lending when it leaves) minus the VP a lost play
+ * concedes ({@link SlotFaceOff.playerVp}, the shared damage-based award),
+ * {@link DENIAL_COMMIT_COST_WEIGHT} × every own card committed and the
+ * symmetric own-side damage a surviving winner absorbs — and admits it
  * only when the net **exceeds** {@link DENIAL_NET_THRESHOLD} **and** a plan
  * exists. The plan is {@link evaluateFollowUpPlan} / {@link hasFollowUpPlan}: a
  * **held** card that could claim or win the affected slot (or the
@@ -170,7 +171,9 @@
  * both **immediate** mechanics ({@link isImmediateFaceOffMechanic}) share the
  * **slot-0 contention** objective ({@link SLOT_ZERO_CONTEST_WEIGHT} — winning or
  * claiming the front earns it, losing the front that hands the player the
- * both-card bonus costs it). The retired push for the rightmost slot is gone
+ * both-card bonus costs it) **only while the build-time slot-0 shift flag is
+ * on** ({@link getSlot0Shift}, RISE-0MWJ8K6TZ006UY94): with the flag off, slot 0
+ * plays as an ordinary slot and earns no special contention value. The retired push for the rightmost slot is gone
  * (RISE-0MW7V58ZP0058NMI): occupying the rightmost slot no longer ends a match,
  * so the policy pursues whole-timeline coverage instead
  * ({@link TIMELINE_COVERAGE_WEIGHT}). Both weights are exported, documented and
@@ -180,9 +183,9 @@
  * RISE-0MW2RRIWN003F4C6).** One surface, one ladder — but the two immediate
  * mechanics disagree about who keeps a resolved contested slot, and the policy
  * prices that difference as a term rather than forking. `progressiveFaceOff`
- * leaves the winner's stack on the board, so a contest costs only the
- * opponent's card (through the block value and the attrition aftermath the
- * winner absorbs, {@link ATTRITION_LOSS_WEIGHT}). `instantFaceOff` disposes of
+ * leaves the exchange's survivors on the board, so a contest costs only the
+ * opponent's card plus the own-side damage the symmetric exchange leaves on its
+ * champion stack and supporters ({@link ATTRITION_LOSS_WEIGHT}). `instantFaceOff` disposes of
  * **every** resolved card — the loser to its discard pile, the winner to the
  * bottom of its own draw deck — so a contest play spends its **whole**
  * resulting own stack
@@ -219,6 +222,18 @@
  * {@link SACRIFICE_THRESHOLD}. The rung is gated to `instantFaceOff`: the two
  * shipped mechanics keep their documented ladder byte-identical
  * ({@link scoreSacrificePlacement} / {@link adversaryChooseSacrifice}).
+ *
+ * **The moment rung (RISE-0MWJHR4IQ000MHPU).** Directly below the
+ * winning-placement rung and above the denial / sacrifice / draw / retire /
+ * discard rungs, the adversary may **play a moment** when one improves a
+ * slot's outcome: {@link adversaryChooseMoment} enumerates each held moment
+ * crossed with each of its participant figures already on the board, prices
+ * it with {@link scoreMomentPlay} — a weighted score over the **verdict
+ * flip**, the **strength delta** and the **denial-like value**, reading the
+ * moment's **mirrored polarity as written** — and the best admissible play
+ * (`net > {@link MOMENT_NET_THRESHOLD}`) becomes the turn's single action.
+ * A moment in hand is never a placement candidate, and a winning placement
+ * is never passed over for a moment.
  *
  * **Unplayable classification (RISE-0MVWIDZ70009USUN).**
  * {@link isAdversaryCardUnplayable} / {@link classifyUnplayableAdversaryCards}
@@ -269,10 +284,18 @@
 import { illegalAction, legalAction, type LegalityResult } from '@rule-engine';
 import {
   ADVERSARIES,
+  MOMENT_CARDS,
   ROSTER,
   deathYear,
+  findMomentById,
+  isMomentId,
+  momentSignedValueForCard,
   type Adversary,
   type AdversaryDeck,
+  type MomentCard,
+  type MomentDeck,
+  type MomentPolarity,
+  type MomentSide,
   type Roster,
 } from './TheRisingContent';
 import {
@@ -284,12 +307,14 @@ import {
   drawCard,
   effectiveStrength,
   isValidSlotIndex,
+  retireRejection,
   stackDepth,
   stackMembers,
   topOfStack,
   transition,
   type BoardSlot,
   type RisingState,
+  type StackSide,
 } from './TheRisingState';
 import {
   boardCardAt,
@@ -297,11 +322,10 @@ import {
   boardCardsCoexist,
   evaluatePlacementGate,
   evaluateSupportBonus,
-  applyAttritionDamage,
   evaluateTimelineControl,
   figureToBoardCard,
-  FACE_OFF_VP_PER_STRENGTH,
   loopBoardToStateBoard,
+  resolveBoardFaceOffs,
   resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
   type FaceOffResolution,
@@ -310,12 +334,12 @@ import {
 } from './TheRisingRules';
 import { enumerateHandPlays } from './TheRisingPlays';
 import { getTimelineVictory } from './TheRisingTimelineVictory';
+import { getSlot0Shift } from './TheRisingSlot0Shift';
 import {
   getProgressionMechanic,
   isImmediateFaceOffMechanic,
   type ProgressionMechanic,
 } from './TheRisingProgression';
-import { getFaceOffAttrition } from './TheRisingAttrition';
 /** Options accepted by the adversary-turn helpers. */
 export interface AdversaryTurnOptions {
   /** Deck to resolve adversary strengths from (defaults to {@link ADVERSARIES}). */
@@ -352,18 +376,17 @@ export interface AdversaryTurnOptions {
    * taken under `instantFaceOff` (defaults to {@link SACRIFICE_THRESHOLD}).
    * Ignored under the shipped mechanics. */
   readonly sacrificeThreshold?: number;
-  /** Value per point of effective strength the adversary's own stack would
-   * lose to a won contest under the attrition ruleset (defaults to
-   * {@link ATTRITION_LOSS_WEIGHT}). Ignored while
-   * {@link getFaceOffAttrition} is off. */
+  /** Value per point of effective strength the adversary's own champion stack
+   * **and supporters** would lose to a won contest's symmetric damage exchange
+   * (defaults to {@link ATTRITION_LOSS_WEIGHT}). */
   readonly attritionLossWeight?: number;
   /**
    * Value per point of own stack strength an **`instantFaceOff` contest** sends
    * off the board (defaults to {@link INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT}).
    * Every member of the resulting own stack — the cards already there plus the
    * play — leaves a resolved contest under `instantFaceOff`, so the whole stack
-   * is the price. Ignored under the progressive mechanics (their winner keeps
-   * the stack and only the attrition aftermath is priced) and for an
+   * is the price. Ignored under the progressive mechanics (their survivors keep
+   * the stack and only the exchange's own-side damage is priced) and for an
    * uncontested placement (nothing leaves).
    */
   readonly instantFaceOffContestLossWeight?: number;
@@ -415,6 +438,49 @@ export interface AdversaryTurnOptions {
    * and an unset option prices the plan exactly as before.
    */
   readonly followUpHeldCertainty?: number;
+  /**
+   * Whether the **retire** rung is available (defaults to `true`).
+   *
+   * The interactive game never sets it, so the adversary retires whenever the
+   * rule applies. The headless match harness pins it **off** until its parity
+   * slice mirrors the retire for both sides (PD7, RISE-0MWKLL5IN007W3M1), so
+   * the committed cadence evidence and the historical batches stay
+   * reproducible until that slice re-pins them. It is the same kind of
+   * documented, overridable gate as the other rung options: it isolates the
+   * pre-retire policy surface without forking the ladder.
+   */
+  readonly retire?: boolean;
+  /**
+   * The moment cards the judgement reads (defaults to {@link MOMENT_CARDS}).
+   * The adversary's moment deck is the shipped content mirror; a test passes
+   * a small fixture deck so its arithmetic does not depend on any particular
+   * content value.
+   */
+  readonly momentDeck?: MomentDeck;
+  /**
+   * Value per verdict step a moment gains the adversary (defaults to
+   * {@link MOMENT_VERDICT_FLIP_WEIGHT}). One of the moment-price levers of
+   * RISE-0MWJHR10Q009U5MR.
+   */
+  readonly momentVerdictFlipWeight?: number;
+  /**
+   * Value per point of adversary-favouring margin a moment adds to the
+   * resolved slot total (defaults to {@link MOMENT_STRENGTH_DELTA_WEIGHT}).
+   * One of the moment-price levers of RISE-0MWJHR10Q009U5MR.
+   */
+  readonly momentStrengthDeltaWeight?: number;
+  /**
+   * Value per point of enemy base strength a moment shaves (defaults to
+   * {@link MOMENT_DENIAL_VALUE_WEIGHT}). One of the moment-price levers of
+   * RISE-0MWJHR10Q009U5MR.
+   */
+  readonly momentDenialValueWeight?: number;
+  /**
+   * The net a moment must **exceed** before it is worth the turn (defaults to
+   * {@link MOMENT_NET_THRESHOLD}). One of the moment-price levers of
+   * RISE-0MWJHR10Q009U5MR.
+   */
+  readonly momentThreshold?: number;
 }
 
 /** The number of timeline bands (one per board slot). */
@@ -435,9 +501,17 @@ export const DATE_FIT_WEIGHT = 1;
 export const ORDER_VIOLATION_PENALTY = 2;
 
 /**
+ * Build-time slot-0 shift gate (RISE-0MWJ8K6TZ006UY94). The slot-0
+ * contention weight below is applied **only when the slot-0 shift flag is
+ * on** (`getSlot0Shift`): with the flag **off** — the shipped default — slot 0
+ * plays as an ordinary slot, so slot-0 placements are scored exactly like any
+ * other slot (the per-slot face-off denial still applies) and this
+ * `SLOT_ZERO_CONTEST_WEIGHT` term is skipped entirely. With the flag **on**
+ * the legacy pricing applies byte-for-byte.
+ *
  * Default value of contesting or claiming **slot 0** under both immediate
  * mechanics (`progressiveFaceOff` and `instantFaceOff`, RISE-0MVM8CT8O005U24O,
- * RISE-0MVYA85LY0090EBA).
+ * RISE-0MVYA85LY0090EBA) — the slot-0 shift flag is on.
  *
  * Slot 0 is the front of the conveyor: a won contest there scores the winner
  * **both** cards (the both-card rule both immediate mechanics share), clears
@@ -532,21 +606,24 @@ export const SACRIFICE_THRESHOLD = 0;
 export const BLOCK_FACEOFF_WEIGHT = 2;
 
 /**
- * Default cost per point of effective strength the adversary's own stack would
- * lose to a won contest under the attrition ruleset (parent AC7,
- * RISE-0MVXY8KRE0021XKE).
+ * Default cost per point of effective strength the adversary's own champion
+ * stack **and supporters** would lose to a won contest's symmetric damage
+ * exchange (parent AC2, RISE-0MWKP0VFI00569W9).
  *
- * Under attrition a winner absorbs damage equal to the losing stack's summed
- * base strength (parent decision D1), so a contest the adversary *wins* can
- * still cripple — or wipe — the very stack it won with. The policy prices that
- * cost by subtracting `ATTRITION_LOSS_WEIGHT × lostStrength` from the play's
- * timeline score, where `lostStrength` comes from the shared absorption helper
- * (`applyAttritionDamage`), never from re-implemented arithmetic. A wipe —
- * damage at least the winning stack's whole strength — loses the **whole**
- * stack, so its penalty is the full own strength: the floor below any survivable
- * outcome. The policy additionally treats a would-be wipe as tie-equivalent
- * (both stacks leave, nobody scores), so it can never outrank a safe
- * non-contest placement.
+ * Under the symmetric model a contested slot costs **both** sides cards: each
+ * side deals its full participating strength — champion stack plus uncapped
+ * support — and absorbs the opponent's, champion-first then into its
+ * supporters. A contest the adversary *wins* can therefore still cripple — or
+ * wipe — the very force it won with, and may damage its supporting neighbours
+ * too. The policy prices that cost by subtracting `ATTRITION_LOSS_WEIGHT ×
+ * lostStrength` from the play's timeline score, where `lostStrength` is read
+ * from the shared resolver's own absorption record
+ * (`resolveBoardFaceOffs(...).faceOffs[].exchange`), never from
+ * re-implemented arithmetic. A wipe — every contested own member removed —
+ * loses the **whole** stack, so its penalty is the full own strength: the floor
+ * below any survivable outcome. The policy additionally treats a would-be wipe
+ * as tie-equivalent (both stacks leave, nobody scores), so it can never outrank
+ * a safe non-contest placement.
  *
  * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
  */
@@ -557,12 +634,12 @@ export const ATTRITION_LOSS_WEIGHT = 1;
  * contest** sends off the board (defaults to `1`).
  *
  * The two shipped immediate mechanics disagree about who keeps the contested
- * slot: `progressiveFaceOff` leaves the winner's stack on the board (the
- * attrition aftermath is its only own-card cost, {@link ATTRITION_LOSS_WEIGHT}),
- * while `instantFaceOff` disposes of **every** resolved card — the loser to its
- * discard pile and the winner to the bottom of its own draw deck. A contest
- * play therefore spends its **whole** resulting own stack under
- * `instantFaceOff`, not just the attrition a surviving winner absorbs.
+ * slot: `progressiveFaceOff` leaves the exchange's survivors on the board (the
+ * symmetric damage exchange is its only own-card cost,
+ * {@link ATTRITION_LOSS_WEIGHT}), while `instantFaceOff` disposes of **every**
+ * resolved card — the loser to its discard pile and the winner to the bottom of
+ * its own draw deck. A contest play therefore spends its **whole** resulting own
+ * stack under `instantFaceOff`, not just the damage a surviving stack absorbs.
  *
  * The policy prices that difference as one weighted term in
  * {@link scoreTimelinePlay}: `INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT ×` the
@@ -644,15 +721,15 @@ export const DEEP_STACK_THRESHOLD = 2;
  * Value of one point of an enemy stack's **base strength** in the denial price
  * (defaults to `1`).
  *
- * What a denial attack removes is the **enemy stack** itself, and under the
- * shipped rules one quantity carries both of the things that stack is worth:
- * its base strength is the **VP it can score or deny** (the loser's summed base
- * strength is the winner's victory points, {@link FACE_OFF_VP_PER_STRENGTH})
- * **and** its **attrition sponge** (a stack absorbs damage up to its own
- * strength). Pricing the base strength once therefore reads both without
- * inventing a second unit; the support the stack lends its neighbours is a
- * separate term ({@link DENIAL_SUPPORT_WEIGHT}) because it is a separate
- * quantity on the board.
+ * What a denial attack removes is the force the symmetric exchange destroys,
+ * and under the shipped rules one quantity carries both of the things that
+ * force is worth: the summed base strength of the removed cards is the **VP it
+ * can score or deny** (the removed cards' strength is the winner's victory
+ * points, at one VP per point) **and** the **damage it sponges** (each card
+ * absorbs damage up to its own strength). Pricing the removed base strength
+ * once therefore reads both without inventing a second unit; the support the
+ * stack lends its neighbours is a separate term ({@link DENIAL_SUPPORT_WEIGHT})
+ * because it is a separate quantity on the board.
  *
  * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
  */
@@ -666,7 +743,7 @@ export const DENIAL_ENEMY_STACK_WEIGHT = 1;
  * ({@link evaluateSupportBonus}) and the removed stack is that helper, so
  * denying it weakens the neighbours too. The price reads the support delta
  * through the shared helper (the bonus with the stack minus the bonus without
- * it), never a re-implemented `ceil(sum / 2)`, so the policy cannot disagree
+ * it), never a re-implemented support sum, so the policy cannot disagree
  * with the face-off arithmetic.
  *
  * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
@@ -692,7 +769,7 @@ export const DENIAL_COMMIT_COST_WEIGHT = 1;
  * `4`).
  *
  * A net at or below the threshold means the attack spends more (in VP, cards
- * and attrition) than the enemy stack it removes is worth, so it is refused.
+ * and absorbed damage) than the enemy stack it removes is worth, so it is refused.
  * The shipped value was `0` when the denial rung was first wired, and the
  * committed 250-seed batch measured that as far too aggressive: the rung fired
  * 877 times on 207 of 250 seeds and collapsed `progressiveFaceOff` to a 0.220
@@ -731,6 +808,67 @@ export const DENIAL_NET_THRESHOLD = 4;
  * Units: plan value, `0`–`1` (certainty), never a score point.
  */
 export const FOLLOW_UP_HELD_CERTAINTY = 1;
+
+/**
+ * Value of **one verdict step** a moment gains the adversary
+ * ({@link scoreMomentPlay}, defaults to `2`).
+ *
+ * A moment's verdict flip prices the swing in the slot's three-state outcome:
+ * `loss → tie` and `tie → win` are each one step, `loss → win` is two. The
+ * weight scales each step, so a full loss→win flip is worth twice a single
+ * band at the default `2`. The ladder is `loss` (`0`), `tie` (`1`), `win`
+ * (`2`); an uncontested slot (`null`) scores `0` steps — there is no contest
+ * to flip.
+ *
+ * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
+ */
+export const MOMENT_VERDICT_FLIP_WEIGHT = 2;
+
+/**
+ * Value of one point of **adversary-favouring margin** a moment adds to the
+ * resolved slot total ({@link scoreMomentPlay}, defaults to `1`).
+ *
+ * A moment changes the target figure's base strength, so the slot's margin —
+ * `own total − enemy total`, each the summed base strengths plus the support
+ * bonus — moves by the moment's signed value. A `+N` on an own figure and a
+ * `−N` on an enemy figure both move the margin the same one point in the
+ * adversary's favour; the term prices that movement even when it does not
+ * cross a verdict boundary. A moment never enters the support bonus, so the
+ * delta is exactly the signed value and never a support swing.
+ *
+ * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
+ */
+export const MOMENT_STRENGTH_DELTA_WEIGHT = 1;
+
+/**
+ * Value of one point of **enemy base strength** a moment shaves
+ * ({@link scoreMomentPlay}, defaults to `1`).
+ *
+ * A two-person moment read on the spirit participant subtracts its value from
+ * an enemy figure — the denial-like half of the mirrored polarity. The term
+ * prices the magnitude of that reduction (`max(0, −signedValue)`), so a boost
+ * carries no denial value and a `−N` reduction carries exactly `N`; it is the
+ * same kind of term as the denial price's enemy-stack weight, but for a
+ * moment the shave is a single figure rather than a whole removed stack.
+ *
+ * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
+ */
+export const MOMENT_DENIAL_VALUE_WEIGHT = 1;
+
+/**
+ * The net a moment must **exceed** before it is worth the turn
+ * ({@link scoreMomentPlay}, defaults to `0`).
+ *
+ * A net at or below the threshold means the moment does not improve the
+ * slot's outcome enough to spend the turn's single action, so it is refused.
+ * The shipped default `0` keeps every strictly-favourable moment admissible;
+ * a balance review can move it through
+ * {@link AdversaryTurnOptions.momentThreshold} without touching the
+ * arithmetic.
+ *
+ * Units: additive score points, directly comparable with the moment `net`.
+ */
+export const MOMENT_NET_THRESHOLD = 0;
 
 /** One of the five half-open timeline bands a slot stands for. */
 export interface TimelineBand {
@@ -829,13 +967,14 @@ export interface TimelinePlacementScore {
   readonly mechanic: ProgressionMechanic;
   /** The weighted slot-0 contest/claim value — zero outside both immediate mechanics. */
   readonly slotZeroValue: number;
-  /** The effective strength the adversary's resulting stack would lose to the
-   * won contest's attrition damage — zero when the attrition flag is off or the
-   * placement does not win. A wipe reports the whole own stack strength. */
+  /** The effective strength the adversary's resulting stack **and supporters**
+   * would lose to the contest's symmetric damage exchange — `0` when the
+   * placement does not win (a loss or tie already spends the whole stack) or the
+   * stack absorbs nothing. A wipe reports the whole own contested stack. */
   readonly attritionLoss: number;
-  /** Whether the winning placement would wipe the adversary's own stack
-   * (damage at least its whole strength — a tie-equivalent mutual destruction,
-   * never a real win). Always `false` while the attrition flag is off. */
+  /** Whether the winning placement would wipe the adversary's own contested
+   * stack (every member removed — a tie-equivalent mutual destruction, never a
+   * real win). */
   readonly attritionWipe: boolean;
   /**
    * The own stack strength an **`instantFaceOff` contest** sends off the board —
@@ -886,50 +1025,59 @@ function ownOrderViolations(board: LoopBoard): number {
   return violations;
 }
 
-/** The attrition aftermath of the adversary's stack at one slot of a board. */
+/** The adversary's expected own-side loss in one contested slot. */
 interface AttritionOutcome {
-  /** Effective strength the stack would lose to the contest's damage. */
+  /** Effective strength the adversary's champion stack and supporters would
+   * lose to the contest's symmetric damage exchange. */
   readonly loss: number;
-  /** Whether the damage would destroy the whole stack (a wipe). */
+  /** Whether the damage would destroy the whole contested champion stack (a wipe). */
   readonly wiped: boolean;
 }
 
 /**
- * The attrition aftermath of the adversary's stack at `slotIndex` on `board` —
- * the shared damage helper applied exactly as the resolver applies it.
+ * The adversary's expected **own-side** loss in the contest at `slotIndex` on
+ * `board`, read from the shared symmetric damage exchange.
  *
- * The damage is the **player** stack's summed base strength (the losing stack
- * under a win — parent decision D1, bonuses never add) and the absorption runs
- * through `applyAttritionDamage`, so the policy cannot drift from the resolver
- * (parent AC6, this item's single-source-of-truth AC). The wipe test is the
- * resolver's: damage at least the winning stack's own summed (effective)
- * strength destroys it, because a support bonus can win a contest but can never
- * absorb damage. Pure and total; an empty or zero-strength stack reports no
- * loss.
+ * The new model is symmetric: a contested slot costs **both** sides cards, so
+ * the policy must price the damage its own champion stack **and** its
+ * contributing supporters would absorb — not the retired winner-only attrition
+ * penalty (RISE-0MWKP0VFI00569W9 AC2). The exchange is the shared resolver's
+ * own arithmetic (`resolveBoardFaceOffs`), so the policy's expected loss can
+ * never drift from the resolution's: the player's full participating strength
+ * (champion stack plus uncapped support, AC1) is the damage dealt, absorbed
+ * champion-first then into the supporters.
+ *
+ * A wipe — every contested own member removed — reports the whole own stack's
+ * loss, the floor below any survivable outcome. Pure and deterministic: the
+ * resolver's default seeded stream is reused, so the price is replay-stable.
+ * An uncontested or non-coexisting slot resolves nothing and reports no loss.
  */
 function attritionOutcomeFor(board: LoopBoard, slotIndex: number): AttritionOutcome {
-  const members = boardCardsAt(board, 'adversary', slotIndex).map((card) => ({
-    cardId: card.cardId,
-    side: 'adversary' as const,
-    strength: card.strength,
-    stackIndex: card.stackIndex,
-  }));
-  if (members.length === 0) {
+  const faceOff = resolveBoardFaceOffs(board).faceOffs.find(
+    (candidate) => candidate.slotIndex === slotIndex,
+  );
+  if (!faceOff) {
     return { loss: 0, wiped: false };
   }
-  const ownStrength = members.reduce((total, member) => total + member.strength, 0);
-  const damage = boardCardsAt(board, 'player', slotIndex).reduce(
-    (total, card) => total + card.strength,
-    0,
-  );
-  const absorbed = applyAttritionDamage(members, damage);
+  const absorbed = faceOff.exchange.adversary.absorbed;
   const loss = absorbed.reduce(
     (total, entry) => total + (entry.strengthBefore - entry.strengthAfter),
     0,
   );
-  // A wipe loses the whole stack — the floor below every survivable outcome
-  // (a survivor always keeps at least one point of strength).
-  return { loss, wiped: damage >= ownStrength };
+  // A wipe removes the whole contested own stack. The exchange reports every
+  // member the opposing damage reached, so "all contested members removed" is
+  // exactly a wipe (a survivor keeps at least one point of strength).
+  const removedOwn = new Set(
+    absorbed
+      .filter((entry) => entry.removed && entry.slotIndex === slotIndex)
+      .map((entry) => `${entry.cardId}:${entry.stackIndex}`),
+  );
+  const wiped =
+    faceOff.adversaryMembers.length > 0 &&
+    faceOff.adversaryMembers.every((member) =>
+      removedOwn.has(`${member.cardId}:${member.stackIndex}`),
+    );
+  return { loss, wiped };
 }
 
 /**
@@ -991,10 +1139,10 @@ export function scoreTimelinePlacement(
  *   `INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT × Σ own stack strength`
  *   ({@link INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT}, overridable through
  *   {@link AdversaryTurnOptions.instantFaceOffContestLossWeight}), and the
- *   attrition aftermath is not charged again on top: the stack is gone whole.
+ *   exchange's damage is not charged again on top: the stack is gone whole.
  * - **`progressiveFaceOff`** leaves the winner's stack on the board and prices
  *   only the opponent's card — through the block objective a win earns and the
- *   attrition damage a surviving winner absorbs ({@link ATTRITION_LOSS_WEIGHT}).
+ *   damage a surviving stack absorbs ({@link ATTRITION_LOSS_WEIGHT}).
  *   Its contest term is exactly `0`, so every progressive score and choice is
  *   unchanged.
  *
@@ -1004,14 +1152,17 @@ export function scoreTimelinePlacement(
  * surface, one rung order, with the mechanic difference expressed as this
  * priced term.
  *
- * **Attrition (parent AC7, RISE-0MVXY8KRE0021XKE).** While
- * {@link getFaceOffAttrition} is on, a **winning** placement also pays the
- * effective strength its own resulting stack would lose to the contest's
- * damage: `ATTRITION_LOSS_WEIGHT × lostStrength`, computed with the shared
- * absorption helper (`applyAttritionDamage`) over the same board the resolver
- * reads. A wipe loses the whole stack, so its penalty is the full own strength
- * — the floor below any survivable outcome. Flag off: nothing is subtracted
- * and every score is unchanged.
+ * **Symmetric own-side loss (parent AC2, RISE-0MWKP0VFI00569W9).** A contest
+ * costs **both** sides cards, so a **winning** placement also pays the effective
+ * strength its own champion stack **and its contributing supporters** would
+ * lose to the exchange: `ATTRITION_LOSS_WEIGHT × lostStrength`, read from the
+ * shared resolver's own absorption record (`resolveBoardFaceOffs`) over the
+ * same board the resolver reads — never a re-implemented total or absorption
+ * (AC4). The player's full participating strength (champion stack plus uncapped
+ * support, AC1) is the damage absorbed. A wipe loses the whole contested stack,
+ * so its penalty is the full own strength — the floor below any survivable
+ * outcome. A loss or a tie already spends the whole stack, so the term is
+ * priced only on a win.
  *
  * **Timeline coverage (parent AC5, RISE-0MW2AYWRP009NR9X).** While
  * {@link getTimelineVictory} is on, a play that covers an **own-empty** slot
@@ -1071,14 +1222,19 @@ export function scoreTimelinePlay(
     : 0;
 
   // Slot-0 contention (both immediate mechanics: `progressiveFaceOff` and
-  // `instantFaceOff`). A slot-0 placement wins the front (both-card bonus +
+  // `instantFaceOff`). The whole block is gated on the build-time slot-0 shift
+  // flag (`getSlot0Shift`, RISE-0MWJ8K6TZ006UY94): with the flag **off** (the
+  // shipped default) slot 0 plays as an ordinary slot, so `slotZeroValue` stays
+  // `0` and the placement is scored exactly like any other slot (the per-slot
+  // face-off denial above still applies). With the flag **on** the legacy
+  // pricing applies: a slot-0 placement wins the front (both-card bonus +
   // cascade), loses it (the player takes the both-card bonus), **ties** it
   // (both cards trade and nobody scores — neutral, decision D4) or claims it
   // uncontested. The retired push for the rightmost slot is gone
   // (RISE-0MW7V58ZP0058NMI):
   // the rightmost slot no longer ends a match, so it carries no special value.
   let slotZeroValue = 0;
-  if (immediate) {
+  if (immediate && getSlot0Shift()) {
     if (slotIndex === 0) {
       const slotZeroWeight = weightOption(
         options.slotZeroContestWeight,
@@ -1102,9 +1258,9 @@ export function scoreTimelinePlay(
   // RISE-0MW2RRIWN003F4C6): every resolved contest disposes of **both** stacks
   // there — the loser to its discard pile and the winner to its own deck bottom
   // — so a contest play loses its whole resulting own stack (the cards already
-  // in the slot plus the play), not merely the attrition a surviving winner
-  // absorbs. The term is zero on a progressive mechanic (the winner keeps its
-  // stack) and for an uncontested placement (no contest is resolved), so those
+  // in the slot plus the play), not merely the damage a surviving stack absorbs.
+  // The term is zero on a progressive mechanic (the survivors keep their stack)
+  // and for an uncontested placement (no contest is resolved), so those
   // scores are unchanged.
   const contestLoss =
     mechanic === 'instantFaceOff' && contested
@@ -1121,15 +1277,15 @@ export function scoreTimelinePlay(
         ) * contestLoss
       : 0;
 
-  // Attrition (parent AC7): a *won* contest damages the victor's stack by the
-  // losing stack's summed base strength. Price that loss only when the flag is
-  // on, the placement actually wins and the stack is still on the board to
-  // absorb it — losses and ties already lose the whole stack through their
-  // ladder rungs, an `instantFaceOff` contest loses it whole (priced above), and
-  // an uncontested slot pays nothing.
+  // Symmetric own-side loss (parent AC2): a *won* contest still costs the
+  // victor's champion stack and supporters the damage the opponent dealt. Price
+  // that loss only when the placement actually wins and the stack is still on
+  // the board to absorb it — losses and ties already lose the whole stack
+  // through their ladder rungs, an `instantFaceOff` contest loses it whole
+  // (priced above), and an uncontested slot pays nothing.
   let attritionLoss = 0;
   let attritionWipe = false;
-  if (getFaceOffAttrition() && evaluation.winning && contestLoss === 0) {
+  if (evaluation.winning && contestLoss === 0) {
     const attrition = attritionOutcomeFor(board, slotIndex);
     attritionLoss = attrition.loss;
     attritionWipe = attrition.wiped;
@@ -1542,15 +1698,18 @@ export interface DenialAttackScore {
   readonly supportLent: number;
   /**
    * What the attack removes, priced:
-   * `DENIAL_ENEMY_STACK_WEIGHT × enemyBaseStrength + DENIAL_SUPPORT_WEIGHT ×
-   * supportLent`, or `0` when the enemy stack would survive the play (a loss on
-   * a progressive mechanic).
+   * `DENIAL_ENEMY_STACK_WEIGHT ×` the enemy cards the symmetric exchange
+   * **actually removes** (champion, damaged supporters and swept supporters)
+   * plus `DENIAL_SUPPORT_WEIGHT × supportLent` when the enemy stack itself
+   * leaves (RISE-0MWKP0VFI00569W9 AC3). Zero when the exchange removes nothing
+   * on the enemy side.
    */
   readonly denialValue: number;
   /**
-   * The VP the **player** scores from the adversary’s lost stack
-   * (`FACE_OFF_VP_PER_STRENGTH × the play’s base strength`), or `0` on a win and
-   * on a tie (a tie awards no VP to either side — decision D4).
+   * The VP the **player** takes from this slot, verbatim from the shared
+   * damage-based resolver. A lost play concedes the summed strength of the
+   * adversary cards the exchange removed; a win and an exact tie concede
+   * nothing, and a **mutual wipe** awards nothing to either side (Q8).
    */
   readonly concededVp: number;
   /** How many own cards the play commits. */
@@ -1558,9 +1717,10 @@ export interface DenialAttackScore {
   /** `DENIAL_COMMIT_COST_WEIGHT × committedCards`. */
   readonly committedCost: number;
   /**
-   * The attrition damage a surviving winner absorbs, priced
-   * (`ATTRITION_LOSS_WEIGHT × lost strength`, the shared absorption helper), or
-   * `0` while the attrition ruleset is off or the play does not win.
+   * The own-side damage a **winning** play absorbs in the symmetric exchange
+   * (champion stack plus supporters), priced at
+   * `ATTRITION_LOSS_WEIGHT × lost strength` from the shared resolver, or `0`
+   * when the play does not win (a loss or tie already spends the whole stack).
    */
   readonly attritionDamage: number;
   /** `denialValue − concededVp − committedCost − attritionDamage`. */
@@ -1586,22 +1746,24 @@ export interface DenialAttackScore {
  * `net = denialValue − concededVp − committedCost − attritionDamage`, with
  * every term read from the shared rules helpers rather than re-implemented:
  *
- * - **denial value** — the enemy stack’s **base strength** (its VP source and
- *   its attrition sponge, one quantity under the shipped rules,
- *   {@link DENIAL_ENEMY_STACK_WEIGHT}) plus the **support bonus** it lends its
- *   neighbouring stacks ({@link evaluateSupportBonus} with and without it,
- *   {@link DENIAL_SUPPORT_WEIGHT}). Zero when the stack survives the play: on a
- *   progressive mechanic only a win or a mutual-destruction tie removes it,
- *   while under `instantFaceOff` every resolved contest empties both stacks;
- * - **conceded VP** — the player scores the losing stack’s base strength, so a
- *   losing play hands over its own base strength (`FACE_OFF_VP_PER_STRENGTH`).
- *   A win and an exact tie concede nothing (a tie awards no VP to either side —
- *   decision D4), which is exactly the case where an attack is worth launching;
+ * - **denial value** — the enemy cards the symmetric exchange **actually
+ *   removes**, summed by base strength ({@link DENIAL_ENEMY_STACK_WEIGHT}),
+ *   plus — only when the enemy stack itself leaves — the **support bonus** it
+ *   lent its neighbouring stacks ({@link evaluateSupportBonus} with and without
+ *   it, {@link DENIAL_SUPPORT_WEIGHT}). On a progressive mechanic only a win or
+ *   a mutual-destruction tie removes the stack; under `instantFaceOff` every
+ *   resolved contest empties both stacks, and in every case a supporter the
+ *   damage or the sweep took is priced too;
+ * - **conceded VP** — the shared damage-based award the player takes from the
+ *   slot, read verbatim from the resolver. A lost play concedes the summed
+ *   strength of the removed adversary cards; a win and an exact tie concede
+ *   nothing, and a mutual wipe awards nothing to either side (Q8);
  * - **committed cards** — one cost step per own card the play spends
  *   ({@link DENIAL_COMMIT_COST_WEIGHT});
- * - **attrition damage** — a **winning** play under the attrition ruleset
- *   absorbs the losing stack’s summed base strength; the loss is read from the
- *   shared absorption helper at {@link ATTRITION_LOSS_WEIGHT} exactly as the
+ * - **own damage** — a **winning** play still absorbs the opposing side's full
+ *   participating strength (champion plus support) in the symmetric exchange;
+ *   its champion stack and supporters absorb it champion-first. The loss is read
+ *   from the shared resolver at {@link ATTRITION_LOSS_WEIGHT} exactly as the
  *   timeline score reads it.
  *
  * The attack is **admissible** only when the net exceeds the documented
@@ -1671,34 +1833,43 @@ export function scoreDenialAttack(
     DENIAL_ENEMY_STACK_WEIGHT,
   );
   const supportWeight = weightOption(options.denialSupportWeight, DENIAL_SUPPORT_WEIGHT);
-  const denialValue = enemyStackLeaves
-    ? enemyStackWeight * enemyBaseStrength + supportWeight * supportLent
-    : 0;
 
-  // Conceded VP: the winner scores the loser’s summed base strength, so a lost
-  // play hands the player that many victory points. A tie awards none (D4).
-  const ownBaseStrength = evaluation.adversaryIds.reduce(
-    (total, adversaryId) =>
-      total + (deck.find((card) => card.id === adversaryId)?.strength ?? 0),
-    0,
+  // Price the contest on the **prospective** board with the play laid: the
+  // shared symmetric exchange decides what the play actually removes on each
+  // side and what VP it awards (RISE-0MWKP0VFI00569W9 AC3). Reading the
+  // resolver's own figures means the policy never re-derives removal totals or
+  // the damage-based VP basis.
+  const boardWithPlay = loopBoardWithPlay(
+    state,
+    slotIndex,
+    evaluation.adversaryIds,
+    deck,
+    roster,
   );
-  const concededVp = evaluation.losing
-    ? FACE_OFF_VP_PER_STRENGTH * ownBaseStrength
-    : 0;
+  const faceOff = resolveBoardFaceOffs(boardWithPlay).faceOffs.find(
+    (candidate) => candidate.slotIndex === slotIndex,
+  );
+  // Denial value: the enemy cards the exchange actually removes, at the enemy
+  // base-strength weight, plus (only when the stack itself leaves) the support
+  // it was lending its neighbours.
+  const enemyRemovedStrength = faceOff?.playerRemovedStrength ?? 0;
+  const denialValue =
+    enemyStackWeight * enemyRemovedStrength +
+    (enemyStackLeaves ? supportWeight * supportLent : 0);
+
+  // Conceded VP: the shared damage-based award the **player** takes from this
+  // slot, verbatim. A lost play hands over the removed adversary cards' summed
+  // strength; a win and an exact tie concede nothing, and a **mutual wipe**
+  // awards nothing to either side (Q8) even though the exchange destroyed the
+  // adversary's own stack.
+  const concededVp = faceOff?.playerVp ?? 0;
 
   const committedCards = evaluation.adversaryIds.length;
   const committedCost =
     weightOption(options.denialCommitCostWeight, DENIAL_COMMIT_COST_WEIGHT) * committedCards;
 
   let attritionDamage = 0;
-  if (getFaceOffAttrition() && evaluation.winning) {
-    const boardWithPlay = loopBoardWithPlay(
-      state,
-      slotIndex,
-      evaluation.adversaryIds,
-      deck,
-      roster,
-    );
+  if (evaluation.winning) {
     const absorbed = attritionOutcomeFor(boardWithPlay, slotIndex).loss;
     attritionDamage = weightOption(options.attritionLossWeight, ATTRITION_LOSS_WEIGHT) * absorbed;
   }
@@ -1848,6 +2019,359 @@ export function scoreSacrificePlacement(
 }
 
 /**
+ * One candidate moment play, priced — the pure score of playing `momentId`
+ * onto `targetFigureId` as the adversary reads it (RISE-0MWJHR10Q009U5MR).
+ *
+ * The three terms mirror the existing denial / sacrifice / timeline-coverage
+ * style: a **verdict flip** (the swing in the slot's three-state outcome), a
+ * **strength delta** (the movement in the adversary's margin across the
+ * resolved slot total) and a **denial-like value** (the enemy base strength a
+ * two-person reduction shaves).
+ */
+export interface MomentPlayScore {
+  /** The moment card being played. */
+  readonly momentId: string;
+  /** The figure the moment lands on (already on the board). */
+  readonly targetFigureId: string;
+  /** Which side the target sits on. */
+  readonly targetSide: MomentSide;
+  /** The board slot the target occupies. */
+  readonly slotIndex: number;
+  /** The card's polarity subtype. */
+  readonly polarity: MomentPolarity;
+  /**
+   * The base-strength change the card applies **as the adversary reads it**:
+   * `+value` on the adversary participant (and on any single-person target),
+   * `−value` on the spirit participant of a two-person moment — the mirror of
+   * the player's `momentSignedValue`.
+   */
+  readonly signedValue: number;
+  /** The slot's verdict before the moment, or `null` when it is uncontested. */
+  readonly outcomeBefore: AdversarySlotOutcome | null;
+  /** The slot's verdict after the moment, or `null` when it is uncontested. */
+  readonly outcomeAfter: AdversarySlotOutcome | null;
+  /** Verdict steps gained (`win` 2 / `tie` 1 / `loss`, `null` 0), floored at 0. */
+  readonly verdictSteps: number;
+  /**
+   * The change in the adversary's margin across the resolved slot
+   * (`own total − enemy total` after, minus before).
+   */
+  readonly strengthDelta: number;
+  /** `MOMENT_VERDICT_FLIP_WEIGHT × verdictSteps`. */
+  readonly verdictValue: number;
+  /** `MOMENT_STRENGTH_DELTA_WEIGHT × strengthDelta`. */
+  readonly strengthDeltaValue: number;
+  /**
+   * `MOMENT_DENIAL_VALUE_WEIGHT × the enemy base strength the moment shaves`
+   * (`max(0, −signedValue)` — a two-person reduction on the spirit side), or
+   * `0` for a boost.
+   */
+  readonly denialValue: number;
+  /** `verdictValue + strengthDeltaValue + denialValue`. */
+  readonly net: number;
+  /** The activation threshold the net must **exceed**. */
+  readonly threshold: number;
+  /** Whether the moment is worth the turn: `net > threshold`. */
+  readonly admissible: boolean;
+}
+
+/**
+ * The base-strength change a moment applies **as the adversary reads it**.
+ *
+ * The adversary's moments deck carries adversary-favouring two-person moments
+ * (producer Q1 = A): the mirrored polarity reads `+value` on the adversary
+ * participant and `−value` on the spirit participant of a two-person moment,
+ * while a single-person moment is positive-only (`+value` on any target). The
+ * value always comes from the card's authored {@link MomentCard.value} (the
+ * 1–2 range), never a hard-coded strength. Delegated to the shared
+ * {@link momentSignedValueForCard} — for an `side: 'adversary'` card that is
+ * exactly the mirrored reading, and a single source of truth.
+ */
+function momentAdversarySignedValue(moment: MomentCard, targetSide: MomentSide): number {
+  return momentSignedValueForCard(moment, targetSide);
+}
+
+/** The verdict ladder a moment's flip is measured against. */
+function verdictRank(outcome: AdversarySlotOutcome | null): number {
+  if (outcome === 'adversary') {
+    return 2;
+  }
+  if (outcome === 'tie') {
+    return 1;
+  }
+  return 0; // 'player' (a loss) or `null` (an uncontested slot)
+}
+
+/** The resolved slot totals and verdict a moment is priced against. */
+interface MomentSlotTotals {
+  /** `Σ player base strengths + support bonus` (`0` when the side is empty). */
+  readonly playerTotal: number;
+  /** `Σ adversary base strengths + support bonus` (`0` when the side is empty). */
+  readonly adversaryTotal: number;
+  /** The three-state verdict, or `null` when no player card sits at the slot. */
+  readonly outcome: AdversarySlotOutcome | null;
+}
+
+/**
+ * Read a slot's resolved totals and verdict from a loop board, using the same
+ * shared helpers the resolver reads (`Σ card.strength` +
+ * {@link evaluateSupportBonus}), so the score can never disagree with the
+ * face-off arithmetic. A moment never enters the support bonus, so the only
+ * thing {@link scoreMomentPlay} changes is the target card's own strength.
+ */
+function momentSlotTotals(board: LoopBoard, slotIndex: number): MomentSlotTotals {
+  const playerCards = boardCardsAt(board, 'player', slotIndex);
+  const adversaryCards = boardCardsAt(board, 'adversary', slotIndex);
+  const playerTotal =
+    playerCards.reduce((total, card) => total + card.strength, 0) +
+    evaluateSupportBonus(board, 'player', slotIndex).bonus;
+  const adversaryTotal =
+    adversaryCards.reduce((total, card) => total + card.strength, 0) +
+    evaluateSupportBonus(board, 'adversary', slotIndex).bonus;
+  const outcome: AdversarySlotOutcome | null =
+    playerCards.length === 0
+      ? null
+      : adversaryTotal > playerTotal
+        ? 'adversary'
+        : adversaryTotal < playerTotal
+          ? 'player'
+          : 'tie';
+  return { playerTotal, adversaryTotal, outcome };
+}
+
+/**
+ * Project the loop board after the moment lands on `targetFigureId`.
+ *
+ * The moment's signed value joins the figure's **base strength** and never the
+ * support bonus (its moment-exclusive strength is unchanged), so the projected
+ * card adds `signedValue` to both `strength` and `momentStrength`. A figure
+ * reduced to zero leaves the board, mirroring the `play-moment` transition's
+ * "reduced to zero leaves play" rule (RISE-0MWJH85S0002N6J3).
+ */
+function loopBoardAfterMoment(
+  board: LoopBoard,
+  targetFigureId: string,
+  signedValue: number,
+): LoopBoard {
+  const target = board.cards.find((card) => card.cardId === targetFigureId);
+  if (target === undefined) {
+    return board;
+  }
+  if (target.strength + signedValue <= 0) {
+    return { cards: board.cards.filter((card) => card.cardId !== targetFigureId) };
+  }
+  return {
+    cards: board.cards.map((card) =>
+      card.cardId === targetFigureId
+        ? {
+            ...card,
+            strength: card.strength + signedValue,
+            momentStrength: (card.momentStrength ?? 0) + signedValue,
+          }
+        : card,
+    ),
+  };
+}
+
+/**
+ * Price one hypothetical **moment play** — `momentId` played onto
+ * `targetFigureId` — as the summed weighted terms
+ * (RISE-0MWJHR10Q009U5MR, parent RISE-0MWJ74NH1007PB8W):
+ *
+ * `net = MOMENT_VERDICT_FLIP_WEIGHT × verdictSteps
+ *        + MOMENT_STRENGTH_DELTA_WEIGHT × strengthDelta
+ *        + MOMENT_DENIAL_VALUE_WEIGHT × max(0, −signedValue)`,
+ *
+ * with every weight and the threshold overridable through
+ * {@link AdversaryTurnOptions}. The three terms read the moment's **mirrored
+ * polarity as written** (producer Q1 = A): `+N` on the adversary participant
+ * and `−N` on the spirit participant of a two-person moment, positive-only for
+ * a single-person moment, with the value always from the card's authored
+ * 1–2 range.
+ *
+ * - **verdict flip** — the swing in the slot's three-state outcome (`loss` 0,
+ *   `tie` 1, `win` 2, `null` 0), floored at 0 so a moment that worsens the
+ *   verdict is never rewarded;
+ * - **strength delta** — the movement in the adversary's margin (`own total −
+ *   enemy total`) across the resolved slot, read through the same shared
+ *   totals the resolver uses, so a `+N` boost and a `−N` reduction both move
+ *   the margin one point in the adversary's favour;
+ * - **denial-like value** — the enemy base strength a two-person reduction
+ *   shaves (`max(0, −signedValue)`); a boost carries none.
+ *
+ * The moment must be a card the adversary holds, resolve through the supplied
+ * `momentDeck`, name the target as one of its participants, and land on a
+ * figure already on the board that carries no moment yet (the one-per-figure
+ * cap). Any violation returns `null` — an illegal candidate is not a play the
+ * policy may rank.
+ *
+ * Pure and deterministic, with no `Math.random()`; neither `state` nor
+ * `options` is mutated.
+ */
+export function scoreMomentPlay(
+  state: RisingState,
+  momentId: string,
+  targetFigureId: string,
+  options: AdversaryTurnOptions = {},
+): MomentPlayScore | null {
+  // The moment must be a card the adversary currently holds.
+  if (!state.adversaryHand.includes(momentId)) {
+    return null;
+  }
+  const momentDeck = options.momentDeck ?? MOMENT_CARDS;
+  const moment = findMomentById(momentId, momentDeck);
+  if (moment === undefined) {
+    return null;
+  }
+
+  // Locate the target figure on the board (either side), in ascending slot
+  // order — the same deterministic walk the play-moment transition uses.
+  let target:
+    | { readonly slotIndex: number; readonly side: StackSide; readonly momentId?: string }
+    | null = null;
+  for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+    const spirit = stackMembers(state.board, slot, 'player').find(
+      (member) => member.spiritId === targetFigureId,
+    );
+    if (spirit) {
+      target = { slotIndex: slot, side: 'player', momentId: spirit.momentId };
+      break;
+    }
+    const adversary = stackMembers(state.board, slot, 'adversary').find(
+      (member) => member.adversaryId === targetFigureId,
+    );
+    if (adversary) {
+      target = { slotIndex: slot, side: 'adversary', momentId: adversary.momentId };
+      break;
+    }
+  }
+  if (target === null) {
+    return null; // the figure is not on the board
+  }
+  // The target must be one of the moment's own participants …
+  if (!moment.figures.includes(targetFigureId)) {
+    return null;
+  }
+  // … and a figure carries at most one moment (the one-per-figure cap).
+  if (target.momentId !== undefined) {
+    return null;
+  }
+
+  const targetSide: MomentSide = target.side === 'player' ? 'spirit' : 'adversary';
+  const signedValue = momentAdversarySignedValue(moment, targetSide);
+
+  const roster = options.roster ?? ROSTER;
+  const deck = options.deck ?? ADVERSARIES;
+  const beforeBoard = stateBoardToLoopBoard(state, roster, deck, momentDeck);
+  const before = momentSlotTotals(beforeBoard, target.slotIndex);
+  const after = momentSlotTotals(
+    loopBoardAfterMoment(beforeBoard, targetFigureId, signedValue),
+    target.slotIndex,
+  );
+
+  const verdictSteps = Math.max(0, verdictRank(after.outcome) - verdictRank(before.outcome));
+  const strengthDelta =
+    after.adversaryTotal - after.playerTotal - (before.adversaryTotal - before.playerTotal);
+  const verdictWeight = weightOption(
+    options.momentVerdictFlipWeight,
+    MOMENT_VERDICT_FLIP_WEIGHT,
+  );
+  const strengthDeltaWeight = weightOption(
+    options.momentStrengthDeltaWeight,
+    MOMENT_STRENGTH_DELTA_WEIGHT,
+  );
+  const denialWeight = weightOption(
+    options.momentDenialValueWeight,
+    MOMENT_DENIAL_VALUE_WEIGHT,
+  );
+  const verdictValue = verdictWeight * verdictSteps;
+  const strengthDeltaValue = strengthDeltaWeight * strengthDelta;
+  const denialValue = denialWeight * Math.max(0, -signedValue);
+  const threshold = weightOption(options.momentThreshold, MOMENT_NET_THRESHOLD);
+  const net = verdictValue + strengthDeltaValue + denialValue;
+
+  return {
+    momentId,
+    targetFigureId,
+    targetSide,
+    slotIndex: target.slotIndex,
+    polarity: moment.polarity,
+    signedValue,
+    outcomeBefore: before.outcome,
+    outcomeAfter: after.outcome,
+    verdictSteps,
+    strengthDelta,
+    verdictValue,
+    strengthDeltaValue,
+    denialValue,
+    net,
+    threshold,
+    admissible: net > threshold,
+  };
+}
+
+/**
+ * The deterministic moment chooser — the rung's one-action selection
+ * (RISE-0MWJHR4IQ000MHPU, parent RISE-0MWJ74NH1007PB8W).
+ *
+ * When no winning placement exists, the chooser enumerates every candidate
+ * moment play the adversary holds — each moment in hand crossed with each of
+ * that moment's own participant figures already on the board (either side) —
+ * prices it with {@link scoreMomentPlay}, and returns the best admissible play
+ * (`net > threshold`). A winning placement always returns `null` (the rung
+ * never passes over a win); so does a hand holding no moment, or a candidate
+ * set whose every play is refused.
+ *
+ * Candidates are ranked deterministically by net (highest first), then the
+ * moment's hand position (earliest first), then the target's slot index
+ * (lowest first), then the target's position within the moment's figure list —
+ * the same no-randomness tie-break discipline as the rest of the policy.
+ *
+ * Pure and deterministic: neither `state` nor `options` is mutated, and no
+ * `Math.random()` is consulted.
+ */
+export function adversaryChooseMoment(
+  state: RisingState,
+  options: AdversaryTurnOptions = {},
+): MomentPlayScore | null {
+  // The rung never displaces a winning placement.
+  if (hasWinningPlay(state, options)) {
+    return null;
+  }
+  const momentDeck = options.momentDeck ?? MOMENT_CARDS;
+  let best: MomentPlayScore | null = null;
+  let bestHandIndex = Number.POSITIVE_INFINITY;
+  let bestFigureIndex = Number.POSITIVE_INFINITY;
+  for (let handIndex = 0; handIndex < state.adversaryHand.length; handIndex += 1) {
+    const momentId = state.adversaryHand[handIndex];
+    const moment = findMomentById(momentId, momentDeck);
+    if (moment === undefined) {
+      continue; // a figure id or an unknown card — not a playable moment
+    }
+    for (let figureIndex = 0; figureIndex < moment.figures.length; figureIndex += 1) {
+      const score = scoreMomentPlay(state, momentId, moment.figures[figureIndex], options);
+      if (score === null || !score.admissible) {
+        continue;
+      }
+      if (
+        best === null ||
+        score.net > best.net ||
+        (score.net === best.net &&
+          (handIndex < bestHandIndex ||
+            (handIndex === bestHandIndex &&
+              (score.slotIndex < best.slotIndex ||
+                (score.slotIndex === best.slotIndex && figureIndex < bestFigureIndex)))))
+      ) {
+        best = score;
+        bestHandIndex = handIndex;
+        bestFigureIndex = figureIndex;
+      }
+    }
+  }
+  return best;
+}
+
+/**
  * The deterministic strategic-sacrifice choice (`instantFaceOff` only,
  * RISE-0MVPXOELJ0039KAL, parent AC7): the best **losing** placement whose net
  * exceeds the documented threshold, or `null` when no sacrifice is worth
@@ -1951,8 +2475,34 @@ export function adversarySlot(
  * the capped draw-or-play cadence without any randomness: the same state
  * always yields the same decision, and the seeded deck (F4) drives the hand
  * the draw produces.
+ *
+ * **The retire rung (RISE-0MWKLL48T000UUOO, plan decision PD4).** After the
+ * draw rung and before the existing “no legal ordered placement → discard”
+ * rung, the adversary may **retire** one of its own **uncontested** stacks to
+ * its discard pile when that retirement unblocks a hand card:
+ * `{@link adversaryChooseRetire}` returns the lowest slot whose removal gives
+ * some hand card a legal ordered placement ({@link hasLegalOrderedAdversaryPlacement}
+ * on the simulated board), and `{@link adversaryRetireCard}` commits it.
+ * Because the draw rung returns first, a legal draw is never displaced, and
+ * because the chooser itself requires **no** legal ordered placement on the
+ * current board, the rung never displaces a winning, denial, sacrifice or
+ * fallback place either. When it fires it is the turn's single action and
+ * reuses the discard phase and settle ({@link ./TheRisingState}'s
+ * `adversary-retire`).
+ *
+ * **The moment rung (RISE-0MWJHR4IQ000MHPU).** Directly below the winning
+ * placement rung and above the denial / sacrifice / draw / retire / discard
+ * rungs, the adversary may **play a moment** when one improves a slot's
+ * outcome: {@link adversaryChooseMoment} enumerates each held moment crossed
+ * with each of its participant figures on the board, prices it with
+ * {@link scoreMomentPlay}, and the best admissible play (`net > threshold`)
+ * becomes the turn's single action — replacing draw / play / discard. The
+ * decision surfaces the play (which moment, which target) so the caller
+ * applies the model's `play-moment` transition. A moment in hand is never a
+ * placement candidate, and a winning placement is never passed over for a
+ * moment.
  */
-export type AdversaryDecision = 'draw' | 'place' | 'discard';
+export type AdversaryDecision = 'draw' | 'place' | 'discard' | 'retire' | 'moment';
 
 /** What would happen if the adversary placed `adversaryId` at `slotIndex` now. */
 export interface AdversaryPlacementEvaluation {
@@ -2329,6 +2879,15 @@ export function adversaryDecision(
   if (hasWinningPlay(state, options)) {
     return 'place';
   }
+  // The moment rung (RISE-0MWJHR4IQ000MHPU) — strictly below the
+  // winning-placement rung and above every other rung (denial, sacrifice,
+  // draw, retire, discard/least-bad place). `adversaryChooseMoment` returns
+  // `null` when a winning placement exists or no admissible moment play is
+  // available, so this rung fires only when a moment genuinely improves a
+  // slot's outcome and the turn is not already decided by a win.
+  if (adversaryChooseMoment(state, options) !== null) {
+    return 'moment';
+  }
   // The denial rung (RISE-0MW3GUQKX004W74K, producer Q2 = A) — the same rung
   // the chooser reads, so the decision ladder can never draw past (or discard
   // against) a planned attack. It sits above the sacrifice rung, which means a
@@ -2348,6 +2907,15 @@ export function adversaryDecision(
   }
   if (state.adversaryDeck.length > 0 && state.adversaryHand.length < HAND_CAP) {
     return 'draw';
+  }
+  // The retire rung (RISE-0MWKLL48T000UUOO, PD4): after the draw rung and
+  // before the no-placement discard rung. The chooser only reports a slot when
+  // the current board has **no** legal ordered placement and removing one of
+  // the adversary's own uncontested stacks gives some hand card one, so a
+  // winning, denial, sacrifice or fallback placement (all of which need a legal
+  // play) can never be displaced; a legal draw already returned above.
+  if (adversaryChooseRetire(state, options) !== null) {
+    return 'retire';
   }
   // No win, no draw: when no hand card has a gate-legal play at any slot, the
   // side's only progression is to discard (RISE-0MVLJDY46000S9I7 AC5) — the
@@ -2960,6 +3528,128 @@ export interface AdversaryChoice {
 }
 
 /**
+ * The deterministic retire chooser (RISE-0MWKLL48T000UUOO, PD4; AC1/AC2).
+ *
+ * Answers “which of the adversary's own timeline stacks, when retired, makes a
+ * hand card legally placeable?” — the unblocking rule the retire rung of
+ * {@link adversaryDecision} is built on. Returns `null` when the current board
+ * already has a legal ordered placement for some hand card (the placement rung
+ * owns the turn then), when the hand is empty, or when no own uncontested stack
+ * would unblock one.
+ *
+ * The walk is over the adversary's **own uncontested** stacks in **ascending
+ * slot order**, and the shared legality seam
+ * ({@link ./TheRisingState}'s `retireRejection`) is the eligibility gate: a
+ * contested slot and a slot holding only the player's stack are refused there,
+ * so this chooser can never target them (AC2). Each candidate slot is simulated
+ * with that whole stack removed — the retire transition moves the **whole**
+ * stack (producer answer Q1 = A) — and the board is re-tested with
+ * {@link hasLegalOrderedAdversaryPlacement}. The first slot that unblocks a
+ * play wins, which is the documented, deterministic tie-break (lowest slot
+ * index); repeated evaluation of the same state always returns the same slot.
+ *
+ * Pure and total: neither `state` nor `options` is mutated, and there is no
+ * RNG, clock or I/O.
+ */
+export function adversaryChooseRetire(
+  state: RisingState,
+  options: AdversaryTurnOptions = {},
+): { readonly slotIndex: number } | null {
+  // The headless harness pins the rung off until its parity slice lands
+  // (PD7, RISE-0MWKLL5IN007W3M1), so the committed evidence stays reproducible.
+  if (options.retire === false) {
+    return null;
+  }
+  // The rung is reachable exactly when **no** hand card has a legal ordered
+  // placement (PD4). While one exists the placement rung owns the turn, so the
+  // retire must never fire — this guard is what keeps the new rung from
+  // displacing a winning, denial, sacrifice or fallback place.
+  if (hasLegalOrderedAdversaryPlacement(state, options)) {
+    return null;
+  }
+  for (let slotIndex = 0; slotIndex < BOARD_SLOT_COUNT; slotIndex += 1) {
+    // The one eligibility seam (shared with the transition and the player
+    // gesture): refuse the player's stack, an empty slot and a contested slot.
+    // Only the adversary's own uncontested stack survives this predicate.
+    if (retireRejection(state.board, slotIndex, 'adversary') !== null) {
+      continue;
+    }
+    // Simulate retiring the **whole** stack (Q1 = A): the slot's own side
+    // empties, and the hand is re-tested against the resulting board.
+    const board = state.board.map((slot, index) =>
+      index === slotIndex ? { ...slot, adversary: [] } : slot,
+    );
+    if (hasLegalOrderedAdversaryPlacement({ ...state, board }, options)) {
+      return { slotIndex };
+    }
+  }
+  return null;
+}
+
+/**
+ * The outcome of the adversary retiring one of its own uncontested timeline
+ * stacks (RISE-0MWKLL48T000UUOO).
+ */
+export interface AdversaryRetireResult {
+  /** The next state (the original state when the retire was rejected). */
+  readonly state: RisingState;
+  /** Whether the retire was accepted. */
+  readonly result: LegalityResult;
+  /** The slot the retired stack left, or `null` when the retire was rejected. */
+  readonly slotIndex: number | null;
+  /**
+   * The retired card ids, in stack order (bottom → top) — the **whole** stack,
+   * or empty when the retire was rejected. Read from the pre-retire board, so
+   * it names exactly what moved to `adversaryDiscard`.
+   */
+  readonly retired: readonly string[];
+}
+
+/**
+ * Retire the adversary's deterministic unblocking own stack to its face-up
+ * discard pile ({@link adversaryChooseRetire}).
+ *
+ * Mirrors {@link adversaryDiscardCard}: the retire consumes the turn (the state
+ * enters the `discard` phase until `end-turn` settles it) and one transition
+ * moves the whole stack, so an illegal retire leaves the state untouched with
+ * the rules reason (atomic rejection, AC3). Pure: a rejected retire (no
+ * unblocking stack, wrong phase) returns the original state with a structured
+ * {@link LegalityResult}.
+ */
+export function adversaryRetireCard(
+  state: RisingState,
+  options: AdversaryTurnOptions = {},
+): AdversaryRetireResult {
+  const choice = adversaryChooseRetire(state, options);
+  if (choice === null) {
+    return {
+      state,
+      result: illegalAction(
+        'The adversary has no uncontested timeline stack whose retirement unblocks a play.',
+      ),
+      slotIndex: null,
+      retired: [],
+    };
+  }
+  const { slotIndex } = choice;
+  // Capture the stack before the transition empties it, so the result names
+  // exactly the cards that moved (the whole stack, bottom → top).
+  const retired = stackMembers(state.board, slotIndex, 'adversary').map(
+    (member) => member.adversaryId,
+  );
+  const retiredResult = transition(state, { type: 'adversary-retire', slotIndex });
+  if (!retiredResult.result.legal) {
+    return { state, result: retiredResult.result, slotIndex: null, retired: [] };
+  }
+  return {
+    state: retiredResult.state,
+    result: legalAction(),
+    slotIndex,
+    retired,
+  };
+}
+
+/**
  * The deterministic adversary discard choice (RISE-0MVLJDY46000S9I7 AC5,
  * unplayable preference RISE-0MVWIE46B005C8ME AC2).
  *
@@ -3166,6 +3856,9 @@ function legacyPlacementChoice(
   const deck = options.deck ?? ADVERSARIES;
   for (let slotIndex = 0; slotIndex < BOARD_SLOT_COUNT; slotIndex += 1) {
     for (const adversaryId of state.adversaryHand) {
+      if (isMomentId(adversaryId)) {
+        continue; // a moment is never a placement candidate (RISE-0MWJHR4IQ000MHPU)
+      }
       if (deck.some((candidate) => candidate.id === adversaryId)) {
         continue; // a known card was already scored by the candidate pass
       }
@@ -3206,7 +3899,10 @@ function playCandidates(
   options: AdversaryTurnOptions,
 ): RankedPlacement[] {
   const deck = options.deck ?? ADVERSARIES;
-  const hand = state.adversaryHand;
+  // A moment in hand is never a placement candidate (it is not a figure and
+  // cannot open a slot), so the scored candidate set excludes it entirely
+  // (RISE-0MWJHR4IQ000MHPU).
+  const hand = state.adversaryHand.filter((id) => !isMomentId(id));
   const candidates: RankedPlacement[] = [];
   for (const play of enumerateHandPlays(hand)) {
     if (!mayPlayBatchInto(state, play.slotIndex, play.cardIds, options)) {
@@ -3281,7 +3977,7 @@ function suppressNoOps(
   options: AdversaryTurnOptions,
   candidates: readonly RankedPlacement[],
 ): RankedPlacement[] {
-  const attritionOn = getFaceOffAttrition();
+  const attritionOn = true;
   // The slot's existing stack (no new cards) is the baseline an extension must
   // improve on; `null` for a slot with no adversary stack (an ordinary play).
   const baselines = new Map<number, AdversaryPlayEvaluation>();
@@ -3747,8 +4443,16 @@ export interface AdversaryRoundResult {
   readonly draw: AdversaryDrawResult | null;
   /** The adversary play that opened the turn (`adversaryId: null` on a draw). */
   readonly play: AdversaryPlayResult;
-  /** The discard, or `null` when the turn drew or placed (RISE-0MVLJDY46000S9I7 AC5). */
+  /** The discard, or `null` when the turn drew, placed or retired (RISE-0MVLJDY46000S9I7 AC5). */
   readonly discard: AdversaryDiscardResult | null;
+  /** The retire, or `null` when the turn drew, placed or discarded (RISE-0MWKLL48T000UUOO). */
+  readonly retire: AdversaryRetireResult | null;
+  /**
+   * The chosen moment play (which moment, which target), or `null` when the
+   * turn drew, placed, discarded or retired. The caller applies the model's
+   * `play-moment` transition from this play (RISE-0MWJHR4IQ000MHPU).
+   */
+  readonly moment: MomentPlayScore | null;
 }
 
 /** A play-shaped result for a draw turn (no card was placed). */
@@ -3768,9 +4472,13 @@ function noAdversaryPlay(state: RisingState): AdversaryPlayResult {
  * Run one whole headless adversary turn with the win-aware draw-or-play
  * policy (RISE-0MVBEJ3S8006YFHK).
  *
- * The action is the one {@link adversaryDecision} picks: **draw**, **place** or
- * **discard** (the two discard shapes — no legal play at all, or a lose-only
- * legal play while a draw is illegal — are documented there).
+ * The action is the one {@link adversaryDecision} picks: **draw**, **place**,
+ * **discard**, **retire** or **moment** (the two discard shapes — no legal
+ * play at all, or a lose-only legal play while a draw is illegal — are
+ * documented there; the retire shape is documented on
+ * {@link adversaryChooseRetire}, and the moment shape — the chosen moment and
+ * target, applied by the caller's `play-moment` transition — on
+ * {@link adversaryChooseMoment}).
  *
  * When it says **draw**, the turn draws the front card
  * of the adversary's seeded deck into its hand. When it says **place**, the
@@ -3800,6 +4508,8 @@ export function playAdversaryRound(
       draw,
       play: noAdversaryPlay(draw.state),
       discard: null,
+      retire: null,
+      moment: null,
     };
   }
   if (decision === 'discard') {
@@ -3811,11 +4521,61 @@ export function playAdversaryRound(
       draw: null,
       play: noAdversaryPlay(discard.state),
       discard,
+      retire: null,
+      moment: null,
+    };
+  }
+  if (decision === 'retire') {
+    const retire = adversaryRetireCard(state, options);
+    return {
+      state: retire.state,
+      result: retire.result,
+      decision: 'retire',
+      draw: null,
+      play: noAdversaryPlay(retire.state),
+      discard: null,
+      retire,
+      moment: null,
+    };
+  }
+  if (decision === 'moment') {
+    // The chooser surfaced the play; the caller applies the model's
+    // `play-moment` transition (which moment onto which figure). There is no
+    // adversary play-moment state transition yet, so the state is unchanged
+    // and the play is carried on the result (RISE-0MWJHR4IQ000MHPU).
+    const moment = adversaryChooseMoment(state, options);
+    return {
+      state,
+      result: legalAction(),
+      decision: 'moment',
+      draw: null,
+      play: noAdversaryPlay(state),
+      discard: null,
+      retire: null,
+      moment,
     };
   }
   const play = beginAdversaryTurn(state, options);
   if (!play.result.legal) {
-    return { state, result: play.result, decision: 'place', draw: null, play, discard: null };
+    return {
+      state,
+      result: play.result,
+      decision: 'place',
+      draw: null,
+      play,
+      discard: null,
+      retire: null,
+      moment: null,
+    };
   }
-  return { state: play.state, result: play.result, decision: 'place', draw: null, play, discard: null };
+  return {
+    state: play.state,
+    result: play.result,
+    decision: 'place',
+    draw: null,
+    play,
+    discard: null,
+    retire: null,
+    moment: null,
+  };
 }

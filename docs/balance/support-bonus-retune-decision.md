@@ -1,5 +1,13 @@
 # Supporting-actors bonus: retune decision and 250-seed re-measurement
 
+> **Superseded (RISE-0MWKP0SOS003607R).** The `+2` per-side-per-slot cap this
+> note accepted was retired by the symmetric damage exchange: support now
+> credits every helper's **full base strength**, and VP is priced from the
+> opposing cards the resolution removed. See
+> [`face-off-damage-exchange-decision.md`](./face-off-damage-exchange-decision.md).
+> Every figure below is historical evidence for the retired cap, not a
+> description of the shipped game.
+
 Work items: **RISE-0MVR5OPTK006V05H** (parent — *Re-tune the supporting-actors bonus after the
 end-to-end balance observation*) and **RISE-0MVRN6FNO0072D44** (this measurement/decision slice).
 The rule change it accepts is **RISE-0MVRN69VD006HXYF** (*Cap the per-slot support bonus at +2*).

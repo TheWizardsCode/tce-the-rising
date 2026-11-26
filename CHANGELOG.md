@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.2.0 (2026-11-25)
+> **Release focus:** This release focuses on making key moment cards fully playable and visible in matches, with detailed card information and a new full-screen face-off arena where support cards actively contribute strength and take hits. It also adds sound effects, improves card tooltip and stack behaviour, ensures fresh shuffles each match, and fixes a bug that blocked future draws.
+### Features
+- Retire spirits from the timeline to free up slots, at the cost of your turn. (RISE-0MWJNKOGN006RSS0)
+- Key moment cards now actually appear in matches, so you can draw, play and be hit by them. (RISE-0MWR1A414003RSF3)
+- Card tooltips now appear only after you rest on a card, so sweeping across the board no longer flashes text. (RISE-0MWNEACUU009KOTH)
+- Every new match now deals a fresh, unpredictable shuffle, so no two games open the same way. (RISE-0MWJNYT28006UZFK)
+- Play real historic moments as cards to boost your spirits or weaken your rival. (RISE-0MWJ74D7Z001TDJ3)
+- Moment cards now show their value, participants and full history at a glance. (RISE-0MWJ74HD700475S1)
+- Face-offs now play out as a full-screen duel arena, making every clash feel like a real confrontation. (RISE-0MWER4KHI0004GF4)
+- Support cards now fight for real—adding full strength, taking hits, and striking back in face-offs. (RISE-0MWJO7YPR008DITC)
+### Bug Fixes
+- Face-off read-outs now show each supporting card's strength, so stacked help is clear. (RISE-0MWJNF5L10009M29)
+- Hovered cards in a stack now snap back into place when you move your cursor away. (RISE-0MW6M69LE004Z0QG)
+- Face-off cards now show their true current strength and count down as the duel plays out. (RISE-0MWJNHO9O000C8C1)
+- The game now has sound again—card placements, reveals, and face-offs all play their effects. (RISE-0MWMQAPZO004JMH6)
+- Drawing a Moment card from your deck now works instead of silently blocking all future draws. (RISE-0MWT53JRE0080EAK)
+- Test failures caused by outdated checks are fixed, so green test runs can be trusted again. (RISE-0MWWLQ1X1007LB1Y)
+### Other
+- Face-off rules are now described consistently everywhere, with no outdated support-cap wording. (RISE-0MWWGINGQ005CG8S)
+
 ## v0.1.26 (2026-11-16)
 > **Release focus:** This release focuses on making face-offs fairer and more transparent, with losing a duel now weakening cards instead of destroying them, visible duel resolution, and a strategic reference opponent that keeps matches close and balanced. It also improves hand management and readability through card reordering, stackable-card highlighting, and clearer card visibility during selection and dragging.
 ### Features

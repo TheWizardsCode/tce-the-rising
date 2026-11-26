@@ -23,11 +23,11 @@
  * variable plays the new ruleset: the flag is **on by default**.
  *
  * The flag is deliberately **orthogonal** to
- * {@link module:TheRisingProgression | VITE_RISING_PROGRESSION_MECHANIC},
- * {@link module:TheRisingAttrition | VITE_RISING_FACE_OFF_ATTRITION} and
+ * {@link module:TheRisingProgression | VITE_RISING_PROGRESSION_MECHANIC} and
  * {@link module:TheRisingTimelineVictory | VITE_RISING_TIMELINE_VICTORY}: the
  * values are resolved independently, so the sweep composes with both shipped
- * mechanics and with both other rulesets. Only one module interprets this
+ * mechanics and the other ruleset. The symmetric damage exchange itself is not
+ * a flag — every build plays it. Only one module interprets this
  * variable — every runtime decision reads it through
  * {@link getFaceOffSupportSweep}.
  *

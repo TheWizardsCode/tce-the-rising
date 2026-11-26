@@ -90,53 +90,59 @@ and every fullness trigger — five occupied slots, not five cards per side.
 
 ## Worked arithmetic examples
 
-A stack fights as one body: `total = Σ member base strengths + support bonus
-(one read per neighbouring stack)`. The retired +1 chronological bonus is gone
-(RISE-0MVTU0HG7002DZWM), so support is the only modifier.
-The higher total wins, the winner's side scores the **losing stack's summed base
-strength**, and the **whole losing stack leaves the board**. An **exact tie** is
-a **mutual destruction**: **both stacks leave the board** and **neither side
+A stack fights as one body: `total = Σ member base strengths + support (the full
+base strength of every contributing neighbouring stack, read once per stack)`.
+The retired +1 chronological bonus is gone (RISE-0MVTU0HG7002DZWM), so support is
+the only modifier. The higher total wins, and the winner's side scores the summed
+base strength of the opposing cards the resolution removed — the losing contested
+stack plus any contributing supporter the damage or the support sweep also took.
+The losing contested stack leaves the board **whole**. An **exact tie** is a
+**mutual destruction**: **both stacks leave the board** and **neither side
 scores** (RISE-0MVPAGZP0003EKZU) — a level **match-level** VP standing at the end
-of the match is a different rule and is still a player win (decision D2). These four examples are the fixtures the rules tests pin
-(`tests/the-rising/TheRisingRules.test.ts`; `tests/the-rising/stackFixtures.ts`).
+of the match is a different rule and is still a player win (decision D2).
 
-**Flag off (`VITE_RISING_FACE_OFF_ATTRITION=false`).** The four examples below
-are the whole aftermath: the higher total wins, the winner's side scores the
-losing stack's summed base strength, the **whole losing stack leaves the board**
-and the winning stack stays in play at full strength.
-
-**Flag on (the shipped default).** Comparison, the support
-bonus, the VP award and the losing-stack sweep are unchanged, but the winning
-stack then absorbs damage equal to the losing stack's summed base strength — see
-[Attrition aftermath](#attrition-aftermath-build-time-flag) below, which records
-the weakest-first absorption, the seeded equal-strength tie-break and the
-mutual wipe. No figure in the table below changes under the flag: damage is an
-*aftermath* of a win, never a modifier of the comparison.
+The contest is also a **symmetric damage exchange**: each side deals damage
+equal to its total, absorbed by the opposing contested champion stack first
+(weakest member first) and then by the opposing contributing supporters (weakest
+first). A winning member the damage takes to zero leaves play, and a survivor
+keeps its reduced strength; see
+[Symmetric damage exchange](#symmetric-damage-exchange). A **mutual wipe** — the
+exchange destroyed the winning side's own contested stack as well — scores
+nothing (Q8).
 
 | Example | Player total | Adversary total | Outcome |
 |---------|--------------|-----------------|---------|
-| `[2,3]` vs `3` | `2 + 3 = 5` (end slot: no support, no bonus) | `3` | Player wins **3 VP**; the adversary card is removed. |
-| `[2,2]` vs `[3]` | `2 + 2 = 4` | `3` | Player wins **3 VP** (the loser's summed base strength). The flanking helpers' adult windows do not overlap the champion, so neither side gains support. |
+| `[2,3]` vs `3` | `2 + 3 = 5` (end slot: no support) | `3` | Player wins **3 VP**; the adversary contested card is removed. |
+| `[2,2]` vs `[3]` | `2 + 2 = 4` | `3` | Player wins **3 VP** (the removed opposing base strength). The flanking helpers' adult windows do not overlap the champion, so neither side gains support. |
 | `[2,2]` unopposed | `4` | — | No battle and **no VP**: the stack stays in play whole. (The old fill-triggered auto-win was retired with the death-date clock, RISE-0MVRZKAKN002SFWM.) |
-| `[1,1,1]` vs `[4]` | `1 + 1 + 1 = 3` | `4` | Adversary wins **3 VP**; **all three** player cards leave together. |
+| `[1,1,1]` vs `[4]` | `1 + 1 + 1 = 3` | `4` | Adversary wins **3 VP**; the player contested stack is removed whole. |
 
+These four examples are the fixtures the rules tests pin
+(`tests/the-rising/TheRisingRules.test.ts`; `tests/the-rising/stackFixtures.ts`).
 A one-member stack reads exactly as a card did before stacking existed: summed
 arithmetic with a one-card stack equals the historical per-card arithmetic, so
 the shipped single-card balance is unchanged.
 
-## Whole-stack sweep and the representative year
+## Whole-stack removal and the representative year
 
-Resolution removes a losing side's **entire stack** — never half of it — and
-leaves the winning stack in play. (Under the attrition ruleset the winner's
-stack is also damaged — see [Attrition aftermath](#attrition-aftermath-build-time-flag)
-— but a plain win still sweeps only the losing side.) Resolving **slot 0**
-removes **both** slot-0 stacks, awards the winner its own stack's summed base
-strength as well, and compacts the remaining cards to the front — they shift to
-the first occupied slot, closing the whole leading gap (cascading while slot 0
-is contested again). A slot-0 winner that attrition leaves **alive** is the
-exception: only the losing stack leaves, the winner holds slot 0 at its reduced
-strength, and neither the both-card award nor the shift applies, so the cascade
-stops with slot 0 still occupied (RISE-0MW6MIT3K006ODLN).
+A **defeat** removes the losing contested stack **whole** — never half of it —
+and that stack is what the winner's damage-based award prices. The winning side's
+own contested members, and either side's contributing supporters, are removed
+**individually** when the symmetric exchange takes them to zero, and a survivor
+keeps the reduced strength the damage left it with (see
+[Symmetric damage exchange](#symmetric-damage-exchange)). On a defeat the
+build-time support-sweep ruleset also removes the losing side's contributing
+supporter stacks whole; the winning side's supporters are only removed by
+damage.
+
+**Slot 0.** Slot 0 scores exactly like every other slot — there is no own-stack
+award (Q9/AC4). The shipped build plays slot 0 as an ordinary slot. A build may
+enable the slot-0 shift ruleset (`VITE_RISING_SLOT0_SHIFT`): a slot-0 resolution
+whose exchange cleared both stacks then removes them and compacts the remaining
+cards to the front — they shift to the first occupied slot, closing the whole
+leading gap (cascading while slot 0 is contested again). A slot-0 winner the
+exchange leaves alive holds slot 0 at its reduced strength, so nothing shifts
+and the cascade stops with slot 0 still occupied (RISE-0MW6MIT3K006ODLN).
 
 The **void-slot guard** is widened with the stack shape: a contested slot whose
 two stacks contain **any** impossible pair (one member of each that could never
@@ -144,123 +150,139 @@ have coexisted) resolves **void** — no battle, no victory points either side a
 neither stack removed. Cards without a birth year (legacy or synthetic
 fixtures) stay contestable, because they cannot be proven impossible.
 
-**Documented sweep consequence.** A stack is never swept or removed member by
-member; it leaves whole or not at all, and its timeline year is its latest
-member death year. An **early-dying card riding a later-dying stack-mate
-therefore stays in play past its own death year** — the stack's date is the
-surviving pair's date, not the earliest member's. This is the confirmed rule,
-and it is why a neighbouring stack binds the ordering rule by its
-representative year (its latest member death year) rather than each member's
-own year.
+**Documented timeline consequence.** A defeated stack leaves whole, and its
+timeline year is its latest member death year. While it is on the board an
+**early-dying card riding a later-dying stack-mate therefore stays in play past
+its own death year** — the stack's date is the surviving pair's date, not the
+earliest member's. This is the confirmed rule, and it is why a neighbouring
+stack binds the ordering rule by its representative year (its latest member
+death year) rather than each member's own year.
 
-## Attrition aftermath (build-time flag)
+## Symmetric damage exchange
 
-`VITE_RISING_FACE_OFF_ATTRITION` selects an alternative **aftermath** for a won
-face-off (parent RISE-0MVWWBT8Y009FMZ6). It is a **separate boolean** build-time
-flag — read once through `getFaceOffAttrition()` in `src/TheRisingAttrition.ts`,
-defaulting to **on** with a one-time diagnostic for an unaccepted value — and
-it composes with **both** progression mechanics. It changes nothing about
-comparison, the support bonus, the VP award or which side leaves; with it
-explicitly off the resolution record is unchanged.
+A contested slot is one **simultaneous exchange**, and every build plays it
+(parent RISE-0MWKP0SOS003607R). Each side deals damage equal to its
+**participating strength** — its contested champion stack's summed base strength
+plus the full base strength of every contributing supporter — to the other,
+**whether it won or lost** the total comparison. The two halves are computed
+before either side's removals are applied, so neither side's damage depends on
+what the other lost.
 
-- **The winner pays.** The winning stack absorbs damage equal to the **losing
-  stack's summed base strength** — the same quantity the VP award uses. The
-  support bonus (and the retired chronological +1) never adds to the damage.
-- **Weakest first, removed at zero.** Damage eats the winner's weakest member
-  first; a member whose strength is fully absorbed leaves play, the next
-  weakest absorbs the remainder, and the reduced strength is what later
-  face-offs, the board and the tooltip read.
-- **Equal strengths are chosen by a seeded RNG.** When two damaged members share
-  a strength, which one absorbs first is random but deterministic: the caller
-  derives the stream with `createAttritionRng(seed, slotIndex, step)` and injects
-  it as `options.rng`. Nothing draws from `Math.random()`. The immediate path can
-  instead pass the session seed (`options.seed`), which derives a stream **per
-  step** from `(seed, slotIndex, step)` — the turn controller and the headless
-  harness pass `state.seed` — so each step of a slot-0 cascade has its own draw
-  sequence and the same match seed replays the same cascade.
-- **A wiped winner leaves; whether the losing side is destroyed depends on the
-  loser ruleset.** When the damage is at least the winning stack's whole
-  strength the winner cannot survive its own win, so its whole stack leaves,
-  **neither side scores**, and the slot contributes no winning death year. The
-  slot is recorded under `wipedSlots`, not `tiedSlots`, so a wipe is never
-  mistaken for a level contest. What the wipe costs the **losing** side is the
-  loser-attenuation flag's decision:
-  - with loser attenuation **on** (the default) the losing side is attenuated
-    exactly as on any other loss — contested stack first (weakest member
-    first), then its contributing supporters in seeded-random order, removal
-    at zero only — so a strength-retaining supporter is **not** destroyed and
-    the losing side is **not** swept;
-  - with the flag **off** the wipe is a **mutual destruction**: **both** stacks
-    leave, exactly like the shipped exact-strength tie (including the slot-0
-    shift and the `instantFaceOff` disposal destinations).
-
-  Either way nobody scores and the slot is a wipe (`wipedSlots`).
-- **A slot-0 winner that survives holds the slot.** A slot-0 win normally also
-  scores its own stack's summed base strength and clears **both** slot-0 stacks
-  as the timeline shifts. When attrition leaves the winner **alive** (damage
-  below its whole strength) only the losing stack leaves: the winner holds slot
-  0 at its reduced strength, the both-card award is not paid, and the timeline
-  does not shift, so the cascade stops because slot 0 stays occupied. A slot-0
-  wipe and an exact tie still clear both stacks and shift; under
-  `instantFaceOff` the winner is disposed of too, so the legacy
-  both-removed/shift/both-card-VP rule is unchanged (RISE-0MW6MIT3K006ODLN).
-- **One implementation.** The absorption loop lives once, in
-  `applyAttritionDamage`, and `resolveBoardFaceOffs` — the shared resolver behind
-  the immediate per-slot path, the slot-0 both-card/shift cascade and any
-  legacy full-board caller — applies it. Each won slot's record gains an
-  optional `attrition` sub-record (`damage`, `winner`, `wiped`, `absorbed[]`
-  with each member's before/after strength), and the swept board carries the
-  surviving members at their reduced strength. The immediate path copies that
-  sub-record **verbatim** onto every step it records (`ImmediateFaceOffStep`),
-  so a step never re-derives the damage — the per-slot win, the slot-0
-  both-card win and a cascade step all report exactly what the shared resolver
-  decided, and a cascaded, already-damaged stack fights at the strength the
-  board carries rather than at its authored strength.
-- **The damage is a board fact and it persists.** A surviving member's damage is
-  stored **on its board placement** (`SpiritPlacement.strengthReduction` /
+- **Champion first.** Incoming damage is absorbed by the opposing contested
+  **champion stack first**, weakest member first. Only once that stack is
+  exhausted does the remainder spill to the opposing **contributing supporters**,
+  weakest first across every contributing stack.
+- **Removed at zero.** A member the damage takes to zero leaves play — a
+  supporter **individually**, not as a whole stack. A survivor keeps the
+  strength the damage left it with, so later face-offs, the board, the tooltip
+  and a save/load round trip read the reduced figure. Damage left once every
+  participating card is exhausted is discarded.
+- **Equal strengths are a seeded tie-break.** When two damaged members share the
+  weakest strength, which one absorbs first is random but deterministic from the
+  session seed: the caller derives the stream with
+  `createFaceOffRng(seed, slotIndex, step)` and injects it as `options.rng`, or
+  passes the session seed (`options.seed`) so each cascade step has its own
+  draw sequence. Nothing reads `Math.random()`, so the same match seed replays
+  the same cascade.
+- **The reduction is a board fact and it persists.** A surviving member's damage
+  is stored on its board placement (`SpiritPlacement.strengthReduction` /
   `AdversaryPlacement.strengthReduction`, additive and optional) by the
-  `resolve-slot` fold, so the reduction survives the rest of the match and a
-  save/load round trip. The fold also applies the removal the damage implies: a
-  **winning** member the damage reduced to zero leaves the board with the losing
-  stack (the step's `attrition` sub-record must name it, so a persisted
-  resolution cannot clear a winning member the rules did not remove). It is
-  never written to `ROSTER`/`ADVERSARIES`: every
-  rules read sees `authored − strengthReduction` through
-  `stateBoardToLoopBoard` (floored at 0), `loopBoardToStateBoard` carries a
-  surviving card's damage back into the rebuilt slot, and a card that leaves the
-  board for a zone (a deck, a discard pile, the Clouded area) leaves its damage
-  behind — replayed later, it returns at authored strength (A2). No
-  `RISING_STATE_VERSION` bump is due: a checkpoint written before the field
-  existed loads as a reduction-free board.
+  `resolve-slot` fold, so it survives the rest of the match and a save/load
+  round trip. It is never written to `ROSTER`/`ADVERSARIES`: every rules read
+  sees `authored − strengthReduction` through `stateBoardToLoopBoard` (floored
+  at 0), and a card that leaves the board for a zone (a deck, a discard pile,
+  the Clouded area) leaves its damage behind — replayed later, it returns at
+  authored strength (A2). No state-version bump is due: a checkpoint written
+  before the field existed loads as a reduction-free board.
+- **One implementation.** The absorption loop lives once, in
+  `absorbFaceOffDamage`, and `resolveBoardFaceOffs` — the shared resolver behind
+  the immediate per-slot path and any legacy full-board caller — applies it. The
+  immediate path copies the per-slot record and the reduced board verbatim, so a
+  step never re-derives the damage and a cascaded, already-damaged stack fights
+  at the strength the board carries rather than at its authored strength.
 
-Worked examples (the same two the item specifies):
+Worked examples (pinned by the rules tests):
 
-| Contest | Damage | Aftermath |
-|---------|--------|-----------|
-| spirit `3` vs adversary `2` | `2` | The spirit wins and is reduced from 3 to **1**. |
-| adversary `3 + 2` vs spirit `3` | `3` | The adversary wins; the strength-2 member is removed and the strength-3 member becomes **2**. |
-| strength `1` winner (support lifted its total) vs loser `2` | `2` | `2 ≥ 1` → the winner is **wiped out**: both stacks leave and nobody scores. |
+| Contest | Exchange | Aftermath |
+|---------|----------|-----------|
+| spirit `3` vs adversary `2` | spirit deals 3, adversary deals 2 | The spirit wins **2 VP** and survives at **1**; the adversary contested card is removed. |
+| adversary `3 + 2` vs spirit `3` | adversary deals 5, spirit deals 3 | The adversary wins **3 VP**; its strength-`2` member absorbs 2 and is removed, its strength-`3` member absorbs the last 1 and survives at **2**; the player contested stack is removed whole. |
+| spirit `3` with a strength-`1` supporter (total 4) vs adversary `5` | 4 vs 5 | The adversary wins **4 VP** (the removed champion 3 plus the removed supporter 1); the adversary champion survives at **1**. |
 
-**How the damage is shown.** The aftermath is presented on the face-off beat
-itself, not left for the player to infer (parent RISE-0MVWWBT8Y009FMZ6 AC3/AC5):
+**How the damage is shown.** The face-off panel states each side's strength
+before and after the exchange (`3 → 1`, `face-off-<side>-strength-<slot>`) plus a
+`-N STR` read-out (`face-off-attrition-<slot>`), both read straight from the
+resolution's exchange record, so the row can never suggest the winner kept its
+full strength. On the settled board a surviving member's badge paints its
+**reduced** strength and carries a damage-coloured stroke, and its tooltip
+states `reduced from N`; a mutual wipe's badge reads `WIPED` rather than
+`DRAWN`. Under `instantFaceOff` every resolved card leaves the board on the same
+beat, so the panel read-out is the only on-screen report.
 
-- the face-off panel states the victor's strength **before and after** the
-  damage on its own row (`3 → 1`,
-  `face-off-<side>-strength-<slot>`) plus a `-N STR` read-out
-  (`face-off-attrition-<slot>`), both read straight from the resolution's
-  `damage`, so the row can never be read as "the victor kept its full
-  strength";
-- a surviving victor's board badge paints its **reduced** strength and carries a
-  damage-coloured stroke (`BADGE_DAMAGED_STROKE_COLOUR`), so a damaged card is
-  tellable from a naturally weak one, and its tooltip states `reduced from N`;
-- a wiped victor's panel badge reads `WIPED` rather than `DRAWN`, because the
-  contest had a winner even though neither side scored.
+## Repositioning a stack on the timeline
 
-The panel read-out is the **only** on-screen report under `instantFaceOff`: that
-mechanic disposes of every resolved card on the same beat, so a winning card's
-reduced badge is never visible on the board. With the flag off no read-out, no
-damage stroke and no `WIPED` label is painted — the shipped panel, badge and
-tooltip are unchanged.
+A stack on the shared board is not fixed: the player may **reposition the whole
+stack** to an adjacent, completely-empty slot as the turn's action
+(RISE-0MWJNMYZ4002CK5V). The mechanic lives in
+`src/TheRisingTimelineMove.ts`, its own pure module (mirroring
+`TheRisingOrdering`) so the state machine can share the exact implementation the
+rules layer and the renderer use without an import cycle.
+
+**Legality.** `evaluateMoveStackOnTimeline(state, sourceSlot, targetSlot, side)`
+is the one seam. A move is legal only when both slots are valid, the target is
+**directly adjacent** (`|target − source| = 1`), the source holds the moving
+side's stack, and the target is **completely empty** — no player card and no
+adversary card. `canMoveStackOnTimeline` is the boolean form used by the
+renderer's highlights, the drag validation and the tap path;
+`moveStackOnTimeline` performs the atomic rewrite and returns
+`{ state, result }`, leaving the input untouched on an illegal request.
+
+**State transition.** `move-timeline-card` carries
+`{ sourceSlot, targetSlot }` and is **player-only** (an adversary stack is never
+movable by the player, so the event has no side switch). It is gated to the
+player's action phases (`idle`/`place`, the same window a placement uses),
+fails fast with the rules reason and no mutation on an illegal request, and on
+success settles the phase to `place` — the action is consumed — without
+triggering any cascade (the target is empty, so no face-off can form). The
+event is additive like `shift-timeline`: no new persisted field, phase or save
+version bump.
+
+**Interaction.** The turn controller keeps a `selectedBoardStack` slot that is
+mutually exclusive with the hand selection. A tap on the player's stack selects
+it (or cancels when it is already selected); a tap on a highlighted target
+completes the move. **Every** member of each player stack is registered with the
+shared drag-drop manager as a `board-stack` draggable, so a drag of the top card
+or of any card fanned behind it carries the whole stack's source slot and a drop
+on a highlighted target commits the same transition. Both paths share
+`getBoardStackMoveTargets`, so the highlight and the acceptance can never
+disagree. The renderer paints the selected-stack outline and reuses the
+empty-slot full-cell highlight for the targets; the animator's `slideStackMove`
+reuses the conveyor's slot-to-slot tween so every member slides as one unit. The
+move is one `MoveTimelineStackCommand` undo step.
+
+**One selection, two destinations (RISE-0MWMBS11V007QUB4).** The same selected
+slot is also the **retire** selection (`RISE-0MWKLL30H008RCHX`): there is one
+`BoardStackDragData` payload (`kind: 'board-stack'`, the source slot and the
+picked-up card) and no second, competing selection. The **drop zone** — never the
+payload — names the action: a board slot commits `move-timeline-card`, the
+player's discard pile commits `retire-spirit`, and anything else is refused with
+a reason naming both destinations (`handleBoardStackDrop` is the one seam). Each
+destination keeps its own pure legality predicate, so the drop highlight
+(`getBoardStackMoveTargets` for slots, `canAcceptRetireDrop` for the pile), the
+acceptance and the click rejection read the same source. The click path mirrors
+it: a bare tap on the player's stack arms it, a tap on a highlighted slot moves
+it and a click on the discard pile retires it; a pending hand selection always
+owns the board gesture, so clicking a card face with cards selected still plays
+them. The retired paint is the renderer's cyan per-member ring
+(`setTimelineSelection`), painted only while the selected stack is retirable, on
+top of the slot outline the move gesture already draws.
+
+**Tap vs. occupancy clicks.** A pending hand selection always owns the board
+gesture, so a hand card can still be played onto an occupied own stack; the move
+selection only takes a bare click (no hand card selected). This deliberately
+supersedes the old "select a card in hand first" prompt for the player's own
+stack — selecting it is now a meaningful gesture — while empty and
+adversary-held slots keep that prompt.
 
 ## Balance considerations
 
@@ -292,10 +314,10 @@ tooltip are unchanged.
     card wins.
   - **The denial/follow-up rule.** A contest stack may also be worth taking for
     its **denial** value — removing the player's stack destroys its VP source,
-    the support it lends its neighbours and (under attrition) the damage it
-    sponges. `scoreDenialAttack` prices such an attack **net** of the VP a lost
-    play concedes, every own card it commits and the attrition damage a
-    surviving winner absorbs, and `hasFollowUpPlan` is the admission predicate:
+    the support it lends its neighbours and the damage it would absorb.
+    `scoreDenialAttack` prices such an attack **net** of the VP a lost play
+    concedes, every own card it commits and the damage a surviving winner
+    absorbs, and `hasFollowUpPlan` is the admission predicate:
     a **held** card that could claim or win the affected slot is a certain plan
     (`FOLLOW_UP_HELD_CERTAINTY`), otherwise a live deck card in the slot's
     timeline band is a luck-dependent plan worth its deterministic deck
@@ -331,10 +353,18 @@ tooltip are unchanged.
 - **Bonus interplay.** The `+1` chronological bonus is retired
   (RISE-0MVTU0HG7002DZWM): support is the only face-off modifier and is read
   **once per adjacent stack** with that stack's summed base strength, so a
-  deep stack cannot multiply support. Support
-  remains `ceil(sum / 2)` and caps at `+2 per side per slot`; it never scores
-  VP, and whether a defeat removes a helper is the flag-gated support sweep's
-  decision (RISE-0MW0VQ6NL0017E5T — see `balance/support-sweep-ruleset-decision.md`).
+  deep stack cannot multiply support. Support contributes its **full** summed base strength — no cap and no
+  halving (RISE-0MWKP0SOS003607R) — so a `3 + 1 + 1` side totals 5; it never
+  scores VP by itself, and whether a defeat also removes a helper is the
+  flag-gated support sweep's decision (RISE-0MW0VQ6NL0017E5T — see
+  `balance/support-sweep-ruleset-decision.md`).
+  The **presentation** names the stack's cards individually — `+5 (3+1+1)` for
+  a 3/1/1 helper — in both the panel read-out and the events log, while the
+  bonus still reads the summed strength once per stack and the helper-tuck beat
+  animates the stack's representative card. Naming the members is what keeps the
+  read-out honest: the tuck shows one card, so a summed figure alone read to the
+  player as one card's worth of help (RISE-0MWJPCUQY001WV1G, documented
+  RISE-0MWJP9I3F002SR5B).
 - **Mechanic parity.** Both shipped mechanics (`progressiveFaceOff` and
   `instantFaceOff`) use the same summed arithmetic and whole-stack removal.
   Under `instantFaceOff` every member of both stacks is disposed of per card —
@@ -438,7 +468,9 @@ depth fans one card either side of the centre. Every member is **tilted** in
   (`cardTooltipEntryAt`), so the trigger is exactly the part of the face no
   later-painted member covers — brings that member to the front and steps it
   **out of the pile** towards its **uncovered side**, the side its covering
-  stack-mate leaves exposed. Because members paint left → right, the shipped
+  stack-mate leaves exposed. The raise is **immediate**: it is the readability
+  affordance, so it must never wait for the tooltip (RISE-0MWNEACUU009KOTH).
+  Because members paint left → right, the shipped
   centred fan leaves every covered member's sliver on its **left**, so the
   raised offset is the resting offset moved left by
   `RISING_CARD_RAISE_LIFT_PX` (`stackMemberRaise`, `TheRisingLayoutAdapter`),
@@ -455,35 +487,63 @@ depth fans one card either side of the centre. Every member is **tilted** in
   chevron and below the face-off panel and drag fan) are exported, documented
   constants, not literals in the renderer.
 - **The raise restores exactly and owns the hover.** Once raised, the card
-  **owns** the hover while the pointer stays inside its **resting** fan face —
-  the footprint the fan prescribes for its index, which is also where
-  `restoreRaisedCard` returns it — so raising never re-targets to a neighbour
-  or oscillates, and at most one card is raised board-wide. The ownership zone
-  is the resting face, not the lifted face: the raised step is a
-  presentation-only displacement to make the face readable, and it must never
-  extend the card's hover footprint into the space the resting card does not
-  occupy (RISE-0MW6M69LE004Z0QG). Otherwise a pointer that drifted a modest
+  **owns** the hover while the pointer stays inside the **overlap of the
+  resting and the raised face** — the footprint the fan prescribes for its
+  index (where `restoreRaisedCard` returns it) and the same face as the raise
+  paints it, which is the resting face stepped by the lift — so raising never
+  re-targets to a neighbour or oscillates, and at most one card is raised
+  board-wide. Requiring **both** faces keeps the raise momentary on both
+  sides: the raised step is a presentation-only displacement to make the face
+  readable, and it must never extend the card's hover footprint into the
+  space the resting card does not occupy (else a pointer that drifted a modest
   distance off the resting stack — into the dead band between the resting and
   the raised face — would keep the raise alive until a board interaction
-  repainted it. The raised card is also the tooltip owner, so the tooltip
-  always
-  describes the card the player is looking at. **Leaving always restores**: on
+  repainted it), nor may the resting footprint hold the raise where the
+  visible card no longer is (else a pointer that moved past the raised face
+  onto the covering member's own face would keep the raised member in front
+  while the mouse sat on the next card). The raised card is also the tooltip
+  owner, so the tooltip always
+  describes the card the player is looking at. **Raise and overlay are
+decoupled in time (RISE-0MWNEACUU009KOTH).** The raise happens on the pointer
+event that enters the face, while the tooltip overlay waits out the hover-intent
+dwell — 1 s of resting on the same face with a mouse, 0.5 s for a touch
+press-and-hold (see `docs/spirit-strength-design.md` § "Card tooltip trigger
+(whole face)"). Once the overlay is up it keeps following the pointer across
+the same face (`TooltipManager.reanchor()`), so the decoupling only delays
+*when* the tooltip appears, never how it tracks the card afterwards. The two still share **one** owner — the card the router raises
+is the card the tooltip describes — so a card can never be raised while a
+neighbour's tooltip shows. A pending tooltip is cancelled by exactly the same
+dismissal paths that restore the raise (below): they all run through
+`hideCardTooltip()`, which restores the raised card, resets the dwell rule
+(`CardTooltipDwell`) and calls `TooltipManager.hide()` — so no tooltip can
+appear after the interaction ended. **Leaving always restores**: on
   every dismissal path — moving to empty board, another slot, another stack,
   the hand row or a HUD point; leaving the canvas (`GAME_OUT`); moving onto a
   pointer-owning overlay (the settings panel, the help panel or the game-over
   modal, which block the board behind them); window **blur** / tab hidden; a
   touch release;
   a board repaint, turn resolution, undo or `destroy`; or a drag starting — the
-  member returns to the **exact** resting fan transform, the offset, rotation
+  member returns to the **exact** resting presentation, the offset, rotation
   and depth `stackFanSpreads` prescribes for its index, with no residual lift
-  and no change of stack order. The reset does not depend on a pointer event
+  and no change of stack order. Restoring the depth **value** alone is not
+  enough: every at-rest board card sits on the Phaser default depth `0`, so a
+  stack's z-order **is** its display-list (paint) order, and Phaser's depth
+  sort is stable and keyed only on depth. The raise reorders the display list,
+  so `restoreRaisedCard` also re-inserts the member at the display-list index
+  it occupied at rest (`restoreDisplayListIndex`) before the next depth sort;
+  without that the member keeps painting in front of its stack-mates after the
+  pointer leaves, until a repaint rebuilds the board (RISE-0MW6M69LE004Z0QG).
+  The reset does not depend on a pointer event
   being delivered: the renderer also reconciles the raise with the live pointer
   once per frame (`onCardTooltipTick`), dropping it whenever the pointer is off
-  the raised member's resting face or a pointer-owning overlay/drag/suppressed
+  the raised member's ownership zone or a pointer-owning overlay/drag/suppressed
   beat owns the board. Phaser keeps tracking the mouse while the scene's input
   plugin is switched off, so without that tick a move the router never hears
   left the card raised until the next board interaction repainted it
-  (RISE-0MW6M69LE004Z0QG). The raise is suppressed while a hand drag is in
+  (RISE-0MW6M69LE004Z0QG). The same tick also drops a **pending** tooltip when
+  an overlay, a drag or a gated beat owns the board, so a dwell started before
+  the settings/help panel opened cannot surface a tooltip on top of it
+  (RISE-0MWNEACUU009KOTH). The raise is suppressed while a hand drag is in
   flight (the drag fan owns depth and the legal-slot glow/chevron must stay
   visible) and while a gated presentation beat owns the board. The behaviour is
   presentation only: no rules, state, save-format or stack arithmetic changes.
@@ -501,6 +561,16 @@ depth fans one card either side of the centre. Every member is **tilted** in
   the representative year) and by the **face-off panel**, which paints each
   side's total plus its `×N` member count (`formatStackCountLabel`) — so
   removing the face total loses no face-off information.
+- **The support read-out names a helper's members (RISE-0MWJP9I3F002SR5B).**
+  When a contributing neighbour is a **stack**, the face-off panel's support
+  line and the events log name its cards individually in stack order —
+  `+5 (3+1+1)` for a 3/1/1 helper — matching the single **representative card**
+  the helper-tuck beat animates in. The bonus still reads the stack's summed
+  base strength **once**, and the summed `strength` remains the fallback for a
+  record without per-member detail, so a one-member helper still reads exactly
+  its own figure. The panel and the log derive their text from the same
+  `SupportBonus` record (`formatSupportReadOut`), so they cannot explain one
+  duel differently (RISE-0MWJPCUQY001WV1G).
 - **The strength badge sits top-left.** Every card face (player hand, board,
   adversary hand and adversary board) paints the circular strength badge in the
   **top-left** corner — the one an overlapping stack neighbour never covers —
@@ -552,7 +622,7 @@ score = vpSwing + denial + claim + hold + supportDelta + tempo
 | `denial` | Enemy stack value removed: its summed base strength plus the support it no longer lends its neighbours | `0.5` |
 | `ownLoss` | Own cards disposed by a modelled losing/tie resolution, at VP-per-strength — conditional on that outcome, never a flat charge per card | `0.5` |
 | `claim` | The play leaves the slot player-held where the player held nothing **and** leaves the row playable for the rest of the hand — a claim that wedges the player at the hand cap is the end condition, not progress | `1` |
-| `hold` | Durability: the surviving stack's face-off total (base + support) beats the strongest single adversary champion plus the support cap; **`0` under `instantFaceOff`**, where a resolved contest disposes of both sides | `0.25` |
+| `hold` | Durability: the surviving stack's face-off total (base + support) beats the strongest single adversary champion plus that champion's full-strength support; **`0` under `instantFaceOff`**, where a resolved contest disposes of both sides | `0.25` |
 | `supportDelta` | Change in the support the resulting stack lends its own neighbours (the rules' support rule, before → after) | `0.5` |
 | `tempo` | Cards placed per action: a play costs one action however many cards it lays, so each extra card is action-cheap | `0.5` |
 | `handScarcity` | Residual per-card cost: the hand refills only by spending an action to draw and the hand cap caps banked value | `0.25` |
@@ -601,32 +671,8 @@ sweep batch size (`RISE-0MW3N3LMI0081XZ7`).
 | Adult-window overlap helper | `src/TheRisingContent.ts` |
 | Placement gate, ordering and void guard | `src/TheRisingOrdering.ts` |
 | Stack-aware state, atomic play, save normalisation | `src/TheRisingState.ts` |
+| Timeline stack-move legality and atomic move | `src/TheRisingTimelineMove.ts` |
 | Summed resolution, support, sweep, immediate cascade | `src/TheRisingRules.ts` |
-| Attrition flag, seeded tie-break RNG | `src/TheRisingAttrition.ts` |
+| Build flags: support sweep, slot-0 shift, seed for the equal-strength tie-break | `src/TheRisingSupportSweep.ts`, `src/TheRisingSlot0Shift.ts`, `src/TheRisingRules.ts` |
 | Adversary stacking policy | `src/TheRisingAdversary.ts` |
 | Player-facing copy | `src/help-content.json`, `src/TheRisingHelpContent.ts`, `README.md` |
-
-## Loser attenuation (build-time flag, on by default)
-
-A lost face-off no longer has to remove every participating card. Under
-`VITE_RISING_FACE_OFF_LOSER_ATTENUATION` (default **on**) the losing side
-absorbs a strength reduction equal to the **winning** side's summed base
-strength — the mirror of the attrition aftermath — applied to its
-contested-slot stack first (weakest member first) and then to its contributing
-adjacent-slot supporters in seeded-random order. A card reduced to zero leaves
-play; every other participating card stays on the board at its reduced strength,
-and the reduction is persisted on the placement (`strengthReduction`) so later
-face-offs, the tooltip and a save/load round trip read the reduced value. Damage
-left once every participating card is exhausted is discarded. With the flag on
-it **replaces the support-sweep removal** for the losing side (supporters are
-reduced, not swept); a surviving loser keeps its contested slot, so a slot-0
-loss leaves both the winner and the surviving loser in slot 0 and the timeline
-does **not** shift. An exact tie keeps today's mutual-destruction removal. A
-**wiped winner** still scores nobody and is still recorded in `wipedSlots`; the
-wiped winner's whole stack leaves, and this ruleset attenuates the losing side
-instead of sweeping its supporters, so a strength-retaining supporter survives.
-With the flag **off**, the legacy behaviour is unchanged: an exact tie is a
-mutual destruction and so is an attrition wipe (both stacks leave, plus the
-whole-stack sweep described above, plus the support sweep). The rule is
-implemented once (`applyLoserAttenuation`) and shared
-by `resolveBoardFaceOffs` and the immediate path, so the two cannot drift.

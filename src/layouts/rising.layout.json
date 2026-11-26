@@ -13,7 +13,10 @@
     "board",
     "drawDeck",
     "discard",
-    "hand"
+    "hand",
+    "arena",
+    "arenaAdversaryRow",
+    "arenaPlayerRow"
   ],
   "zones": {
     "hud": {
@@ -169,6 +172,64 @@
         "right": {
           "x": 0.7734375,
           "y": 0.88
+        }
+      }
+    },
+    "arena": {
+      "rect": {
+        "x": 0.0,
+        "y": 0.0,
+        "w": 1.0,
+        "h": 1.0
+      },
+      "anchors": {
+        "backdrop": {
+          "x": 0.5,
+          "y": 0.5
+        }
+      }
+    },
+    "arenaAdversaryRow": {
+      "rect": {
+        "x": 0.0,
+        "y": 0.12,
+        "w": 1.0,
+        "h": 0.36
+      },
+      "anchors": {
+        "left": {
+          "x": 0.1125,
+          "y": 0.3
+        },
+        "center": {
+          "x": 0.5,
+          "y": 0.3
+        },
+        "right": {
+          "x": 0.8875,
+          "y": 0.3
+        }
+      }
+    },
+    "arenaPlayerRow": {
+      "rect": {
+        "x": 0.0,
+        "y": 0.52,
+        "w": 1.0,
+        "h": 0.36
+      },
+      "anchors": {
+        "left": {
+          "x": 0.1125,
+          "y": 0.7
+        },
+        "center": {
+          "x": 0.5,
+          "y": 0.7
+        },
+        "right": {
+          "x": 0.8875,
+          "y": 0.7
         }
       }
     }

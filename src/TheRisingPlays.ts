@@ -29,10 +29,10 @@
  *
  * **Additive by design.** The enumeration adds a candidate space beside the
  * shipped rules; it changes no existing gate, resolution or test. The shipped
- * contested-vs-empty gate split, void guard, support `ceil(sum / 2)`,
- * the drawn-duel tie rule (both cards removed, nothing
- * scored) and "VP = loser base strength"
- * suites keep passing unchanged — that unchanged suite is the safety net for
+ * contested-vs-empty gate split, void guard, full-strength support, the
+ * symmetric damage exchange, the drawn-duel tie rule (both cards removed,
+ * nothing scored) and "VP = removed opposing base strength" suites keep
+ * passing unchanged — that unchanged suite is the safety net for
  * the later board-shape change. Consumers (the placement gate, the adversary
  * policy, the selection UI) adopt this helper in the stacking children; this
  * module only defines the space.

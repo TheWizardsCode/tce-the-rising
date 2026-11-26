@@ -167,3 +167,84 @@ export const PORTRAIT_TEXTURE_PREFIX = 'portrait-';
 export function portraitTextureKey(cardId: string, side: PortraitSide): string {
   return `${PORTRAIT_TEXTURE_PREFIX}${side}-${cardId}`;
 }
+
+/**
+ * Resolve a card id to its manifest entry **without knowing its side**.
+ *
+ * A moment names its participants as figure ids only (`MomentCard.figures`), so
+ * the face must resolve a portrait from the id alone. That is unambiguous
+ * because the two decks share one id namespace and `validateAdversaries`
+ * rejects a cross-deck collision (`id-collides-with-spirit`), so every card id
+ * identifies exactly one figure and therefore exactly one manifest entry.
+ *
+ * This is the lookup the moment face uses for its participant portraits
+ * (`RISE-0MWJ74HD700475S1` AC3). Unlike {@link portraitEntry} it does not
+ * require the caller to already know which deck the figure belongs to.
+ *
+ * @param cardId A spirit or adversary id.
+ * @returns The entry, or `undefined` when the manifest has no artwork for it.
+ */
+export function portraitEntryForCardId(cardId: string): PortraitManifestEntry | undefined {
+  return PORTRAIT_MANIFEST.entries.find((entry) => entry.cardId === cardId);
+}
+
+/**
+ * The side-qualified Phaser texture key for a card id, resolved without knowing
+ * its side.
+ *
+ * Returns `undefined` when the card id has no manifest entry, so a caller can
+ * paint its asset-less placeholder rather than a missing texture.
+ *
+ * @param cardId A spirit or adversary id.
+ */
+export function portraitTextureKeyForCardId(cardId: string): string | undefined {
+  const entry = portraitEntryForCardId(cardId);
+  return entry ? portraitTextureKey(entry.cardId, entry.side) : undefined;
+}
+
+/**
+ * One participant's resolved portrait, as a moment face paints it.
+ *
+ * Both manifest kinds resolve — a sourced `portrait` and an in-house `emblem`
+ * (the fallback for a figure with no suitable public-domain likeness) — because
+ * both are preloaded under their per-card texture key. A truly missing manifest
+ * entry yields `hasArtwork: false` and no texture key, so the renderer paints
+ * its neutral placeholder instead of a missing texture.
+ */
+export interface MomentParticipantPortrait {
+  /** The figure id the moment named. */
+  readonly cardId: string;
+  /** The manifest entry, or `undefined` when the id is unmapped. */
+  readonly entry: PortraitManifestEntry | undefined;
+  /** The side-qualified texture key, or `undefined` when the id is unmapped. */
+  readonly textureKey: string | undefined;
+  /** Whether a portrait or emblem manifest entry was found. */
+  readonly hasArtwork: boolean;
+}
+
+/**
+ * Resolve one moment participant's portrait by figure id.
+ *
+ * @param cardId A spirit or adversary id named by a moment.
+ */
+export function momentParticipantPortrait(cardId: string): MomentParticipantPortrait {
+  const entry = portraitEntryForCardId(cardId);
+  return {
+    cardId,
+    entry,
+    textureKey: entry ? portraitTextureKey(entry.cardId, entry.side) : undefined,
+    hasArtwork: entry !== undefined,
+  };
+}
+
+/**
+ * Resolve every participant of a moment to its portrait, in the moment's
+ * declared order.
+ *
+ * @param cardIds The participant figure ids named by a moment.
+ */
+export function momentParticipantPortraits(
+  cardIds: readonly string[],
+): readonly MomentParticipantPortrait[] {
+  return cardIds.map(momentParticipantPortrait);
+}

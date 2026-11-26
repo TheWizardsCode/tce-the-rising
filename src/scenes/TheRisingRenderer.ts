@@ -38,7 +38,7 @@
 
 import Phaser from 'phaser';
 import { FONT_FAMILY, HandView, PileView } from '@ui';
-import type { TooltipManager } from '@ui';
+import type { TooltipInputType, TooltipManager } from '@ui';
 import type { Card } from '@card-system/Card';
 import type { SoundManager } from '@core-engine';
 import {
@@ -46,7 +46,7 @@ import {
   RISING_PLAYER_BACK_KEY,
   deckBackKey,
 } from './TheRisingDeckAssets';
-import { ADVERSARIES, ROSTER, type Adversary, type Spirit } from '../TheRisingContent';
+import { ADVERSARIES, ROSTER, type Adversary, type MomentCard, type Spirit, figureNameById, figureSideById, findMomentById, isMomentId } from '../TheRisingContent';
 import {
   ERA_BAND_DIVIDER_WIDTH,
   ERA_BAND_SEGMENT_COUNT,
@@ -66,7 +66,7 @@ import {
   type AdversaryPlacement,
   type SpiritPlacement,
 } from '../TheRisingState';
-import type { BoardSide, SlotFaceOff, SupportBonus } from '../TheRisingRules';
+import type { BoardSide, SlotFaceOff } from '../TheRisingRules';
 import { evaluateMatchOutcome, evaluateProgressiveEndCondition } from '../TheRisingRules';
 import {
   boardSlotCellWidth,
@@ -95,31 +95,55 @@ import {
   CARD_NAME_FONT_SIZE,
   CARD_NAME_MAX_LINES,
   CARD_NAME_REGION,
+  CARD_MOMENT_TEXT_FONT_SIZE,
+  CARD_MOMENT_TEXT_MAX_LINES,
+  CARD_MOMENT_TEXT_REGION,
+  MOMENT_SIDE_VALUE_FONT_SIZE,
   artFitScale,
   badgeStrengthValue,
   cardBadgeStrength,
+  fitScaleWithinRegion,
   formatStackCountLabel,
   formatStrengthLabel,
+  momentBadgeLabel,
+  momentFaceText,
+  momentParticipantArtRegions,
+  momentParticipantValueLabel,
+  momentSideValueAnchor,
   regionCentre,
   strengthBadgeRepaint,
   toCardRelative,
 } from './TheRisingCardFace';
-import { portraitTextureKey, type PortraitSide } from '../TheRisingPortraits';
+import {
+  momentParticipantPortraits,
+  portraitTextureKey,
+  type PortraitSide,
+} from '../TheRisingPortraits';
+import { ensureRisingArenaBackdrop } from './TheRisingArenaBackdrop';
 import { portraitAttribution } from '../TheRisingAttribution';
-import { formatAttritionReadout, formatAttritionVictoryStrength } from '../TheRisingAttrition';
+import { formatDamageReadout, formatExchangeStrength, formatSupportReadOut } from '../TheRisingDamageReadout';
 import {
   adversaryTooltipSource,
   cardTooltipContent,
+  momentTooltipContent,
+  momentTooltipSource,
   spiritTooltipSource,
   stackSummaryLines,
   type CardStackSummary,
   type CardStackSummaryMember,
 } from '../TheRisingCardTooltip';
+import { CardTooltipDwell, cardTooltipDelayMs } from './TheRisingCardTooltipDwell';
 import {
   RISING_CARD_H,
   RISING_CARD_W,
+  RISING_ARENA_BACKDROP_DEPTH,
+  RISING_ARENA_BACKDROP_KEY,
+  RISING_ARENA_CLEAR_FADE_DURATION,
+  RISING_ARENA_REVEAL_FADE_DURATION,
+  RISING_ARENA_ROW_DEPTH,
   RISING_CARD_RAISE_DEPTH,
   RISING_DISCARD_FLIGHT_DEPTH,
+  RISING_DISCARD_MOMENT_DEPTH,
   RISING_FACE_OFF_DEPTH,
   RISING_HAND_DEPTH,
   RISING_HAND_DEPTH_STEP,
@@ -208,6 +232,26 @@ export const RISING_HAND_SELECTION_ALPHA = 0.35;
  * ever sits behind **non-selected** cards.
  */
 export const RISING_HAND_COMPATIBLE_ALPHA = 0.18;
+
+/**
+ * Stroke colour of the retire (timeline) selection affordance
+ * (RISE-0MWKLL30H008RCHX).
+ *
+ * A cool cyan, deliberately distinct from the hand selection's warm gold
+ * ({@link RISING_HAND_SELECTION_COLOUR}) and from the green legal-drop
+ * highlight (`RISING_SLOT_HIGHLIGHT_STROKE_COLOR`), so a selected timeline
+ * stack, a selected hand card and a drop target never read as the same thing.
+ */
+export const RISING_TIMELINE_SELECTION_COLOUR = 0x7ad7f0;
+
+/**
+ * Fill alpha of the retire selection outline. Transparent: the affordance is a
+ * **ring** around each selected stack member, never a wash over its face.
+ */
+export const RISING_TIMELINE_SELECTION_ALPHA = 0;
+
+/** Stroke width of the retire selection ring, in logical pixels. */
+export const RISING_TIMELINE_SELECTION_STROKE_WIDTH = 3;
 
 /** Vertical offset of a card from its board slot centre. */
 export const RISING_BOARD_CARD_OFFSET = RISING_CARD_H * CARD_BOARD_STACK_OFFSET_RATIO;
@@ -318,6 +362,32 @@ export const RISING_SPIRIT_BG = 0x1b2130;
 /** Background colour of an adversary card face. */
 export const RISING_ADVERSARY_BG = 0x2a1b1b;
 
+/**
+ * Background colour of a moment card face.
+ *
+ * A distinct violet-brown marks the moment card type apart from the blue spirit
+ * and crimson adversary faces while keeping the same card family
+ * (`RISE-0MWJ74HD700475S1` AC6).
+ */
+export const RISING_MOMENT_BG = 0x241d2e;
+
+/** Border colour of a moment card face. */
+export const RISING_MOMENT_BORDER = 0x5a4470;
+
+/**
+ * Order moment participants spirit-first so the `+N` side paints on the left.
+ *
+ * A two-person moment is `+N` on its spirit participant and `−N` on its
+ * adversary participant, so the split is ordered by side rather than by the
+ * moment's authored figure order. An unknown side sorts last, so a malformed
+ * moment still paints without reordering the known participants.
+ */
+function sideRank(side: 'spirit' | 'adversary' | null): number {
+  if (side === 'spirit') return 0;
+  if (side === 'adversary') return 1;
+  return 2;
+}
+
 /** Border colour of an adversary card face. */
 export const RISING_ADVERSARY_BORDER = 0x5c3b3b;
 
@@ -371,6 +441,15 @@ interface FaceSurfacingOptions {
   readonly hideStrength?: boolean;
   /** The stack's tooltip summary, when the card sits in a multi-card stack. */
   readonly stackSummary?: CardStackSummary;
+  /**
+   * The moment attached to this board figure, when one is played onto it.
+   *
+   * A moment is not its own board card: it attaches to a figure (`momentId` on
+   * the placement) and leaves with it, so the figure face paints a small
+   * attachment chip naming the moment (RISE-0MWR1A414003RSF3 AC3). Absent on a
+   * figure with no moment (and on every hand card).
+   */
+  readonly momentId?: string;
 }
 
 /**
@@ -560,18 +639,10 @@ export interface TimelineShiftIndicationView {
 /**
  * Format a side's support read-out for the face-off panel (parent AC5).
  *
- * A compact `<bonus> (<strength>+<strength>…)` string built **only** from the
- * record's own fields — the helper strengths in left→right slot order and the
- * already-computed `ceil(sum / 2)` bonus — so the renderer re-derives nothing.
- * A side with no support reads as an empty string (no panel line added).
+ * **Moved** to `TheRisingDamageReadout` so the pure text builder can be
+ * unit-tested without Phaser; re-exported here for existing importers.
  */
-export function formatSupportReadOut(support: SupportBonus): string {
-  if (support.bonus <= 0 || support.helpers.length === 0) {
-    return '';
-  }
-  const strengths = support.helpers.map((helper) => helper.strength).join('+');
-  return `+${support.bonus} (${strengths})`;
-}
+export { formatSupportReadOut } from '../TheRisingDamageReadout';
 
 /**
  * The display objects of one painted per-slot face-off indication (AC1).
@@ -614,14 +685,105 @@ export interface FaceOffIndicationView {
   /** The `+N VP` badge on the winning side (`face-off-vp-badge-<slot>`). */
   readonly vpBadge: Phaser.GameObjects.Text;
   /**
-   * The damage the victor paid (`face-off-attrition-<slot>`), painted on the
-   * winning side's row.
+   * The damage the **player** took (`face-off-player-damage-<slot>`), painted
+   * on the player's row.
    *
-   * Present only when the contest carried an attrition aftermath that took at
-   * least one point, so an attrition-off (or damage-free) panel is unchanged
-   * (parent RISE-0MVWWBT8Y009FMZ6).
+   * Present only when the symmetric exchange cost the player at least one
+   * point, so a damage-free panel paints no extra object.
    */
-  readonly attritionText?: Phaser.GameObjects.Text;
+  readonly playerDamageText?: Phaser.GameObjects.Text;
+  /**
+   * The damage the **adversary** took (`face-off-adversary-damage-<slot>`),
+   * painted on the adversary's row (see {@link playerDamageText}).
+   */
+  readonly adversaryDamageText?: Phaser.GameObjects.Text;
+}
+
+/**
+ * The display name of a moment's face on one surface.
+ *
+ * The hand and the board paint the same {@link TheRisingRenderer.renderMomentFace}
+ * container, named by surface so a spec (or a debug session) can tell a moment
+ * the player is holding from one attached to a board figure — and so a
+ * regression that paints a moment as a figure fails on the name it looked for
+ * (RISE-0MWSD365I008AC70 AC1/AC5).
+ *
+ * @param zone Where the face is painted (`hand` or `board`).
+ * @param momentId The moment card id.
+ */
+export function momentFaceName(zone: 'hand' | 'board', momentId: string): string {
+  return `${zone}-moment-${momentId}`;
+}
+
+/**
+ * The display name of a hidden moment's card back.
+ *
+ * A moment has no portrait, so its face-down treatment is the adversary deck
+ * back a hidden figure shows; it is named after the **moment** id so the row's
+ * sprite lookup keeps working and a spec can prove the face is not painted
+ * (RISE-0MWSD365I008AC70 AC2/AC5).
+ */
+export function momentCardBackName(momentId: string): string {
+  return `adversary-${momentId}`;
+}
+
+/**
+ * The display name a card's painted **face** carries on one surface.
+ *
+ * A figure's face is `<zone>-spirit-<id>` (it needs nothing more than its own
+ * id); a moment's is its moment face (`hand-moment-<id>` / `board-moment-<id>`,
+ * {@link momentFaceName}). Both the painters ({@link TheRisingRenderer} builds
+ * a face through `renderSpiritFace` / `renderMomentFace`) and the row lookups
+ * ({@link TheRisingRenderer.findSpiritSprite}) name a card through this one
+ * function, so a lookup can never miss the face a repaint just painted — the
+ * drift that made a drawn moment unfindable and its flight a no-op
+ * (RISE-0MWT53JRE0080EAK AC3).
+ *
+ * @param zone Where the face is painted (`hand` or `board`).
+ * @param cardId The card id — a figure id or a moment id.
+ */
+export function cardFaceName(zone: 'hand' | 'board', cardId: string): string {
+  return isMomentId(cardId) ? momentFaceName(zone, cardId) : `${zone}-spirit-${cardId}`;
+}
+
+/**
+ * The display name of the attachment chip a board figure paints for its moment.
+ *
+ * A moment is not its own board card: it attaches to a figure and leaves with
+ * it, so the figure's face carries this chip (RISE-0MWSD365I008AC70 AC3/AC5).
+ */
+export function momentAttachmentChipName(momentId: string): string {
+  return `moment-attachment-${momentId}`;
+}
+
+/**
+ * The moment id a discard pile's top card must paint.
+ *
+ * `PileView` paints a pile's top card from a **texture**, so a figure is
+ * always legible; a moment has no portrait texture and its face is a
+ * `Container` (`renderMomentFace`). This is the single decision that routes a
+ * discard top to the moment face, and it is deliberately pure so the routing
+ * can be pinned without Phaser: a figure id, an empty pile or an id that looks
+ * like a moment but has no moment card behind it all return `undefined` and
+ * keep the pile's existing texture treatment (RISE-0MWSD32PZ002W1TY AC1/AC3).
+ *
+ * @param topCardId The id on top of the pile, if any.
+ * @returns The moment id to paint, or `undefined` for a figure/empty top.
+ */
+export function discardTopMomentId(topCardId: string | undefined): string | undefined {
+  if (!topCardId || !isMomentId(topCardId)) return undefined;
+  return findMomentById(topCardId) ? topCardId : undefined;
+}
+
+/**
+ * The display name of the moment face painted over one side's discard pile.
+ *
+ * Stable so a spec can find the painted top by name (and so a regression that
+ * stops painting it fails loudly) — the same convention the hand and board
+ * moment faces use (`hand-moment-<id>`, `board-moment-<id>`).
+ */
+export function discardMomentFaceName(side: BoardSide, momentId: string): string {
+  return `discard-moment-${side}-${momentId}`;
 }
 
 /**
@@ -669,6 +831,16 @@ export class TheRisingRenderer {
   public readonly playerVpText: Phaser.GameObjects.Text;
   /** HUD: the adversary's victory-point total. */
   public readonly adversaryVpText: Phaser.GameObjects.Text;
+  /**
+   * The full-screen arena backdrop container (parent AC1/AC4).
+   *
+   * Created once per renderer under {@link RISING_ARENA_BACKDROP_DEPTH} and
+   * sized to the live viewport; hidden until the animator reveals the stage,
+   * so the tableau plays normally and the arena covers it only while a
+   * face-off resolution presents. The container is public so the animator can
+   * fade/show it without reaching into presentation internals.
+   */
+  public readonly arenaBackdrop: Phaser.GameObjects.Container;
 
   private readonly scene: Phaser.Scene;
   private readonly layout: TheRisingLayout;
@@ -693,8 +865,19 @@ export class TheRisingRenderer {
    */
   private readonly discardPileHolds = new Map<
     BoardSide,
-    { textureKey: string; alpha: number }
+    { textureKey: string; alpha: number; countText: string; momentId?: string }
   >();
+  /**
+   * The moment face painted over each side's discard pile, keyed by side.
+   *
+   * A moment's face is a `Container`, not a texture, so the shared `PileView`
+   * cannot paint one: the renderer overlays it on the pile and keeps the
+   * pile's own back texture underneath as the substrate (which already
+   * degrades gracefully in an asset-less run). Held while a discard flight is
+   * in the air and rebuilt on every repaint, so the entry never outlives the
+   * top face it belongs to (RISE-0MWSD32PZ002W1TY AC1/AC4).
+   */
+  private readonly discardMomentFaces = new Map<BoardSide, Phaser.GameObjects.Container>();
   /**
    * Whether the adversary's hand renders face-down (its own orange deck back).
    *
@@ -727,7 +910,7 @@ export class TheRisingRenderer {
     if (hidden === this._adversaryFacesHidden) return;
     this._adversaryFacesHidden = hidden;
     this.adversaryHandView.setCards(
-      this.toCards(this.resolveAdversaries(this.state.adversaryHand)),
+      this.toCards(this.resolveAdversaryHandCards(this.state.adversaryHand)),
     );
     // The rebuild reset every card to `depth = index`; restore the hand band.
     this.applyHandDepths(this.adversaryHandView);
@@ -756,6 +939,14 @@ export class TheRisingRenderer {
    * can never intercept input aimed at a card, a drop zone or the tooltip.
    */
   private boardTargetChevrons: Phaser.GameObjects.Polygon[] = [];
+
+  /**
+   * The outline painted around the **selected** player board stack while it is
+   * awaiting a move target (RISE-0MWKKHOJD006J5JW). Owned and replaced only by
+   * {@link setBoardStackSelection}; never interactive, so it can never
+   * intercept input aimed at a card or a drop zone.
+   */
+  private boardStackSelection: Phaser.GameObjects.Rectangle | null = null;
 
   /**
    * On-screen centres of the shared board slots, derived once from the layout.
@@ -802,6 +993,22 @@ export class TheRisingRenderer {
    */
   private readonly duelCardStrength = new Map<string, number>();
   /**
+   * The animated sprites a duel has staged that are **not** in
+   * {@link boardSprites}, keyed by `side:cardId` (RISE-0MWJNHO9O000C8C1).
+   *
+   * During a decided face-off the losing card fights as a **detached** board
+   * sprite ({@link detachBoardCardById}) or a fresh
+   * {@link createDisposalFlightGhost} ghost, neither of which is tracked in
+   * {@link boardSprites}. Both are registered here so
+   * {@link repaintCardStrength} can reach them and count their badge down
+   * through the duel exchanges — the same truthful repaint the attacker's
+   * board sprite gets. A one-card-id key is unambiguous (a card occupies one
+   * side at a time) and a fresh staging overwrites any earlier entry, so the
+   * map never advertises a stale sprite. Transient presentation state — never
+   * read by a rule.
+   */
+  private readonly transientDuelSprites = new Map<string, Phaser.GameObjects.Container>();
+  /**
    * Grouped multi-card selection highlights, one per selected hand card
    * (RISE-0MVSRUFHX004YPO6).
    *
@@ -820,6 +1027,27 @@ export class TheRisingRenderer {
    * is untouched.
    */
   private compatibleHandHighlights: Phaser.GameObjects.Rectangle[] = [];
+
+  /**
+   * Retire-selection rings, one per member of the selected timeline stack
+   * (RISE-0MWKLL30H008RCHX).
+   *
+   * The rings are a cool cyan (distinct from the hand selection and the legal
+   * drop highlight) and mark the whole stack the player selected for retiring,
+   * including the members hidden behind the top card. They are painted above
+   * each card, are never interactive, and are cleared and rebuilt whenever the
+   * selection changes or the board is repainted.
+   */
+  private timelineSelectionHighlights: Phaser.GameObjects.Rectangle[] = [];
+
+  /**
+   * The slot index currently painted as the retire selection, or `null`.
+   *
+   * Mirrors the controller's selection so a repaint can restore the rings and
+   * a selection change can withdraw them. Presentation only: the controller
+   * owns the selection and its legality.
+   */
+  private timelineSelectionSlot: number | null = null;
 
   /**
    * The `N selected` read-out above the hand row, or `null` while fewer than
@@ -842,14 +1070,21 @@ export class TheRisingRenderer {
    * overlapping later card (a stack's top face) win the pointer.
    */
   private cardTooltipCards: CardTooltipEntry[] = [];
-  /** The card whose tooltip is currently shown, or `undefined`. */
-  private activeCardTooltip?: Phaser.GameObjects.Container;
+  /**
+   * The card-tooltip hover-intent rule (RISE-0MWNEACUU009KOTH).
+   *
+   * Holds which face the tooltip belongs to (pending **or** shown) and when
+   * that face's dwell completes, so the router can tell "still waiting" from
+   * "already up" without guessing. The engine's `TooltipManager` owns the
+   * timer itself; see {@link CardTooltipDwell}.
+   */
+  private readonly cardTooltipDwell = new CardTooltipDwell();
   /**
    * The covered board card currently raised by hover, or `undefined`.
    *
    * At most one card is raised board-wide: the card owns the hover (and the
-   * tooltip) while the pointer stays inside its **resting** fan face, and is
-   * restored
+   * tooltip) while the pointer stays inside the overlap of its **resting** and
+   * **raised** fan faces (`raisedCardOwnsPoint`), and is restored
    * to its resting fan transform before another is raised or on dismissal
    * (RISE-0MW11SN8O005WV49 AC1–AC3). The raise is reconciled with the live
    * pointer once per frame as well as on every pointer event, so it can never
@@ -863,6 +1098,15 @@ export class TheRisingRenderer {
     readonly index: number;
     readonly depth: number;
     readonly restDepth: number;
+    /**
+     * The card's display-list index at rest, captured before the raise.
+     *
+     * Board cards all rest on the Phaser default depth `0`, so a stack's
+     * z-order is its display-list (paint) order; the raise reorders the list
+     * and the restore must re-insert the card here (see
+     * {@link restoreDisplayListIndex}).
+     */
+    readonly restListIndex: number;
   };
   /** Whether the scene pointer is already wired to the tooltip router. */
   private cardTooltipPointerWired = false;
@@ -870,6 +1114,9 @@ export class TheRisingRenderer {
   private readonly cardTooltipFaceRect = risingCardFaceRect();
   /** Reusable transform scratches for the whole-face pointer test. */
   private readonly cardTooltipMatrix = new Phaser.GameObjects.Components.TransformMatrix();
+  /** Second face frame for the raised-card ownership test (rest + raised). */
+  private readonly cardTooltipRaiseMatrix =
+    new Phaser.GameObjects.Components.TransformMatrix();
   private readonly cardTooltipParentMatrix =
     new Phaser.GameObjects.Components.TransformMatrix();
   private readonly cardTooltipPoint = new Phaser.Math.Vector2();
@@ -946,14 +1193,18 @@ export class TheRisingRenderer {
 
     this.handView = this.createRow(
       layout.hand,
-      (card) => this.renderSpiritFace('hand', card as unknown as Spirit),
+      (card) => this.renderHandCard('hand', card),
       { reorderEnabled: true },
     );
     this.adversaryHandView = this.createRow(layout.adversaryHand, (card) =>
-      this._adversaryFacesHidden
-        ? this.renderAdversaryCardBack(card as unknown as Adversary)
-        : this.renderAdversaryFace(card as unknown as Adversary),
+      this.renderAdversaryHandCard(card),
     );
+
+    // The full-screen arena backdrop (parent AC1/AC4): a black + two-tone
+    // border container covering the live viewport, hidden until the animator
+    // reveals the stage. The texture guard ensures a headless or asset-less
+    // renderer still paints the deterministic fallback stage.
+    this.arenaBackdrop = this.createArenaBackdropContainer(layout);
 
     this.refreshAll();
   }
@@ -969,20 +1220,33 @@ export class TheRisingRenderer {
   }
 
   /**
-   * Return the rendered display object for a spirit card in the hand, or on the
-   * shared board, or `undefined` when the spirit is not currently rendered there.
+   * Return the rendered display object for a card in the hand, or on the shared
+   * board, or `undefined` when it is not currently rendered there.
+   *
+   * A hand is a **composed** row: it holds figure ids and moment ids alike
+   * (RISE-0MWR1A414003RSF3), so the hand lookup resolves either kind through
+   * {@link cardFaceName} — a figure's `hand-spirit-<id>` face or a moment's
+   * `hand-moment-<id>` one (RISE-0MWT53JRE0080EAK AC3). The board lookup stays
+   * figure-only: a moment is not its own board card, it attaches to a figure
+   * (the figure's face carries the attachment chip).
    */
   findSpiritSprite(
     zone: 'hand' | 'board',
     spiritId: string,
   ): (Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform) | undefined {
     if (zone === 'hand') {
-      const name = `hand-spirit-${spiritId}`;
+      // A composed hand holds figure ids **and** moment ids, so the lookup
+      // accepts both face names for any id: the kind-correct name
+      // (`{@link cardFaceName}` — `hand-spirit-<id>` / `hand-moment-<id>`) and
+      // the figure name, which keeps the rejection shake, the discard flight
+      // and the draw's deal flight working for either card type
+      // (RISE-0MWSJOXOJ004S00L AC1, RISE-0MWT53JRE0080EAK AC3).
+      const names = [cardFaceName('hand', spiritId), `hand-spirit-${spiritId}`];
       return (
         this.handView.getSprites() as Array<
           Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform
         >
-      ).find((sprite) => sprite.name === name);
+      ).find((sprite) => names.includes(sprite.name));
     }
     const entry = this.boardSprites.find(
       (candidate) => candidate.cardId === spiritId && candidate.side === 'player',
@@ -1079,7 +1343,12 @@ export class TheRisingRenderer {
    * **true** reduced strength without rebuilding the whole face: it finds the
    * rendered card's named badge group (`strength-badge-group-<cardId>`) and
    * updates only the badge circle's fill/stroke and the numeral text, so the
-   * face does not flicker (AC3). The displayed value is derived through the one
+   * face does not flicker (AC3). It targets the card's live board sprite when
+   * one is tracked in {@link boardSprites}, and otherwise the transient duel
+   * sprite a decided face-off staged for it — the loser's detached board sprite
+   * or its `createDisposalFlightGhost` ghost (RISE-0MWJNHO9O000C8C1 AC2) — so
+   * the defender's visible badge counts down exactly like the attacker's. The
+   * displayed value is derived through the one
    * shared {@link strengthBadgeRepaint} helper (`cardBadgeStrength` with the
    * implied reduction), so only reductions the rules really applied are shown —
    * the truthful-display constraint (AC2).
@@ -1121,9 +1390,10 @@ export class TheRisingRenderer {
         && candidate.slotIndex === slotIndex
         && candidate.cardId === cardId,
     );
-    if (!entry) return;
+    const sprite = entry?.sprite ?? this.transientDuelSprites.get(`${side}:${cardId}`);
+    if (!sprite) return;
 
-    repaintStrengthBadgeOn(entry.sprite, cardId, repaint.displayed, repaint.damaged);
+    repaintStrengthBadgeOn(sprite, cardId, repaint.displayed, repaint.damaged);
   }
 
   /**
@@ -1290,6 +1560,13 @@ export class TheRisingRenderer {
     );
     if (index < 0) return undefined;
     const [entry] = this.boardSprites.splice(index, 1);
+    // A detached sprite is no longer in `boardSprites`, so track it for the
+    // duel's mid-animation repaint (RISE-0MWJNHO9O000C8C1 AC2). The settled
+    // repaint never destroys it (it is already out of the list), so the entry
+    // stays valid for the beat that animates it.
+    if (entry) {
+      this.transientDuelSprites.set(`${entry.side}:${entry.cardId}`, entry.sprite);
+    }
     return entry?.sprite;
   }
 
@@ -1315,6 +1592,113 @@ export class TheRisingRenderer {
   }
 
   // ── Construction helpers ────────────────────────────────
+
+  /**
+   * Create the full-screen arena backdrop container (parent AC1/AC4).
+   *
+   * A single container at {@link RISING_ARENA_BACKDROP_DEPTH} holding the
+   * backdrop image stretched to the live viewport. It starts hidden (`visible:
+   * false`) so normal play shows the tableau; the animator reveals and fades it
+   * for the duration of an arena presentation, when it is the highest tableau
+   * element (below the arena rows at {@link RISING_ARENA_ROW_DEPTH}) and keeps
+   * the rest of the board behind the obscured screen.
+   */
+  private createArenaBackdropContainer(layout: TheRisingLayout): Phaser.GameObjects.Container {
+    ensureRisingArenaBackdrop(this.scene);
+    const { width, height } = layout.viewport;
+    const image = this.scene.add.image(0, 0, RISING_ARENA_BACKDROP_KEY).setOrigin(0, 0);
+    image.setDisplaySize(width, height);
+    const container = this.scene.add
+      .container(0, 0, [image])
+      .setDepth(RISING_ARENA_BACKDROP_DEPTH)
+      .setVisible(false);
+    return container;
+  }
+
+  /**
+   * Reveal the arena stage: fade the backdrop in over the reveal fade
+   * duration while it still starts hidden (RISE-0MWGQKRP9001R7PW, parent
+   * AC1/AC3).
+   *
+   * The backdrop container is created hidden and below the contesting rows
+   * ({@link RISING_ARENA_ROW_DEPTH}), so showing it obscures the whole
+   * tableau — the rest of the board stays behind the screen for the duration
+   * of the stage (AC3), while the lifted cards render above it. The animator's
+   * `stageReveal` sequence starts with this tween and lifts the contesting
+   * cards **in parallel**, so the reveal reads as one motion: the stage
+   * appears while the cards rise into their rows (AC2).
+   *
+   * Under reduced motion the backdrop appears statically (constraint: no
+   * travel; the static-path card placement is the reduced-motion item's job),
+   * replacing the fade with an instant show so the info lands on one tick
+   * (AC5 of the parent epic).
+   *
+   * Presentation only: no rule, balance, transcript, save/load or end-condition
+   * change reads this method.
+   *
+   * @param onComplete Called once the fade-in has finished (or immediately
+   *                   under reduced motion).
+   */
+  revealArenaBackdrop(onComplete?: () => void): void {
+    this.arenaBackdrop.setVisible(true);
+    if (this.reducedMotion) {
+      // Static reveal: show the stage with no travel; the fade is replaced by
+      // an instant show so the arena still presents (parent AC5).
+      this.arenaBackdrop.setAlpha(1);
+      onComplete?.();
+      return;
+    }
+    this.arenaBackdrop.setAlpha(0);
+    this.scene.tweens.add({
+      targets: this.arenaBackdrop,
+      alpha: 1,
+      duration: RISING_ARENA_REVEAL_FADE_DURATION,
+      ease: 'Sine.out',
+      onComplete: () => {
+        onComplete?.();
+      },
+    });
+  }
+
+  /**
+   * Clear the arena stage: fade the backdrop out over the clear fade duration
+   * and hide it, revealing the tableau (RISE-0MWGQM4OP00977W7, parent AC4).
+   *
+   * The animator's `stageClear` sequence starts with this tween while the
+   * surviving cards fly back to their timeline slots **in parallel**, so the
+   * stage leaves as the survivors land. Under reduced motion the backdrop is
+   * hidden instantly (no travel), so the clear still lands on one tick.
+   *
+   * Presentation only: no rule, balance, transcript, save/load or end-condition
+   * change reads this method.
+   *
+   * @param onComplete Called once the fade-out has finished (or immediately
+   *                   under reduced motion).
+   */
+  hideArenaBackdrop(onComplete?: () => void): void {
+    if (!this.arenaBackdrop.visible) {
+      onComplete?.();
+      return;
+    }
+    if (this.reducedMotion) {
+      // Static clear: drop the stage with no travel so the tableau is revealed
+      // on the same tick (parent AC4/AC5 of the reduced-motion sibling).
+      this.arenaBackdrop.setAlpha(1);
+      this.arenaBackdrop.setVisible(false);
+      onComplete?.();
+      return;
+    }
+    this.scene.tweens.add({
+      targets: this.arenaBackdrop,
+      alpha: 0,
+      duration: RISING_ARENA_CLEAR_FADE_DURATION,
+      ease: 'Sine.in',
+      onComplete: () => {
+        this.arenaBackdrop.setVisible(false);
+        onComplete?.();
+      },
+    });
+  }
 
   private createHudText(
     point: { x: number; y: number },
@@ -1367,6 +1751,66 @@ export class TheRisingRenderer {
   }
 
   /**
+   * Paint one player hand card, branching on the card kind.
+   *
+   * A composed hand holds spirit ids and moment ids in one array; a moment
+   * paints through {@link renderMomentFace} (never as a figure face), every
+   * other id through {@link renderSpiritFace} (RISE-0MWR1A414003RSF3 AC3).
+   */
+  private renderHandCard(zone: 'hand' | 'board', card: Card): Phaser.GameObjects.Container {
+    const entity = card as unknown as Spirit | MomentCard;
+    if (isMomentId(entity.id)) {
+      const moment = findMomentById(entity.id);
+      if (moment) return this.renderMomentFace(zone, moment);
+    }
+    return this.renderSpiritFace(zone, entity as Spirit);
+  }
+
+  /**
+   * Paint one adversary hand card, honouring the hidden-hand mode.
+   *
+   * A moment in a face-down adversary hand paints the same deck back a figure
+   * would (it must give nothing away), and a face-up hand paints it through
+   * {@link renderMomentFace} — the moment twin of the figure treatment
+   * (RISE-0MWR1A414003RSF3 AC3).
+   */
+  private renderAdversaryHandCard(card: Card): Phaser.GameObjects.Container {
+    const entity = card as unknown as Adversary | MomentCard;
+    if (this._adversaryFacesHidden) {
+      return isMomentId(entity.id)
+        ? this.renderMomentCardBack(entity.id)
+        : this.renderAdversaryCardBack(entity as Adversary);
+    }
+    if (isMomentId(entity.id)) {
+      const moment = findMomentById(entity.id);
+      if (moment) return this.renderMomentFace('hand', moment);
+    }
+    return this.renderAdversaryFace(entity as Adversary);
+  }
+
+  /**
+   * Paint a hidden moment card back (the adversary's face-down hand).
+   *
+   * A moment has no portrait, so its face-down treatment is the adversary deck
+   * back a hidden figure shows, named after the moment id so the row's sprite
+   * lookup keeps working (RISE-0MWR1A414003RSF3 AC3).
+   */
+  private renderMomentCardBack(momentId: string): Phaser.GameObjects.Container {
+    const container = this.scene.add.container(0, 0);
+    container.setName(momentCardBackName(momentId));
+    container.setInteractive(
+      new Phaser.Geom.Rectangle(-RISING_CARD_W / 2, -RISING_CARD_H / 2, RISING_CARD_W, RISING_CARD_H),
+      Phaser.Geom.Rectangle.Contains,
+    );
+    const back = this.scene.add.image(0, 0, deckBackKey('adversary'));
+    back.setDisplaySize(RISING_CARD_W, RISING_CARD_H);
+    back.setOrigin(0.5);
+    back.setName(`adversary-card-back-${momentId}`);
+    container.add(back);
+    return container;
+  }
+
+  /**
    * Paint a spirit card face as a self-contained container.
    *
    * The face is built from the shared {@link CARD_*_REGION} metrics, in order:
@@ -1390,7 +1834,7 @@ export class TheRisingRenderer {
     surfacing: FaceSurfacingOptions = {},
   ): Phaser.GameObjects.Container {
     const container = this.scene.add.container(0, 0);
-    container.setName(`${zone === 'hand' ? 'hand' : 'board'}-spirit-${spirit.id}`);
+    container.setName(cardFaceName(zone, spirit.id));
 
     container.setInteractive(
       new Phaser.Geom.Rectangle(-RISING_CARD_W / 2, -RISING_CARD_H / 2, RISING_CARD_W, RISING_CARD_H),
@@ -1427,6 +1871,7 @@ export class TheRisingRenderer {
       ),
     );
     container.add(this.createStrengthBadge(spirit.strength, spirit.id, surfacing));
+    container.add(this.createMomentAttachmentChip(surfacing.momentId));
 
     this.attachCardTooltip(container, () =>
       this.cardTooltipText(spirit, surfacing.stackSummary, surfacing.strengthReduction),
@@ -1522,12 +1967,257 @@ export class TheRisingRenderer {
       ),
     );
     container.add(this.createStrengthBadge(adversary.strength, adversary.id, surfacing));
+    container.add(this.createMomentAttachmentChip(surfacing.momentId));
 
     this.attachCardTooltip(container, () =>
       this.cardTooltipText(adversary, surfacing.stackSummary, surfacing.strengthReduction),
     );
 
     return container;
+  }
+
+  /**
+   * Paint the moment-attachment chip a board figure carries when a moment is
+   * played onto it (RISE-0MWR1A414003RSF3 AC3).
+   *
+   * Returns the container even when no moment is attached (an empty, zero-size
+   * holder named `moment-attachment-none`) so the face's add-order stays
+   * uniform; when a moment *is* attached the chip names it through the moment
+   * title and carries the `moment-attachment-<momentId>` name the renderer's
+   * board-attachment tests resolve.
+   */
+  private createMomentAttachmentChip(momentId: string | undefined): Phaser.GameObjects.Container {
+    const container = this.scene.add.container(0, RISING_CARD_H / 2 - 20);
+    if (!momentId) {
+      container.setName('moment-attachment-none');
+      container.setVisible(false);
+      return container;
+    }
+    container.setName(momentAttachmentChipName(momentId));
+    const moment = findMomentById(momentId);
+    const bg = this.scene.add.rectangle(0, 0, RISING_CARD_W - 16, 24, RISING_MOMENT_BG, 0.94);
+    bg.setStrokeStyle(1, RISING_MOMENT_BORDER);
+    bg.setName(`moment-attachment-bg-${momentId}`);
+    const label = moment ? moment.title : momentId;
+    const text = this.scene.add
+      .text(0, 0, label, {
+        fontSize: '11px',
+        color: '#efe6f7',
+        fontFamily: FONT_FAMILY,
+        align: 'center',
+        wordWrap: { width: RISING_CARD_W - 24 },
+        maxLines: 1,
+      })
+      .setOrigin(0.5);
+    text.setName(`moment-attachment-label-${momentId}`);
+    container.add([bg, text]);
+    return container;
+  }
+
+  /**
+   * Paint a moment card face as a self-contained container
+   * (`RISE-0MWJ74HD700475S1`).
+   *
+   * A moment is the second card type (see `docs/key-moments-design.md`). Its
+   * face mirrors {@link renderSpiritFace} through the shared
+   * {@link TheRisingCardFace} metrics, but it has **no dates band**: a moment is
+   * an event, not a lifespan, so the moment text (with its signed value written
+   * into it) occupies the band a figure spends on dates. The participant art
+   * region shows one portrait for a single-person moment and two side-by-side
+   * portraits for a two-person moment — spirit left with `+N`, adversary right
+   * with `−N` — and the top-left badge carries the moment's signed value, all
+   * from the one formatting helper so badge, text and tooltip can never
+   * disagree.
+   *
+   * The container is interactive across the whole face and carries the moment
+   * tooltip ({@link momentTooltipText}). It is named through
+   * {@link cardFaceName} — the same one naming function the hand lookup
+   * (`findSpiritSprite`) uses — so a moment painted into a hand is always
+   * findable there (RISE-0MWT53JRE0080EAK AC3). Public so the deck-plumbing
+   * slice (RISE-0MWJ74HWP002J54C) can draw the moments it deals; until then the
+   * render path is exercised by the renderer-free unit suites.
+   */
+  renderMomentFace(
+    zone: 'hand' | 'board',
+    moment: MomentCard,
+    surfacing: FaceSurfacingOptions = {},
+  ): Phaser.GameObjects.Container {
+    const container = this.scene.add.container(0, 0);
+    container.setName(cardFaceName(zone, moment.id));
+
+    container.setInteractive(
+      new Phaser.Geom.Rectangle(-RISING_CARD_W / 2, -RISING_CARD_H / 2, RISING_CARD_W, RISING_CARD_H),
+      Phaser.Geom.Rectangle.Contains,
+    );
+
+    const bg = this.scene.add.rectangle(0, 0, RISING_CARD_W, RISING_CARD_H, RISING_MOMENT_BG);
+    bg.setStrokeStyle(2, RISING_MOMENT_BORDER);
+    bg.setName(`card-face-bg-${moment.id}`);
+    container.add(bg);
+
+    for (const object of this.createMomentParticipantArt(moment)) {
+      container.add(object);
+    }
+
+    container.add(
+      this.createFaceText(
+        `card-name-${moment.id}`,
+        CARD_NAME_REGION,
+        moment.title,
+        CARD_NAME_FONT_SIZE,
+        '#efe6f7',
+        true,
+        CARD_NAME_MAX_LINES,
+      ),
+    );
+    container.add(
+      this.createFaceText(
+        `moment-text-${moment.id}`,
+        CARD_MOMENT_TEXT_REGION,
+        momentFaceText(moment),
+        CARD_MOMENT_TEXT_FONT_SIZE,
+        '#c4b6d6',
+        false,
+        CARD_MOMENT_TEXT_MAX_LINES,
+      ),
+    );
+    container.add(this.createMomentValueBadge(moment, surfacing));
+
+    this.attachCardTooltip(container, () => this.momentTooltipText(moment));
+
+    return container;
+  }
+
+  /**
+   * Paint a moment's participant portrait(s) in the shared art region(s).
+   *
+   * One participant fills {@link CARD_MOMENT_SINGLE_ART_REGION}; a two-person
+   * moment paints both participants side by side in
+   * {@link CARD_MOMENT_DUAL_ART_REGIONS}, ordered spirit-left (the `+N` side)
+   * and adversary-right (the `−N` side) so the polarity fork reads on the face
+   * (`RISE-0MWJ74HD700475S1` AC4). Every participant resolves through the
+   * portrait manifest by figure id ({@link momentParticipantPortraits}); an
+   * unmapped id paints the neutral placeholder rather than a missing texture.
+   */
+  private createMomentParticipantArt(moment: MomentCard): Phaser.GameObjects.GameObject[] {
+    const portraits = momentParticipantPortraits(moment.figures);
+    const ordered = portraits
+      .map((portrait) => ({ portrait, side: figureSideById(portrait.cardId) }))
+      .sort((a, b) => sideRank(a.side) - sideRank(b.side));
+
+    const regions = momentParticipantArtRegions(ordered.length);
+    const objects: Phaser.GameObjects.GameObject[] = [];
+    ordered.forEach((participant, index) => {
+      const region = regions[Math.min(index, regions.length - 1)];
+      objects.push(this.createMomentPortrait(region, participant.portrait));
+      if (ordered.length >= 2 && participant.side) {
+        const anchor = toCardRelative(momentSideValueAnchor(region));
+        const label = this.scene.add
+          .text(
+            anchor.x,
+            anchor.y,
+            momentParticipantValueLabel(moment.value, participant.side),
+            {
+              fontSize: `${MOMENT_SIDE_VALUE_FONT_SIZE}px`,
+              fontStyle: 'bold',
+              color: participant.side === 'spirit' ? '#bfe8c6' : '#f0b8b8',
+              fontFamily: FONT_FAMILY,
+            },
+          )
+          .setOrigin(0.5, 1);
+        label.setName(`moment-side-value-${moment.id}-${participant.side}`);
+        objects.push(label);
+      }
+    });
+    return objects;
+  }
+
+  /**
+   * Paint one moment participant's portrait fit-inside a region.
+   *
+   * Mirrors {@link createPortrait} but takes the region explicitly, because the
+   * two-person split uses a smaller region than the figure art region. A
+   * resolved portrait or emblem loads under its per-card texture key; before the
+   * loading slice preloads it (or in an asset-less run) a neutral placeholder
+   * fills the same region.
+   */
+  private createMomentPortrait(
+    region: { x: number; y: number; width: number; height: number },
+    portrait: { cardId: string; textureKey: string | undefined },
+  ): Phaser.GameObjects.GameObject {
+    const centre = toCardRelative(regionCentre(region));
+    if (portrait.textureKey && this.scene.textures.exists(portrait.textureKey)) {
+      const image = this.scene.add.image(centre.x, centre.y, portrait.textureKey);
+      const frame = this.scene.textures.get(portrait.textureKey).get();
+      image.setScale(fitScaleWithinRegion(region, frame.width, frame.height));
+      image.setName(`moment-portrait-${portrait.cardId}`);
+      return image;
+    }
+
+    const placeholder = this.scene.add.rectangle(
+      centre.x,
+      centre.y,
+      region.width,
+      region.height,
+      0x2a3242,
+    );
+    placeholder.setStrokeStyle(1, 0x4a5570);
+    placeholder.setName(`moment-portrait-${portrait.cardId}`);
+    return placeholder;
+  }
+
+  /**
+   * Paint a moment's top-left value badge.
+   *
+   * Reuses the figure strength badge's exact centre, radius, palette and numeral
+   * font so the two card types share one top-left stamp idiom. The label comes
+   * from {@link momentBadgeLabel}: `+N` for a positive-only single-person moment
+   * and `±N` for a two-person moment whose fork reads on the two portrait sides.
+   * Named `moment-value-badge-<id>` / `moment-value-numeral-<id>` so tests can
+   * locate them.
+   */
+  private createMomentValueBadge(
+    moment: MomentCard,
+    surfacing: FaceSurfacingOptions = {},
+  ): Phaser.GameObjects.Container {
+    const group = this.scene.add.container(0, 0, []);
+    group.setName(`moment-value-badge-group-${moment.id}`);
+    if (surfacing.hideStrength) return group;
+
+    const colour = BADGE_COLOURS[badgeStrengthValue(moment.value)];
+    const numeralColour = BADGE_NUMERAL_COLOURS[badgeStrengthValue(moment.value)];
+    const centre = toCardRelative(BADGE_CENTRE);
+
+    const badge = this.scene.add.circle(centre.x, centre.y, BADGE_RADIUS, colour);
+    badge.setStrokeStyle(1.5, 0xf2ecd9, 0.85);
+    badge.setName(`moment-value-badge-${moment.id}`);
+
+    const numeral = this.scene.add
+      .text(centre.x, centre.y, momentBadgeLabel(moment), {
+        fontSize: `${BADGE_NUMERAL_FONT_SIZE}px`,
+        fontStyle: 'bold',
+        color: numeralColour,
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5);
+    numeral.setName(`moment-value-numeral-${moment.id}`);
+
+    group.add([badge, numeral]);
+    return group;
+  }
+
+  /**
+   * Compose the moment card tooltip text.
+   *
+   * The renderer-free {@link momentTooltipContent} composes the three fields the
+   * key-moments design deferred — the full historical text, the figures involved
+   * and the polarity rule — width-wrapped inside the shared tooltip budget. This
+   * method only resolves the participant display names from the shared figure
+   * namespace.
+   */
+  private momentTooltipText(moment: MomentCard): string {
+    const names = moment.figures.map((figureId) => figureNameById(figureId));
+    return momentTooltipContent(momentTooltipSource(moment, names));
   }
 
   /**
@@ -1710,11 +2400,14 @@ export class TheRisingRenderer {
   /**
    * Attach the shared card tooltip to an interactive card container.
    *
-   * Pointer devices: the tooltip shows on hover and hides on leaving the
-   * card. Touch: it shows while the finger is held down (Phaser emits
-   * `pointerover` on touch-down and `pointerout` on touch-up) and a tap
-   * still settles as a play without flashing a second surface. Content is
-   * rebuilt lazily per event so it always reflects the live card.
+   * Pointer devices: the tooltip appears once the pointer has rested on the
+   * **same** face for the configured hover dwell (1 s), and hides on leaving
+   * the card — sweeping the pointer across a fan of faces therefore never
+   * flashes tooltip text (RISE-0MWNEACUU009KOTH). Touch: a finger held down on
+   * the card earns the shorter touch dwell (0.5 s) and a release dismisses it
+   * (Phaser reports a finger release as `wasTouch`), while a tap still settles
+   * as a play without flashing a second surface. Content is rebuilt lazily per
+   * event so it always reflects the live card.
    *
    * The trigger is the **scene pointer** tested against {@link risingCardFaceRect}
    * in the card's own coordinate space, not the container's `pointerover`:
@@ -1747,7 +2440,7 @@ export class TheRisingRenderer {
         (entry) => entry.container !== container,
       );
       if (this.raisedCard?.entry.container === container) this.raisedCard = undefined;
-      if (this.activeCardTooltip === container) this.hideCardTooltip();
+      if (this.cardTooltipDwell.face === container) this.hideCardTooltip();
     });
 
     this.wireCardTooltipPointer();
@@ -1805,21 +2498,38 @@ export class TheRisingRenderer {
   }
 
   private onCardTooltipPointerMove(pointer: Phaser.Input.Pointer): void {
-    this.syncCardTooltip(pointer);
+    this.syncCardTooltip(pointer, this.cardTooltipInputType(pointer));
   }
 
   private onCardTooltipPointerDown(pointer: Phaser.Input.Pointer): void {
-    this.syncCardTooltip(pointer);
+    // A finger on a card is a press-and-hold, so it earns the short touch
+    // dwell; a mouse press keeps the hover dwell (a click is not a hold, and
+    // the pointer is already resting on the face by then).
+    this.syncCardTooltip(pointer, this.cardTooltipInputType(pointer));
   }
 
   private onCardTooltipPointerUp(pointer: Phaser.Input.Pointer): void {
     // Touch: lifting the finger ends the hold even though the pointer position
-    // is still inside the face. A mouse release is a click, not a dismissal.
+    // is still inside the face — this cancels a dwell that has not completed
+    // yet, so no tooltip appears after the gesture ended. A mouse release is a
+    // click, not a dismissal.
     if (pointer?.wasTouch) this.hideCardTooltip();
   }
 
   private onCardTooltipPointerLeave(): void {
     this.hideCardTooltip();
+  }
+
+  /**
+   * Which configured dwell applies to this pointer (RISE-0MWNEACUU009KOTH).
+   *
+   * Phaser tags a touch pointer `wasTouch` for its whole lifetime (the flag
+   * outlives the gesture), so the touch hold is selected for a finger and the
+   * mouse dwell for everything else — including a finger drag, which keeps the
+   * short hold and must not be conflated with a mouse hover.
+   */
+  private cardTooltipInputType(pointer: Phaser.Input.Pointer): TooltipInputType {
+    return pointer?.wasTouch ? 'touch' : 'hover';
   }
 
   /**
@@ -1837,17 +2547,25 @@ export class TheRisingRenderer {
    * until the next board interaction repaints it, which is exactly the sticky
    * raise the producer reported (RISE-0MW6M69LE004Z0QG AC1/AC3).
    *
-   * The tick guards only the **raise** — the stateful thing — and is a no-op
-   * on every frame where nothing is raised, so the common pointer path costs
-   * nothing and a tooltip on an un-raised face (a hand card, a stack's top
-   * card) is never touched by a suppression flag that only owns the board
-   * during a drag or a gated beat. When a raise **is** live the tick re-uses
-   * the same resting-face rule, the same scratch matrix and the same dismissal
+   * The tick guards only the stateful things — the **raise** and a **pending
+   * or shown tooltip** — and is a no-op on every frame where neither is live,
+   * so the common pointer path costs nothing and a tooltip on an un-raised face
+   * (a hand card, a stack's top card) is never touched by a suppression flag
+   * that only owns the board during a drag or a gated beat. When a raise **is**
+   * live the tick re-uses the same both-face ownership rule, the same scratch
+   * matrices and the same dismissal
    * ({@link hideCardTooltip}) as the event path, so it can never disagree with
    * it.
+   *
+   * A tooltip that is **pending or shown** on an un-raised face (a hand card)
+   * is cancelled by the overlay check below as well, so a dwell started before
+   * a pointer-owning overlay opened can never surface a tooltip on top of it
+   * (RISE-0MWNEACUU009KOTH). A drag or a gated presentation beat suppresses
+   * only the **raise** — the overlay is left alone, because a tooltip over a
+   * played-out board is not what the suppression is for.
    */
   private onCardTooltipTick(): void {
-    if (!this.raisedCard) return;
+    if (!this.raisedCard && this.cardTooltipDwell.face === undefined) return;
     const pointer = this.scene.input?.activePointer;
     if (!pointer) return;
     // A lifted finger has no hover position: the touch paths dismiss
@@ -1855,7 +2573,18 @@ export class TheRisingRenderer {
     // raise for a pointer that is merely parked.
     if (pointer.wasTouch && !pointer.isDown) return;
 
-    if (this.cardHoverBlocked() || this.cardRaiseSuppressed()) {
+    // A pointer-owning overlay makes the board behind it not hoverable: the
+    // raise is dropped and a pending tooltip is cancelled, so a dwell started
+    // before the settings/help panel or the game-over modal opened can never
+    // surface a tooltip on top of it (RISE-0MWNEACUU009KOTH).
+    if (this.cardHoverBlocked()) {
+      this.hideCardTooltip();
+      return;
+    }
+
+    if (!this.raisedCard) return;
+
+    if (this.cardRaiseSuppressed()) {
       // The raised card is the tooltip owner, so restoring it hides the stale
       // tooltip with it (the same pair the event path drops together).
       this.hideCardTooltip();
@@ -1863,7 +2592,7 @@ export class TheRisingRenderer {
     }
 
     const world = this.livePointerWorld(pointer);
-    if (this.raisedCard && !this.raisedCardRestingContains(world.x, world.y)) {
+    if (!this.raisedCardOwnsPoint(world.x, world.y)) {
       this.hideCardTooltip();
     }
   }
@@ -1898,11 +2627,12 @@ export class TheRisingRenderer {
    *    raise is dropped and no face answers. The geometric
    *    `cardTooltipEntryAt` cannot see the overlay, so without this a raised
    *    card would survive the player moving onto the panel (AC1/AC3).
-   * 1. A **raised card owns the hover** while the pointer stays inside its
-   *    **resting** fan face. This stickiness is what stops raising a card from
+   * 1. A **raised card owns the hover** while the pointer stays inside the
+   *    overlap of its **resting** and **raised** fan faces. This stickiness
+   *    is what stops raising a card from
    *    re-targeting it to a neighbour or oscillating as the face moves; the
    *    lifted face is a presentation-only step and must never extend the
-   *    ownership zone ({@link raisedCardRestingContains}, evaluated per pointer
+   *    ownership zone ({@link raisedCardOwnsPoint}, evaluated per pointer
    *    event and again once per frame by {@link onCardTooltipTick}).
    * 2. While the raise is **suppressed** (a hand drag owns depth, or a gated
    *    presentation beat owns the board) any raise is dropped and the ordinary
@@ -1928,12 +2658,17 @@ export class TheRisingRenderer {
 
     const owner = this.raisedCard;
     // The raise is a presentation-only displacement of the face: the pointer is
-    // judged against the member's **resting** fan transform (the geometry it
-    // will return to), never the lifted face. Testing the raised face leaves a
-    // dead band between the resting face and the raised face — a pointer that
-    // has drifted off the resting card but is still inside the lifted face
-    // keeps the raise alive until a repaint (RISE-0MW6M69LE004Z0QG AC1).
-    if (owner && this.raisedCardRestingContains(pointer.worldX, pointer.worldY)) {
+    // judged against the overlap of the member's **resting** fan transform (the
+    // geometry it will return to) and its **raised** (visible) transform — the
+    // card owns the pointer only while it is on both the card as painted and
+    // the card as it rests ({@link raisedCardOwnsPoint}). Judging either face
+    // alone leaves a dead band on one side: the lifted face extends past the
+    // resting footprint (a pointer beside the resting card keeps the raise
+    // alive until a repaint), while the resting footprint overhangs the lifted
+    // face onto the covering member's visible territory (a pointer that has
+    // moved past the visible card stays "inside" the resting card).
+    // RISE-0MW6M69LE004Z0QG AC1/AC2.
+    if (owner && this.raisedCardOwnsPoint(pointer.worldX, pointer.worldY)) {
       return owner.entry;
     }
 
@@ -1990,7 +2725,9 @@ export class TheRisingRenderer {
    * Restores the previous owner first so only one card is ever raised. The
    * resting transform is **recomputed** from {@link stackFanSpreads} on
    * restore (never stored per event), so the fan stays the single source of
-   * the resting position, rotation and depth.
+   * the resting position and rotation; the resting **display-list index** is
+   * captured here because only the card itself knows the list position the
+   * raise is about to perturb.
    */
   private raiseCard(
     entry: CardTooltipEntry,
@@ -2009,6 +2746,7 @@ export class TheRisingRenderer {
     const y =
       centre.y + (info.side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET);
     const restDepth = container.depth;
+    const restListIndex = this.scene.children.getIndex(container);
     container.setDepth(RISING_CARD_RAISE_DEPTH);
     container.setPosition(centre.x + raise.raised.offset, y);
     container.setRotation(raise.raised.angle);
@@ -2019,13 +2757,22 @@ export class TheRisingRenderer {
       index: info.index,
       depth: info.depth,
       restDepth,
+      restListIndex,
     };
   }
 
   /**
-   * Restore the raised card to its exact resting fan transform — the offset,
-   * rotation and depth {@link stackFanSpreads} prescribes for its index — and
-   * forget it. A no-op when nothing is raised.
+   * Restore the raised card to its exact resting presentation — the offset,
+   * rotation and depth {@link stackFanSpreads} prescribes for its index, and
+   * the display-list index it occupied at rest — then forget it. A no-op when
+   * nothing is raised.
+   *
+   * The display-list position matters as much as the depth value: every at-rest
+   * board card sits on the Phaser default depth `0`, so a stack's z-order is
+   * its display-list (paint) order (RISE-0MWBXMJXW0089NDF). Phaser's depth
+   * sort is **stable** and keyed only on depth, so reverting the raise's depth
+   * alone leaves the card where the sort moved it — after its stack-mates —
+   * and it keeps painting in front of them (RISE-0MW6M69LE004Z0QG AC1).
    */
   private restoreRaisedCard(): void {
     const raised = this.raisedCard;
@@ -2043,9 +2790,36 @@ export class TheRisingRenderer {
       raised.side === 'player'
         ? centre.y + RISING_BOARD_CARD_OFFSET
         : centre.y - RISING_BOARD_CARD_OFFSET;
+    this.restoreDisplayListIndex(container, raised.restListIndex);
     container.setDepth(raised.restDepth);
     container.setPosition(centre.x + rest.offset, y);
     container.setRotation(rest.angle);
+  }
+
+  /**
+   * Re-insert a restored card at the display-list index it occupied at rest.
+   *
+   * The raise moves the card past its stack-mates (it is given
+   * `RISING_CARD_RAISE_DEPTH`), which permutes the display list; because the
+   * board's at-rest depth is `0` for every card and Phaser's depth sort is
+   * stable and keyed only on depth, reverting the depth value does **not** undo
+   * the permutation — the card would stay painted above its stack-mates. Moving
+   * it back before the next depth sort restores the paint order as well as the
+   * transform (RISE-0MW6M69LE004Z0QG AC1).
+   *
+   * Guarded so a repaint that destroyed or re-ordered the list between raise
+   * and restore can never throw on the hover path.
+   */
+  private restoreDisplayListIndex(
+    container: Phaser.GameObjects.Container,
+    restIndex: number,
+  ): void {
+    const children = this.scene.children;
+    if (!children || restIndex < 0) return;
+    const currentIndex = children.getIndex(container);
+    if (currentIndex === -1 || currentIndex === restIndex) return;
+    if (restIndex >= children.list.length) return;
+    children.moveTo(container, restIndex);
   }
 
   /**
@@ -2110,30 +2884,82 @@ export class TheRisingRenderer {
    * Show the tooltip of the face under the pointer, or hide the active one.
    *
    * The raise and the tooltip share one owner ({@link resolveCardHover}), so the
-   * tooltip always describes the card the player is looking at. Idempotent per
-   * card, so moving *within* a face never hides and re-shows the tooltip (no
-   * flicker across the portrait → name band boundary).
+   * tooltip always describes the card the player is looking at.
+   *
+   * **Hover intent (RISE-0MWNEACUU009KOTH).** The raise stays **immediate** —
+   * a covered stack member pops to the front the instant the pointer reaches
+   * it — while the overlay waits for the dwell. The engine manager owns the
+   * timer (`delayMs` for a mouse hover, `touchDelayMs` for a finger held
+   * down), so this router only has to:
+   *
+   * 1. hand it the right input type, so a touch hold uses the shorter dwell;
+   * 2. cancel the **previous** face's pending show before starting a new one —
+   *    the engine keeps a pending show's timer running across `show()` calls,
+   *    so without the cancel a new card's tooltip could appear the instant the
+   *    old face's dwell expired (and moving between faces would never re-arm);
+   * 3. keep the pending anchor honest — every move within the face re-issues
+   *    `show()`, which the engine treats as "refresh the pending content and
+   *    anchor" without restarting the dwell, so the overlay lands at the
+   *    **live** pointer when the dwell completes;
+   * 4. once the dwell has elapsed (`'hold'`) the tooltip is up, so further
+   *    movement is only an **anchor** update: the router hands the live pointer
+   *    to `reanchor()`, which moves the visible overlay in place. Re-issuing
+   *    `show()` here would schedule a second dwell and leave the overlay frozen
+   *    at its old anchor until it fired (RISE-0MWNEACUU009KOTH AC3 — the delay
+   *    gates *appearance*, not *following*). Moving *within* the face therefore
+   *    never hides, re-shows or re-arms anything (no flicker), and every
+   *    dismissal path ({@link hideCardTooltip}) cancels the pending show with
+   *    the raise.
    */
-  private syncCardTooltip(pointer: Phaser.Input.Pointer): void {
+  private syncCardTooltip(
+    pointer: Phaser.Input.Pointer,
+    inputType: TooltipInputType = 'hover',
+  ): void {
     const entry = this.resolveCardHover(pointer);
     if (!entry) {
       this.hideCardTooltip();
       return;
     }
-    if (this.activeCardTooltip === entry.container) return;
     const manager = this.tooltipManager();
     if (!manager) return;
-    this.activeCardTooltip = entry.container;
-    manager.show(entry.buildContent(), pointer.worldX, pointer.worldY);
+
+    const nowMs = this.scene.time?.now ?? 0;
+    const decision = this.cardTooltipDwell.decide(
+      entry.container,
+      cardTooltipDelayMs(inputType),
+      nowMs,
+    );
+    if (decision === 'hold') {
+      // The dwell has elapsed and this face owns the tooltip: follow the
+      // pointer by moving the visible overlay. `show()` would arm a second
+      // dwell and leave the overlay frozen at its old anchor (AC3).
+      manager.reanchor(pointer.worldX, pointer.worldY);
+      return;
+    }
+
+    if (decision === 'show') {
+      // A new face owns the tooltip: drop the previous face's pending show (or
+      // its visible overlay) first. The raise was already applied by
+      // `resolveCardHover`, so this cancellation deliberately leaves it alone.
+      this.tooltipManager()?.hide();
+    }
+
+    manager.show(entry.buildContent(), pointer.worldX, pointer.worldY, undefined, inputType);
   }
 
-  /** Hide the shared tooltip and forget which card owned it. */
+  /**
+   * Hide the shared tooltip, forget which card owned it and cancel any pending
+   * show.
+   */
   private hideCardTooltip(): void {
     // Dismissal clears both together: the raised card and the tooltip share an
-    // owner, so leaving the face (or GAME_OUT / a touch release) restores the
-    // board and hides the overlay in one step (AC3).
+    // owner, so leaving the face (or GAME_OUT / BLUR / HIDDEN / a touch
+    // release / a pointer-owning overlay / a repaint) restores the board and
+    // hides the overlay in one step (AC3). `hide()` on the manager also
+    // cancels a show that is still waiting out its dwell, so no tooltip can
+    // appear after the interaction ended (RISE-0MWNEACUU009KOTH).
     this.restoreRaisedCard();
-    this.activeCardTooltip = undefined;
+    this.cardTooltipDwell.reset();
     this.tooltipManager()?.hide();
   }
 
@@ -2151,14 +2977,15 @@ export class TheRisingRenderer {
     if (!pointer) return undefined;
     for (let index = this.cardTooltipCards.length - 1; index >= 0; index -= 1) {
       const entry = this.cardTooltipCards[index]!;
-      // A raised card answers the pointer only at its **resting** fan face: it
-      // is the card that will return there, and its lifted face is a
-      // presentation-only step that must not claim hover beyond the resting
-      // footprint (RISE-0MW6M69LE004Z0QG AC1).
+      // A raised card answers the pointer only at the overlap of its **resting**
+      // and **raised** fan faces ({@link raisedCardOwnsPoint}): it is the card
+      // that will return there, and neither the lifted step nor the resting
+      // overhang may claim hover the player cannot see (RISE-0MW6M69LE004Z0QG
+      // AC1).
       const raised = this.raisedCard;
       const contains =
         raised && raised.entry === entry
-          ? this.raisedCardRestingContains(pointer.worldX, pointer.worldY)
+          ? this.raisedCardOwnsPoint(pointer.worldX, pointer.worldY)
           : this.cardFaceContains(entry.container, pointer.worldX, pointer.worldY);
       if (contains) {
         return entry;
@@ -2168,37 +2995,77 @@ export class TheRisingRenderer {
   }
 
   /**
-   * Whether a world point falls inside the **resting** fan face of the
-   * currently raised board member.
+   * Whether a world point still belongs to the currently raised board member.
    *
-   * The hover raise displaces the lifted card along its fan axis to make it
-   * readable (AC2), but that displacement must never extend the card's hover
-   * footprint: the pointer leaves the card when it leaves the resting fan
-   * transform {@link stackFanSpreads} prescribes for its index, and the raise
-   * restores the moment that happens (AC1). Testing the live (lifted)
-   * transform instead left a 26px dead band between the resting and raised
-   * faces where a pointer that had left the stack kept the raise until a
-   * repaint (RISE-0MW6M69LE004Z0QG).
+   * The hover raise pops a covered member to the front and steps it along its
+   * fan axis to make it readable (AC2); the moment the pointer is not on the
+   * card the raise must restore it (AC1). The ownership zone is the
+   * **overlap** of the two congruent faces — the card as it rests and the
+   * same card as it is painted while raised. Both have the same tilt and sit
+   * at the same slot offset on the card's side; the raised face is the resting
+   * face displaced by the lift towards the member's uncovered side:
+   *
+   * - Judging the **resting** face alone (the RISE-0MW6M69LE004Z0QG 11-13
+   *   fix) fixed the dead band on the step side but let the raise survive a
+   *   pointer on the covering member's own visible face: the resting face
+   *   overhangs the raised face on the covering side, so a pointer that moved
+   *   past the visible card yet stayed inside the resting footprint kept the
+   *   raised member in front while the mouse sat on the next card.
+   * - Judging the **raised** (live) face alone is the pre-11-13 rule: the
+   *   lifted face extends `RISING_CARD_RAISE_LIFT_PX` past the resting
+   *   footprint, so a pointer that had drifted off the resting card but was
+   *   still inside the lifted face kept the raise alive until a repaint.
+   *
+   * Requiring **both** faces gives the raise exactly its momentary footprint:
+   * the pointer is on the card the player sees in front (the raised face) and
+   * on the card's own resting footprint (the honest ownership zone). Leaving
+   * that overlap in any direction — onto the covering stack-mate, into the
+   * step-side dead band, or off the stack — restores immediately, on the
+   * event path and on the per-frame tick alike.
    */
-  private raisedCardRestingContains(worldX: number, worldY: number): boolean {
+  private raisedCardOwnsPoint(worldX: number, worldY: number): boolean {
     const raised = this.raisedCard;
     if (!raised) return false;
     const { container } = raised.entry;
     if (!container.active || !container.visible) return false;
     if (container.input && !container.input.enabled) return false;
 
-    // Exactly the geometry {@link restoreRaisedCard} returns the member to:
-    // the resting offset/rotation for its index at the current fan budget, at
-    // the slot centre on the card's side (identity parent, scale 1).
+    // Exactly the geometry {@link raiseCard}/{@link restoreRaisedCard} apply:
+    // the resting offset/rotation for its index at the current fan budget, and
+    // the same face stepped by the lift, at the slot centre on the card's side
+    // (identity parent, scale 1).
     const spreads = stackFanSpreads(raised.depth, { budget: this.stackFanBudget() });
-    const rest = stackMemberRaise(spreads, raised.index).rest;
+    const raise = stackMemberRaise(spreads, raised.index);
     const centre = this.boardSlotPosition(raised.slot);
     const y =
       centre.y + (raised.side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET);
     const scaleX = container.scaleX;
     const scaleY = container.scaleY;
-    this.cardTooltipMatrix.applyITRS(centre.x + rest.offset, y, rest.angle, scaleX, scaleY);
+    this.cardTooltipMatrix.applyITRS(
+      centre.x + raise.rest.offset,
+      y,
+      raise.rest.angle,
+      scaleX,
+      scaleY,
+    );
     this.cardTooltipMatrix.applyInverse(worldX, worldY, this.cardTooltipPoint);
+    if (
+      !Phaser.Geom.Rectangle.Contains(
+        this.cardTooltipFaceRect,
+        this.cardTooltipPoint.x,
+        this.cardTooltipPoint.y,
+      )
+    ) {
+      return false;
+    }
+    this.cardTooltipRaiseMatrix.applyITRS(
+      centre.x + raise.raised.offset,
+      y,
+      raise.raised.angle,
+      scaleX,
+      scaleY,
+    );
+    this.cardTooltipRaiseMatrix.applyInverse(worldX, worldY, this.cardTooltipPoint);
     return Phaser.Geom.Rectangle.Contains(
       this.cardTooltipFaceRect,
       this.cardTooltipPoint.x,
@@ -2306,10 +3173,10 @@ export class TheRisingRenderer {
     this.refreshDiscardPile('player');
     this.adversaryDiscardModel.setSpirits(this.state.adversaryDiscard);
     this.refreshDiscardPile('adversary');
-    this.handView.setCards(this.toCards(this.resolveSpirits(this.state.hand)));
+    this.handView.setCards(this.toCards(this.resolveHandCards(this.state.hand)));
     this.applyHandDepths(this.handView);
     this.adversaryHandView.setCards(
-      this.toCards(this.resolveAdversaries(this.state.adversaryHand)),
+      this.toCards(this.resolveAdversaryHandCards(this.state.adversaryHand)),
     );
     this.applyHandDepths(this.adversaryHandView);
     this.rebuildBoard();
@@ -2354,16 +3221,48 @@ export class TheRisingRenderer {
     this.adversaryVpText.setText(`Adversary VP ${this.state.adversaryVp}`);
   }
 
-  private resolveSpirits(ids: readonly string[]): Spirit[] {
-    return ids
-      .map((id) => this.rosterById.get(id))
-      .filter((spirit): spirit is Spirit => spirit !== undefined);
+  /**
+   * Resolve the player hand's ids to their **card entities**, keeping moments.
+   *
+   * A composed draw stream holds figure ids and moment ids in one array, so the
+   * hand resolver keeps every moment (`findMomentById`) alongside the spirits
+   * (`rosterById`) — an unknown id contributes nothing (RISE-0MWR1A414003RSF3
+   * AC3). The render callback then branches on {@link isMomentId}.
+   */
+  private resolveHandCards(ids: readonly string[]): (Spirit | MomentCard)[] {
+    const cards: (Spirit | MomentCard)[] = [];
+    for (const id of ids) {
+      const spirit = this.rosterById.get(id);
+      if (spirit) {
+        cards.push(spirit);
+        continue;
+      }
+      const moment = findMomentById(id);
+      if (moment) cards.push(moment);
+    }
+    return cards;
   }
 
-  private resolveAdversaries(ids: readonly string[]): Adversary[] {
-    return ids
-      .map((id) => this.adversaryById.get(id))
-      .filter((adversary): adversary is Adversary => adversary !== undefined);
+  /**
+   * Resolve the adversary hand's ids to their card entities, keeping moments.
+   *
+   * The adversary hand's twin of {@link resolveHandCards}: a moment in the
+   * hidden adversary hand still resolves (so it can be painted face-down), and
+   * a face-up hand paints it through {@link renderMomentFace}
+   * (RISE-0MWR1A414003RSF3 AC3).
+   */
+  private resolveAdversaryHandCards(ids: readonly string[]): (Adversary | MomentCard)[] {
+    const cards: (Adversary | MomentCard)[] = [];
+    for (const id of ids) {
+      const adversary = this.adversaryById.get(id);
+      if (adversary) {
+        cards.push(adversary);
+        continue;
+      }
+      const moment = findMomentById(id);
+      if (moment) cards.push(moment);
+    }
+    return cards;
   }
 
   /**
@@ -2376,6 +3275,19 @@ export class TheRisingRenderer {
    */
   private discardPileFor(side: BoardSide): PileView {
     return side === 'player' ? this.playerDiscardPile : this.adversaryDiscardPile;
+  }
+
+  /**
+   * The moment face currently painted over one side's discard pile.
+   *
+   * `undefined` when the painted top is a figure (which paints its own
+   * portrait texture) or the pile is empty. Public because the face is the
+   * pile's readable top: presentation code and the discard-pile specs both read
+   * it rather than reaching into the display list by name
+   * (RISE-0MWSD32PZ002W1TY AC1).
+   */
+  discardMomentFace(side: BoardSide): Phaser.GameObjects.Container | undefined {
+    return this.discardMomentFaces.get(side);
   }
 
   /**
@@ -2400,7 +3312,58 @@ export class TheRisingRenderer {
     if (hold) {
       sprite.setTexture(hold.textureKey);
       sprite.setAlpha(hold.alpha);
+      // Hold the count with the top face: the player sees the pile exactly as
+      // it was until the last flight lands, then both the new top and the new
+      // count appear together (RISE-0MWKLL30H008RCHX). The model is already the
+      // post-discard one; only the painted count is deferred.
+      pile.getCountText().setText(hold.countText);
     }
+    // A moment's face is a Container, so the pile's texture slot can never show
+    // it: paint the moment face over the pile here. While the pile is held the
+    // overlay keeps the pre-flight top (the held moment, or nothing at all when
+    // the held top was a figure or the pile was empty), so the incoming card
+    // stays "in the air" exactly as the texture and the count do
+    // (RISE-0MWSD32PZ002W1TY AC1/AC2).
+    this.refreshDiscardMomentFace(
+      side,
+      hold ? hold.momentId : discardTopMomentId(this.discardTopId(side)),
+    );
+  }
+
+  /**
+   * Paint (or clear) the moment face over one side's discard pile.
+   *
+   * The overlay is rebuilt only when the moment on top changes, and it is
+   * always destroyed before a replacement, so a repaint can never stack a
+   * second face on the pile (RISE-0MWSD32PZ002W1TY AC4). It is **not**
+   * interactive: the discard zone sits underneath, and a face that swallowed
+   * the pointer would break the discard gesture the pile is a target for (the
+   * discard-flight ghost is disabled for the same reason).
+   */
+  private refreshDiscardMomentFace(side: BoardSide, momentId: string | undefined): void {
+    const existing = this.discardMomentFaces.get(side);
+    if (existing && momentId && existing.name === discardMomentFaceName(side, momentId)) return;
+    if (existing) {
+      existing.destroy();
+      this.discardMomentFaces.delete(side);
+    }
+    if (!momentId) return;
+    const moment = findMomentById(momentId);
+    if (!moment) return;
+    const centre =
+      side === 'player' ? this.layout.discard.center : this.layout.adversaryDiscard.center;
+    const face = this.renderMomentFace('board', moment);
+    face.setName(discardMomentFaceName(side, momentId));
+    face.setPosition(centre.x, centre.y);
+    face.setDepth(RISING_DISCARD_MOMENT_DEPTH);
+    face.disableInteractive();
+    this.discardMomentFaces.set(side, face);
+  }
+
+  /** The id on top of one side's discard pile, or `undefined` when it is empty. */
+  private discardTopId(side: BoardSide): string | undefined {
+    const model = side === 'player' ? this.playerDiscardModel : this.adversaryDiscardModel;
+    return model.peek();
   }
 
   /**
@@ -2408,10 +3371,10 @@ export class TheRisingRenderer {
    * (RISE-0MW18M9NJ0094BUY AC1/AC5).
    *
    * Call **before** the state change that moves the card into the pile: the
-   * current texture/alpha are captured (the empty-state back and its ghosted
-   * alpha included) and re-applied by every repaint until
-   * {@link releaseDiscardPile}. The pile's resting position, size and count are
-   * untouched — only the pending top face is held back.
+   * current texture/alpha and count are captured (the empty-state back and its
+   * ghosted alpha included) and re-applied by every repaint until
+   * {@link releaseDiscardPile}. The pile's resting position and size are
+   * untouched — only the pending top face and count are held back.
    *
    * Holding an already-held side is a no-op, so a second call can never
    * overwrite the true pre-flight look.
@@ -2422,6 +3385,11 @@ export class TheRisingRenderer {
     this.discardPileHolds.set(side, {
       textureKey: sprite.texture.key,
       alpha: sprite.alpha,
+      countText: this.discardPileFor(side).getCountText().text,
+      // The held top's moment (if it was one) is part of the pre-flight look:
+      // the overlay must keep painting that face until the flight lands
+      // (RISE-0MWSD32PZ002W1TY AC2).
+      momentId: discardTopMomentId(this.discardTopId(side)),
     });
   }
 
@@ -2463,6 +3431,27 @@ export class TheRisingRenderer {
   }
 
   /**
+   * Build a disposable **copy** of a moment card for its discard flight
+   * (RISE-0MWSJOXOJ004S00L AC1).
+   *
+   * The moment twin of {@link createDiscardFlightGhost}: a moment's face is a
+   * Container (`renderMomentFace`), not a texture, so the card the player sees
+   * leaving the hand is the moment face — never a figure face and never the
+   * deck back. Untracked, non-interactive and destroyed on landing exactly like
+   * the figure ghost.
+   */
+  createMomentDiscardFlightGhost(
+    moment: MomentCard,
+    source: { x: number; y: number },
+  ): Phaser.GameObjects.Container {
+    return this.finishDiscardFlightGhost(
+      this.renderMomentFace('hand', moment),
+      moment.id,
+      source,
+    );
+  }
+
+  /**
    * Build a disposable **copy** of a disposed board card for its
    * `instantFaceOff` disposal flight (RISE-0MW3MIV5U0031FK9 AC1/AC7).
    *
@@ -2473,10 +3462,20 @@ export class TheRisingRenderer {
    * motion), so the played card is never painted at the slot the settled
    * repaint then clears. This builds the disposable copy its disposal flight
    * animates instead — the same face the board would have shown, placed at the
-   * slot cell the card fought on, untracked (so a repaint cannot destroy it),
-   * non-interactive (it must never swallow a pointer) and named
-   * `disposal-flight-ghost-<cardId>` for tests and debugging. The caller
-   * destroys it on landing (`destroyAfter`).
+   * slot cell the card fought on, untracked in {@link boardSprites} (so a board
+   * rebuild cannot destroy it — it is tracked only as a transient duel sprite
+   * for the mid-duel repaint), non-interactive (it must never swallow a
+   * pointer) and named `disposal-flight-ghost-<cardId>` for tests and debugging.
+   * The caller destroys it on landing (`destroyAfter`).
+   *
+   * **Truthful strength (RISE-0MWJNHO9O000C8C1 AC1/AC3).** A duel defender
+   * ghost or a disposal-flight ghost must never advertise the card's authored
+   * strength: `displayedStrength` is the card's **effective** strength at the
+   * moment it is staged (authored minus attrition absorbed). When supplied, the
+   * badge is painted with that reduced numeral and the damaged stroke through
+   * the one shared helper the face, tooltip and face-off panel use. Absent for
+   * a caller that has no mid-game strength to state, which keeps the authored
+   * badge (a hand-flight copy, say) byte-identical.
    *
    * @returns the copy, or `undefined` when the content for that card id is not
    * loaded — then there is nothing to present and the settled repaint carries
@@ -2486,16 +3485,18 @@ export class TheRisingRenderer {
     side: BoardSide,
     cardId: string,
     source: { x: number; y: number },
+    displayedStrength?: number,
   ): Phaser.GameObjects.Container | undefined {
+    const surfacing = this.duelSpriteSurfacing(side, cardId, displayedStrength);
     let ghost: Phaser.GameObjects.Container;
     if (side === 'player') {
       const spirit = this.rosterById.get(cardId);
       if (!spirit) return undefined;
-      ghost = this.renderSpiritFace('board', spirit);
+      ghost = this.renderSpiritFace('board', spirit, surfacing);
     } else {
       const adversary = this.adversaryById.get(cardId);
       if (!adversary) return undefined;
-      ghost = this.renderAdversaryFace(adversary);
+      ghost = this.renderAdversaryFace(adversary, surfacing);
     }
     ghost.setData('cardId', cardId);
     ghost.setData('boardSide', side);
@@ -2504,7 +3505,37 @@ export class TheRisingRenderer {
     ghost.setDepth(RISING_DISCARD_FLIGHT_DEPTH);
     ghost.disableInteractive();
     this.scene.add.existing(ghost);
+    // Track it like a detached board sprite so the duel can repaint its badge
+    // in place through the exchanges (AC2).
+    this.transientDuelSprites.set(`${side}:${cardId}`, ghost);
     return ghost;
+  }
+
+  /**
+   * The truthful surfacing for a duel/disposal ghost: the card's **effective**
+   * strength and the attrition damage it stands for, derived through the shared
+   * {@link strengthBadgeRepaint} helper so the ghost can never disagree with
+   * the face, tooltip or face-off panel (RISE-0MWJNHO9O000C8C1 AC1/AC3).
+   *
+   * Returns an empty surfacing when no effective strength was supplied or the
+   * card's authored strength is unknown — the badge then paints its authored
+   * value, exactly as before this fix.
+   */
+  private duelSpriteSurfacing(
+    side: BoardSide,
+    cardId: string,
+    displayedStrength?: number,
+  ): FaceSurfacingOptions {
+    if (displayedStrength === undefined) return {};
+    const authored = side === 'player'
+      ? this.rosterById.get(cardId)?.strength
+      : this.adversaryById.get(cardId)?.strength;
+    if (authored === undefined) return {};
+    const repaint = strengthBadgeRepaint(authored, displayedStrength);
+    return {
+      strength: repaint.displayed,
+      ...(repaint.damaged ? { strengthReduction: repaint.strengthReduction } : {}),
+    };
   }
 
   /**
@@ -2683,6 +3714,7 @@ export class TheRisingRenderer {
       const surfacing: FaceSurfacingOptions = {
         ...(authored === undefined ? {} : { strength: effective }),
         ...(strengthReduction === undefined ? {} : { strengthReduction }),
+        ...(member.momentId === undefined ? {} : { momentId: member.momentId }),
         // Every member — the top card included — shows its **own** strength
         // (RISE-0MW122SOF006HFB7 AC1); only the tooltip carries the stack
         // summary, so the summed total stays discoverable (AC4).
@@ -2830,6 +3862,53 @@ export class TheRisingRenderer {
   }
 
   /**
+   * Outline the player board stack at `slotIndex` as the **selected** stack
+   * awaiting a move target, or clear the outline when `null`.
+   *
+   * This is the selection presentation only — the selected slot and its legal
+   * targets live in the turn controller, so the outline can never disagree
+   * with the move the next tap or drop would perform
+   * (RISE-0MWKKHOJD006J5JW). A repaint destroys the outline with the board
+   * placeholders; the controller re-applies it from {@link reapplySelection}.
+   */
+  setBoardStackSelection(slotIndex: number | null): void {
+    this.clearBoardStackSelection();
+    if (slotIndex === null) return;
+    const position = this.boardSlotPosition(slotIndex);
+    const outline = this.scene.add.rectangle(
+      position.x,
+      position.y,
+      RISING_CARD_W + RISING_SLOT_TARGET_GLOW_MARGIN * 2,
+      RISING_CARD_H + RISING_SLOT_TARGET_GLOW_MARGIN * 2,
+      RISING_SLOT_TARGET_GLOW_FILL_COLOR,
+      RISING_SLOT_TARGET_GLOW_FILL_ALPHA,
+    );
+    outline.setStrokeStyle(
+      RISING_SLOT_TARGET_GLOW_STROKE_WIDTH,
+      RISING_SLOT_TARGET_GLOW_STROKE_COLOR,
+      1,
+    );
+    // Above the card faces so the selected stack reads as picked up, below the
+    // drag flight depth so a drag still renders on top.
+    outline.setDepth(RISING_SLOT_TARGET_CHEVRON_DEPTH);
+    outline.setName('board-stack-selection');
+    outline.setData('slotIndex', slotIndex);
+    this.boardStackSelection = outline;
+  }
+
+  /** Withdraw the selected-stack outline. */
+  clearBoardStackSelection(): void {
+    this.boardStackSelection?.destroy();
+    this.boardStackSelection = null;
+  }
+
+  /** The selected-stack outline currently painted, or `null`. */
+  getBoardStackSelection(): Phaser.GameObjects.Rectangle | null {
+    return this.boardStackSelection;
+  }
+
+
+  /**
    * Highlight the board slots that can legally accept the card being dragged
    * and clear every other highlight.
    *
@@ -2960,6 +4039,73 @@ export class TheRisingRenderer {
   }
 
   /**
+   * Paint the retire-selection affordance around a whole timeline stack
+   * (RISE-0MWKLL30H008RCHX).
+   *
+   * One cyan ring per member of the player's stack at `slotIndex`, drawn above
+   * each card so the whole selected stack — including the members covered by
+   * the top card — reads as one group. The ring is deliberately distinct from
+   * the hand selection's warm gold and from the green legal-drop highlight, so
+   * the player can tell a selected timeline stack from a selected hand card and
+   * from a drop target at a glance. Passing `null` withdraws the rings.
+   *
+   * Presentation only: the selection and its legality live in the turn
+   * controller, so the affordance can never disagree with the retire the rules
+   * validate.
+   *
+   * @param slotIndex The selected slot, or `null` to clear the selection.
+   */
+  setTimelineSelection(slotIndex: number | null): void {
+    this.clearTimelineSelectionPaint();
+    this.timelineSelectionSlot = slotIndex;
+    if (slotIndex === null) return;
+
+    for (const card of this.findBoardStack('player', slotIndex)) {
+      const ring = this.scene.add.rectangle(
+        card.x,
+        card.y,
+        RISING_CARD_W + 8,
+        RISING_CARD_H + 8,
+        RISING_TIMELINE_SELECTION_COLOUR,
+        RISING_TIMELINE_SELECTION_ALPHA,
+      );
+      ring.setStrokeStyle(
+        RISING_TIMELINE_SELECTION_STROKE_WIDTH,
+        RISING_TIMELINE_SELECTION_COLOUR,
+        1,
+      );
+      const rounded = ring as unknown as { setRounded?: (radius: number) => void };
+      if (typeof rounded.setRounded === 'function') {
+        rounded.setRounded(10);
+      }
+      ring.setName(`timeline-selection-highlight-${card.name}`);
+      ring.setData('slotIndex', slotIndex);
+      // Above the card so the ring is not clipped by a fanned member's face,
+      // but still well below the hand band and every transient overlay.
+      ring.setDepth(card.depth + 0.4);
+      this.timelineSelectionHighlights.push(ring);
+    }
+  }
+
+  /** The slot index painted as the retire selection, or `null` when none is. */
+  getTimelineSelectionSlot(): number | null {
+    return this.timelineSelectionSlot;
+  }
+
+  /** The retire-selection rings currently painted, in stack order. */
+  getTimelineSelectionHighlights(): readonly Phaser.GameObjects.Rectangle[] {
+    return [...this.timelineSelectionHighlights];
+  }
+
+  /** Destroy the painted retire-selection rings without touching the slot. */
+  private clearTimelineSelectionPaint(): void {
+    for (const ring of this.timelineSelectionHighlights) {
+      ring.destroy();
+    }
+    this.timelineSelectionHighlights = [];
+  }
+
+  /**
    * Paint the compatibility highlight behind every hand card compatible with
    * the whole current selection (RISE-0MWBXAM3N004S0ZJ AC1–AC4).
    *
@@ -3042,8 +4188,8 @@ export class TheRisingRenderer {
    * neither and shows the {@link RISING_TIE_LABEL} instead of a VP badge —
    * both tied cards left and nobody scored (RISE-0MVRMID1B0098HAY). Each side
    * that received **support** additionally gets a compact read-out line
-   * (`+bonus (helper+strengths)`) taken straight from the record's
-   * {@link SupportBonus} — the renderer never re-derives the support
+   * (`+contribution (helper+strengths)`) taken straight from the record's
+   * support bonus — the renderer never re-derives the support
    * arithmetic (parent AC5). The
    * layout mirrors the stacked cards: the adversary strength sits above the
    * divider, the player strength below it. The indication is presentation
@@ -3068,37 +4214,52 @@ export class TheRisingRenderer {
     const winner: BoardSide | null = tie ? null : battle.outcome;
     const gainedVp = winner === 'adversary' ? battle.adversaryVp : winner === 'player' ? battle.playerVp : 0;
     const slot = battle.slotIndex;
-    // Attrition aftermath (parent RISE-0MVWWBT8Y009FMZ6): the victor paid the
-    // losing stack's summed base strength as damage. The panel states that
-    // damage on the winning side's row — both read-outs come straight from the
-    // resolver's record, so the renderer derives nothing — because a surviving
-    // victor is the only card on screen that shows the cost, and under
-    // `instantFaceOff` the victor leaves the board before its reduced badge can
-    // be read at all.
-    const attritionReadout = formatAttritionReadout(battle.attrition);
-    const wiped = battle.attrition?.wiped === true;
-    // A wipe is a mutual destruction: no side *scores*, but the contest had a
-    // winner and the panel names it — with the `WIPED` label — so the draw it
-    // resolves as is never mistaken for a level contest (AC5).
-    const highlightSide: BoardSide | null = tie
-      ? wiped
-        ? (battle.attrition?.winner ?? null)
-        : null
-      : winner;
-    // The victor's row states what the damage did to it — `3 → 1` — because the
-    // row's bare number is the **pre-damage** contest total that decided the
-    // slot. A reviewer read that `3` as "the victor was not reduced"; the
-    // two-value form makes the aftermath explicit wherever the panel is read
-    // (and it is the only surface left under `instantFaceOff`, where the
-    // victor leaves the board on the same beat). Undamaged winners keep the
-    // bare number, so a flag-off panel is byte-identical.
-    const winnerStrength =
-      highlightSide === null
-        ? null
-        : formatAttritionVictoryStrength(
-            highlightSide === 'adversary' ? battle.adversaryTotal : battle.playerTotal,
-            battle.attrition,
-          );
+    // Damage read-out (RISE-0MWKP0SOS003607R): the panel states what **each**
+    // side took and the strength the exchange left it with, straight from the
+    // resolver's simultaneous exchange record, so the renderer derives nothing —
+    // a surviving card is the only one on screen that shows the cost, and under
+    // `instantFaceOff` it leaves the board before its reduced badge can be read
+    // at all. The losing side is shown too, because both sides deal and take
+    // damage on a win and on a loss alike.
+    const highlightSide: BoardSide | null = tie ? null : winner;
+    const highlightExchange =
+      highlightSide === null ? undefined : battle.exchange?.[highlightSide];
+    const playerExchange = battle.exchange?.player;
+    const adversaryExchange = battle.exchange?.adversary;
+    // The damage each side **took** (`-N STR`), on both rows because both sides
+    // deal and take damage. The **survivor's** reduced strength (`3 → 1`) is
+    // shown on the winning row; the losing contested stack leaves wholesale, so
+    // its row keeps the contest total that decided the slot.
+    const playerDamage = formatDamageReadout(playerExchange);
+    const adversaryDamage = formatDamageReadout(adversaryExchange);
+    const playerStrengthValue = formatExchangeStrength(
+      battle.playerTotal,
+      highlightSide === 'player' ? playerExchange : undefined,
+    );
+    const adversaryStrengthValue = formatExchangeStrength(
+      battle.adversaryTotal,
+      highlightSide === 'adversary' ? adversaryExchange : undefined,
+    );
+    // A side whose contested stack the exchange removed entirely is shown as a
+    // wiped victor even though it still won the totals comparison.
+    const highlightMembers =
+      highlightSide === 'player'
+        ? battle.playerMembers
+        : highlightSide === 'adversary'
+          ? battle.adversaryMembers
+          : [];
+    const wiped =
+      highlightSide !== null
+      && highlightMembers.length > 0
+      && highlightMembers.every((member) =>
+        highlightExchange?.absorbed.some(
+          (entry) =>
+            entry.removed
+            && entry.slotIndex === slot
+            && entry.cardId === member.cardId
+            && entry.stackIndex === member.stackIndex,
+        ),
+      );
 
     const container = this.scene.add.container(centre.x, centre.y);
     container.setName(`face-off-indicator-${slot}`);
@@ -3126,7 +4287,7 @@ export class TheRisingRenderer {
       .text(
         0,
         -26,
-        `${highlightSide === 'adversary' && winnerStrength !== null ? winnerStrength : battle.adversaryTotal}`,
+        adversaryStrengthValue,
         {
           fontSize: '15px',
           fontStyle: 'bold',
@@ -3184,7 +4345,7 @@ export class TheRisingRenderer {
       .text(
         0,
         26,
-        `${highlightSide === 'player' && winnerStrength !== null ? winnerStrength : battle.playerTotal}`,
+        playerStrengthValue,
         {
           fontSize: '15px',
           fontStyle: 'bold',
@@ -3245,30 +4406,36 @@ export class TheRisingRenderer {
     vpBadge.setName(`face-off-vp-badge-${slot}`);
     container.add(vpBadge);
 
-    // The damage the victor paid, on the victor's own row — mirroring the member
-    // count on the other side of that row's total. Painted only when the contest
-    // took points, so a flag-off panel gains no object and stays
-    // byte-identical.
-    const attritionText =
-      attritionReadout === ''
-        ? undefined
-        : this.scene.add
-            .text(
-              -40,
-              highlightSide === 'adversary' ? -26 : 26,
-              attritionReadout,
-              {
-                fontSize: '11px',
-                fontStyle: 'bold',
-                color: '#ff9d5c',
-                fontFamily: FONT_FAMILY,
-              },
-            )
-            .setOrigin(0.5);
-    if (attritionText) {
-      attritionText.setName(`face-off-attrition-${slot}`);
-      container.add(attritionText);
-    }
+    // The damage **each side took**, on that side's own row — mirroring the
+    // member count on the other side of the row's total. Painted only for a
+    // side the exchange actually cost points, so a damage-free panel gains no
+    // object and stays byte-identical.
+    const damageText = (readout: string, y: number, name: string): Phaser.GameObjects.Text | undefined => {
+      if (readout === '') {
+        return undefined;
+      }
+      const text = this.scene.add
+        .text(-40, y, readout, {
+          fontSize: '11px',
+          fontStyle: 'bold',
+          color: '#ff9d5c',
+          fontFamily: FONT_FAMILY,
+        })
+        .setOrigin(0.5);
+      text.setName(name);
+      container.add(text);
+      return text;
+    };
+    const adversaryDamageText = damageText(
+      adversaryDamage,
+      -26,
+      `face-off-adversary-damage-${slot}`,
+    );
+    const playerDamageText = damageText(
+      playerDamage,
+      26,
+      `face-off-player-damage-${slot}`,
+    );
 
     const view: FaceOffIndicationView = {
       slotIndex: slot,
@@ -3282,7 +4449,8 @@ export class TheRisingRenderer {
       divider,
       winnerHighlight,
       vpBadge,
-      ...(attritionText ? { attritionText } : {}),
+      ...(playerDamageText ? { playerDamageText } : {}),
+      ...(adversaryDamageText ? { adversaryDamageText } : {}),
     };
     this.faceOffIndications.set(slot, view);
     return view;
@@ -3521,6 +4689,11 @@ export class TheRisingRenderer {
     // the pointer path re-derives it on the next move (AC2).
     this.raisedCard = undefined;
     this.clearFaceOffIndications();
+    // A repaint rebuilds every board sprite, so the retire rings must be
+    // withdrawn with them; the controller re-applies a still-valid selection
+    // through `reapplySelection` after the repaint (RISE-0MWKLL30H008RCHX).
+    this.clearTimelineSelectionPaint();
+    this.timelineSelectionSlot = null;
     this.clearBoardSlotRects();
     for (const entry of this.boardSprites) {
       entry.sprite.destroy();
@@ -3531,6 +4704,9 @@ export class TheRisingRenderer {
   private clearBoardSlotRects(): void {
     this.clearBoardTargetGlows();
     this.clearBoardTargetChevrons();
+    // A rebuild destroys the selected-stack outline with the placeholders it
+    // sat above; the controller repaints it from `reapplySelection`.
+    this.clearBoardStackSelection();
     for (const rect of this.boardSlotRects) {
       rect.destroy();
     }
@@ -3723,7 +4899,7 @@ export class TheRisingRenderer {
    * passed back to the renderer. The cast is therefore safe and keeps the row
    * rendering on the shared component.
    */
-  private toCards(entries: readonly (Spirit | Adversary)[]): Card[] {
+  private toCards(entries: readonly (Spirit | Adversary | MomentCard)[]): Card[] {
     return entries as unknown as Card[];
   }
 
@@ -3734,12 +4910,18 @@ export class TheRisingRenderer {
     this.cardTooltipCards = [];
     this.clearFaceOffIndications();
     this.clearHandSelection();
+    this.clearTimelineSelectionPaint();
+    this.arenaBackdrop.destroy();
     this.clearCompatibleHandHighlight();
     this.clearBoard();
     this.drawDeckPile.destroy();
     this.adversaryDeckPile.destroy();
     this.playerDiscardPile.destroy();
     this.adversaryDiscardPile.destroy();
+    for (const face of this.discardMomentFaces.values()) {
+      face.destroy();
+    }
+    this.discardMomentFaces.clear();
     this.discardPileHolds.clear();
     this.handView.destroy();
     this.adversaryHandView.destroy();
