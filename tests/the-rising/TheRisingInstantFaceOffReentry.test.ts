@@ -23,24 +23,24 @@
  *
  * ## Note on the committed legacy-single report (AC3)
  *
- * The committed report `docs/balance/rising-sweep-250-instantFaceOff/` records
- * `replayedWinners: 0`, and the item description cites that as "the mechanism's
- * invisibility is measured, not assumed". **That zero is stale.** The field was
- * written by commit `cc04325e` (RISE-0MVPXOHUW0084KDL), which also added the
- * `winnerReentries` tracking — *before* the rule changes that landed in the
- * same commit that purged the original fixture (RISE-0MWKP0SOS003607R,
- * `7648475e`): full-strength support (RISE-0MWKP0W3I009TD02), symmetric damage
- * exchange (RISE-0MWKP0U1U008KN6T) and the tie rule (RISE-0MWKP0VFI00569W9).
+ * The committed report `docs/balance/rising-sweep-250-instantFaceOff/` **was
+ * regenerated under the shipped ruleset by RISE-0MWY6L29O008OJ8P** and now records
+ * the measured non-zero re-entry count. It previously recorded
+ * `replayedWinners: 0`, written by commit `cc04325e` (RISE-0MVPXOHUW0084KDL),
+ * which also added the `winnerReentries` tracking — *before* the rule changes
+ * that landed in the same commit that purged the original fixture
+ * (RISE-0MWKP0SOS003607R, `7648475e`): full-strength support
+ * (RISE-0MWKP0W3I009TD02), symmetric damage exchange (RISE-0MWKP0U1U008KN6T) and
+ * the tie rule (RISE-0MWKP0VFI00569W9).
  *
  * Under the pre-change ruleset the legacy-single batch genuinely replayed zero
- * winners; the report has not been regenerated since, so its `0` no longer
- * describes the shipped code. Re-running the same batch with the same pinned
- * `legacy-single` policy under the **shipped** ruleset replays winners on
- * hundreds of seeds. The assertion below therefore pins the **measured current
- * value** and a comment records the discrepancy; if a future rule change moves
- * it, the suite fails and the figure must be re-measured. (Regenerating the
- * committed report — and the report generator's hard-coded "no committed seed
- * replays" finding — is tracked separately, per the item's Risks section.)
+ * winners; that `0` no longer described the shipped code, which is why the
+ * report was regenerated. The assertion below re-runs the same batch live with
+ * the same pinned `legacy-single` policy under the **shipped** ruleset and pins
+ * the **measured current value**; if a future rule change moves it, the suite
+ * fails and the figure must be re-measured. (The report generator's finding is
+ * data-driven, so the regenerated report no longer asserts "no committed seed
+ * replays" — see RISE-0MWXH4Q4E007L59K.)
  *
  * Deterministic: fixed seed list, fixed deck slices, no `Math.random` or
  * wall-clock reads.
@@ -264,12 +264,14 @@ describe('The Rising — instantFaceOff legacy-single batch measurement (RISE-0M
   it(
     'the committed 250-seed legacy-single batch (rising-sweep-0…249) records a measured winnerReentry count',
     () => {
-      // The committed report's `replayedWinners: 0` is stale: it was written
-      // before the rule changes in RISE-0MWKP0SOS003607R (see the file header).
-      // Re-running the same batch with the same pinned policy under the shipped
-      // ruleset replays winners. Pinning the policy is what makes the figure
-      // batch-scoped: the default `strategic` policy replays a *different*
-      // count, so an unpinned sweep would measure a different opponent.
+      // The committed report is regenerated under the shipped ruleset
+      // (RISE-0MWY6L29O008OJ8P) and now records this measured count; the earlier
+      // `replayedWinners: 0` predated the RISE-0MWKP0SOS003607R rule changes.
+      // The sweep below re-measures the same batch live with the same pinned
+      // policy, so a rule change that moves the figure surfaces here. Pinning
+      // the policy is what makes the figure batch-scoped: the default
+      // `strategic` policy replays a *different* count, so an unpinned sweep
+      // would measure a different opponent.
       const sweep = runHeadlessSweep(sweepSeeds(250), {
         mechanic: 'instantFaceOff',
         playerPolicy: 'legacy-single',

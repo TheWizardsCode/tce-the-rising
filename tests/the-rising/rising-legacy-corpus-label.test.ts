@@ -188,8 +188,16 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
     '66958e62f3ce3a438d750ff17f2d7c12a9f82b4afd78eca90b7a7e048c6edd4f',
   'docs/balance/rising-sweep-250-instantFaceOff-final-tree/confirmed-clock-cadence.json':
     'a1db65cea6d2f0108a14fcd9c840a3b796916047d68e5b0d565bcb2c08b23c66',
+  // RISE-0MWY6L29O008OJ8P: the legacy-single instantFaceOff validation payload
+  // was regenerated from the shipped tree. It was measured before the shipped
+  // support/damage/tie ruleset (RISE-0MWKP0SOS003607R), so it recorded zero
+  // deck-bottom re-entries; re-running the 250-seed `legacy-single` batch under
+  // the shipped ruleset replays 2,053 winners across 157 seeds. Deliberate
+  // re-record of an in-use legacy payload (the sibling `-ai-contest`,
+  // `-final-tree` and `-retire-parity` instantFaceOff payloads keep their own
+  // historical pins).
   'docs/balance/rising-sweep-250-instantFaceOff/confirmed-clock-cadence.json':
-    '038b705087175326370b9306fabfa5a0f26cb55ee56dac79170f374f4c8d7d54',
+    '4feca23c8d96c4cadf1e4712d55bd908c273ddd7ed49b39755b295e6748d89ed',
   'docs/balance/rising-sweep-250-progressiveFaceOff-ai-contest/confirmed-clock-cadence.json':
     'a01023ebb4a8888e21d7c2dd0b4089c0f7e9bf0bf734dce270650a32d75dd6c7',
   'docs/balance/rising-sweep-250-progressiveFaceOff-ai-contest/pre-change-baseline-4476026.json':
