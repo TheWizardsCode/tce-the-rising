@@ -881,14 +881,21 @@ so no figure above measures it.
 
 1. **Winner recycling is effectively invisible on the shipped 66-card roster.**
    A winner is appended to the *bottom* of its owner's deck (drawn last), and a
-   full-roster match ends before the deck is exhausted, so **none** of the 250
-   committed seeds replays a returned winner. The mechanism was proven end to end
-   by a shallow-deck seeded fixture (retired with the RISE-0MWKP0SOS003607R test
-   purge; restoring that proof is tracked by **RISE-0MWXFYXX90099RYM** — the
-   cadence-bands restoration RISE-0MWX1XQJH001NUUY is a different item) — a winner
-   returned within the match
-   and was replayed — and it is not a stall — but if the recycling is meant to be
-   a *felt* mechanic, its draw-last position makes it near-unobservable.
+   full-roster match usually ends before the deck is exhausted, so the committed
+   250-seed batch replays few returned winners. The mechanism is proven end to end
+   by a shallow-deck seeded spec,
+   [`tests/the-rising/TheRisingInstantFaceOffReentry.test.ts`](../../tests/the-rising/TheRisingInstantFaceOffReentry.test.ts)
+   (restored by **RISE-0MWXFYXX90099RYM** after the RISE-0MWKP0SOS003607R test
+   purge — the cadence-bands restoration RISE-0MWX1XQJH001NUUY is a different
+   item): a winner returned within the match and was replayed, and it is not a
+   stall. **Measured note (RISE-0MWXFYXX90099RYM):** the committed
+   `rising-sweep-250-instantFaceOff/` report records `replayedWinners: 0`, but
+   that figure predates the support/damage/tie ruleset changes and is stale;
+   re-running the same batch under the shipped ruleset replays winners (the spec
+   pins the measured figure). If the recycling is meant to be a *felt* mechanic,
+   its draw-last position still makes it near-unobservable — this remains a
+   producer question, and regenerating the committed report is tracked
+   separately.
 2. **The disposal favours the player.** The player win rate (68.4%, ties counted
    as wins) matches the historical clock-era figure and is materially above
    `progressiveFaceOff` (50.0%), and the victory-point totals (12.31 / 8.48) are
