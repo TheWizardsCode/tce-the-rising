@@ -1921,8 +1921,16 @@ export function resolveBoardFaceOffs(
 ): BoardFaceOffResolution {
   const supportSweepEnabled = options.supportSweep ?? getFaceOffSupportSweep();
   // The VP rate is the shipped constant unless a sweep asks for a candidate
-  // rate (RISE-0MWXFK94X0035KEA child 2).
-  const vpPerStrength = options.faceOffVpPerStrength ?? FACE_OFF_VP_PER_STRENGTH;
+  // rate (RISE-0MWXFK94X0035KEA child 2). The state machine's VP amounts are
+  // integers (`isVpAmount`), so an overridden rate is rounded to the nearest
+  // whole VP per award; the shipped rate (1) is already integral, so an
+  // ordinary call is unchanged. Without the rounding a fractional candidate
+  // rate would make the fold reject the transition and the match would measure
+  // nothing (RISE-0MWXFK94X0035KEA child 3).
+  const vpAward = (strength: number): number =>
+    options.faceOffVpPerStrength === undefined
+      ? strength * FACE_OFF_VP_PER_STRENGTH
+      : Math.round(strength * options.faceOffVpPerStrength);
   const faceOffs: SlotFaceOff[] = [];
   const winners: (BoardSide | null)[] = [];
   const winningDeathYears: number[] = [];
@@ -2174,11 +2182,11 @@ export function resolveBoardFaceOffs(
         : slotRemovals.basis[successor === 'player' ? 'adversary' : 'player'];
     const playerVp =
       successor === 'player' && !winnerStackWiped
-        ? slotRemovals.strength.adversary * vpPerStrength
+        ? vpAward(slotRemovals.strength.adversary)
         : 0;
     const adversaryVp =
       successor === 'adversary' && !winnerStackWiped
-        ? slotRemovals.strength.player * vpPerStrength
+        ? vpAward(slotRemovals.strength.player)
         : 0;
 
     faceOffs.push({

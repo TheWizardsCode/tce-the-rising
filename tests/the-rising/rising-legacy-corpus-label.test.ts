@@ -291,6 +291,14 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // the AC3 note above), not a rewrite of a historical figure.
   'docs/balance/rising-sweep-250-progressiveFaceOff-cadence-pin/confirmed-clock-cadence.json':
     'aa639394aeeb5a50837db226bc6ee0eeb653066027424f4b801848f68ce773e6',
+  // RISE-0MWXJ8YGF0045T5H: the instantFaceOff retune's own clean-base "before"
+  // sweeps — the shipped configuration re-measured on the retune's base for
+  // both shipped mechanics. Deliberate corpus growth (new payloads), not a
+  // rewrite of a historical figure.
+  'docs/balance/rising-sweep-250-instantFaceOff-retune-before/confirmed-clock-cadence.json':
+    '5895362e91339c50d89a6ddb5c3a9f4bb8f0b737be414df842c3fb77ba3ff8b5',
+  'docs/balance/rising-sweep-250-progressiveFaceOff-retune-before/confirmed-clock-cadence.json':
+    '9c823237e9fb3e1618d863833e8031c2d6440d1165e466e9f9bfdfbc5190f77b',
 };
 
 /** The committed payload paths of every artefact (labelled or not). */
