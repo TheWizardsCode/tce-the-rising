@@ -12563,17 +12563,19 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  // ── In-place path: a supporter the sweep removes ────────────────────
+  // ── Arena tail: a supporter the sweep removes ───────────────────────
 
   /**
-   * The unit slice's fixture, driven through the real scene: placing
-   * john-de-courcy (3) into slot 2 beats king-john (3) on strongbow's support,
-   * and with the support-sweep ruleset on the losing champion's neighbour
-   * (henry-ii, slot 1) leaves with it. The winner and its supporter survive.
+   * The unit slice's fixture, driven through the real scene with the arena
+   * **enabled**: placing john-de-courcy (3) into slot 2 beats king-john (3) on
+   * strongbow's support, and with the support-sweep ruleset on the losing
+   * champion's neighbour (henry-ii, slot 1) leaves with it. The winner and its
+   * supporter survive. The arena rows deliberately never stage a swept
+   * supporter, so henry-ii is the card the arena's removal exit beat owns.
    */
-  function inPlaceLossState(): RisingState {
+  function sweptSupporterLossState(): RisingState {
     const base = createInitialState({
-      seed: 'in-place-exit-beat',
+      seed: 'arena-tail-exit-beat',
       drawDeck: ['diarmait-mac-murchada'],
       startingHand: [],
       adversaryDeck: ['henry-ii'],
@@ -12607,13 +12609,49 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
 
   // ── Verification: seat truth, presentation-only, budget (RISE-0MWOW8KZG0083AIC) ──
 
+  /** The card id a crumble target (live board sprite or disposal ghost) carries. */
+  function crumbleTargetCardId(target: unknown): string {
+    return String(
+      (target as { getData?: (key: string) => unknown }).getData?.('cardId') ?? '',
+    );
+  }
 
-  it('AC1 — the exit beat writes no rules state, transcript or save payload', async () => {
+  /**
+   * Wrap the arena's `stageClear` so a spec can wait for the clear tail (and the
+   * removal exit beat it carries) to settle without changing the presentation.
+   * Returns a settle probe and the number of clear calls.
+   */
+  function trackArenaClear(scene: TheRisingScene): {
+    readonly settled: () => boolean;
+    readonly calls: () => number;
+  } {
+    let settled = false;
+    let calls = 0;
+    const real = scene.animator.stageClear.bind(scene.animator);
+    vi.spyOn(scene.animator, 'stageClear').mockImplementation((options) => {
+      calls += 1;
+      real({
+        ...options,
+        onComplete: () => {
+          options.onComplete?.();
+          settled = true;
+        },
+      });
+    });
+    return { settled: () => settled, calls: () => calls };
+  }
+
+  it('AC1/AC2/AC3 — the arena tail crumbles the swept supporter exactly once and never fades a survivor', async () => {
     setFaceOffSupportSweepOverride(true);
     const scene = await bootScene();
-    (scene.boardRenderer as unknown as { revealArenaBackdrop?: unknown })
-      .revealArenaBackdrop = undefined;
-    setState(scene, inPlaceLossState());
+    setState(scene, sweptSupporterLossState());
+
+    // Prove the beat ran on the arena's own stage-clear tail (the path the
+    // player sees), not a retired in-place path.
+    const arenaClear = trackArenaClear(scene);
+
+    /** Every crumbleCards call's card ids, in order. */
+    const crumbleTargetSets: string[][] = [];
 
     /** What the record holds at the exact moment the exit beat is asked for. */
     let atBeat: { serialized: string; events: unknown[]; awards: Record<string, unknown> } | undefined;
@@ -12629,16 +12667,31 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
     });
     const realCrumble = scene.animator.crumbleCards.bind(scene.animator);
     vi.spyOn(scene.animator, 'crumbleCards').mockImplementation((cards, onComplete) => {
-      atBeat = recordNow();
+      const ids = cards.map(crumbleTargetCardId);
+      crumbleTargetSets.push(ids);
+      // Capture the record inside the call that carries the swept supporter —
+      // not the first call — so an earlier legitimate crumble cannot mask a write.
+      if (!atBeat && ids.includes('henry-ii')) atBeat = recordNow();
       realCrumble(cards, onComplete);
+    });
+
+    // The settled repaint has already carried henry-ii off the board, so the
+    // exit beat stands a disposable ghost where it fought. That ghost must leave
+    // with the beat — no leaked sprite, no doubled card on screen.
+    const createGhost = scene.boardRenderer.createDisposalFlightGhost.bind(scene.boardRenderer);
+    const sweptGhosts: Phaser.GameObjects.Container[] = [];
+    vi.spyOn(scene.boardRenderer, 'createDisposalFlightGhost').mockImplementation((...args) => {
+      const ghost = createGhost(...args);
+      if (ghost && ghost.getData('cardId') === 'henry-ii') sweptGhosts.push(ghost);
+      return ghost;
     });
 
     expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
     expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
 
     // The contested placement settles at its flight's landing plus the hold, so
-    // the settled record is captured once the round advances (turn 1) and
-    // before the cascade's exit beat plays.
+    // the settled record is captured once the round advances (turn 1) and before
+    // the arena's exit beat plays.
     expect(await waitForCondition(
       () => scene.risingState.turn === 1,
       SCENE_WAIT_WALL_LIMIT_MS,
@@ -12647,6 +12700,9 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
     expect(settled.events.length).toBeGreaterThan(0);
 
     expect(await waitForCondition(() => atBeat !== undefined, SCENE_WAIT_WALL_LIMIT_MS)).toBe(true);
+    // Snapshot the exit-beat calls at the beat so a later adversary step cannot
+    // rewrite what this assertion saw.
+    const targetSetsAtBeat = crumbleTargetSets.map((set) => [...set]);
 
     // The beat presents the record; it never re-derives or writes it.
     expect(atBeat!.serialized).toBe(settled.serialized);
@@ -12657,5 +12713,74 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
     expect(deserializeRisingState(atBeat!.serialized)).toEqual(
       deserializeRisingState(settled.serialized),
     );
+
+    // It ran on the arena's stage-clear tail, exactly once.
+    expect(arenaClear.calls()).toBe(1);
+
+    // Exactly once per card, not per call. The swept supporter the arena rows
+    // deliberately never stage appears in exactly one crumble target set — and,
+    // because it is the only card the rows did not stage, that set is just it.
+    // The losing champion is presented by the arena's own duel (a card with a
+    // disposal flight, where the mechanic has one), and every card the record
+    // keeps — the winner and its surviving supporter — is never faded.
+    const allTargets = targetSetsAtBeat.flat();
+    const occurrences = (cardId: string): number =>
+      allTargets.filter((target) => target === cardId).length;
+    expect(occurrences('henry-ii'), 'swept supporter joins exactly one crumble').toBe(1);
+    expect(occurrences('king-john'), 'the loser is presented by the arena duel, not the exit beat').toBe(0);
+    expect(occurrences('john-de-courcy'), 'the winning card is never faded').toBe(0);
+    expect(occurrences('richard-de-clare-strongbow'), 'a surviving supporter is never faded').toBe(0);
+    expect([...new Set(allTargets)]).toEqual(['henry-ii']);
+
+    // The stand-in ghost is destroyed once its crumble lands.
+    expect(
+      await waitForCondition(
+        () => sweptGhosts.length === 1 && sweptGhosts[0]!.active === false,
+        risingAnimatorModule.RISING_CRUMBLE_DURATION + 5_000,
+      ),
+    ).toBe(true);
+  });
+
+  it('AC4 — a step with nothing to fade adds no travel', async () => {
+    setFaceOffSupportSweepOverride(true);
+    const scene = await bootScene();
+    setState(scene, arenaWonState());
+    const arenaClear = trackArenaClear(scene);
+
+    const crumbleSpy = vi.spyOn(scene.animator, 'crumbleCards');
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
+
+    // The arena's only removed card (the losing champion) is presented by the
+    // duel itself, so the exit beat has nothing to fade and must schedule none.
+    expect(await waitForCondition(arenaClear.settled, SCENE_WAIT_WALL_LIMIT_MS)).toBe(true);
+    expect(arenaClear.calls()).toBeGreaterThanOrEqual(1);
+    expect(crumbleSpy).not.toHaveBeenCalled();
+  });
+
+  it('AC4 — under reduced motion the arena tail schedules no crumble tween', async () => {
+    localStorage.setItem('tce-ui-reduced-motion', 'true');
+    setFaceOffSupportSweepOverride(true);
+    const scene = await bootScene();
+    expect((scene.animator as unknown as { reducedMotion: boolean }).reducedMotion).toBe(true);
+    setState(scene, sweptSupporterLossState());
+    const arenaClear = trackArenaClear(scene);
+
+    const addSpy = vi.spyOn(scene.tweens, 'add');
+    const crumbleSpy = vi.spyOn(scene.animator, 'crumbleCards');
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
+
+    // The reduced-motion beat snaps and can hand the turn on within a poll tick,
+    // so wait on the arena's own clear tail rather than the transient turn value.
+    expect(await waitForCondition(arenaClear.settled, SCENE_WAIT_WALL_LIMIT_MS)).toBe(true);
+    expect(arenaClear.calls()).toBeGreaterThanOrEqual(1);
+
+    // Nothing travels: the exit beat is not asked for and no crumble tween is
+    // scheduled — the settled repaint already paints the removal.
+    expect(crumbleSpy).not.toHaveBeenCalled();
+    expect(crumbleTweens(addSpy)).toHaveLength(0);
   });
 });
