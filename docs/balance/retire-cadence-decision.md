@@ -115,6 +115,16 @@ The re-baseline is therefore **accepted**:
    new committed evidence for the strategic cadence.
 2. `tests/the-rising/TheRisingMechanicCadence.test.ts` is re-pointed to those
    payloads; its re-driven 250-seed sweep must reproduce their aggregates.
+   *(Superseded: the suite was re-pointed again to the symmetric
+   damage-exchange regeneration —
+   `rising-sweep-250-strategic-player{,-instantFaceOff}` — by
+   RISE-0MWT9SM3M0003GC3, the rule change that retired the passive capped
+   support and winner-pays attrition. The suite is alive and still re-drives
+   the 250-seed batch; the accepted `progressiveFaceOff` / `legacy-single`
+   cadence bands are pinned separately by
+   `tests/the-rising/TheRisingCadenceBands.test.ts` on the evidence recorded
+   under `docs/balance/rising-sweep-250-progressiveFaceOff-cadence-pin/` —
+   RISE-0MWX1XQJH001NUUY.)*
 3. `tests/the-rising/rising-cadence-evidence.test.ts` gains a retire-parity block
    that pins the fresh payloads (clean base, batch, opponent, retire counters,
    zero-stall escapes) and reproduces their named sub-batch **with the retire

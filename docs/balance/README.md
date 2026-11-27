@@ -871,7 +871,11 @@ so no figure above measures it.
 > asserted as a test constant: the AC2 assertion in
 > `tests/the-rising/TheRisingMechanicCadence.test.ts` was removed with
 > RISE-0MW4XICXH006AEVS, which keeps only the suite's AI-invariant clean-sweep
-> and determinism checks.
+> and determinism checks. That suite is still live — it was re-pointed to the
+> symmetric damage-exchange regeneration (`rising-sweep-250-strategic-player`)
+> by RISE-0MWT9SM3M0003GC3 — while the accepted 250-seed `progressiveFaceOff` /
+> `legacy-single` cadence bands are pinned separately in
+> `tests/the-rising/TheRisingCadenceBands.test.ts` (RISE-0MWX1XQJH001NUUY).
 
 **Two producer questions, recorded not tuned:**
 
