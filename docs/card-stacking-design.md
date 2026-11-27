@@ -376,9 +376,9 @@ adversary-held slots keep that prompt.
   `balance/support-sweep-ruleset-decision.md`).
   The **presentation** names the stack's cards individually — `+5 (3+1+1)` for
   a 3/1/1 helper — in both the panel read-out and the events log, while the
-  bonus still reads the summed strength once per stack and the helper-tuck beat
-  animates the stack's representative card. Naming the members is what keeps the
-  read-out honest: the tuck shows one card, so a summed figure alone read to the
+  bonus still reads the summed strength once per stack and the arena stages the
+  stack's representative card. Naming the members is what keeps the
+  read-out honest: the arena shows one card, so a summed figure alone read to the
   player as one card's worth of help (RISE-0MWJPCUQY001WV1G, documented
   RISE-0MWJP9I3F002SR5B).
 - **Mechanic parity.** Both shipped mechanics (`progressiveFaceOff` and
@@ -581,7 +581,7 @@ appear after the interaction ended. **Leaving always restores**: on
   When a contributing neighbour is a **stack**, the face-off panel's support
   line and the events log name its cards individually in stack order —
   `+5 (3+1+1)` for a 3/1/1 helper — matching the single **representative card**
-  the helper-tuck beat animates in. The bonus still reads the stack's summed
+  the arena stages for it. The bonus still reads the stack's summed
   base strength **once**, and the summed `strength` remains the fallback for a
   record without per-member detail, so a one-member helper still reads exactly
   its own figure. The panel and the log derive their text from the same

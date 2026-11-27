@@ -1301,9 +1301,9 @@ export class TheRisingRenderer {
    *
    * Resolution records name cards by id, not by the slot they sat in when the
    * contest was recorded — an immediate cascade can shift the timeline between
-   * the record and its presentation. The helper tuck beat (parent AC6) locates
-   * its helper sprites this way so a shifted or removed helper degrades
-   * gracefully instead of tucking the wrong card.
+   * the record and its presentation. The arena staging locates
+   * its card sprites this way so a shifted or removed card degrades
+   * gracefully instead of staging the wrong card.
    */
   findBoardCardAtSlot(
     side: BoardSide,
@@ -1324,7 +1324,7 @@ export class TheRisingRenderer {
    *
    * Resolved from the live {@link boardSprites} model **at call time** — never
    * captured at paint time — so an input handler wired once can never point at
-   * a slot a card has since left: a helper tuck or a cascade shift re-maps an
+   * a slot a card has since left: a cascade shift re-maps an
    * entry without a repaint, and the entry is dropped together with the
    * container's destruction (RISE-0MWBX8G3M004PTKD AC1). The turn controller
    * uses it to make every occupying card's click resolve to the slot it

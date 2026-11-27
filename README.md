@@ -324,7 +324,7 @@ card reads as its own contributor instead of part of a summed blob. The stack's
 year) and in the **face-off panel**, which states each side's total, its `×N`
 member count and its **support read-out** — the per-member form `+5 (3+1+1)`
 when a 3/3/1 neighbour stack lends +2, naming each contributing card exactly
-as the single representative card the helper tuck animates — so dropping the
+as the single representative card the arena stages for it — so dropping the
 face total loses no face-off information.
 At rest every overlapping grouping follows one pinned **z-order contract**:
 **left → right = back → front** — a hand row (either side) steps its depth by
@@ -507,8 +507,8 @@ strength, not the retired `ceil(3 / 2) = 2`.
 **How the read-out names a helper.** The face-off panel's support line and the
 events log name each contributing helper's **per-member** strengths in stack
 order — `+5 (3+1+1)` for a 3/1/1 neighbour stack — rather than one summed figure,
-so the help shown matches the single **representative card** the helper-tuck
-beat animates in (RISE-0MWJPCUQY001WV1G). A stacked neighbour still contributes
+so the help shown matches the single **representative card** the arena stages
+for it (RISE-0MWJPCUQY001WV1G). A stacked neighbour still contributes
 **once** with its **summed base strength**, and a one-member helper still reads
 exactly its own strength. The read-out is presentation only — the totals, the
 victory points and every removal rule are unchanged.
@@ -1144,7 +1144,7 @@ game-specific notes:
   animator
   plays them itself because the core helper's reduced-motion branch is silent.
   A contested **face-off resolves on one tick too** (RISE-0MWC4CA23006YAD7):
-  no flights, no slash strokes, no crumble and no helper tucks — the face-off
+  no flights, no slash strokes and no crumble — the face-off
   indication panel lands instantly carrying every strength value and outcome
   (each side's base strength, support bonus and total, plus the result), the
   decided combats still play their slash and VP-pop audio beats, and the
@@ -1387,9 +1387,7 @@ enough that each stage can be followed:
   loser is removed by the resolution itself; nothing waits on the animation.
 - **Withdraw** — after a second 250 ms pause the winner returns to its rest
   position over `RISING_ATTACK_RETURN_DURATION` (~320 ms). The whole fight is
-  `RISING_ATTACK_BEAT_DURATION` (1,460 ms), and the support helpers tuck in
-  behind the contested card on the same beat (`RISING_HELPER_TUCK_BEAT_DURATION`,
-  1,220 ms) so their base strength reads before the withdrawal.
+  `RISING_ATTACK_BEAT_DURATION` (1,460 ms).
 - **Indication reveal** — the slot's face-off panel scales in over
   `RISING_END_ROUND_REVEAL_DURATION` (600 ms) to show the contest: both sides'
   total strength (base + support), a divider, the winning
@@ -1440,9 +1438,9 @@ enough that each stage can be followed:
   exchanges; the step's total is asserted against `RISING_FACEOFF_STEP_BUDGET`
   (3,500 ms) via `duelStepFitsBudget` **before** any tween runs, so a future
   re-tune fails loudly instead of silently lengthening the face-off. Both
-  sides' support helpers tuck in behind their champions for the duel's
-  duration (the deferred-return `tuckHelpers` mode) and animate back to their
-  own slots and depths once it settles. Presentation only: the settled board,
+  sides' support helpers are staged in the arena rows beside their champions
+  for the duel, so their base strength reads throughout, and the survivors
+  return home with the clear. Presentation only: the settled board,
   the VP award, the transcript and the end-condition evaluation are exactly
   what the rules layer produced — the choreography never mutates them (the
   state-parity contract the unit tests pin).
@@ -1454,10 +1452,9 @@ enough that each stage can be followed:
   `fadeFlightlessRemovedCards` fades each removed card that has no disposal
   flight where it stood — notably a supporter the support-sweep ruleset takes
   with the lost contest — through the shipped `crumbleCards` /
-  `RISING_CRUMBLE_DURATION` (500 ms), matching a duelled defender exactly. Both
-  presentation paths run it: the in-place cascade tail (`finishStepPresentation`)
-  and the arena tail (`presentArenaStep`'s stage clear), which skips the cards
-  the arena already staged so a swept supporter still leaves visibly. A
+  `RISING_CRUMBLE_DURATION` (500 ms), matching a duelled defender exactly. It
+  runs on the arena tail (`presentArenaStep`'s stage clear), which skips the
+  cards the arena already staged so a swept supporter still leaves visibly. A
   `discard`-destined disposal flight keeps its own pile exit, a tie's own
   contesting cards keep the mutual-destruction beat (while a helper that same
   tie sweeps leaves through the exit beat), survivors are never faded, a card

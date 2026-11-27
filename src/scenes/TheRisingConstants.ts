@@ -194,12 +194,13 @@ export const RISING_SLOT_TARGET_GLOW_FILL_ALPHA = 0.15;
 export const RISING_SLOT_DROP_PADDING = 16;
 
 /**
- * Depth of a helper card while it is tucked behind the contested card.
+ * Depth anchor between a slot placeholder and the board card face.
  *
  * Board cards render at the default depth (`0`) and the slot placeholders at
- * {@link RISING_SLOT_DEPTH}. The tucked helper sits between the two — above the
- * placeholder it left, below every board card — so the contested card covers
- * it and the tuck reads as "stepping in behind".
+ * {@link RISING_SLOT_DEPTH}; this sits between the two. The helper-tuck beat
+ * that once used it is retired (the arena presents every stand-off), so the
+ * constant stays only because the retained legal-target glow
+ * ({@link RISING_SLOT_TARGET_GLOW_DEPTH}) still derives from it.
  */
 export const RISING_HELPER_TUCK_DEPTH = RISING_SLOT_DEPTH + 0.5;
 
@@ -207,7 +208,7 @@ export const RISING_HELPER_TUCK_DEPTH = RISING_SLOT_DEPTH + 0.5;
  * Depth of the legal-target glow drawn around an occupied slot's top card
  * (RISE-0MVWNYZBI002LA5P).
  *
- * Between the tucked helper ({@link RISING_HELPER_TUCK_DEPTH}) and the board
+ * Between the depth anchor ({@link RISING_HELPER_TUCK_DEPTH}) and the board
  * card face: board cards render at the default depth (`0`) and the glow uses the
  * same `sprite.depth - 0.4` convention the grouped hand selection already uses
  * (`setHandSelection`), so the ring peeks out from behind the card while the
@@ -386,49 +387,6 @@ export const RISING_HAND_DEPTH = RISING_CARD_RAISE_DEPTH + RISING_HAND_DEPTH_STE
  */
 export const RISING_HAND_TURN_DEPTH = RISING_FACE_OFF_DEPTH - RISING_HAND_DEPTH_STEP;
 
-/**
- * Depth of the tucked helper's base-strength badge.
- *
- * Above the face-off panel ({@link RISING_FACE_OFF_DEPTH}) so the strength
- * stays readable while the helper itself is partly covered by the contested
- * card (parent AC6: "with its base strength visible").
- */
-export const RISING_HELPER_TUCK_BADGE_DEPTH = RISING_FACE_OFF_DEPTH + 1;
-
-/**
- * How far (as a fraction of the card width) a tucked helper stops short of the
- * contested card's centre.
- *
- * The helper slides towards the champion but keeps this much of itself beyond
- * it, so it peeks out from behind the contested card instead of vanishing
- * underneath it.
- */
-export const RISING_HELPER_TUCK_INSET_FRACTION = 0.35;
-
-/** Duration (ms) of a helper's slide from its board slot to its tuck position. */
-export const RISING_HELPER_TUCK_SLIDE_DURATION = 380;
-
-/** Duration (ms) a tucked helper holds behind the contested card. */
-export const RISING_HELPER_TUCK_HOLD_DURATION = 460;
-
-/** Duration (ms) of a helper's slide back to its own board slot. */
-export const RISING_HELPER_TUCK_RETURN_DURATION = 380;
-
-/**
- * Total (ms) of one helper's tuck-and-return beat: slide → hold → return.
- *
- * The beat runs **in parallel** with its pair's attack beat, so it must fit
- * inside `RISING_ATTACK_BEAT_DURATION` for the per-pair budget to hold — the
- * animator asserts that at load time and its unit tests pin it. It is paced
- * with the attack beat it rides inside, so the two read as one slowed beat
- * (RISE-0MVOHUSQB000BVD6 AC2): 380 + 460 + 380 = 1,220 ms, roughly the same
- * share of the attack beat as before the re-pace.
- */
-export const RISING_HELPER_TUCK_BEAT_DURATION =
-  RISING_HELPER_TUCK_SLIDE_DURATION +
-  RISING_HELPER_TUCK_HOLD_DURATION +
-  RISING_HELPER_TUCK_RETURN_DURATION;
-
 // ── Arena stage (RISE-0MWGQJQK7007M6W3, parent AC1) ──────
 //
 // Every face-off resolution is presented on a full-screen arena: a black
@@ -538,8 +496,7 @@ export function arenaFadeFitsBudget(duration: number): boolean {
   return duration <= RISING_ARENA_MAX_FADE_DURATION;
 }
 
-// Fail-loud at load time, mirroring the animator's load-time cadence gate for
-// the helper tuck beat: if a future re-tune grows a fade past the stage
+// Fail-loud at load time: if a future re-tune grows a fade past the stage
 // budget, this module import throws before any scene can paint a stretched
 // stage.
 if (!arenaFadeFitsBudget(RISING_ARENA_REVEAL_FADE_DURATION)) {

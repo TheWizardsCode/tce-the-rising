@@ -242,20 +242,16 @@ function animatorSpy(
  * Assert no step reached the retired in-place choreography (parent AC2/AC6).
  *
  * The arena's `duelPairs` owns the fights (including the tie removal), so the
- * in-place lunge, tie removal, duel and helper tuck must all stay silent — one
- * beat per step, never both presentations.
+ * in-place tie removal and duel must both stay silent — one beat per step,
+ * never both presentations.
  */
 export function expectNoInPlaceBeat(
   harness: { readonly animator: object },
   outcomeClass: string,
 ): void {
-  expect(animatorSpy(harness, 'playCascadeStep'), `${outcomeClass}: in-place lunge`)
-    .not.toHaveBeenCalled();
   expect(animatorSpy(harness, 'playTieRemoval'), `${outcomeClass}: in-place tie removal`)
     .not.toHaveBeenCalled();
   expect(animatorSpy(harness, 'duelExchange'), `${outcomeClass}: in-place duel`)
-    .not.toHaveBeenCalled();
-  expect(animatorSpy(harness, 'tuckHelpers'), `${outcomeClass}: in-place helper tuck`)
     .not.toHaveBeenCalled();
 }
 

@@ -2909,8 +2909,8 @@ export class TheRisingTurnController {
    * value and outcome on the commit tick, the decided fight beat collapses to
    * its audio (slash SFX and VP pop) delivered through the retained
    * {@link TheRisingAnimator.attackCard} no-travel mode and
-   * {@link TheRisingAnimator.popVp} beats, and the tie strokes, disposal
-   * flights and helper tucks are skipped outright — the settled repaint and
+   * {@link TheRisingAnimator.popVp} beats, and the tie strokes and the
+   * disposal flights are skipped outright — the settled repaint and
    * the panel's read-outs carry them. The sequenced duel never runs on this
    * path.
    *
@@ -3003,8 +3003,8 @@ export class TheRisingTurnController {
       // (AC3/AC6). The audio is delivered on the **retained** beats because
       // the retired in-place beat used to carry it (RISE-0MWR0QDFW002I4LZ AC5):
       // `attackCard` plays the slash in its no-travel reduced-motion mode and
-      // `popVp` the slot-0 both-card award. The tie strokes, the disposal
-      // flights and the helper tucks are pure travel that carries nothing the
+      // `popVp` the slot-0 both-card award. The tie strokes and the disposal
+      // flights are pure travel that carries nothing the
       // panel's read-outs and the settled repaint do not already paint, so
       // they are skipped outright (AC4/AC5). The choreographed duel never runs
       // here.
@@ -3096,9 +3096,9 @@ export class TheRisingTurnController {
     const flown = new Set(disposalFlights.map((flight) => flight.cardId));
     const presented = new Set(alreadyPresented);
     if (step.outcome === 'tie') {
-      // The mutual-destruction beat presents both tied stacks wherever it runs
-      // (`playTieRemoval` in place, `duelPairs`'s `tieRemoval` on the arena), so
-      // the exit beat owns only what those beats cannot present: a supporter a
+      // The mutual-destruction beat presents both tied stacks on the arena
+      // (`duelPairs`'s `tieRemoval`), so
+      // the exit beat owns only what that beat cannot present: a supporter a
       // **tie** also sweeps. Both support bonuses are swept on a draw, and the
       // rows never stage a swept supporter, so without this the helper would
       // blink away with the settled repaint.
@@ -4172,7 +4172,7 @@ export class TheRisingTurnController {
    * re-installed here from the fresh renderer model — no stale handler and no
    * captured slot can outlive a repaint. The slot is resolved **at event time**
    * via {@link TheRisingRenderer.boardCardSlotIndex}, so a card that shifted
-   * without a repaint (a helper tuck, a cascade) still clicks its live slot;
+   * without a repaint (a cascade beat, a duel) still clicks its live slot;
    * `boardSprites` is the one board model, never duplicated here.
    */
   private wireBoardCardClicks(): void {

@@ -408,8 +408,8 @@ strength-3 helper totals **6**, not the retired `ceil(3 / 2) = 2`.
 
 **How the read-out names a helper.** The face-off panel's support line and the
 events log name a stacked helper card by card — `+5 (3+1+1)` for a 3/1/1
-helper — matching the single **representative card** the helper-tuck beat
-animates in, while the contribution still reads the stack's summed base strength
+helper — matching the single **representative card** the arena stages for it,
+while the contribution still reads the stack's summed base strength
 once and a one-member helper still reads exactly its own figure. The read-out is
 presentation only: the totals, the VP basis and the removal rules are unchanged
 (RISE-0MWJPCUQY001WV1G, documented RISE-0MWJP9I3F002SR5B).

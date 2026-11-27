@@ -4582,9 +4582,7 @@ describe('TheRisingScene face-off entry badge (parent RISE-0MWNE4ZH3008AACX, RIS
 
     const inPlace = [
       vi.spyOn(scene.animator, 'duelExchange'),
-      vi.spyOn(scene.animator, 'playCascadeStep'),
       vi.spyOn(scene.animator, 'playTieRemoval'),
-      vi.spyOn(scene.animator, 'tuckHelpers'),
     ];
 
     playWinner(scene);
@@ -10322,7 +10320,7 @@ describe('TheRisingScene occupied-slot target glow (RISE-0MVWNYZBI002LA5P)', () 
     }
   });
 
-  it('AC2 — the glow sits above the placeholder and the helper tuck, below the card face', async () => {
+  it('AC2 — the glow sits above the placeholder and below the card face', async () => {
     const scene = await bootScene();
     const targetCase = TARGET_GLOW_CASES.find((candidate) => candidate.glows.length > 1);
     expect(targetCase, 'a both-sides fixture exists').toBeDefined();

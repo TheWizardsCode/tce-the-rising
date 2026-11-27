@@ -14,10 +14,10 @@
  *
  * - **One path for every stand-off.** Every full-motion immediate face-off —
  *   won, lost, drawn, and every support roster — presents through the arena
- *   (`stageReveal → duelPairs → stageClear`) and never through the retired
- *   in-place beat (`playCascadeStep`, `playTieRemoval`, `duelExchange`, helper
- *   tucks). Before this item a **draw** was the odd row: it took the in-place
- *   mutual-destruction beat while every decided step took the arena.
+ *   (`stageReveal → duelPairs → stageClear`) and never through a retired
+ *   in-place duel beat (`duelExchange`). Before this item a **draw** was the
+ *   odd row: it took the in-place mutual-destruction beat while every decided
+ *   step took the arena.
  * - **Both initiators are the same row.** The player and the adversary drive the
  *   identical beat path for the same archetype; the only difference is the
  *   per-side placement motion, which sits **outside** the declared window (the
@@ -252,10 +252,8 @@ function makeChartHarness(
       beat.onComplete?.();
     }),
     playGameResult: vi.fn(),
-    playCascadeStep: vi.fn(),
     playTieRemoval: vi.fn(),
     shiftTimelineCards: vi.fn(),
-    tuckHelpers: vi.fn(),
     crumbleCards: vi.fn((_cards: readonly unknown[], onComplete?: () => void) => {
       onComplete?.();
     }),
@@ -361,10 +359,8 @@ const CONTENT_BEATS = [
 
 /** The retired in-place choreography a stand-off must never reach. */
 const IN_PLACE_BEATS = [
-  'playCascadeStep',
   'playTieRemoval',
   'duelExchange',
-  'tuckHelpers',
 ] as const;
 
 /**
@@ -441,11 +437,9 @@ function driveCell(options: {
   for (const method of [
     'revealFaceOffIndication',
     'shiftTimelineCards',
-    'playCascadeStep',
     'playTieRemoval',
     'popVp',
     'attackCard',
-    'tuckHelpers',
     'duelExchange',
     'discardToPile',
     'crumbleCards',
@@ -742,7 +736,6 @@ describe('face-off path chart (RISE-0MWMPAW9P002DGZF, parent AC2/AC4)', () => {
         expect(row.log, `reduced — ${row.archetype} (${beat})`).toContain(beat);
       }
       expect(row.log, `reduced — ${row.archetype}`).not.toContain('duelExchange');
-      expect(row.log, `reduced — ${row.archetype}`).not.toContain('tuckHelpers');
       // Nothing is scheduled and no travel runs.
       expect(row.timers, `reduced — ${row.archetype}`).toEqual([]);
     }
@@ -815,7 +808,6 @@ describe('face-off path chart (RISE-0MWMPAW9P002DGZF, parent AC2/AC4)', () => {
     });
     expect(won.log.filter((entry) => entry === 'attackCard'), 'the slash SFX plays')
       .toHaveLength(1);
-    expect(won.log, 'the retired cascade beat is unreachable').not.toContain('playCascadeStep');
     // The arena is still shown, statically.
     for (const beat of ['stageReveal', 'duelPairs', 'stageClear']) {
       expect(won.log, `reduced audio — ${beat}`).toContain(beat);
@@ -832,7 +824,6 @@ describe('face-off path chart (RISE-0MWMPAW9P002DGZF, parent AC2/AC4)', () => {
     // A draw has no winner to slash and no award to pop.
     expect(tie.log).not.toContain('attackCard');
     expect(tie.log).not.toContain('popVp');
-    expect(tie.log).not.toContain('playCascadeStep');
     expect(tie.log).not.toContain('playTieRemoval');
   });
 

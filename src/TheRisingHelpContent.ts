@@ -55,7 +55,7 @@
  * (RISE-0MWJPCUQY001WV1G, documented by RISE-0MWJP9I3F002SR5B): a stacked
  * helper is named card by card (`+5 (3+1+1)` for a 3/1/1 neighbour) in the
  * panel line and the events log, matching the single representative card the
- * helper-tuck beat animates, while the contribution still reads the stack's
+ * arena stages for it, while the contribution still reads the stack's
  * summed base strength once and a one-member helper still reads its own figure.
  * It also states that support is part of the **damage exchange**, not a rescue:
  * the contributed strength is dealt to the opponent and the helper can be

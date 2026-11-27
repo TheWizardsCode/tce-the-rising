@@ -251,10 +251,8 @@ function makeHarness(initial: RisingState, options: HarnessOptions) {
     revealFaceOffIndication: vi.fn(),
     popVp: vi.fn(),
     playGameResult: vi.fn(),
-    playCascadeStep: vi.fn(),
     playTieRemoval: vi.fn(),
     shiftTimelineCards: vi.fn(),
-    tuckHelpers: vi.fn(),
     attackCard: vi.fn((beat: { onComplete?: () => void }) => {
       log.push('attackCard');
       beat.onComplete?.();
@@ -385,7 +383,7 @@ describe('face-off entry badge (RISE-0MWNE4ZH3008AACX)', () => {
   it('AC1 — with no arena the step settles statically: no in-place beat, no stall', () => {
     // RISE-0MWR0QDFW002I4LZ: a renderer that cannot stage the arena settles on
     // the resolved board the settled repaint already painted. The retired
-    // in-place lunge/duel must be unreachable, and the gate must still release
+    // in-place duel must be unreachable, and the gate must still release
     // so the turn cannot hang.
     const harness = makeHarness(fixtureState(), { arena: false });
     harness.playCard();
@@ -393,11 +391,7 @@ describe('face-off entry badge (RISE-0MWNE4ZH3008AACX)', () => {
 
     expect(harness.animator.duelExchange as ReturnType<typeof vi.fn>)
       .not.toHaveBeenCalled();
-    expect(harness.animator.playCascadeStep as ReturnType<typeof vi.fn>)
-      .not.toHaveBeenCalled();
     expect(harness.animator.playTieRemoval as ReturnType<typeof vi.fn>)
-      .not.toHaveBeenCalled();
-    expect(harness.animator.tuckHelpers as ReturnType<typeof vi.fn>)
       .not.toHaveBeenCalled();
 
     // No arena beat ran either — the settlement is the settled repaint alone.

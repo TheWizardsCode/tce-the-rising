@@ -102,12 +102,6 @@ import * as progressionModule from '../../src/TheRisingProgression';
 import { RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_HAND_TURN_DEPTH, THERISING_AUDIO_NAMESPACE, THERISING_SFX_KEYS, THERISING_AUDIO_FILES } from '../../src/scenes/TheRisingConstants';
 import { preloadRisingSfx, risingSfxAssetKey } from '../../src/scenes/TheRisingSfx';
 import {
-  RISING_HELPER_TUCK_BADGE_DEPTH,
-  RISING_HELPER_TUCK_BEAT_DURATION,
-  RISING_HELPER_TUCK_DEPTH,
-  RISING_HELPER_TUCK_HOLD_DURATION,
-  RISING_HELPER_TUCK_RETURN_DURATION,
-  RISING_HELPER_TUCK_SLIDE_DURATION,
   RISING_ARENA_BACKDROP_DEPTH,
   RISING_ARENA_CARD_LIFT_DURATION,
   RISING_ARENA_CARD_RETURN_DURATION,
@@ -200,8 +194,8 @@ function makeScene(): FakeScene {
 /**
  * A fake Phaser `Text` recording its content, name and depth.
  *
- * The helper tuck beat paints a base-strength badge, so its content, stable
- * name, depth and destruction are all part of the observable contract.
+ * Scoring pop-ups and other painted text expose their content, stable name,
+ * depth and destruction as part of the observable contract.
  */
 function makeText(content?: string): {
   text: string;
@@ -1876,111 +1870,6 @@ describe('progressiveFaceOff cascade presentation (AC2)', () => {
     );
   });
 
-  it('plays a cascade step as a fight beat and pops the slot-0 both-card award', () => {
-    setProgressionMechanicOverride('progressiveFaceOff');
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
-    const onComplete = vi.fn();
-    const attacker = { x: 200, y: 360 };
-
-    animator.playCascadeStep({
-      stepIndex: 0,
-      attacker: attacker as never,
-      target: { x: 200, y: 230 },
-      winnerSide: 'player',
-      bothCardVp: 3,
-      vpAt: { x: 40, y: 500 },
-      onComplete,
-    });
-
-    // The step reuses the existing lunge beat (one tween toward the loser)...
-    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
-    const lunge = scene.tweens.add.mock.calls[0][0] as Record<string, unknown>;
-    expect(lunge).toMatchObject({ duration: RISING_ATTACK_LUNGE_DURATION });
-    // ...and the both-card own-strength award pops for the winning side.
-    expect(mocks.popTextOrIcon).toHaveBeenCalledTimes(1);
-    const pop = mocks.popTextOrIcon.mock.calls[0][0] as Record<string, unknown>;
-    expect(pop.label).toBe('Player +3 VP');
-    expect(pop.x).toBe(40);
-    expect(pop.y).toBe(500);
-  });
-
-  it('presents only the both-card award for a slot-0 winner with no surviving sprite', () => {
-    setProgressionMechanicOverride('progressiveFaceOff');
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
-    const onComplete = vi.fn();
-
-    // A slot-0 winner leaves the board with the shift, so the controller has
-    // no attacker sprite to lunge; the award must still present and complete.
-    animator.playCascadeStep({
-      stepIndex: 1,
-      winnerSide: 'adversary',
-      bothCardVp: 2,
-      vpAt: { x: 40, y: 500 },
-      onComplete,
-    });
-
-    expect(scene.tweens.add).not.toHaveBeenCalled();
-    expect(mocks.popTextOrIcon).toHaveBeenCalledTimes(1);
-    expect((mocks.popTextOrIcon.mock.calls[0][0] as Record<string, unknown>).label)
-      .toBe('Adversary +2 VP');
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
-
-  it('presents the same beat under instantFaceOff as under progressiveFaceOff (AC2 parity)', () => {
-    setProgressionMechanicOverride('instantFaceOff');
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
-    const onComplete = vi.fn();
-    const attacker = { x: 200, y: 360 };
-
-    animator.playCascadeStep({
-      stepIndex: 0,
-      attacker: attacker as never,
-      target: { x: 200, y: 230 },
-      winnerSide: 'player',
-      bothCardVp: 3,
-      vpAt: { x: 40, y: 500 },
-      onComplete,
-    });
-
-    // Identical presentation to `progressiveFaceOff` for identical inputs: the
-    // attack lunge tween toward the target, the both-card slot-0 VP pop and
-    // (once the lunge settles) the completion callback all play.
-    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
-    const lunge = scene.tweens.add.mock.calls[0][0] as Record<string, unknown>;
-    expect(lunge).toMatchObject({ duration: RISING_ATTACK_LUNGE_DURATION });
-    expect(mocks.popTextOrIcon).toHaveBeenCalledTimes(1);
-    const pop = mocks.popTextOrIcon.mock.calls[0][0] as Record<string, unknown>;
-    expect(pop.label).toBe('Player +3 VP');
-    expect(pop.x).toBe(40);
-    expect(pop.y).toBe(500);
-  });
-
-  it('presents only the both-card award for a disposed instantFaceOff winner (AC2)', () => {
-    setProgressionMechanicOverride('instantFaceOff');
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
-    const onComplete = vi.fn();
-
-    // `instantFaceOff` disposes every resolved card in the settled repaint, so
-    // in the real flow the controller finds no surviving attacker sprite: the
-    // beat must still present the award and complete, never silently no-op.
-    animator.playCascadeStep({
-      stepIndex: 1,
-      winnerSide: 'adversary',
-      bothCardVp: 2,
-      vpAt: { x: 40, y: 500 },
-      onComplete,
-    });
-
-    expect(scene.tweens.add).not.toHaveBeenCalled();
-    expect(mocks.popTextOrIcon).toHaveBeenCalledTimes(1);
-    expect((mocks.popTextOrIcon.mock.calls[0][0] as Record<string, unknown>).label)
-      .toBe('Adversary +2 VP');
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
 
   it('slides every surviving card from its pre-shift to its post-shift spot (single-slot case)', () => {
     setProgressionMechanicOverride('progressiveFaceOff');
@@ -2141,32 +2030,6 @@ describe('non-immediate mechanic gates stay no-ops (RISE-0MVS96P6U005WXSM AC4)',
     resetProgressionMechanicOverride();
   });
 
-  it('playCascadeStep is a no-op under a non-immediate mechanic and still completes synchronously', () => {
-    vi.spyOn(progressionModule, 'getProgressionMechanic').mockReturnValue(
-      legacyMechanic as never,
-    );
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
-    const onComplete = vi.fn();
-
-    animator.playCascadeStep({
-      stepIndex: 0,
-      attacker: { x: 200, y: 360 } as never,
-      target: { x: 200, y: 230 },
-      winnerSide: 'player',
-      bothCardVp: 3,
-      vpAt: { x: 40, y: 500 },
-      onComplete,
-    });
-
-    // No cascade beat: neither the attack lunge tween nor the both-card VP pop
-    // may present for a non-immediate mechanic...
-    expect(scene.tweens.add).not.toHaveBeenCalled();
-    expect(mocks.popTextOrIcon).not.toHaveBeenCalled();
-    // ...and the completion callback fires synchronously — before any awaited
-    // tween could ever settle — so the caller's sequencing never stalls.
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
 
   it('shiftTimelineCards is a no-op under a non-immediate mechanic and still completes synchronously', () => {
     vi.spyOn(progressionModule, 'getProgressionMechanic').mockReturnValue(
@@ -2330,345 +2193,9 @@ describe('tied cascade step presentation (RISE-0MVRMID1B0098HAY)', () => {
   });
 });
 
-// ── Helper tuck-and-return beat (RISE-0MVPWP2LZ0094T7W, parent AC6) ─────
+// ── Multi-card drag fan (RISE-0MVSRUFHX004YPO6, parent AC5) ──
 
-describe('helper tuck beat (parent AC6)', () => {
-  it('slides the helper from its board slot, holds it with its base strength visible, then returns it to its slot', () => {
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, null);
-    const onComplete = vi.fn();
-    const helper = makeHelperSprite(100, 400);
-    const move = {
-      cardId: 'john-de-courcy',
-      target: helper as never,
-      strength: 3,
-      from: { x: 100, y: 400 },
-      to: { x: 220, y: 330 },
-    };
-
-    animator.tuckHelpers({ slotIndex: 1, moves: [move], onComplete });
-
-    // The slide is the first beat: toward the tuck point (behind the contested
-    // card), never the helper's own slot — and the helper is dropped below the
-    // board cards so it reads as stepping in behind the champion (AC6).
-    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
-    const slide = scene.tweens.add.mock.calls[0][0] as Record<string, unknown> & {
-      onComplete?: () => void;
-    };
-    expect(slide).toMatchObject({
-      x: 220,
-      y: 330,
-      duration: RISING_HELPER_TUCK_SLIDE_DURATION,
-    });
-    expect(helper.setDepth).toHaveBeenCalledWith(RISING_HELPER_TUCK_DEPTH);
-
-    // The badge appears only once the helper has arrived: it carries the
-    // helper's **base** strength (never a bonus or the re-derived total) at
-    // the badge depth, named for the slot + card so tests can locate it.
-    expect(scene.add.text).not.toHaveBeenCalled();
-    slide.onComplete?.();
-    expect(scene.add.text).toHaveBeenCalledTimes(1);
-    const badge = scene.add.text.mock.results[0].value as {
-      text: string;
-      name: string;
-      depth: number;
-      destroy: ReturnType<typeof vi.fn>;
-    };
-    expect(badge.text).toBe('3');
-    expect(badge.name).toBe('helper-tuck-strength-1-john-de-courcy');
-    expect(badge.depth).toBe(RISING_HELPER_TUCK_BADGE_DEPTH);
-
-    // After the read-time hold the helper slides home, its depth is restored
-    // and the badge is destroyed — nothing lingers past the beat (AC5).
-    const back = scene.tweens.add.mock.calls[1][0] as Record<string, unknown> & {
-      onComplete?: () => void;
-    };
-    expect(back).toMatchObject({
-      x: 100,
-      y: 400,
-      delay: RISING_HELPER_TUCK_HOLD_DURATION,
-      duration: RISING_HELPER_TUCK_RETURN_DURATION,
-    });
-    expect(onComplete).not.toHaveBeenCalled();
-    back.onComplete?.();
-    expect(helper.setDepth).toHaveBeenLastCalledWith(0);
-    expect(badge.destroy).toHaveBeenCalledTimes(1);
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
-
-  it('tucks every helper and completes only when all have returned (two helpers)', () => {
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, null);
-    const onComplete = vi.fn();
-    const left = makeHelperSprite(0, 330);
-    const right = makeHelperSprite(200, 330);
-
-    animator.tuckHelpers({
-      slotIndex: 2,
-      moves: [
-        { cardId: 'ruaidri-ua-conchobair', target: left as never, strength: 3, from: { x: 0, y: 330 }, to: { x: 90, y: 330 } },
-        { cardId: 'cathal-crobhdearg', target: right as never, strength: 2, from: { x: 200, y: 330 }, to: { x: 230, y: 330 } },
-      ],
-      onComplete,
-    });
-
-    // One slide per move, in move order.
-    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
-    const leftSlide = scene.tweens.add.mock.calls[0][0] as { onComplete?: () => void };
-    const rightSlide = scene.tweens.add.mock.calls[1][0] as { onComplete?: () => void };
-    leftSlide.onComplete?.();
-    rightSlide.onComplete?.();
-
-    // Both badges painted (one per helper) and both returns running.
-    expect(scene.add.text).toHaveBeenCalledTimes(2);
-    expect(scene.tweens.add).toHaveBeenCalledTimes(4);
-    const badges = scene.add.text.mock.results.map((r) => r.value as { text: string });
-    expect(badges.map((badge) => badge.text)).toEqual(['3', '2']);
-    expect(onComplete).not.toHaveBeenCalled();
-
-    const leftBack = scene.tweens.add.mock.calls[2][0] as { onComplete?: () => void };
-    const rightBack = scene.tweens.add.mock.calls[3][0] as { onComplete?: () => void };
-    leftBack.onComplete?.();
-    // One helper still out: the beat is not complete yet.
-    expect(onComplete).not.toHaveBeenCalled();
-    rightBack.onComplete?.();
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
-
-  it('never removes a helper during the beat (support never takes a card)', () => {
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, null);
-    const onComplete = vi.fn();
-    const helper = makeHelperSprite(100, 400);
-
-    animator.tuckHelpers({
-      slotIndex: 0,
-      moves: [
-        { cardId: 'king-john', target: helper as never, strength: 3, from: { x: 100, y: 400 }, to: { x: 60, y: 400 } },
-      ],
-      onComplete,
-    });
-
-    // The helper survives the whole beat: it is never hidden, faded or
-    // destroyed — it comes back to its own slot (parent AC6).
-    const slide = scene.tweens.add.mock.calls[0][0] as { onComplete?: () => void };
-    slide.onComplete?.();
-    const back = scene.tweens.add.mock.calls[1][0] as { onComplete?: () => void };
-    back.onComplete?.();
-    expect(helper.destroy).not.toHaveBeenCalled();
-    expect(helper.setAlpha).not.toHaveBeenCalled();
-    expect(helper).toMatchObject({ x: 100, y: 400, depth: 0 });
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
-
-  it('collapses under reduced motion with no travel and no badge (the read-out carries the same information)', () => {
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, null);
-    animator.reducedMotion = true;
-    const onComplete = vi.fn();
-    const helper = makeHelperSprite(100, 400);
-
-    animator.tuckHelpers({
-      slotIndex: 1,
-      moves: [
-        { cardId: 'henry-ii', target: helper as never, strength: 3, from: { x: 100, y: 400 }, to: { x: 220, y: 330 } },
-      ],
-      onComplete,
-    });
-
-    // No travel, no badge: the strengths and the support bonus are shown by
-    // the panel's read-out on the same tick (AC6 reduced-motion contract).
-    expect(scene.tweens.add).not.toHaveBeenCalled();
-    expect(scene.add.text).not.toHaveBeenCalled();
-    expect(helper).toMatchObject({ x: 100, y: 400 });
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
-
-  it('completes immediately for a side with no helpers and for reduced motion with no helpers', () => {
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, null);
-    const onComplete = vi.fn();
-
-    animator.tuckHelpers({ slotIndex: 3, moves: [], onComplete });
-
-    expect(scene.tweens.add).not.toHaveBeenCalled();
-    expect(scene.add.text).not.toHaveBeenCalled();
-    expect(onComplete).toHaveBeenCalledTimes(1);
-
-    onComplete.mockClear();
-    animator.reducedMotion = true;
-    animator.tuckHelpers({ slotIndex: 3, moves: [], onComplete });
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
-
-  // ── Deferred-return mode (RISE-0MWC4C49S0019AZK, parent AC7) ──
-  //
-  // When the duel interposes between tuck and return, the caller defers the
-  // return: the helpers slide in behind the champion and **stay**, `onTucked`
-  // reports their arrival, and the returned handle triggers their return.
-
-  it('defers the return: helpers tuck in, onTucked fires, and the handle returns them (parent AC7)', () => {
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, null);
-    const onTucked = vi.fn();
-    const onComplete = vi.fn();
-    const helper = makeHelperSprite(100, 400);
-    const move = {
-      cardId: 'john-de-courcy',
-      target: helper as never,
-      strength: 3,
-      from: { x: 100, y: 400 },
-      to: { x: 220, y: 330 },
-    };
-
-    const returnHelpers = animator.tuckHelpers({
-      slotIndex: 1,
-      moves: [move],
-      deferReturn: true,
-      onTucked,
-      onComplete,
-    });
-
-    // The tuck-in slide is scheduled; the helper is dropped behind the board
-    // cards exactly as the auto-return beat does.
-    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
-    const slide = scene.tweens.add.mock.calls[0][0] as Record<string, unknown> & {
-      onComplete?: () => void;
-    };
-    expect(slide).toMatchObject({ x: 220, y: 330, duration: RISING_HELPER_TUCK_SLIDE_DURATION });
-    expect(helper.setDepth).toHaveBeenCalledWith(RISING_HELPER_TUCK_DEPTH);
-    expect(onTucked).not.toHaveBeenCalled();
-
-    // Landing the slide paints the badge and fires onTucked — and **no return
-    // tween** is scheduled yet: the helper stays behind the champion while the
-    // duel interposes (parent AC7).
-    slide.onComplete?.();
-    expect(scene.add.text).toHaveBeenCalledTimes(1);
-    expect(onTucked).toHaveBeenCalledTimes(1);
-    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
-    expect(onComplete).not.toHaveBeenCalled();
-
-    // The duel has settled: the handle slides the helper home to its slot and
-    // depth, destroys the badge and completes the beat.
-    expect(returnHelpers).toBeTypeOf('function');
-    returnHelpers!();
-    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
-    const back = scene.tweens.add.mock.calls[1][0] as Record<string, unknown> & {
-      onComplete?: () => void;
-    };
-    expect(back).toMatchObject({
-      x: 100,
-      y: 400,
-      delay: RISING_HELPER_TUCK_HOLD_DURATION,
-      duration: RISING_HELPER_TUCK_RETURN_DURATION,
-    });
-    expect(onComplete).not.toHaveBeenCalled();
-    const badge = scene.add.text.mock.results[0].value as {
-      destroy: ReturnType<typeof vi.fn>;
-    };
-    back.onComplete?.();
-    expect(helper.setDepth).toHaveBeenLastCalledWith(0);
-    expect(badge.destroy).toHaveBeenCalledTimes(1);
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
-
-  it('waits for every helper of the call before firing onTucked, then returns them all together', () => {
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, null);
-    const onTucked = vi.fn();
-    const onComplete = vi.fn();
-    const left = makeHelperSprite(0, 330);
-    const right = makeHelperSprite(200, 330);
-
-    const returnHelpers = animator.tuckHelpers({
-      slotIndex: 2,
-      moves: [
-        { cardId: 'ruaidri-ua-conchobair', target: left as never, strength: 3, from: { x: 0, y: 330 }, to: { x: 90, y: 330 } },
-        { cardId: 'cathal-crobhdearg', target: right as never, strength: 2, from: { x: 200, y: 330 }, to: { x: 230, y: 330 } },
-      ],
-      deferReturn: true,
-      onTucked,
-      onComplete,
-    });
-
-    const leftSlide = scene.tweens.add.mock.calls[0][0] as { onComplete?: () => void };
-    const rightSlide = scene.tweens.add.mock.calls[1][0] as { onComplete?: () => void };
-    // One helper has arrived but the other is still travelling: no signal yet.
-    leftSlide.onComplete?.();
-    expect(onTucked).not.toHaveBeenCalled();
-    rightSlide.onComplete?.();
-    expect(onTucked).toHaveBeenCalledTimes(1);
-    // Both badges painted, still no return tweens.
-    expect(scene.add.text).toHaveBeenCalledTimes(2);
-    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
-
-    // The handle returns both helpers and completes once the last lands.
-    returnHelpers!();
-    expect(scene.tweens.add).toHaveBeenCalledTimes(4);
-    const leftBack = scene.tweens.add.mock.calls[2][0] as { onComplete?: () => void };
-    const rightBack = scene.tweens.add.mock.calls[3][0] as { onComplete?: () => void };
-    leftBack.onComplete?.();
-    expect(onComplete).not.toHaveBeenCalled();
-    rightBack.onComplete?.();
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
-
-  it('collapses deferred mode under reduced motion and for no helpers, with a no-op handle', () => {
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, null);
-    animator.reducedMotion = true;
-    const onTucked = vi.fn();
-    const onComplete = vi.fn();
-    const helper = makeHelperSprite(100, 400);
-
-    const noOp = animator.tuckHelpers({
-      slotIndex: 1,
-      moves: [
-        { cardId: 'henry-ii', target: helper as never, strength: 3, from: { x: 100, y: 400 }, to: { x: 220, y: 330 } },
-      ],
-      deferReturn: true,
-      onTucked,
-      onComplete,
-    });
-    expect(scene.tweens.add).not.toHaveBeenCalled();
-    expect(scene.add.text).not.toHaveBeenCalled();
-    expect(onTucked).toHaveBeenCalledTimes(1);
-    expect(onComplete).toHaveBeenCalledTimes(1);
-    // The no-op handle still completes the beat for a caller that fires it.
-    noOp?.();
-    expect(onComplete).toHaveBeenCalledTimes(1);
-
-    onTucked.mockClear();
-    onComplete.mockClear();
-    animator.reducedMotion = false;
-    animator.tuckHelpers({ slotIndex: 3, moves: [], deferReturn: true, onTucked, onComplete });
-    expect(onTucked).toHaveBeenCalledTimes(1);
-    expect(onComplete).toHaveBeenCalledTimes(1);
-    expect(scene.tweens.add).not.toHaveBeenCalled();
-  });
-
-  it('keeps the composed tuck beat inside the attack beat, so the per-slot pair budget is untouched (AC9)', () => {
-    // The tuck runs in parallel with the attack beat; its fixed total must
-    // never stretch past the attack's window or the pair's presentation grows.
-    expect(RISING_HELPER_TUCK_BEAT_DURATION).toBe(
-      RISING_HELPER_TUCK_SLIDE_DURATION +
-        RISING_HELPER_TUCK_HOLD_DURATION +
-        RISING_HELPER_TUCK_RETURN_DURATION,
-    );
-    expect(RISING_HELPER_TUCK_BEAT_DURATION).toBeLessThanOrEqual(RISING_ATTACK_BEAT_DURATION);
-    // The tuck was slowed in step with the attack beat it runs inside
-    // (RISE-0MVOHUSQB000BVD6 AC2): it still finishes before the beat ends but
-    // no longer completes in the first third of it.
-    expect(RISING_HELPER_TUCK_BEAT_DURATION).toBeGreaterThan(520);
-    expect(RISING_HELPER_TUCK_BEAT_DURATION).toBeGreaterThan(RISING_ATTACK_BEAT_DURATION * 0.7);
-    // And the pair's own composed beat still fits the budget unchanged.
-    expect(pairBeatFits([RISING_ATTACK_BEAT_DURATION])).toBe(true);
-    // The tuck's own slide → hold → return window fits the same per-slot beat
-    // budget a non-final pair is allowed (an exact sum boundary is inclusive).
-    expect(pairBeatFits([RISING_HELPER_TUCK_BEAT_DURATION])).toBe(true);
-  });
-
-  // ── Multi-card drag fan (RISE-0MVSRUFHX004YPO6, parent AC5) ──
+describe('multi-card drag fan (RISE-0MVSRUFHX004YPO6, parent AC5)', () => {
 
   it('fans the selection out from the pressed card at the shared gap, in hand order', () => {
     // The leader sits at the anchor; its neighbours fan out symmetrically by
@@ -4589,11 +4116,8 @@ describe('face-off SFX key parity matrix (RISE-0MWMRBTHI007MRUS, parent AC3)', (
     }
     drain();
 
-    // 2. Attack: one shared cascade step (one duel pair).
-    animator.playCascadeStep({
-      stepIndex: 0,
-      winnerSide: 'player',
-      bothCardVp: 0,
+    // 2. Attack: one shared attack beat (one duel pair).
+    animator.attackCard({
       attacker: { x: 100, y: 200 } as never,
       target: { x: 200, y: 200 },
     });
@@ -4663,11 +4187,8 @@ describe('face-off SFX key parity matrix (RISE-0MWMRBTHI007MRUS, parent AC3)', (
     const animator = new TheRisingAnimator(scene as never, manager);
     animator.reducedMotion = true;
 
-    for (const stepIndex of [0, 1]) {
-      animator.playCascadeStep({
-        stepIndex,
-        winnerSide: 'player',
-        bothCardVp: 0,
+    for (let pair = 0; pair < 2; pair += 1) {
+      animator.attackCard({
         attacker: { x: 100, y: 200 } as never,
         target: { x: 200, y: 200 },
       });

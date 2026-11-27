@@ -41,9 +41,8 @@
 import Phaser from 'phaser';
 import { dealCard, discardCard, placeCard, popTextOrIcon, shakeIllegalMove } from '@ui';
 import type { DiscardCardOptions } from '@ui';
-import { FONT_FAMILY } from '@ui/constants';
 import { safePlaySound, type SoundManager } from '@core-engine';
-import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_HAND_TURN_DEPTH, RISING_HELPER_TUCK_BADGE_DEPTH, RISING_HELPER_TUCK_BEAT_DURATION, RISING_HELPER_TUCK_DEPTH, RISING_HELPER_TUCK_HOLD_DURATION, RISING_HELPER_TUCK_RETURN_DURATION, RISING_HELPER_TUCK_SLIDE_DURATION, RISING_ARENA_CARD_LIFT_DURATION, RISING_ARENA_CARD_RETURN_DURATION, RISING_ARENA_ROW_DEPTH } from './TheRisingConstants';
+import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_HAND_TURN_DEPTH, RISING_ARENA_CARD_LIFT_DURATION, RISING_ARENA_CARD_RETURN_DURATION, RISING_ARENA_ROW_DEPTH } from './TheRisingConstants';
 import { risingSfxAssetKey } from './TheRisingSfx';
 import type { BoardSide } from '../TheRisingOrdering';
 import { getProgressionMechanic, isImmediateFaceOffMechanic } from '../TheRisingProgression';
@@ -188,19 +187,6 @@ export const RISING_ATTACK_BEAT_DURATION =
   RISING_ATTACK_STAGE_GAP +
   RISING_ATTACK_RETURN_DURATION;
 
-// ── Helper tuck beat (RISE-0MVPWP2LZ0094T7W, parent AC6) ──────────────
-//
-// The tuck runs **in parallel** with its pair's attack beat, so it must fit
-// inside the attack beat's window to keep the gated per-pair timeline
-// unchanged. A re-tune that stretches it past the attack would silently
-// lengthen the pair, so this fails loudly at load time exactly like
-// `pairBeatFits` does for the sequence-composed beats (AC9).
-if (RISING_HELPER_TUCK_BEAT_DURATION > RISING_ATTACK_BEAT_DURATION) {
-  throw new Error(
-    'The helper tuck beat must fit inside the attack beat (RISE-0MVPWP2LZ0094T7W AC9).',
-  );
-}
-
 // ── Face-off cadence (F1, RISE-0MVCRFJ34004EHKC; re-paced RISE-0MVCFXSLO003GV6K,
 //    slowed to ~2× by RISE-0MVOHUSQB000BVD6)
 //
@@ -312,7 +298,6 @@ export function pairBeatFits(
 // mutual destruction instead ({@link TheRisingAnimator.playTieRemoval}).
 // Under a mechanic that is not an immediate face-off (a future non-immediate
 // build — none ships today),
-// {@link TheRisingAnimator.playCascadeStep},
 // {@link TheRisingAnimator.playTieRemoval} and
 // {@link TheRisingAnimator.shiftTimelineCards} are no-ops (they still invoke
 // their completion callbacks so a caller that skips animation never drops a
@@ -738,47 +723,6 @@ export interface AttackCardOptions {
 }
 
 /**
- * One cascade step's presentation (RISE-0MVM8CS9S004ADDS AC2).
- *
- * A step is the winning card's attack beat plus, on a slot-0 both-card
- * resolution, the winner's own-card VP pop. The timeline shift itself is
- * presented by {@link TheRisingAnimator.shiftTimelineCards} on the commit
- * tick — before the per-step beats the controller schedules — so the whole
- * timeline lurches left once, as a unit (not per step).
- *
- * There is **no winner** on a tied step, so a tie is never presented through
- * this shape: it takes {@link TheRisingAnimator.playTieRemoval} with its own
- * {@link TieRemovalOptions} instead (RISE-0MVRMID1B0098HAY). `winnerSide` is
- * therefore non-nullable — a caller holding a nullable `step.winner` has to
- * branch on `step.outcome` first, which is exactly what the turn controller
- * does.
- */
-export interface CascadeStepOptions {
-  /** 0-based index of the step in the cascade (for the beat cadence). */
-  readonly stepIndex: number;
-  /**
-   * The winning card that lunges and slashes, when it still has a live board
-   * sprite. A slot-0 winner leaves the board with the shift, so the attack
-   * travel is skipped for it and only the VP award presents.
-   */
-  readonly attacker?: RisingCardTarget;
-  /** The losing card's centre (the strike point), when available. */
-  readonly target?: { x: number; y: number };
-  /** The winning side (colours the both-card VP pop). */
-  readonly winnerSide: BoardSide;
-  /**
-   * The extra victory points the winner scored for its **own** card (the
-   * slot-0 both-card rule); `0` on a non-slot-0 step, which suppresses the
-   * pop.
-   */
-  readonly bothCardVp: number;
-  /** Where the both-card `+N VP` pop appears (defaults to no pop when absent). */
-  readonly vpAt?: { x: number; y: number };
-  /** Called once the step's beat completes (or immediately under reduced motion). */
-  readonly onComplete?: () => void;
-}
-
-/**
  * One tied cascade step's presentation (RISE-0MVRMID1B0098HAY).
  *
  * A drawn duel has **no winner**: both tied cards are struck down where they
@@ -915,7 +859,7 @@ interface ArenaRowCandidate {
  * The row holds the side's **entire** contesting stack (both the winning and the
  * losing stack — the row *is* the contest) plus the supporting cards that
  * contributed, minus any supporter the contest removed (parent AC4: a swept
- * supporter does not return, so it is not staged — the in-place exit beat
+ * supporter does not return, so it is not staged — the arena-tail exit beat
  * fades it where it stood instead, RISE-0MWOW7KL1003UFAW AC2/AC3). The cards
  * are ordered
  * weakest → strongest, weakest at the left; the record's own order (contest
@@ -945,7 +889,7 @@ function composeArenaSideRow(
   }
   // Supporting cards: only the survivors are staged. A supporter the record
   // removed (a support-sweep sweep, or a reduction to zero) is presented by the
-  // in-place exit beat instead, so it neither appears in the row nor returns
+  // arena-tail exit beat instead, so it neither appears in the row nor returns
   // (parent AC4, RISE-0MWOW7KL1003UFAW AC2/AC3).
   for (const helper of support.helpers) {
     if (removed.has(helper.cardId)) {
@@ -1302,81 +1246,6 @@ export interface TimelineShiftCardMove {
   readonly from: { x: number; y: number };
   /** The card's post-shift resting position. */
   readonly to: { x: number; y: number };
-}
-
-/**
- * One support helper's tuck-and-return move (parent AC6).
- *
- * The move is fully resolved by the caller (the turn controller) from the
- * resolution record and the board geometry: the helper's current resting
- * position (`from`), the point behind the contested card it slides to (`to`)
- * and its **base** strength for the read-out badge. The animator only tweens
- * it and paints the badge — it re-derives neither eligibility nor geometry.
- */
-export interface HelperTuckMove {
-  /** The helper's spirit/adversary card id. */
-  readonly cardId: string;
-  /** The helper's rendered board card (a sprite or container). */
-  readonly target: RisingCardTarget;
-  /** The helper's **base** strength (`1`–`3`), shown by the badge (AC6). */
-  readonly strength: number;
-  /** The helper's current resting position (its board slot). */
-  readonly from: { x: number; y: number };
-  /** The point behind the contested card the helper slides to. */
-  readonly to: { x: number; y: number };
-}
-
-/**
- * The helper tuck-and-return beat for one contested slot (parent AC6).
- *
- * One call presents one side's eligible helpers (up to two, end slots one);
- * the controller invokes it once per side per resolved slot so each side's
- * helpers step in behind their own champion.
- */
-export interface HelperTuckOptions {
-  /** The contested slot whose face-off these helpers support. */
-  readonly slotIndex: number;
-  /** The helpers to tuck (one move each). */
-  readonly moves: readonly HelperTuckMove[];
-  /** Called once every move's tuck-and-return has completed. */
-  readonly onComplete?: () => void;
-  /**
-   * Deferred-return mode (RISE-0MWC4C49S0019AZK, parent AC7): the helpers
-   * slide in behind the champion and **stay** — {@link onTucked} fires once
-   * they are all in place, and {@link TheRisingAnimator.tuckHelpers} returns
-   * a handle that triggers their return. The duel choreography interposes
-   * between tuck and return, so the supporters remain visible for it.
-   *
-   * Callers that omit it keep the existing auto-return behaviour unchanged.
-   */
-  readonly deferReturn?: boolean;
-  /** In deferred-return mode: fires once every move is tucked in (badges
-   * painted), before any return. */
-  readonly onTucked?: () => void;
-}
-
-/**
- * One helper's tuck-in state, held for the deferred return
- * (RISE-0MWC4C49S0019AZK, parent AC7).
- *
- * Built by {@link tuckInAndDeferReturn}; the same object records every side's
- * helper so {@link returnTuckedHelpers} can slide them all back and destroy
- * the badges with no display object outliving the beat (parent AC5/AC7).
- */
-interface TuckedHelper {
-  readonly card: {
-    x: number;
-    y: number;
-    depth?: number;
-    setDepth?: (depth: number) => void;
-  };
-  /** The helper's resting position (its board slot) to return to. */
-  readonly x: number;
-  readonly y: number;
-  /** The depth to restore on the return. */
-  readonly restDepth: number;
-  /** The tuck badge to destroy on the return. */
-  readonly badge: Phaser.GameObjects.Text;
 }
 
 /**
@@ -2130,63 +1999,6 @@ export class TheRisingAnimator {
   }
 
   /**
-   * Present one step of an immediate face-off cascade (AC2).
-   *
-   * Reuses the existing fight beat ({@link TheRisingAnimator.attackCard}) so a
-   * cascade step reads exactly like an end-of-round pair and — on a slot-0
-   * both-card resolution — pops the winner's own-card VP alongside it. The
-   * controller schedules one call per step at {@link cascadeStepOffset}, so a
-   * multi-step cascade plays out beat by beat instead of as a jump-cut.
-   *
-   * The cascade is owned by every **immediate** face-off mechanic
-   * (`progressiveFaceOff` and `instantFaceOff`, resolved through the shared
-   * {@link isImmediateFaceOffMechanic} predicate so a fourth mechanic can
-   * never silently skip the beat); only a non-immediate mechanic plays no
-   * cascade beat, so nothing is tweened for it (AC2). Its completion callback
-   * is still invoked so a caller never stalls its own sequencing. Under
-   * reduced motion the beat snaps and the impact SFX still plays (the outcome
-   * is audible, only travel is skipped — the existing reduced-motion
-   * contract).
-   *
-   * **Retired from the controller** (RISE-0MWR0QDFW002I4LZ): every face-off
-   * step now takes the arena, and a renderer that cannot stage it settles
-   * statically, so no production call site reaches this beat. The surface is
-   * kept (and still unit-tested) until RISE-0MWR0QDZU0034ZSI deletes it with
-   * the rest of the retired in-place choreography.
-   */
-  playCascadeStep(options: CascadeStepOptions): void {
-    if (isImmediateFaceOffMechanic(getProgressionMechanic())) {
-      this.presentCascadeStep(options);
-      return;
-    }
-    options.onComplete?.();
-  }
-
-  /**
-   * Present the cascade step itself, for the mechanic that owns it.
-   *
-   * Split out of {@link TheRisingAnimator.playCascadeStep} so the owning
-   * mechanic is named positively at the fork: the caller decides whether the
-   * cascade plays, this method plays it.
-   */
-  private presentCascadeStep(options: CascadeStepOptions): void {
-    if (options.bothCardVp > 0) {
-      this.popVp(options.bothCardVp, options.winnerSide, options.vpAt);
-    }
-    if (!options.attacker || !options.target) {
-      // A slot-0 winner leaves the board with the shift, so there is no card
-      // left to lunge: the both-card indication and VP award carry the step.
-      options.onComplete?.();
-      return;
-    }
-    this.attackCard({
-      attacker: options.attacker,
-      target: options.target,
-      ...(options.onComplete ? { onComplete: options.onComplete } : {}),
-    });
-  }
-
-  /**
    * Present the removal beat of a **tied** cascade step (RISE-0MVRMID1B0098HAY).
    *
    * A drawn duel has no winner to lunge and no VP to pop, so the beat is a
@@ -2218,8 +2030,7 @@ export class TheRisingAnimator {
    * Present the tied pair's removal itself, for the mechanic that owns it.
    *
    * Split out of {@link TheRisingAnimator.playTieRemoval} so the owning
-   * mechanic is named positively at the fork, matching
-   * {@link TheRisingAnimator.presentCascadeStep}.
+   * mechanic is named positively at the fork.
    */
   private presentTieRemoval(options: TieRemovalOptions): void {
     const leaving = options.removed ?? [];
@@ -2418,7 +2229,7 @@ export class TheRisingAnimator {
    * Every card plays the **shipped** {@link TheRisingAnimator.crumbleCard}
    * beat — the same scale + alpha fall over {@link RISING_CRUMBLE_DURATION} with
    * the same ease a paired duel defender already plays — so a card removed by
-   * the in-place cascade leaves with exactly the exit a duelled defender has.
+   * the face-off's exit beat leaves with exactly the exit a duelled defender has.
    * The beat settles once after the last card has landed (never per card), which
    * lets the caller run its own tail on the same cadence as the existing
    * disposal flights; the cascade's per-step budget is untouched because no new
@@ -2489,255 +2300,6 @@ export class TheRisingAnimator {
         onComplete?.();
       },
     });
-  }
-
-  /**
-   * Slide a side's eligible helpers from their board slots to tuck **behind**
-   * the contested card, hold them there with their base strength visible,
-   * then slide them back to their own slots (parent AC6).
-   *
-   * The beat runs in parallel with the pair's attack beat: its fixed total
-   * {@link RISING_HELPER_TUCK_BEAT_DURATION} fits inside
-   * {@link RISING_ATTACK_BEAT_DURATION}, so the tuck adds no wall-clock time
-   * to the pair and the per-slot beat budget holds (AC9 — asserted by
-   * `pairBeatFits` in the unit tests). Each helper is lifted below the board
-   * cards ({@link RISING_HELPER_TUCK_DEPTH}) so it reads as stepping in
-   * **behind** the contested card, and a base-strength badge
-   * (`helper-tuck-strength-<slot>-<cardId>`) is painted above the tuck at
-   * {@link RISING_HELPER_TUCK_BADGE_DEPTH} for the hold, then destroyed on
-   * the return — no display object lingers past the beat (AC5). The helper's
-   * own card stays on the board the whole time: support never removes a
-   * helper, win or lose (AC6).
-   *
-   * Under reduced motion there is no travel: the same information (each
-   * helper's strength and the side's support bonus) is carried by the face-off
-   * panel's support read-out, which paints on the same tick — the beat
-   * collapses and the callback fires immediately (AC6, the existing
-   * reduced-motion contract).
-   *
-   * Presentation only: rules state is never touched.
-   */
-  /**
-   * Slide a side's eligible helpers from their board slots to tuck **behind**
-   * the contested card, hold them there with their base strength visible,
-   * then slide them back to their own slots (parent AC6).
-   *
-   * The beat runs in parallel with the pair's attack beat: its fixed total
-   * {@link RISING_HELPER_TUCK_BEAT_DURATION} fits inside
-   * {@link RISING_ATTACK_BEAT_DURATION}, so the tuck adds no wall-clock time
-   * to the pair and the per-slot beat budget holds (AC9 — asserted by
-   * `pairBeatFits` in the unit tests). Each helper is lifted below the board
-   * cards ({@link RISING_HELPER_TUCK_DEPTH}) so it reads as stepping in
-   * **behind** the contested card, and a base-strength badge
-   * (`helper-tuck-strength-<slot>-<cardId>`) is painted above the tuck at
-   * {@link RISING_HELPER_TUCK_BADGE_DEPTH} for the hold, then destroyed on
-   * the return — no display object lingers past the beat (AC5). The helper's
-   * own card stays on the board the whole time: support never removes a
-   * helper, win or lose (AC6).
-   *
-   * In deferred-return mode (`deferReturn`, RISE-0MWC4C49S0019AZK) the return
-   * half is held back: the helpers slide in, {@link HelperTuckOptions.onTucked}
-   * fires once they are all in place, and the method returns a handle that
-   * triggers their return (so the duel can interpose, AC7). The handle fires
-   * the call's {@link HelperTuckOptions.onComplete} once every returned helper
-   * lands; on the reduced-motion or empty-move paths the call completes
-   * immediately and the handle is a no-op.
-   *
-   * Under reduced motion there is no travel: the same information (each
-   * helper's strength and the side's support bonus) is carried by the face-off
-   * panel's support read-out, which paints on the same tick — the beat
-   * collapses and the callback fires immediately (AC6, the existing
-   * reduced-motion contract).
-   *
-   * Presentation only: rules state is never touched.
-   */
-  tuckHelpers(options: HelperTuckOptions): (() => void) | undefined {
-    const { moves } = options;
-    if (moves.length === 0) {
-      options.onTucked?.();
-      options.onComplete?.();
-      return undefined;
-    }
-    if (this.reducedMotion) {
-      // No travel and no badge: the read-out on the panel paints the same
-      // strengths and bonus on this tick (AC6 reduced-motion contract).
-      options.onTucked?.();
-      options.onComplete?.();
-      return undefined;
-    }
-    if (options.deferReturn) {
-      return this.tuckInAndDeferReturn(options);
-    }
-    this.tuckAndReturn(options);
-    return undefined;
-  }
-
-  /**
-   * The existing tuck → hold → return beat, byte-for-byte (the auto-return
-   * mode of {@link TheRisingAnimator.tuckHelpers}).
-   */
-  private tuckAndReturn(options: HelperTuckOptions): void {
-    const { moves } = options;
-    const target = (move: HelperTuckMove): {
-      x: number;
-      y: number;
-      depth?: number;
-      setDepth?: (depth: number) => void;
-    } => move.target as unknown as {
-      x: number;
-      y: number;
-      depth?: number;
-      setDepth?: (depth: number) => void;
-    };
-    let remaining = moves.length;
-    for (const move of moves) {
-      const card = target(move);
-      // Restart from the helper's resting position (the caller captured it
-      // from the live sprite, so a mid-shift helper is never tuck from a
-      // stale position).
-      card.x = move.from.x;
-      card.y = move.from.y;
-      const restDepth = card.depth ?? 0;
-      card.setDepth?.(RISING_HELPER_TUCK_DEPTH);
-      this.scene.tweens.add({
-        targets: card as object,
-        x: move.to.x,
-        y: move.to.y,
-        duration: RISING_HELPER_TUCK_SLIDE_DURATION,
-        ease: 'Sine.inOut',
-        onComplete: () => {
-          const badge = this.paintHelperStrengthBadge(options.slotIndex, move);
-          this.scene.tweens.add({
-            targets: card as object,
-            x: move.from.x,
-            y: move.from.y,
-            delay: RISING_HELPER_TUCK_HOLD_DURATION,
-            duration: RISING_HELPER_TUCK_RETURN_DURATION,
-            ease: 'Sine.inOut',
-            onComplete: () => {
-              // The helper returns to its slot and its depth: the board is
-              // exactly as it was before the beat (AC6).
-              card.setDepth?.(restDepth);
-              badge.destroy();
-              remaining -= 1;
-              if (remaining === 0) {
-                options.onComplete?.();
-              }
-            },
-          });
-        },
-      });
-    }
-  }
-
-  /**
-   * One helper's tuck-in state, held for the deferred return
-   * (RISE-0MWC4C49S0019AZK, parent AC7).
-   */
-  private tuckInAndDeferReturn(options: HelperTuckOptions): () => void {
-    const pending: TuckedHelper[] = [];
-    let tucked = 0;
-    for (const move of options.moves) {
-      const card = move.target as unknown as {
-        x: number;
-        y: number;
-        depth?: number;
-        setDepth?: (depth: number) => void;
-      };
-      // Restart from the helper's resting position, as the auto-return beat
-      // does (the caller captured it from the live sprite).
-      card.x = move.from.x;
-      card.y = move.from.y;
-      const restDepth = card.depth ?? 0;
-      card.setDepth?.(RISING_HELPER_TUCK_DEPTH);
-      this.scene.tweens.add({
-        targets: card as object,
-        x: move.to.x,
-        y: move.to.y,
-        duration: RISING_HELPER_TUCK_SLIDE_DURATION,
-        ease: 'Sine.inOut',
-        onComplete: () => {
-          pending.push({
-            card,
-            x: move.from.x,
-            y: move.from.y,
-            restDepth,
-            badge: this.paintHelperStrengthBadge(options.slotIndex, move),
-          });
-          tucked += 1;
-          if (tucked < options.moves.length) return;
-          options.onTucked?.();
-        },
-      });
-    }
-    return () => this.returnTuckedHelpers(pending, options.onComplete);
-  }
-
-  /**
-   * Slide every deferred helper back to its slot and depth, then fire the
-   * call's completion callback once the last return lands (parent AC7: "the
-   * surviving supporters that tucked in animate back to their original board
-   * slot and depth after the duel completes").
-   */
-  private returnTuckedHelpers(
-    pending: readonly TuckedHelper[],
-    onComplete?: () => void,
-  ): void {
-    let remaining = pending.length;
-    if (remaining === 0) {
-      onComplete?.();
-      return;
-    }
-    for (const move of pending) {
-      this.scene.tweens.add({
-        targets: move.card as object,
-        x: move.x,
-        y: move.y,
-        delay: RISING_HELPER_TUCK_HOLD_DURATION,
-        duration: RISING_HELPER_TUCK_RETURN_DURATION,
-        ease: 'Sine.inOut',
-        onComplete: () => {
-          // The helper returns to its slot and its depth: the board is
-          // exactly as it was before the beat (AC6).
-          move.card.setDepth?.(move.restDepth);
-          move.badge.destroy();
-          remaining -= 1;
-          if (remaining === 0) {
-            onComplete?.();
-          }
-        },
-      });
-    }
-  }
-
-  /**
-   * Paint the tucked helper's base-strength badge above its tuck position
-   * (parent AC6: "with its base strength visible").
-   *
-   * The badge is a compact bold numeral carrying the helper's base strength
-   * from the move, painted at the badge depth so the partly-covered helper
-   * still reads. The caller destroys it when the helper returns; nothing
-   * outlives the beat.
-   */
-  private paintHelperStrengthBadge(
-    slotIndex: number,
-    move: HelperTuckMove,
-  ): Phaser.GameObjects.Text {
-    const badge = this.scene.add.text(
-      move.to.x,
-      move.to.y - RISING_CARD_H / 2,
-      `${move.strength}`,
-      {
-        fontSize: '12px',
-        fontStyle: 'bold',
-        color: '#f2ecd9',
-        fontFamily: FONT_FAMILY,
-      },
-    );
-    badge.setOrigin(0.5);
-    badge.setDepth(RISING_HELPER_TUCK_BADGE_DEPTH);
-    badge.setName(`helper-tuck-strength-${slotIndex}-${move.cardId}`);
-    return badge;
   }
 
   /**
@@ -2944,8 +2506,8 @@ export class TheRisingAnimator {
    * {@link TheRisingAnimator.playTieRemoval} strikes both tied cards together
    * when the caller supplies their strike points (AC4).
    *
-   * The straggler exit beat is documented here and on the in-place tail
-   * (`TheRisingTurnController.finishStepPresentation`) under
+   * The straggler exit beat is documented here and on the arena tail
+   * (`TheRisingTurnController.presentArenaStep`'s stage clear) under
    * RISE-0MWOW7KL1003UFAW AC2/AC3, so every removed card — a duelled defender, a
    * straggler or a swept supporter — has a named exit and no comment claims one
    * simply vanishes.
