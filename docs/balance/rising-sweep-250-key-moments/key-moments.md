@@ -2,7 +2,7 @@
 
 Generated 2026-11-26T11:00:04.993Z from base commit `1582b55d` by `scripts/rising-moments-sweep.ts`.
 
-> This sweep was measured with the **strategic** reference player — the scoring opponent that stacks when stacking pays. Reproduce: `npx vite-node --script scripts/rising-cadence-report.ts --player-policy strategic --seeds <count> --write docs/balance/<directory>`.
+> This sweep was measured with the **strategic** reference player — the scoring opponent that stacks when stacking pays. Reproduce: `npx vite-node --script scripts/rising-moments-sweep.ts --player-policy strategic --seeds <count> --write docs/balance/<directory>`.
 
 ## Sample
 

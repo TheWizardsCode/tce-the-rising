@@ -88,14 +88,19 @@ function payloadIn(dir: string): string | null {
 
 /** Enumerate every committed sweep artefact under `docs/balance/`. */
 function sweepArtefacts(): SweepArtefact[] {
-  const entries = readdirSync(BALANCE_DIR)
-    .filter((name) => name.startsWith('rising-sweep-'))
-    .sort();
+  const entries = readdirSync(BALANCE_DIR).sort();
   const artefacts: SweepArtefact[] = [];
 
   for (const name of entries) {
     const fullPath = join(BALANCE_DIR, name);
     if (!statSync(fullPath).isDirectory()) {
+      continue;
+    }
+    // A sweep directory is defined by the generated payload it carries, not by
+    // its name: the corpus grew a second family (`rising-moment-adversary-*`)
+    // beside the `rising-sweep-*` one, and a name-prefix filter silently left
+    // it unannotated (RISE-0MWT9SM3M0003GC3 AC4).
+    if (payloadIn(fullPath) === null) {
       continue;
     }
     artefacts.push({
@@ -112,6 +117,13 @@ function sweepArtefacts(): SweepArtefact[] {
 
   for (const name of entries) {
     if (!name.endsWith('.md') || statSync(join(BALANCE_DIR, name)).isDirectory()) {
+      continue;
+    }
+    // Loose report pairs keep the historical `rising-sweep-` convention: every
+    // other markdown file directly under `docs/balance/` is prose (the README
+    // and the decision records), so a filename rule that accepted any pair
+    // would label the documentation itself.
+    if (!name.startsWith('rising-sweep-')) {
       continue;
     }
     // A `*-decision.md` under docs/balance is a decision record, not a sweep
@@ -286,6 +298,11 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // (RISE-0MWT9SM3M0003GC3).
   'docs/balance/rising-sweep-250-key-moments/key-moments.json':
     'd04f7b88eef25ca240c3131e6c0a8a3e876ebffacf5dea48673177863768efa2',
+  // Re-recorded under the symmetric damage-exchange ruleset and now part of
+  // the labelled corpus: the directory has no `rising-sweep-` prefix, so the
+  // name-based enumeration used to skip it entirely (RISE-0MWT9SM3M0003GC3).
+  'docs/balance/rising-moment-adversary-250/moment-adversary.json':
+    'a4735ce505cf209ee9d88d9ecc155d96f962000fea2194dc367607d5b27a8e7f',
   // RISE-0MWX1XQJH001NUUY: the fresh 250-seed sweep the restored cadence bands
   // are derived from — deliberate corpus growth (a new payload, pinned here per
   // the AC3 note above), not a rewrite of a historical figure.
@@ -345,6 +362,12 @@ describe('the historical sweep corpus is labelled with its measuring opponent (A
     // The loose report pair is part of the corpus too, not a stray file.
     expect(ARTEFACTS.map((artefact) => artefact.name)).toContain(
       'rising-sweep-1000-progressiveFaceOff-tie-neutral',
+    );
+    // The moment-adversary family is a sweep family in its own right: its
+    // directory carries a generated payload, so it is labelled even though its
+    // name has no `rising-sweep-` prefix (RISE-0MWT9SM3M0003GC3 AC4).
+    expect(DIRECTORIES.map((artefact) => artefact.name)).toContain(
+      'rising-moment-adversary-250',
     );
   });
 
@@ -447,6 +470,55 @@ describe('every labelled sweep states in prose which opponent measured it (AC2)'
         ).toBe(true);
       }
     }
+  });
+});
+
+describe('the prose points at the script that generated the payload (AC4)', () => {
+  /** The generator script a committed payload records, when it records one. */
+  function recordedScript(payloadPath: string | null): string | null {
+    if (payloadPath === null) {
+      return null;
+    }
+    const payload = JSON.parse(readFileSync(payloadPath, 'utf8')) as {
+      readonly generation?: { readonly script?: string };
+    };
+    const script = payload.generation?.script;
+    return typeof script === 'string' && script.length > 0 ? script : null;
+  }
+
+  it('names the generator the payload records, not the cadence report by default', () => {
+    // A moments or moment-adversary payload replayed with the cadence report is
+    // not its reproduce command: the prose must cite the script that wrote the
+    // figures beside it (RISE-0MWT9SM3M0003GC3 AC4). Payloads that predate the
+    // `generation` block record no script, so the cadence default stands for
+    // them.
+    let scripted = 0;
+    const scripts = new Set<string>();
+    for (const artefact of ARTEFACTS) {
+      const script = recordedScript(artefact.payloadPath);
+      if (script === null) {
+        continue;
+      }
+      scripted += 1;
+      scripts.add(script);
+      for (const markdownPath of artefact.markdownPaths) {
+        const markdown = readFileSync(markdownPath, 'utf8');
+        const prose = PROSE_LINE.exec(markdown);
+        if (prose === null) {
+          // Non-cadence reports state the same facts as structured bullets.
+          continue;
+        }
+        expect(
+          prose[0],
+          `${relativeToBalance(markdownPath)} cites the wrong generator script`,
+        ).toContain(`--script ${script}`);
+      }
+    }
+    // Both non-cadence generators are represented, so the assertion is not
+    // vacuous on a corpus of cadence reports alone.
+    expect(scripted).toBeGreaterThan(10);
+    expect([...scripts]).toContain('scripts/rising-moments-sweep.ts');
+    expect([...scripts]).toContain('scripts/rising-moment-adversary-report.ts');
   });
 });
 

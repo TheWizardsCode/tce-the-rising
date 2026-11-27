@@ -787,6 +787,12 @@ export const DENIAL_COMMIT_COST_WEIGHT = 1;
  * short of the 0.340 floor (0.332); `5` is inert and pushes the spread past
  * 0.38 again, so the search stopped at `4`.
  *
+ * Those win rates were measured on the pre-exchange arithmetic, which the
+ * symmetric damage-exchange ruleset (`RISE-0MWKP0SOS003607R`) retired: the
+ * shipped `progressiveFaceOff` figure is now 0.524 / spread 1.40
+ * (`docs/balance/`, RISE-0MWT9SM3M0003GC3), so they justify the shipped `4`
+ * against their own baseline and are not a statement about the current tree.
+ *
  * A balance review can move it through
  * {@link AdversaryTurnOptions.denialThreshold} without touching the arithmetic,
  * and must never consult it as a rule: it is a default apptable, not a gate.

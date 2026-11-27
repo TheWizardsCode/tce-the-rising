@@ -101,6 +101,14 @@ reachable player stack) on the **same** 250 seeds, in one payload:
 | Player win rate (ties count as wins) | 74.4% | 97.6% | 94.8% | 98.8% |
 | Average victory points (player / adversary) | 21.69 / 14.57 | 23.69 / 8.40 | 48.52 / 26.12 | 49.59 / 20.68 |
 
+> **Pre-exchange arithmetic (`de13142`).** The table above is the historical
+> record of the deep-stack trigger comparison as it was measured under the
+> passive capped support and winner-pays attrition that
+> RISE-0MWKP0SOS003607R retired. It is kept unedited as history and is **not**
+> the shipped baseline; the shipped figures are the *shipped-configuration
+> verdict* table further below (re-recorded at base `f243089`,
+> RISE-0MWT9SM3M0003GC3).
+
 The comparison is attributable to the trigger alone: the same seeds, the same
 strategic player and the same ruleset, with the trigger provably unable to fire
 in the disarmed column. The measured effect is material and **favours the
@@ -199,8 +207,11 @@ with both win rates ≥ 0.38**: best legacy-safe spread **5.96**
 precedent. The producer **parked the retune** (decision C, 2026-11-14): the
 frontier archive and the residual gap are recorded under
 [`rising-sweep-250-retune-candidates/`](./rising-sweep-250-retune-candidates/candidates.md)
-and in the decision record; **no lever ships**. The strategic **breach verdict
-stands** (7.12 vs the 1.9 ceiling).
+and in the decision record; **no lever ships**. At the time of that park decision
+(2026-11-14, retired arithmetic) the strategic spread was **7.12** against the
+1.9 ceiling; the shipped symmetric damage-exchange ruleset later re-recorded it
+at **1.40 (met)** — see the *shipped-configuration verdict* table above
+(RISE-0MWT9SM3M0003GC3).
 
 Committed evidence:
 
@@ -239,25 +250,25 @@ so the exact batch cannot be re-run on the current tree; the committed
 The current-configuration sweeps below are the reproducible ones.
 
 Reproduce the **current-configuration** sweeps (all default flags on — the game
-that ships):
+that ships). Each command is copied verbatim from the payload's
+`generation.command`, so replaying it rewrites the figures the tables above
+quote:
 
 ```bash
-# strategic — the shipped measuring instrument (payload base de13142)
+# strategic — the shipped measuring instrument (payload base f243089)
 VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff \
-VITE_RISING_FACE_OFF_ATTRITION=true VITE_RISING_FACE_OFF_LOSER_ATTENUATION=true \
 VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true \
   npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
   --seed-prefix rising-sweep --player-policy strategic \
   --trigger-companion --write docs/balance/rising-sweep-250-strategic-player
-
-# non-stacking floor (payload base 6dc17bf)
-VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff \
-VITE_RISING_FACE_OFF_ATTRITION=true VITE_RISING_FACE_OFF_LOSER_ATTENUATION=true \
-VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true \
-  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
-  --seed-prefix rising-sweep --player-policy legacy-single \
-  --trigger-companion --write docs/balance/rising-sweep-250-legacy-single
 ```
+
+The non-stacking floor (`rising-sweep-250-legacy-single/`) is a **historical**
+payload: it was measured at base `6dc17bf` on a dirty tree, before the exchange,
+and its own `generation.command` cites the retired
+`VITE_RISING_FACE_OFF_ATTRITION` / `VITE_RISING_FACE_OFF_LOSER_ATTENUATION`
+flags, so that exact batch cannot be replayed on the current tree. The committed
+payload is the record of it (see the note above).
 
 ### Retire parity re-baseline (RISE-0MWKLL5IN007W3M1)
 

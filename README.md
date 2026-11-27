@@ -516,11 +516,15 @@ victory points and every removal rule are unchanged.
 **Balance note.** Full-strength support and the symmetric exchange were
 introduced together (`RISE-0MWKP0SOS003607R`). Producer ruling A
 (RISE-0MVZEOVQG0075XSU) set the accepted envelope for the current game to a
-player win-rate floor **0.38** and an average VP-spread ceiling **1.9**; on the
-current final tree the shipped default, `progressiveFaceOff`, measures **0.348**
-(below the floor) and `instantFaceOff` measures **0.580**. See
-[`docs/balance/contested-slot-gate-cadence-decision.md`](docs/balance/contested-slot-gate-cadence-decision.md)
-for the final-tree evidence, and
+player win-rate floor **0.38** and an average VP-spread ceiling **1.9**. On the
+shipped symmetric damage-exchange ruleset the default, `progressiveFaceOff`,
+measures **0.524** win rate with a **1.40** VP spread — inside the envelope —
+and `instantFaceOff` measures **0.908** with a **13.44** spread, a pre-existing
+breach carried by the named follow-up `RISE-0MWXFK94X0035KEA`. The earlier
+final-tree figures (0.348 / 0.580) predate that rules change and are kept as
+history in [`docs/balance/contested-slot-gate-cadence-decision.md`](docs/balance/contested-slot-gate-cadence-decision.md).
+See [`docs/balance/README.md`](docs/balance/README.md) for the regenerated
+tables and
 [`docs/balance/face-off-damage-exchange-decision.md`](docs/balance/face-off-damage-exchange-decision.md)
 for the ruleset replacement itself.
 
