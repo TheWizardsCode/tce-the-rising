@@ -2147,6 +2147,12 @@ export class TheRisingAnimator {
    * reduced motion the beat snaps and the impact SFX still plays (the outcome
    * is audible, only travel is skipped — the existing reduced-motion
    * contract).
+   *
+   * **Retired from the controller** (RISE-0MWR0QDFW002I4LZ): every face-off
+   * step now takes the arena, and a renderer that cannot stage it settles
+   * statically, so no production call site reaches this beat. The surface is
+   * kept (and still unit-tested) until RISE-0MWR0QDZU0034ZSI deletes it with
+   * the rest of the retired in-place choreography.
    */
   playCascadeStep(options: CascadeStepOptions): void {
     if (isImmediateFaceOffMechanic(getProgressionMechanic())) {
@@ -2195,6 +2201,10 @@ export class TheRisingAnimator {
    * no cascade beat and the callback still fires so a caller never stalls.
    * Under reduced motion there is no travel and the panels carry the same
    * information on the commit tick (the existing reduced-motion contract).
+   *
+   * Since RISE-0MWR0QDFW002I4LZ the controller reaches this beat only through
+   * {@link TheRisingAnimator.duelPairs}'s `tieRemoval` — an arena draw — never
+   * as an in-place stand-in for a stage that could not be painted.
    */
   playTieRemoval(options: TieRemovalOptions): void {
     if (isImmediateFaceOffMechanic(getProgressionMechanic())) {

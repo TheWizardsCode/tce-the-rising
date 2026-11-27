@@ -91,7 +91,6 @@ import {
   type ImmediatePlacement,
   type ProgressiveEndConditionEvaluation,
   type SlotFaceOff,
-  type SupportBonus,
 } from '../TheRisingRules';
 import {
   ROSTER,
@@ -125,7 +124,6 @@ import {
 } from './TheRisingRenderer';
 import {
   RISING_DISCARD_FLIGHT_DEPTH,
-  RISING_HELPER_TUCK_INSET_FRACTION,
   RISING_SLOT_DROP_PADDING,
 } from './TheRisingConstants';
 import {
@@ -140,8 +138,6 @@ import {
   type ArenaRowCard,
   type ArenaRows,
   type DragFanMember,
-  type DuelCombatant,
-  type HelperTuckMove,
   type RisingCardTarget,
   type TimelineShiftCardMove,
   type TheRisingAnimator,
@@ -2432,51 +2428,6 @@ export class TheRisingTurnController {
   // ── Shared presentation helpers ──────────────────────────
 
   /**
-   * Resolve one side's support helpers into tuck moves against the settled
-   * board (parent AC6).
-   *
-   * Each eligible helper recorded in {@link SupportBonus} is located by card
-   * id on the **current** board (`findBoardCardAtSlot`, so an immediate
-   * cascade's shift cannot target the wrong card) and given two positions: its
-   * resting spot (`from`, its live sprite position) and a point just behind
-   * the champion of the **same** side ({@link RISING_HELPER_TUCK_INSET_FRACTION}
-   * of a card width short of the champion's centre). A helper no longer on the
-   * board contributes no move. The move carries the helper's base strength so
-   * the animator's badge never re-derives it (AC6: "with its base strength
-   * visible").
-   */
-  private collectHelperTuckMoves(
-    slotIndex: number,
-    side: BoardSide,
-    support: SupportBonus,
-  ): HelperTuckMove[] {
-    const slots = this.renderer.boardSlots();
-    const slot = slots[slotIndex] ?? slots[slots.length - 1];
-    if (!slot) return [];
-    const champion = {
-      x: slot.x,
-      y: slot.y + (side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
-    };
-    const inset = RISING_CARD_W * RISING_HELPER_TUCK_INSET_FRACTION;
-    const moves: HelperTuckMove[] = [];
-    for (const helper of support.helpers) {
-      const located = this.renderer.findBoardCardAtSlot(side, helper.cardId);
-      if (!located) continue;
-      // Tuck toward the champion from the helper's own side of the slot, so
-      // an end slot's single helper peeks out from whichever side it sat on.
-      const direction = located.slotIndex < slotIndex ? -1 : 1;
-      moves.push({
-        cardId: helper.cardId,
-        strength: helper.strength,
-        target: located.sprite as unknown as RisingCardTarget,
-        from: { x: located.sprite.x, y: located.sprite.y },
-        to: { x: champion.x + direction * inset, y: champion.y },
-      });
-    }
-    return moves;
-  }
-
-  /**
    * Run a beat of the cascade timeline, or immediately under reduced motion
    * (AC5). Presentation only — never mutates rules state.
    */
@@ -2943,8 +2894,10 @@ export class TheRisingTurnController {
    * struck down together on the arena, with no winner to lunge and no VP to
    * pop. Neither branch reads the nullable `winner`/`loser` fields, so a draw
    * can never be presented as a win for a side. Both classes take the **same**
-   * path: the arena when the renderer paints one, the in-place beat otherwise
-   * (RISE-0MWR0QDFW002I4LZ, charted by RISE-0MWMPAW9P002DGZF).
+   * path: the arena (RISE-0MWR0QDFW002I4LZ, charted by RISE-0MWMPAW9P002DGZF).
+   * A renderer that cannot stage the arena settles **statically** on the
+   * resolved board: the retired in-place stand-off beat is unreachable, so a
+   * missing stage can never quietly replay it.
    *
    * The attacker sprite is resolved against the **settled** board by card id
    * (a later shift may have moved or removed the winner), so a removed winner
@@ -2954,9 +2907,12 @@ export class TheRisingTurnController {
    * Under reduced motion (parent AC8, RISE-0MWC4CA23006YAD7) the step's
    * presentation snaps: the indication above already carries every strength
    * value and outcome on the commit tick, the decided fight beat collapses to
-   * its audio (slash SFX and VP pop), and the tie strokes, disposal flights
-   * and helper tucks are skipped outright — the settled repaint and the
-   * panel's read-outs carry them. The sequenced duel never runs on this path.
+   * its audio (slash SFX and VP pop) delivered through the retained
+   * {@link TheRisingAnimator.attackCard} no-travel mode and
+   * {@link TheRisingAnimator.popVp} beats, and the tie strokes, disposal
+   * flights and helper tucks are skipped outright — the settled repaint and
+   * the panel's read-outs carry them. The sequenced duel never runs on this
+   * path.
    *
    * `disposalFlights` are this step's captured `discard`-destination losers
    * (`instantFaceOff`, RISE-0MW3MIV5U0031FK9 AC2): each flies from the board
@@ -3024,20 +2980,11 @@ export class TheRisingTurnController {
     }
 
     const slotCentre = this.renderer.boardSlots()[step.slotIndex];
-    // Two strike points, one per tied card, offset to each side's card — the
-    // controller owns the geometry, the animator only paints it.
-    const strikes = slotCentre
-      ? [
-          { x: slotCentre.x, y: slotCentre.y + RISING_BOARD_CARD_OFFSET },
-          { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET },
-        ]
-      : [];
     // The **decided** step's duel geometry — the winner's live board sprite
-    // and its strike point — is resolved once here and shared by the full
-    // fight and the reduced-motion audio snap, so the two presentational
-    // paths can never read the settled board differently (parent AC8). A
-    // removed winner simply contributes no travel while its indication and VP
-    // award still present.
+    // and its strike point — is resolved once here for the reduced-motion
+    // audio snap, so the audio beats never read the settled board differently
+    // from the arena (parent AC8). A removed winner simply contributes no
+    // travel while its indication and VP award still present.
     const duel = step.outcome === 'tie'
       ? undefined
       : this.resolveStepWinnerGeometry(
@@ -3053,105 +3000,53 @@ export class TheRisingTurnController {
       // carries every strength value and outcome, so the decided step's fight
       // beat collapses to its **audio** — the slash SFX and the VP pop still
       // play (the animator's reduced-motion contract), so nothing is lost
-      // (AC3/AC6). The tie strokes, the disposal flights and the helper tucks
-      // are pure travel that carries nothing the panel's read-outs and the
-      // settled repaint do not already paint, so they are skipped outright
-      // (AC4/AC5). This branch is the duel-free shortcut the sequencing
-      // sibling's reduced-motion contract relies on: the choreographed duel
-      // never runs here — presentation goes straight to the settled state.
+      // (AC3/AC6). The audio is delivered on the **retained** beats because
+      // the retired in-place beat used to carry it (RISE-0MWR0QDFW002I4LZ AC5):
+      // `attackCard` plays the slash in its no-travel reduced-motion mode and
+      // `popVp` the slot-0 both-card award. The tie strokes, the disposal
+      // flights and the helper tucks are pure travel that carries nothing the
+      // panel's read-outs and the settled repaint do not already paint, so
+      // they are skipped outright (AC4/AC5). The choreographed duel never runs
+      // here.
       if (duel) {
-        this.animator.playCascadeStep({
-          stepIndex: 0,
-          winnerSide: duel.winner,
-          bothCardVp: step.ownStrengthVp,
-          ...(duel.attacker ? { attacker: duel.attacker as unknown as RisingCardTarget } : {}),
-          ...(duel.target ? { target: duel.target } : {}),
-          ...(slotCentre ? { vpAt: { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET } } : {}),
-        });
+        if (step.ownStrengthVp > 0) {
+          this.animator.popVp(step.ownStrengthVp, duel.winner, slotCentre
+            ? { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET }
+            : undefined);
+        }
+        if (duel.attacker && duel.target) {
+          this.animator.attackCard({
+            attacker: duel.attacker as unknown as RisingCardTarget,
+            target: duel.target,
+          });
+        }
       }
-      // The arena is still **shown** under reduced motion — the stage, every
-      // strength value and every audio beat — but statically (parent AC5,
-      // producer Q3: B). The sequence snaps: no fade, no lift, no strokes, no
-      // flights, and it settles on this same tick.
-      this.presentArenaStep(step, slotCentre, disposalFlights);
-      return;
     }
 
-    if (step.outcome === 'tie') {
-      // A drawn duel takes the **same** presentation path as a decided step:
-      // the arena. The arena already carries a draw
-      // (`arenaDuelSequence` reports `tie: true` with no pairs, and the
-      // animator's `duelPairs` plays the mutual-destruction beat through its
-      // `tieRemoval`), so a draw is never a second, quieter class of stand-off
-      // (RISE-0MWR0QDFW002I4LZ, charted by RISE-0MWMPAW9P002DGZF). The in-place
-      // mutual-destruction beat survives only as the non-arena fallback — a
-      // headless/replay renderer with no stage to paint — and the panel still
-      // reads `DRAWN` with no winner flourish (RISE-0MVRMID1B0098HAY).
-      if (this.presentArenaStep(step, slotCentre, disposalFlights)) return;
-      this.animator.playTieRemoval({ stepIndex: 0, strikes });
-      this.finishStepPresentation(step, disposalFlights);
-      return;
-    }
+    // **One presentation path** (RISE-0MWR0QDFW002I4LZ): every step — decided
+    // or drawn, supported or not — presents through the arena. The arena
+    // already carries a draw (`arenaDuelSequence` reports `tie: true` with no
+    // pairs, and the animator's `duelPairs` plays the mutual-destruction beat
+    // through its `tieRemoval`), so a draw is never a second, quieter class of
+    // stand-off. When the renderer cannot stage the arena (a headless/replay
+    // renderer with no stage to paint) the step settles **statically** on the
+    // resolved board the settled repaint already paints: the retired in-place
+    // beat is unreachable, the held discard piles are released, and the gate
+    // still releases on the derived offset.
+    // Under reduced motion the arena is still shown — statically (parent AC5,
+    // producer Q3: B): no fade, no lift, no strokes, no flights, and it
+    // settles on this same tick.
+    if (this.presentArenaStep(step, slotCentre, disposalFlights)) return;
 
-    // A decided step (RISE-0MWC4C49S0019AZK, parent AC6/AC7): when the winner
-    // still has a live sprite and the loser's fought sprite can be staged, the
-    // beat is the duel — support tuck → duel exchanges → supporter return —
-    // with the settled board, VP award and transcript exactly the rules layer
-    // produced. When no live foe pair exists (a slot-0 winner that left with
-    // the shift, a loser with no sprite), the legacy decided beat — the
-    // both-card award pop and the winner's lunge when it still has a sprite —
-    // then the disposals and the helpers' auto-return tuck play unchanged.
-    this.presentStepDuel(
-      step as ImmediateFaceOffStep & { readonly outcome: 'player' | 'adversary' },
-      duel!,
-      slotCentre,
-      disposalFlights,
-    );
-  }
-
-  /**
-   * The shared cascade-step tail for a step without a duel (a tie, or a
-   * decided step whose loser has no staged sprite): the disposal flights leave
-   * on this same beat, every removed card with no flight fades out where it
-   * stood, and the support helpers tuck behind the contested card with their
-   * auto-return beat (parent AC6/AC7).
-   *
-   * That fade is the new exit beat (RISE-0MWOW7KL1003UFAW AC2/AC3): a card the
-   * record removed without a disposal flight — notably the support-swept
-   * supporter that `composeArenaSideRow` deliberately never stages on the arena
-   * path — leaves with the same crumble a paired duel defender plays
-   * ({@link TheRisingTurnController.fadeFlightlessRemovedCards}), so no removed
-   * card blinks away when the stage clears. Disposal flights keep their own
-   * exit, a tie keeps its mutual-destruction beat, survivors are untouched, and
-   * reduced motion keeps the settled repaint; the fade only fills the gap the
-   * report named.
-   */
-  private finishStepPresentation(
-    step: ImmediateFaceOffStep,
-    disposalFlights: readonly CapturedDisposal[],
-  ): void {
-    // The disposed losers leave on this same beat: each flies from the board
-    // position it fought on to its own discard pile (AC2/AC6) and is destroyed
-    // on landing. Nothing is presented for a step with no capture, so a tie or
-    // a `deck`-destination disposal keeps the existing settled repaint (AC5).
-    this.flyDisposalFlights(disposalFlights);
-
-    // Every remaining card the record removed leaves with the paired
-    // defender's crumble instead of blinking away when the stage clears
-    // (RISE-0MWOW79BQ009FSCQ, parent AC1/AC2; documented by
-    // RISE-0MWOW7KL1003UFAW AC2/AC3).
-    this.fadeFlightlessRemovedCards(step, disposalFlights);
-
-    // The support helpers step in behind the contested card on this same beat
-    // (parent AC6), for both sides, using the ids/strengths from the step's
-    // record and the settled board for their positions. Helpers already gone
-    // (a slot-0 shift or their own contest) simply contribute no move.
-    for (const side of ['player', 'adversary'] as const) {
-      const support = side === 'player' ? step.playerSupport : step.adversarySupport;
-      const moves = this.collectHelperTuckMoves(step.slotIndex, side, support);
-      if (moves.length > 0) {
-        this.animator.tuckHelpers({ slotIndex: step.slotIndex, moves });
-      }
+    // **Static settlement** when the renderer cannot stage the arena. The
+    // settled repaint already paints the resolved board, so the step adds no
+    // beat; the one thing it must still do is give back the discard piles
+    // `captureDisposalFlights` held for this step's disposals — without the
+    // flight there is nothing left to release them, and a held pile would show
+    // the card underneath forever (AC3: no stuck discard pile). The release
+    // repaints the pile from the already-settled state, so nothing travels.
+    for (const side of new Set(disposalFlights.map((flight) => flight.side))) {
+      this.renderer.releaseDiscardPile(side);
     }
   }
 
@@ -3160,8 +3055,8 @@ export class TheRisingTurnController {
    * consumes (RISE-0MWOW79BQ009FSCQ, parent AC1–AC5; documented by
    * RISE-0MWOW7KL1003UFAW AC2/AC3).
    *
-   * The in-place cascade repaints the settled board **before** any beat runs, so
-   * a removed card is already gone from the renderer's tracked sprites by the
+   * The settled repaint runs **before** any beat, so a removed card is already
+   * gone from the renderer's tracked sprites by the
    * time its step presents: each card is resolved by id from the live board
    * sprite, else re-staged as the disposable copy a disposal flight already
    * uses — never invented from the settled board (parent AC2). The batch then
@@ -3173,10 +3068,10 @@ export class TheRisingTurnController {
    *
    * - **a captured disposal flight** — a `discard`-destined card flies to its
    *   pile and is destroyed on landing; it is never also faded (parent AC3);
-   * - **the cards another beat consumed** (`alreadyPresented`) — the in-place
-   *   duel's own defender crumbles through `duelExchange`, so the new beat adds
+   * - **the cards another beat consumed** (`alreadyPresented`) — a staged
+   *   defender crumbles through `duelPairs`, so the new beat adds
    *   only the swept supporters (parent AC1);
-   * - **a tie's contesting stacks** — both tied cards keep the
+   * - **a tie's contesting stacks** — both tied cards keep the arena's
    *   mutual-destruction beat unchanged (parent AC3). A tie also sweeps both
    *   sides' supporters, and those are never staged by the arena rows, so the
    *   exit beat **does** own them: it is the only beat that can present a
@@ -3294,149 +3189,6 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Present a **decided** cascade step's duel: the support tuck → the duel
-   * exchanges → the supporters' return (RISE-0MWC4C49S0019AZK, parent AC6/AC7).
-   *
-   * The both-card award pop that the legacy lunge beat carried still plays (a
-   * slot-0 win's own-strength award), then both sides' eligible helpers tuck
-   * in behind their champion **and stay** (deferred return), the two primary
-   * cards duel (the winner lunges, the loser counter-strikes and crumbles) and
-   * only then do the surviving supporters animate back to their board slot and
-   * depth and the disposal flights leave. The settled board, VP award,
-   * transcript and end-condition evaluation are exactly what the rules layer
-   * produced — the duel is derived from the step record and never mutates it.
-   *
-   * **Reveal-order contract (RISE-0MWNE4ZH3008AACX AC1).** The settled repaint
-   * has already built the winner's sprite at its post-attrition value, so the
-   * winner's badge is painted to the strength it holds **going in** (the
-   * record's pre-resolution `displayedStrength`) before `duelExchange` derives
-   * its plan; the per-exchange `onStrengthChange` repaint then walks it down to
-   * the recorded final value. The defender's staged sprite already paints its
-   * own pre-resolution value, so only the winner needs the restore.
-   *
-   * When the loser also flies (a `discard`-destined capture), its own sprite
-   * is the duel's defender: it counter-strikes and crumbles where it fought,
-   * and the captured flight then leaves for the owner's pile on the duel's
-   * completion (the fought-position refinement lives with the disposal sibling,
-   * RISE-0MWC4CAAE004KRTI).
-   *
-   * Fallback: when no live foe pair can be staged (a slot-0 winner that left
-   * with the shift, or a loser whose sprite is gone), the legacy decided beat
-   * plays — the both-card award pop and the winner's lunge when it still has a
-   * sprite — then the disposal flights and the helpers' auto-return tuck,
-   * byte-for-byte the pre-duel presentation.
-   */
-  private presentStepDuel(
-    step: ImmediateFaceOffStep & { readonly outcome: 'player' | 'adversary' },
-    duel: {
-      readonly winner: BoardSide;
-      readonly attacker: (Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform) | undefined;
-      readonly target: { x: number; y: number } | undefined;
-    },
-    slotCentre: { x: number; y: number } | undefined,
-    disposalFlights: readonly CapturedDisposal[],
-  ): void {
-    // The full-screen arena (RISE-0MWGQMF08001EN5V, parent AC1/AC4): when the
-    // contesting cards and both row bands are stageable, the step presents on
-    // the arena — reveal → weakest-first duels → clear — and the in-place duel
-    // below is the fallback for a step with no live cards to stage.
-    if (this.presentArenaStep(step, slotCentre, disposalFlights)) return;
-    const combatants = this.resolveStepDuelCombatants(step, duel, disposalFlights);
-    if (!combatants) {
-      // No live foe pair: the legacy decided beat (the award pop and, when the
-      // winner still has a sprite, its lunge; a removed winner still presents
-      // its indication and award).
-      this.animator.playCascadeStep({
-        stepIndex: 0,
-        winnerSide: duel.winner,
-        bothCardVp: step.ownStrengthVp,
-        ...(duel.attacker ? { attacker: duel.attacker as unknown as RisingCardTarget } : {}),
-        ...(duel.target ? { target: duel.target } : {}),
-        ...(slotCentre ? { vpAt: { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET } } : {}),
-      });
-      this.finishStepPresentation(step, disposalFlights);
-      return;
-    }
-
-    // Entry-badge restore (RISE-0MWNE4ZH3008AACX AC1) on the in-place fallback:
-    // the settled repaint built the winner's board sprite at its post-attrition
-    // value, so paint the strength it holds going in (`displayedStrength`, the
-    // record's pre-resolution value) before the exchange plan starts — the
-    // plan's first step is then a visible drop, never a jump back up to it. The
-    // defender's staged sprite already paints its own pre-resolution value
-    // (a ghost is created with `loserDisplayed`). `repaintCardStrength` no-ops
-    // under reduced motion, leaving the recorded final value (AC3).
-    this.renderer.repaintCardStrength(
-      combatants.attacker.cardId,
-      combatants.attacker.side,
-      combatants.attacker.slotIndex,
-      combatants.attacker.displayedStrength,
-    );
-
-    // The both-card award pop the legacy beat carried, played at the duel's
-    // start (the slot-0 own-strength award only).
-    if (step.ownStrengthVp > 0 && slotCentre) {
-      this.animator.popVp(step.ownStrengthVp, duel.winner, {
-        x: slotCentre.x,
-        y: slotCentre.y - RISING_BOARD_CARD_OFFSET,
-      });
-    }
-
-    // Tuck the helpers in behind their champions and keep them there while the
-    // duel plays (parent AC7); each call's returned handle triggers its own
-    // side's return after the duel. The sides are counted **before** any tuck
-    // lands, so the duel starts exactly once, when the last side's helpers are
-    // in place — whether `onTucked` fires synchronously (a stub or an empty
-    // tuck) or after the slide tween (the live animator).
-    const returnHelpers: Array<() => void> = [];
-    const tucks: Array<{ moves: HelperTuckMove[] }> = [];
-    for (const side of ['player', 'adversary'] as const) {
-      const support = side === 'player' ? step.playerSupport : step.adversarySupport;
-      const moves = this.collectHelperTuckMoves(step.slotIndex, side, support);
-      if (moves.length > 0) tucks.push({ moves });
-    }
-    let remainingTuckSides = tucks.length;
-    const startDuel = (): void => {
-      this.animator.duelExchange({
-        attacker: combatants!.attacker,
-        defender: combatants!.defender,
-        attackerFinalStrength: combatants!.attackerFinal,
-        defenderFinalStrength: combatants!.defenderFinal,
-        onStrengthChange: (cardId, side, slotIndex, strength) => {
-          this.renderer.repaintCardStrength(cardId, side, slotIndex, strength);
-        },
-        onComplete: () => {
-          // The duel has settled: the disposed losers leave for their piles, the
-          // removed cards the duel itself did not consume (a swept supporter)
-          // crumble where they stood, and the surviving supporters animate back
-          // to their slots and depths.
-          this.flyDisposalFlights(disposalFlights);
-          this.fadeFlightlessRemovedCards(step, disposalFlights, [
-            combatants!.defender.cardId,
-          ]);
-          for (const returnHelpersEntry of returnHelpers) returnHelpersEntry();
-        },
-      });
-    };
-    if (remainingTuckSides === 0) {
-      startDuel();
-      return;
-    }
-    for (const tuck of tucks) {
-      const handle = this.animator.tuckHelpers({
-        slotIndex: step.slotIndex,
-        moves: tuck.moves,
-        deferReturn: true,
-        onTucked: () => {
-          remainingTuckSides -= 1;
-          if (remainingTuckSides === 0) startDuel();
-        },
-      });
-      if (handle) returnHelpers.push(handle);
-    }
-  }
-
-  /**
    * Present a face-off step on the full-screen arena (RISE-0MWGQMF08001EN5V,
    * parent AC1/AC4).
    *
@@ -3460,7 +3212,10 @@ export class TheRisingTurnController {
    *    their timeline slots; removed cards never return.
    *
    * Returns `false` when no card of the contest can be staged (nothing on the
-   * board to lift), so the caller falls back to the in-place beat.
+   * board to lift, or a renderer with no arena bands/backdrop): the caller then
+   * settles **statically** on the resolved board the settled repaint already
+   * painted — the retired in-place stand-off beat is never reached — and the
+   * existing derived release offset opens the gate.
    */
   private presentArenaStep(
     step: ImmediateFaceOffStep,
@@ -3469,9 +3224,10 @@ export class TheRisingTurnController {
   ): boolean {
     const layout = this.renderer.getLayout();
     const arenaBands = layout?.arena;
-    // Degrade to the in-place beat when the arena is not painted on this
+    // Degrade to a static settlement when the arena is not painted on this
     // renderer (a headless harness, or a layout without the arena zones): the
-    // arena is an enrichment, never a prerequisite for resolving a face-off.
+    // arena is an enrichment, never a prerequisite for resolving a face-off,
+    // and no in-place beat stands in for it.
     if (
       !arenaBands?.adversaryRow
       || !arenaBands?.playerRow
@@ -3513,8 +3269,7 @@ export class TheRisingTurnController {
         // The card has already left the board (the losing stack under
         // `progressiveFaceOff` leaves with the resolution), but the arena still
         // stages the whole contest: stand a disposable ghost where the card
-        // fought, exactly as the in-place duel beat does, so the row is the
-        // record's row and never a partial one.
+        // fought so the row is the record's row and never a partial one.
         const slotCentre = boardSlots[card.slotIndex];
         const fought = slotCentre
           ? {
@@ -3657,7 +3412,7 @@ export class TheRisingTurnController {
               hideBackdrop: (settled) => this.renderer.hideArenaBackdrop(settled),
               returns,
               onComplete: () => {
-                // The tail the in-place beat runs after its duel: the disposed
+                // The arena's tail: the disposed
                 // losers leave for their piles on the arena's last beat, every
                 // removed card the arena did **not** stage leaves with the
                 // shared crumble, and the stand-in sprites the arena created
@@ -3685,94 +3440,6 @@ export class TheRisingTurnController {
       },
     });
     return true;
-  }
-
-  /**
-   * Resolve a decided step's two duel combatants from the step record and the
-   * staged geometry (RISE-0MWC4C49S0019AZK, parent AC3/AC6).
-   *
-   * The attacker is the winner's live board sprite; the defender is the
-   * loser's own sprite — the captured `discard`-destination flight target when
-   * one exists, else a disposable ghost at the position it fought on — with
-   * each card's displayed strength read from the step's own member records
-   * (the truthful effective values the resolution ran on). The attacker falls
-   * only by the attrition this step actually charged it
-   * ({@link StackStrengthReduction.strengthAfter} when present); the defender
-   * falls to zero and crumbles.
-   *
-   * Returns `undefined` when no live foe pair can be staged — the decided step
-   * then plays the legacy lunge beat instead.
-   */
-  private resolveStepDuelCombatants(
-    step: ImmediateFaceOffStep & { readonly outcome: 'player' | 'adversary' },
-    duel: {
-      readonly winner: BoardSide;
-      readonly attacker: (Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform) | undefined;
-    },
-    disposalFlights: readonly CapturedDisposal[],
-  ): {
-    readonly attacker: DuelCombatant;
-    readonly defender: DuelCombatant;
-    readonly attackerFinal: number;
-    readonly defenderFinal: number;
-  } | undefined {
-    const attackerSprite = duel.attacker;
-    const loser: BoardSide = duel.winner === 'player' ? 'adversary' : 'player';
-    const loserCardId = step.loserCardId;
-    if (!attackerSprite || !loserCardId) return undefined;
-
-    const winnerCardId = duel.winner === 'player' ? step.playerId : step.adversaryId;
-    const winnerMembers = duel.winner === 'player' ? step.playerMembers : step.adversaryMembers;
-    const loserMembers = duel.winner === 'player' ? step.adversaryMembers : step.playerMembers;
-    const winnerDisplayed = winnerMembers
-      .find((member) => member.cardId === winnerCardId)?.strength ?? 0;
-    const loserDisplayed = loserMembers
-      .find((member) => member.cardId === loserCardId)?.strength ?? 0;
-    // A duel needs both cards to hold strength: a zero-strength side is
-    // already gone and its fight is the settled repaint's — degrade to the
-    // legacy beat rather than staging an empty duel.
-    if (winnerDisplayed <= 0 || loserDisplayed <= 0) return undefined;
-
-    const captured = disposalFlights.find((flight) => flight.cardId === loserCardId);
-    const slotCentre = this.renderer.boardSlots()[step.slotIndex];
-    const fought = captured?.source
-      ?? (slotCentre
-        ? {
-            x: slotCentre.x,
-            y: slotCentre.y
-              + (loser === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
-          }
-        : undefined);
-    const defenderSprite = captured?.target
-      ?? (fought ? this.renderer.createDisposalFlightGhost(loser, loserCardId, fought, loserDisplayed) : undefined);
-    if (!defenderSprite) return undefined;
-
-    // Truthful display: the attacker falls only by the attrition it actually
-    // paid — the surviving member's recorded strength after absorption — and
-    // holds its displayed value when the damage never touched it.
-    const paid = step.exchange[duel.winner].absorbed.find(
-      (member) => member.cardId === winnerCardId,
-    )?.strengthAfter;
-    const attackerFinal = paid !== undefined && paid >= 0 ? paid : winnerDisplayed;
-
-    return {
-      attacker: {
-        cardId: winnerCardId,
-        side: duel.winner,
-        slotIndex: step.slotIndex,
-        sprite: attackerSprite,
-        displayedStrength: winnerDisplayed,
-      },
-      defender: {
-        cardId: loserCardId,
-        side: loser,
-        slotIndex: step.slotIndex,
-        sprite: defenderSprite,
-        displayedStrength: loserDisplayed,
-      },
-      attackerFinal,
-      defenderFinal: 0,
-    };
   }
 
   /**

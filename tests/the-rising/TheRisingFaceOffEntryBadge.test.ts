@@ -99,7 +99,10 @@ function fixtureState(): RisingState {
 }
 
 interface HarnessOptions {
-  /** When `false`, the renderer paints no arena, forcing the in-place fallback. */
+  /**
+   * When `false`, the renderer paints no arena, so the step settles statically
+   * (RISE-0MWR0QDFW002I4LZ) — there is no in-place beat to fall back to.
+   */
   readonly arena: boolean;
 }
 
@@ -160,7 +163,7 @@ function makeHarness(initial: RisingState, options: HarnessOptions) {
     },
     findSpiritSprite: () => undefined,
     findAdversarySprite: () => ({ x: 512, y: 134 }),
-    // The in-place fallback resolves the winner's live sprite by slot; a real
+    // The settled board resolves the winner's live sprite by slot; a real
     // renderer paints it, the harness only needs a stable stand-in.
     findBoardCard: () => {
       const sprite = { x: 220, y: 300 };
@@ -252,6 +255,10 @@ function makeHarness(initial: RisingState, options: HarnessOptions) {
     playTieRemoval: vi.fn(),
     shiftTimelineCards: vi.fn(),
     tuckHelpers: vi.fn(),
+    attackCard: vi.fn((beat: { onComplete?: () => void }) => {
+      log.push('attackCard');
+      beat.onComplete?.();
+    }),
     crumbleCards: vi.fn((_cards: readonly unknown[], onComplete?: () => void) => {
       onComplete?.();
     }),
@@ -375,16 +382,38 @@ describe('face-off entry badge (RISE-0MWNE4ZH3008AACX)', () => {
     expect(recordedEntryStrength(step)).toBe(2);
   });
 
-  it('AC1 — the in-place fallback paints the winner entry strength before the duel', () => {
+  it('AC1 — with no arena the step settles statically: no in-place beat, no stall', () => {
+    // RISE-0MWR0QDFW002I4LZ: a renderer that cannot stage the arena settles on
+    // the resolved board the settled repaint already painted. The retired
+    // in-place lunge/duel must be unreachable, and the gate must still release
+    // so the turn cannot hang.
     const harness = makeHarness(fixtureState(), { arena: false });
     harness.playCard();
     harness.runAll();
 
-    const entry = harness.log.indexOf(`repaint:${WINNER}:2`);
-    const duel = harness.log.indexOf('duelExchange');
-    expect(entry, 'the winner entry repaint was issued').toBeGreaterThanOrEqual(0);
-    expect(duel, 'the in-place duel started').toBeGreaterThanOrEqual(0);
-    expect(entry, 'the entry repaint precedes the duel').toBeLessThan(duel);
+    expect(harness.animator.duelExchange as ReturnType<typeof vi.fn>)
+      .not.toHaveBeenCalled();
+    expect(harness.animator.playCascadeStep as ReturnType<typeof vi.fn>)
+      .not.toHaveBeenCalled();
+    expect(harness.animator.playTieRemoval as ReturnType<typeof vi.fn>)
+      .not.toHaveBeenCalled();
+    expect(harness.animator.tuckHelpers as ReturnType<typeof vi.fn>)
+      .not.toHaveBeenCalled();
+
+    // No arena beat ran either — the settlement is the settled repaint alone.
+    expect(harness.log).not.toContain('stageReveal');
+    expect(harness.log).not.toContain('duelPairs');
+    expect(harness.log).not.toContain('stageClear');
+
+    // The step's indication still presents and the resolution gate released.
+    expect(harness.renderer.showFaceOffIndication as ReturnType<typeof vi.fn>)
+      .toHaveBeenCalledTimes(1);
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+
+    // Nothing repaints the winner's badge on this path, so it keeps the
+    // recorded final strength the settled repaint already painted.
+    const repaints = harness.log.filter((entry) => entry.startsWith(`repaint:${WINNER}:`));
+    expect(repaints).not.toContain(`repaint:${WINNER}:2`);
 
     const step = harness.controller.lastImmediateResolution?.steps[0];
     expect(recordedEntryStrength(step)).toBe(2);

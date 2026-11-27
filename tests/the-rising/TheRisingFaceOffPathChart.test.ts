@@ -26,6 +26,10 @@
  * - **A removed card always leaves.** A supporter the defeat sweeps is not
  *   staged in the arena rows, so it leaves through the arena tail's removal exit
  *   beat — never by blinking away with the settled repaint.
+ * - **A renderer that cannot stage the arena settles statically.** With no arena
+ *   bands and no backdrop hook the step paints nothing more than the resolved
+ *   board (RISE-0MWR0QDFW002I4LZ): no in-place beat, every discard pile it held
+ *   released, and the gate released on the derived offset.
  *
  * The chart is content-aware only where the content legitimately differs: a step
  * that removes an un-staged card plays one extra `crumbleCards` beat, and a step
@@ -74,6 +78,7 @@ import {
   arenaDecidedWithSupportState,
   arenaDefenderSupportState,
   arenaLostState,
+  arenaRoleTieSlotZeroState,
   arenaTieState,
   arenaTieWithSupportState,
   arenaWonState,
@@ -92,8 +97,19 @@ interface FakeBeat {
  * shipped layout document) so the arena is a reachable path, whose animator
  * settles every beat synchronously, and whose scene clock captures every
  * scheduled beat so a spec can fire them in order.
+ *
+ * `arena: false` builds the **non-arena** fixture (RISE-0MWR0QDFW002I4LZ): no
+ * `layout.arena` bands and no backdrop hook, so `presentArenaStep` declines and
+ * the step must settle statically. `resolveWinnerSprite: true` resolves the
+ * winner's live board sprite so the reduced-motion audio beats have a card to
+ * address.
  */
-function makeChartHarness(initial: RisingState, reducedMotion = false) {
+function makeChartHarness(
+  initial: RisingState,
+  reducedMotion = false,
+  options: { readonly arena?: boolean; readonly resolveWinnerSprite?: boolean } = {},
+) {
+  const arena = options.arena ?? true;
   let current = initial;
   const beats: FakeBeat[] = [];
   const layout = createTheRisingLayout(THE_RISING_LAYOUT, THE_RISING_VIEWPORT);
@@ -104,6 +120,10 @@ function makeChartHarness(initial: RisingState, reducedMotion = false) {
   /** Sprites the controller may resolve by card id (`<side>:<cardId>`). */
   const cardSprites = new Map<string, { x: number; y: number }>();
   const ghost = { x: 0, y: 0, alpha: 1, scaleX: 1, destroy: vi.fn(), setPosition: vi.fn() };
+  // Kept apart from the renderer record because `driveCell` wraps each renderer
+  // method to log it, and a wrapped method no longer exposes `.mock`.
+  const discardHolds = vi.fn();
+  const discardReleases = vi.fn();
 
   const renderer = {
     setState: vi.fn(),
@@ -119,17 +139,25 @@ function makeChartHarness(initial: RisingState, reducedMotion = false) {
       adversaryDiscard: { center: { x: 0, y: 0 } },
       hand: { center: { x: 0, y: 0 } },
       adversaryHand: { center: { x: 0, y: 0 } },
-      arena: {
-        backdrop: {
-          center: { x: 640, y: 360 },
-          bounds: { x: 0, y: 0, width: 1280, height: 720 },
-        },
-        adversaryRow: arenaBands.adversaryRow,
-        playerRow: arenaBands.playerRow,
-      },
+      ...(arena
+        ? {
+            arena: {
+              backdrop: {
+                center: { x: 640, y: 360 },
+                bounds: { x: 0, y: 0, width: 1280, height: 720 },
+              },
+              adversaryRow: arenaBands.adversaryRow,
+              playerRow: arenaBands.playerRow,
+            },
+          }
+        : {}),
     }),
-    revealArenaBackdrop: vi.fn((settled?: () => void) => settled?.()),
-    hideArenaBackdrop: vi.fn((settled?: () => void) => settled?.()),
+    ...(arena
+      ? {
+          revealArenaBackdrop: vi.fn((settled?: () => void) => settled?.()),
+          hideArenaBackdrop: vi.fn((settled?: () => void) => settled?.()),
+        }
+      : {}),
     boardSlots: () =>
       Array.from({ length: BOARD_SLOT_COUNT }, (_slot, index) => ({ x: index * 100, y: 300 })),
     handView: {
@@ -146,7 +174,7 @@ function makeChartHarness(initial: RisingState, reducedMotion = false) {
     },
     findSpiritSprite: () => undefined,
     findAdversarySprite: () => ({ x: 512, y: 134 }),
-    findBoardCard: () => undefined,
+    findBoardCard: options.resolveWinnerSprite ? () => ({ x: 220, y: 300 }) : () => undefined,
     // Every card resolves to a stable live sprite, so the arena can stage the
     // rows and the in-place beats can find their combatants. A real renderer
     // paints these; the chart only needs the presentation to run.
@@ -179,8 +207,8 @@ function makeChartHarness(initial: RisingState, reducedMotion = false) {
     showBothCardVpIndication: vi.fn(() => ({ container: {} })),
     showTimelineShiftIndication: vi.fn(() => ({ container: {}, label: {} })),
     clearFaceOffIndications: vi.fn(),
-    holdDiscardPile: vi.fn(),
-    releaseDiscardPile: vi.fn(),
+    holdDiscardPile: discardHolds,
+    releaseDiscardPile: discardReleases,
     setBoardSlotHighlights: vi.fn(),
     clearBoardSlotHighlights: vi.fn(),
     setBoardStackSelection: vi.fn(),
@@ -220,6 +248,9 @@ function makeChartHarness(initial: RisingState, reducedMotion = false) {
     rejectPlacement: vi.fn(),
     revealFaceOffIndication: vi.fn(),
     popVp: vi.fn(),
+    attackCard: vi.fn((beat: { onComplete?: () => void }) => {
+      beat.onComplete?.();
+    }),
     playGameResult: vi.fn(),
     playCascadeStep: vi.fn(),
     playTieRemoval: vi.fn(),
@@ -280,6 +311,8 @@ function makeChartHarness(initial: RisingState, reducedMotion = false) {
     animator,
     beats,
     cardSprites,
+    discardHolds,
+    discardReleases,
     onSpiritTurnSettled,
     onRoundCompleted,
     onResolutionSequenceReleased,
@@ -334,6 +367,16 @@ const IN_PLACE_BEATS = [
   'tuckHelpers',
 ] as const;
 
+/**
+ * The structural beats of a **static settlement** (RISE-0MWR0QDFW002I4LZ): the
+ * shared cascade entry, the face-off indication and the release beat. A renderer
+ * that cannot stage the arena paints nothing else — no reveal, no duels, no
+ * clear, and no in-place stand-in.
+ */
+const STATIC_SETTLEMENT_BEATS = STRUCTURAL_BEATS.filter(
+  (beat) => !['stageReveal', 'duelPairs', 'stageClear'].includes(beat),
+);
+
 interface ChartRow {
   readonly archetype: string;
   readonly initiator: 'player' | 'adversary';
@@ -367,9 +410,15 @@ function driveCell(options: {
   readonly slotIndex?: number;
   readonly playedCardId?: string;
   readonly reducedMotion?: boolean;
+  /** Harness shape: the non-arena fixture and/or a resolvable winner sprite. */
+  readonly harness?: { readonly arena?: boolean; readonly resolveWinnerSprite?: boolean };
 }): ChartRow {
   const { archetype, initiator, fixture, slotIndex = ARENA_FIXTURE_SLOT } = options;
-  const harness = makeChartHarness(fixture(), options.reducedMotion ?? false);
+  const harness = makeChartHarness(
+    fixture(),
+    options.reducedMotion ?? false,
+    options.harness ?? {},
+  );
 
   const log: string[] = [];
   const wrap = (target: object, method: string, label = method): void => {
@@ -395,6 +444,7 @@ function driveCell(options: {
     'playCascadeStep',
     'playTieRemoval',
     'popVp',
+    'attackCard',
     'tuckHelpers',
     'duelExchange',
     'discardToPile',
@@ -580,6 +630,7 @@ describe('face-off path chart (RISE-0MWMPAW9P002DGZF, parent AC2/AC4)', () => {
     { archetype: 'attacker support / adversary win (swept)', fixture: arenaAttackerSupportSweptState, playedCardId: 'aoife-mac-murrough', outcome: 'adversary' },
     { archetype: 'both supports / spirit win', fixture: arenaDecidedWithSupportState, playedCardId: 'john-de-courcy', outcome: 'player' },
     { archetype: 'both supports / draw', fixture: arenaTieWithSupportState, playedCardId: 'john-de-courcy', outcome: 'tie' },
+    { archetype: 'role tie / slot 0 / shifting draw', fixture: arenaRoleTieSlotZeroState, slotIndex: 0, playedCardId: 'john-de-courcy', outcome: 'tie' },
   ] as const;
 
   const ADVERSARY_CHART = [
@@ -616,7 +667,7 @@ describe('face-off path chart (RISE-0MWMPAW9P002DGZF, parent AC2/AC4)', () => {
     // the identical beat order (only the content beats differ).
     const tieRows = rows.filter((row) => row.outcomes[0] === 'tie');
     const decidedRows = rows.filter((row) => row.outcomes[0] !== 'tie');
-    expect(tieRows.length, 'the chart charts draws').toBe(2);
+    expect(tieRows.length, 'the chart charts draws').toBe(3);
     for (const row of [...tieRows, ...decidedRows]) {
       expect(row.path, `${row.archetype} — one path for all`).toEqual(rows[0]!.path);
     }
@@ -695,6 +746,94 @@ describe('face-off path chart (RISE-0MWMPAW9P002DGZF, parent AC2/AC4)', () => {
       // Nothing is scheduled and no travel runs.
       expect(row.timers, `reduced — ${row.archetype}`).toEqual([]);
     }
+  });
+
+  it('settles every step statically when the renderer cannot stage the arena', () => {
+    // The non-arena fixture (RISE-0MWR0QDFW002I4LZ AC3): no `layout.arena`
+    // bands and no backdrop hook, so `presentArenaStep` declines and the step
+    // must settle on the resolved board the settled repaint already painted —
+    // never through the retired in-place beat. Driven under both immediate
+    // mechanics: `instantFaceOff` is the one that holds a discard pile for its
+    // disposal flights, so the pile-release assertion is not vacuous.
+    let heldPiles = 0;
+    for (const mechanic of ['progressiveFaceOff', 'instantFaceOff'] as const) {
+      setProgressionMechanicOverride(mechanic);
+      for (const cell of PLAYER_CHART) {
+        const row = driveCell({
+          ...cell,
+          initiator: 'player',
+          harness: { arena: false },
+        });
+        const label = `${mechanic} — ${row.archetype}`;
+
+        // Static settlement: no stage beat and no in-place stand-in.
+        expect(
+          row.log.filter((entry) => ['stageReveal', 'duelPairs', 'stageClear'].includes(entry)),
+          `${label} — no arena beat`,
+        ).toEqual([]);
+        expect(row.path, `${label} — static settlement`).toEqual([...STATIC_SETTLEMENT_BEATS]);
+        expect(
+          row.log.filter((entry) => (IN_PLACE_BEATS as readonly string[]).includes(entry)),
+          `${label} — no in-place beat`,
+        ).toEqual([]);
+
+        // The resolution gate still releases on the derived offset, so the
+        // turn cannot stall on a renderer with no stage.
+        expect(row.log.filter((entry) => entry === 'gate-release'), `${label} — gate`)
+          .toHaveLength(1);
+
+        // Every discard pile the capture held is released by the gate-release
+        // safety net — never left showing a stale top card.
+        const held = row.harness.discardHolds.mock.calls.map((call) => call[0] as string);
+        const released = row.harness.discardReleases.mock.calls.map(
+          (call) => call[0] as string,
+        );
+        heldPiles += held.length;
+        for (const side of held) {
+          expect(released, `${label} — pile ${side} released`).toContain(side);
+        }
+      }
+    }
+    // The disposal mechanic really did hold a pile, so the check above guards
+    // something real.
+    expect(heldPiles, 'a disposal step held a discard pile').toBeGreaterThan(0);
+  });
+
+  it('re-hosts the decided step audio on retained beats under reduced motion', () => {
+    // The retired in-place beat used to carry the decided step's slash SFX, so
+    // the reduced-motion branch now delivers it through `attackCard`'s
+    // no-travel mode (RISE-0MWR0QDFW002I4LZ AC5). The winner's `+N VP` pop is
+    // re-hosted on `popVp`, guarded by `ownStrengthVp > 0`; the both-card rule
+    // that could award it is retired (Q9/AC4), so no fixture records one.
+    const won = driveCell({
+      archetype: 'reduced audio — single slot / spirit win',
+      initiator: 'player',
+      fixture: arenaWonState,
+      playedCardId: 'john-de-courcy',
+      reducedMotion: true,
+      harness: { resolveWinnerSprite: true },
+    });
+    expect(won.log.filter((entry) => entry === 'attackCard'), 'the slash SFX plays')
+      .toHaveLength(1);
+    expect(won.log, 'the retired cascade beat is unreachable').not.toContain('playCascadeStep');
+    // The arena is still shown, statically.
+    for (const beat of ['stageReveal', 'duelPairs', 'stageClear']) {
+      expect(won.log, `reduced audio — ${beat}`).toContain(beat);
+    }
+
+    const tie = driveCell({
+      archetype: 'reduced audio — single slot / draw',
+      initiator: 'player',
+      fixture: arenaTieState,
+      playedCardId: 'john-de-courcy',
+      reducedMotion: true,
+      harness: { resolveWinnerSprite: true },
+    });
+    // A draw has no winner to slash and no award to pop.
+    expect(tie.log).not.toContain('attackCard');
+    expect(tie.log).not.toContain('popVp');
+    expect(tie.log).not.toContain('playCascadeStep');
+    expect(tie.log).not.toContain('playTieRemoval');
   });
 
   it('drives every contested placement through the one shared sequencer', () => {

@@ -4569,39 +4569,44 @@ describe('TheRisingScene face-off entry badge (parent RISE-0MWNE4ZH3008AACX, RIS
   });
 
   /**
-   * Parent AC1/AC3 — the in-place duel fallback shares the same entry rule:
-   * the winner badge reads 2 when the duel starts and 1 when it settles. The
-   * arena hook is removed so the in-place beat is the reachable path.
+   * Parent AC1/AC3 + RISE-0MWR0QDFW002I4LZ — a renderer that cannot stage the
+   * arena settles **statically**: no in-place duel stands in for the stage, the
+   * badge keeps the recorded final value the settled repaint painted, and the
+   * resolution gate still releases so the turn cannot hang.
    */
-  it('AC1/AC3 — the in-place fallback shows 2 before the duel and 1 after it', async () => {
+  it('AC1/AC3 — with no arena the step settles statically and the gate releases', async () => {
     const scene = await bootScene();
-    // No arena backdrop hook: `presentArenaStep` degrades to the in-place beat.
+    // No arena backdrop hook: `presentArenaStep` declines and the step settles
+    // on the resolved board — the retired in-place beat is unreachable.
     (scene.boardRenderer as unknown as { revealArenaBackdrop?: unknown }).revealArenaBackdrop = undefined;
 
-    const before: Array<string | undefined> = [];
-    const after: Array<string | undefined> = [];
-    const realDuel = scene.animator.duelExchange.bind(scene.animator);
-    vi.spyOn(scene.animator, 'duelExchange').mockImplementation((options) => {
-      before.push(winnerNumeral(scene));
-      realDuel({
-        ...options,
-        onComplete: () => {
-          after.push(winnerNumeral(scene));
-          options.onComplete?.();
-        },
-      });
-    });
+    const inPlace = [
+      vi.spyOn(scene.animator, 'duelExchange'),
+      vi.spyOn(scene.animator, 'playCascadeStep'),
+      vi.spyOn(scene.animator, 'playTieRemoval'),
+      vi.spyOn(scene.animator, 'tuckHelpers'),
+    ];
 
     playWinner(scene);
 
     expect(
       await waitForCondition(
-        () => after.length > 0,
+        () => !scene.turnController.isResolutionSequencePlaying,
         RISING_ARENA_STAGE_CLEAR_MS + 40_000,
       ),
+      'the resolution gate releases',
     ).toBe(true);
-    expect(before[0], 'the entry badge shows 2 when the duel starts').toBe('2');
-    expect(after[0], 'the badge settles on the recorded final value').toBe('1');
+    for (const beat of inPlace) {
+      expect(beat, 'no in-place stand-off beat').not.toHaveBeenCalled();
+    }
+    expect(
+      scene.turnController.lastImmediateResolution?.steps[0]?.outcome,
+      'the contest still resolved',
+    ).toBe('player');
+    expect(
+      winnerNumeral(scene),
+      'the settled badge holds the recorded final strength',
+    ).toBe('1');
   });
 
   /**
