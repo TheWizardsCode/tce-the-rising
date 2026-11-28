@@ -1,6 +1,7 @@
 /**
- * 1916: The Rising — hand-card context-menu model
- * (RISE-0MWO7Y5B5001LA98, parent RISE-0MWNEC7QC003KN5W AC1).
+ * 1916: The Rising — context-menu model
+ * (RISE-0MWO7Y5B5001LA98 hand cards, RISE-0MWO84D9L004QHBH timeline stacks;
+ * parent RISE-0MWNEC7QC003KN5W).
  *
  * The right-click menu's **model** is renderer-free: it composes the card's
  * detail lines from the exact tooltip composition
@@ -8,14 +9,16 @@
  * show a fact the tooltip does not) and an ordered list of action descriptors
  * derived from the same legality seams the click/drag gestures use
  * (`canPlaceFromHand` for *Play to slot N*, the `discard-spirit` transition for
- * *Discard*).
+ * *Discard*, `canMoveStackOnTimeline` for *Move up* / *Move down* and the
+ * `retire-spirit` transition behind `commitRetire` for a stack's *Discard*).
  *
  * These tests pin that model headlessly — no Phaser, no scene — covering:
  *
  *   - AC1/AC4: detail lines are the tooltip composition, unchanged;
  *   - AC2: stable ids, 1-based labels and the `enabled` flag;
  *   - AC3: illegal actions are **omitted**, never offered disabled;
- *   - AC5: the whole surface above, per card and per selection.
+ *   - AC5: the whole surface above, per card and per selection, and the
+ *     whole-stack unit of the timeline-stack actions.
  *
  * The DOM behaviour (paint at cursor, dismissal, clamping) is out of scope here
  * and is covered by the sibling children's browser spec.
@@ -27,14 +30,24 @@ import {
   cardTooltipContent,
   cardTooltipLines,
   spiritTooltipSource,
+  stackSummaryLines,
+  type CardStackSummary,
 } from '../../src/TheRisingCardTooltip';
 import {
   BOARD_SLOT_COUNT,
   createInitialState,
+  effectiveStrength,
+  stackMembers,
+  stackRepresentativeDeathYear,
+  stackStrength,
   type BoardSlot,
   type RisingState,
 } from '../../src/TheRisingState';
-import { buildHandCardMenu, type ContextMenuRendererFacts } from '../../src/TheRisingContextMenu';
+import {
+  buildBoardStackMenu,
+  buildHandCardMenu,
+  type ContextMenuRendererFacts,
+} from '../../src/TheRisingContextMenu';
 
 /** Anna Parnell (1852–1911, adult window 1872–1911), dies 1911. */
 const ANNA = 'anna-parnell';
@@ -68,10 +81,17 @@ function adversary(id: string): Adversary {
 
 /** A board slot holding the given player spirit. */
 function playerSlot(slot: BoardSlot, spiritId: string): BoardSlot {
-  const figure = spirit(spiritId);
+  return playerStackSlot(slot, [spiritId]);
+}
+
+/** A board slot holding the given player spirits, bottom → top. */
+function playerStackSlot(slot: BoardSlot, spiritIds: readonly string[]): BoardSlot {
   return {
     ...slot,
-    player: [{ spiritId: figure.id, eraId: figure.eraId, year: figure.dateRange.from }],
+    player: spiritIds.map((spiritId) => {
+      const figure = spirit(spiritId);
+      return { spiritId: figure.id, eraId: figure.eraId, year: figure.dateRange.from };
+    }),
   };
 }
 
@@ -92,7 +112,7 @@ function adversarySlot(slot: BoardSlot, adversaryId: string): BoardSlot {
  * suite's fixture pattern).
  */
 function stateWith(options: {
-  readonly cards?: Readonly<Record<number, { player?: string; adversary?: string }>>;
+  readonly cards?: Readonly<Record<number, { player?: string | readonly string[]; adversary?: string }>>;
   readonly hand?: readonly string[];
   readonly phase?: RisingState['phase'];
 }): RisingState {
@@ -105,7 +125,12 @@ function stateWith(options: {
   const board = Array.from({ length: BOARD_SLOT_COUNT }, (_, index) => {
     const pinned = options.cards?.[index];
     let slot = base.board[index]!;
-    if (pinned?.player) slot = playerSlot(slot, pinned.player);
+    if (pinned?.player) {
+      slot =
+        typeof pinned.player === 'string'
+          ? playerSlot(slot, pinned.player)
+          : playerStackSlot(slot, pinned.player);
+    }
     if (pinned?.adversary) slot = adversarySlot(slot, pinned.adversary);
     return slot;
   });
@@ -297,5 +322,206 @@ describe('TheRisingContextMenu — no hand-card menu for non-figure or absent ca
   it('returns null for a moment card, whose facts and actions are not a figure menu', () => {
     const state = stateWith({ hand: [MOMENT] });
     expect(buildHandCardMenu(0, state, RENDERER)).toBeNull();
+  });
+});
+
+// ── Timeline stacks (RISE-0MWO84D9L004QHBH) ─────────────────────────────────
+
+/**
+ * The stack summary the tooltip would compose for `slotIndex`, built through the
+ * same state accessors the model uses — never re-derived by hand.
+ */
+function expectedStackSummary(state: RisingState, slotIndex: number): CardStackSummary {
+  return {
+    members: stackMembers(state.board, slotIndex, 'player').map((member) => {
+      const figure = spirit(member.spiritId);
+      const damage = member.strengthReduction;
+      return {
+        name: figure.name,
+        strength: effectiveStrength(figure.strength, damage),
+        ...(damage === undefined || damage <= 0 ? {} : { strengthReduction: damage }),
+      };
+    }),
+    totalStrength: stackStrength(state.board, slotIndex, 'player'),
+    representativeDeathYear: stackRepresentativeDeathYear(state.board, slotIndex, 'player'),
+  };
+}
+
+describe('TheRisingContextMenu — board-stack details reuse the tooltip composition (AC1)', () => {
+  it('composes the top member\'s tooltip facts and the stack summary block, unchanged', () => {
+    const state = stateWith({ cards: { 2: { player: [DAVITT, ANNA] } } });
+    const menu = buildBoardStackMenu({ side: 'player', slotIndex: 2 }, state, RENDERER);
+    expect(menu).not.toBeNull();
+
+    const top = spirit(ANNA);
+    const summary = expectedStackSummary(state, 2);
+    const attribution = portraitAttribution(top.id, 'spirit')?.lines ?? [];
+    const source = spiritTooltipSource(top, RENDERER.eraTitleFor(top.eraId));
+
+    // AC1: the stack summary detail lines state depth, total strength and the
+    // representative year, then name every member.
+    expect(menu!.detailLines).toContain(
+      `Stack of 2 — total strength ${summary.totalStrength}, representative year ${summary.representativeDeathYear}`,
+    );
+    expect(menu!.detailLines).toContain(
+      `${spirit(DAVITT).name} (strength ${spirit(DAVITT).strength})`,
+    );
+
+    // Single tooltip source: byte-identical to the tooltip for the top card.
+    expect(menu!.detailLines).toEqual(
+      cardTooltipLines(source, attribution, stackSummaryLines(summary)),
+    );
+    expect(menu!.detailContent).toBe(
+      cardTooltipContent(source, attribution, stackSummaryLines(summary)),
+    );
+  });
+
+  it('wraps the detail text to the caller\'s width budget as well as the default', () => {
+    const state = stateWith({ cards: { 2: { player: [DAVITT, ANNA] } } });
+    const top = spirit(ANNA);
+    const summary = expectedStackSummary(state, 2);
+    const attribution = portraitAttribution(top.id, 'spirit')?.lines ?? [];
+    const source = spiritTooltipSource(top, RENDERER.eraTitleFor(top.eraId));
+    const budget = { maxWidthPx: 120, charWidthPx: 6.6 };
+
+    const menu = buildBoardStackMenu({ side: 'player', slotIndex: 2 }, state, RENDERER, { budget })!;
+    expect(menu.detailContent).toBe(
+      cardTooltipContent(source, attribution, stackSummaryLines(summary), budget),
+    );
+  });
+
+  it('identifies the whole stack, bottom → top — never a single member (AC4)', () => {
+    const state = stateWith({ cards: { 2: { player: [DAVITT, ANNA] } } });
+    const menu = buildBoardStackMenu({ side: 'player', slotIndex: 2 }, state, RENDERER)!;
+
+    expect(menu.target).toEqual({
+      kind: 'board-stack',
+      side: 'player',
+      slotIndex: 2,
+      cardIds: [DAVITT, ANNA],
+    });
+    // Every action is a stack-level operation; none names a member, whichever
+    // member the player right-clicked.
+    expect(menu.actions.map((action) => action.kind)).toEqual([
+      'move-stack-up',
+      'move-stack-down',
+      'retire',
+    ]);
+  });
+});
+
+describe('TheRisingContextMenu — stack action descriptors (AC2)', () => {
+  it('offers Move up then Move down for empty adjacent slots, then Discard', () => {
+    const state = stateWith({ cards: { 2: { player: [DAVITT, ANNA] } } });
+    const menu = buildBoardStackMenu({ side: 'player', slotIndex: 2 }, state, RENDERER)!;
+
+    expect(menu.actions.map((action) => [action.id, action.label, action.kind, action.slotIndex])).toEqual([
+      ['move-up', 'Move up', 'move-stack-up', 1],
+      ['move-down', 'Move down', 'move-stack-down', 3],
+      ['retire', 'Discard', 'retire', undefined],
+    ]);
+    expect(menu.actions.every((action) => action.enabled)).toBe(true);
+  });
+
+  it('omits Move up at slot 0 and Move down at the last slot', () => {
+    const first = buildBoardStackMenu(
+      { side: 'player', slotIndex: 0 },
+      stateWith({ cards: { 0: { player: [DAVITT] } } }),
+      RENDERER,
+    )!;
+    expect(first.actions.map((action) => action.id)).toEqual(['move-down', 'retire']);
+
+    const lastSlot = BOARD_SLOT_COUNT - 1;
+    const last = buildBoardStackMenu(
+      { side: 'player', slotIndex: lastSlot },
+      stateWith({ cards: { [lastSlot]: { player: [DAVITT] } } }),
+      RENDERER,
+    )!;
+    expect(last.actions.map((action) => action.id)).toEqual(['move-up', 'retire']);
+  });
+
+  it('offers neither move when both adjacent slots are occupied', () => {
+    const state = stateWith({
+      cards: {
+        1: { adversary: CARSON },
+        2: { player: [DAVITT, ANNA] },
+        3: { adversary: CARSON },
+      },
+    });
+    const menu = buildBoardStackMenu({ side: 'player', slotIndex: 2 }, state, RENDERER)!;
+    expect(menu.actions.map((action) => action.id)).toEqual(['retire']);
+  });
+
+  it('does not offer a move into a slot already holding another player stack', () => {
+    const state = stateWith({ cards: { 1: { player: [CATHAL] }, 2: { player: [DAVITT, ANNA] } } });
+    const menu = buildBoardStackMenu({ side: 'player', slotIndex: 2 }, state, RENDERER)!;
+    expect(menu.actions.map((action) => action.id)).toEqual(['move-down', 'retire']);
+  });
+});
+
+describe('TheRisingContextMenu — stack retire legality (AC3)', () => {
+  it('omits Discard for a contested slot but keeps a legal adjacent move', () => {
+    const state = stateWith({
+      cards: { 2: { player: [DAVITT, ANNA], adversary: CARSON } },
+    });
+    const menu = buildBoardStackMenu({ side: 'player', slotIndex: 2 }, state, RENDERER)!;
+
+    expect(menu.actions.map((action) => action.id)).toEqual(['move-up', 'move-down']);
+    expect(menu.actions.map((action) => action.id)).not.toContain('retire');
+  });
+
+  it('omits Discard when the retire seam refuses the phase', () => {
+    const state = stateWith({ cards: { 2: { player: [DAVITT] } }, phase: 'discard' });
+    const menu = buildBoardStackMenu({ side: 'player', slotIndex: 2 }, state, RENDERER)!;
+
+    expect(menu.actions.map((action) => action.id)).toEqual(['move-up', 'move-down']);
+  });
+
+  it('offers Discard for an uncontested stack in an action phase', () => {
+    const state = stateWith({ cards: { 2: { player: [DAVITT, ANNA] } }, phase: 'idle' });
+    const menu = buildBoardStackMenu({ side: 'player', slotIndex: 2 }, state, RENDERER)!;
+    expect(menu.actions.map((action) => action.id)).toContain('retire');
+  });
+
+  it('offers Discard for the player\'s uncontested one-card stack', () => {
+    const state = stateWith({ cards: { 2: { player: [DAVITT] } } });
+    const menu = buildBoardStackMenu({ side: 'player', slotIndex: 2 }, state, RENDERER)!;
+    expect(menu.actions.map((action) => action.id)).toContain('retire');
+  });
+});
+
+describe('TheRisingContextMenu — a one-card slot matches the tooltip', () => {
+  it('shows the card\'s tooltip facts and no invented stack summary', () => {
+    const state = stateWith({ cards: { 2: { player: [DAVITT] } } });
+    const menu = buildBoardStackMenu({ side: 'player', slotIndex: 2 }, state, RENDERER)!;
+
+    const card = spirit(DAVITT);
+    const attribution = portraitAttribution(card.id, 'spirit')?.lines ?? [];
+    const source = spiritTooltipSource(card, RENDERER.eraTitleFor(card.eraId));
+
+    expect(menu.detailLines).toEqual(cardTooltipLines(source, attribution));
+    expect(menu.detailLines.some((line) => line.startsWith('Stack of'))).toBe(false);
+  });
+});
+
+describe('TheRisingContextMenu — no stack menu for empty, adversary or out-of-range slots', () => {
+  it('returns null for an empty slot', () => {
+    const state = stateWith({ hand: [DAVITT] });
+    expect(buildBoardStackMenu({ side: 'player', slotIndex: 2 }, state, RENDERER)).toBeNull();
+  });
+
+  it('returns null for a slot holding only an adversary card', () => {
+    const state = stateWith({ cards: { 2: { adversary: CARSON } } });
+    expect(buildBoardStackMenu({ side: 'player', slotIndex: 2 }, state, RENDERER)).toBeNull();
+  });
+
+  it('returns null for the adversary side, which is not player-controllable', () => {
+    const state = stateWith({ cards: { 2: { adversary: CARSON } } });
+    expect(buildBoardStackMenu({ side: 'adversary', slotIndex: 2 }, state, RENDERER)).toBeNull();
+  });
+
+  it('returns null for an out-of-range slot', () => {
+    const state = stateWith({ cards: { 2: { player: [DAVITT] } } });
+    expect(buildBoardStackMenu({ side: 'player', slotIndex: BOARD_SLOT_COUNT }, state, RENDERER)).toBeNull();
   });
 });

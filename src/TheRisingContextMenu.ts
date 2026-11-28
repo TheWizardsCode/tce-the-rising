@@ -47,13 +47,32 @@ import {
   cardTooltipContent,
   cardTooltipLines,
   spiritTooltipSource,
+  stackSummaryLines,
+  type CardStackSummary,
+  type CardStackSummaryMember,
   type TooltipWidthBudget,
 } from './TheRisingCardTooltip';
+import type { BoardSide } from './TheRisingOrdering';
 import { canPlaceFromHand } from './TheRisingRules';
-import { BOARD_SLOT_COUNT, transition, type RisingState } from './TheRisingState';
+import {
+  BOARD_SLOT_COUNT,
+  effectiveStrength,
+  stackMembers,
+  stackRepresentativeDeathYear,
+  stackStrength,
+  transition,
+  type RisingState,
+  type SpiritPlacement,
+} from './TheRisingState';
+import { canMoveStackOnTimeline } from './TheRisingTimelineMove';
 
 /** The stable kind of action a menu entry dispatches. */
-export type ContextMenuActionKind = 'play-to-slot' | 'discard';
+export type ContextMenuActionKind =
+  | 'play-to-slot'
+  | 'discard'
+  | 'move-stack-up'
+  | 'move-stack-down'
+  | 'retire';
 
 /**
  * One action entry in a context menu, in the order the player reads it.
@@ -68,10 +87,12 @@ export interface ContextMenuAction {
    * The stable dispatch id.
    *
    * `play-slot-<index>` for *Play to slot N* (the `<index>` is the **0-based**
-   * timeline index) and `discard` for *Discard*.
+   * timeline index), `discard` for a hand card's *Discard*, `move-up` /
+   * `move-down` for a stack's adjacent reposition (the earlier / later slot)
+   * and `retire` for a stack's *Discard* (retire).
    */
   readonly id: string;
-  /** The player-facing label (`Play to Slot 3`, `Discard`). */
+  /** The player-facing label (`Play to Slot 3`, `Discard`, `Move up`). */
   readonly label: string;
   /**
    * Whether the action may be chosen.
@@ -84,7 +105,12 @@ export interface ContextMenuAction {
   readonly enabled: boolean;
   /** The action's typed kind, for dispatch without string parsing. */
   readonly kind: ContextMenuActionKind;
-  /** The 0-based timeline slot the action targets (absent for *Discard*). */
+  /**
+   * The 0-based timeline slot this action treats as its destination: the slot a
+   * *Play to slot N* entry occupies, or the adjacent slot a stack move would
+   * enter. Absent for *Discard* / *Retire*, which act on the whole hand batch
+   * or the menu's own stack.
+   */
   readonly slotIndex?: number;
 }
 
@@ -138,6 +164,50 @@ export interface HandCardMenuOptions {
    * pressed card alone. Ignored when empty.
    */
   readonly selectedHandIndexes?: readonly number[];
+  /** The width budget the detail lines wrap to (defaults to the tooltip's). */
+  readonly budget?: TooltipWidthBudget;
+}
+
+/** The board stack a board-stack menu describes and acts on. */
+export interface BoardStackMenuTarget {
+  /** The target kind — a player stack on the shared timeline board. */
+  readonly kind: 'board-stack';
+  /** The side owning the stack (always `'player'` for an offered menu). */
+  readonly side: BoardSide;
+  /** The 0-based timeline slot holding the stack. */
+  readonly slotIndex: number;
+  /** Every member's id, bottom → top — the whole stack, never one member. */
+  readonly cardIds: readonly string[];
+}
+
+/**
+ * The slot a caller right-clicked.
+ *
+ * Only the slot and side are read: the stack's membership, details and legal
+ * actions are all resolved from the live state, so a right-click on **any**
+ * member of a stack yields the same whole-stack menu (AC4).
+ */
+export interface BoardStackMenuSubject {
+  /** The side the clicked card belongs to. */
+  readonly side: BoardSide;
+  /** The 0-based timeline slot the clicked card occupies. */
+  readonly slotIndex: number;
+}
+
+/** The renderer-free model of a player timeline-stack context menu. */
+export interface BoardStackMenuModel {
+  /** The whole stack the menu describes and acts on. */
+  readonly target: BoardStackMenuTarget;
+  /** The logical detail lines — {@link cardTooltipLines}' composition. */
+  readonly detailLines: readonly string[];
+  /** The width-wrapped detail text, ready for the tooltip's visual language. */
+  readonly detailContent: string;
+  /** The legal stack actions, in reading order: move up, move down, discard. */
+  readonly actions: readonly ContextMenuAction[];
+}
+
+/** Options a caller may pass to {@link buildBoardStackMenu}. */
+export interface BoardStackMenuOptions {
   /** The width budget the detail lines wrap to (defaults to the tooltip's). */
   readonly budget?: TooltipWidthBudget;
 }
@@ -253,6 +323,135 @@ export function buildHandCardMenu(
     detailLines: cardTooltipLines(source, attribution),
     detailContent: cardTooltipContent(source, attribution, [], budget),
     handIndexes,
+    actions,
+  };
+}
+
+/** The stable id of the *Move up* action (the earlier adjacent slot). */
+const MOVE_UP_ACTION_ID = 'move-up';
+
+/** The stable id of the *Move down* action (the later adjacent slot). */
+const MOVE_DOWN_ACTION_ID = 'move-down';
+
+/** The stable id of a stack's *Discard* (retire) action. */
+const RETIRE_ACTION_ID = 'retire';
+
+/** The stack summary the tooltip composition expects, built from state accessors. */
+function boardStackSummary(
+  state: RisingState,
+  slotIndex: number,
+  members: readonly SpiritPlacement[],
+): CardStackSummary {
+  return {
+    members: members.map((member): CardStackSummaryMember => {
+      const figure = ROSTER.spirits.find((candidate) => candidate.id === member.spiritId);
+      const reduction = member.strengthReduction;
+      return {
+        name: figure?.name ?? member.spiritId,
+        strength: effectiveStrength(figure?.strength, reduction),
+        ...(reduction === undefined || reduction <= 0 ? {} : { strengthReduction: reduction }),
+      };
+    }),
+    totalStrength: stackStrength(state.board, slotIndex, 'player'),
+    representativeDeathYear: stackRepresentativeDeathYear(state.board, slotIndex, 'player'),
+  };
+}
+
+/**
+ * Build the renderer-free model of the context menu for a player timeline
+ * stack (RISE-0MWO84D9L004QHBH).
+ *
+ * The **whole stack** is the unit of every action, whichever member was
+ * right-clicked: the model names the stack's slot and every member (bottom →
+ * top) and offers
+ *
+ * - *Move up* when the earlier adjacent slot is a legal destination for the
+ *   stack ({@link canMoveStackOnTimeline}, the same board-target predicate the
+ *   move highlights and drag path use) and *Move down* when the later one is;
+ * - *Discard* (retire) when the `retire-spirit` transition — the seam behind the
+ *   view's `commitRetire` — accepts the slot (uncontested and in an action
+ *   phase).
+ *
+ * Illegal actions are omitted, never offered disabled (the parent item's
+ * decision): each action is listed only when its own legality seam accepts it.
+ * The move entries describe *board* destinations, so the turn-controller
+ * dispatch still owns the phase gate the `move-timeline-card` transition
+ * applies (exactly as the click/drag path does). The detail lines reuse the
+ * tooltip composition — the top member's facts plus the stack summary block —
+ * so the menu can never disagree with the tooltip.
+ * Renderer-free: no Phaser or scene import is involved.
+ *
+ * @param subject  The clicked slot and its side.
+ * @param state    The live game state.
+ * @param renderer The renderer facts (era-title resolution).
+ * @param options  The tooltip width budget.
+ * @returns The menu model, or `null` when the slot holds no player stack or
+ *   the clicked side is the adversary's (not player-controllable).
+ */
+export function buildBoardStackMenu(
+  subject: BoardStackMenuSubject,
+  state: RisingState,
+  renderer: ContextMenuRendererFacts,
+  options: BoardStackMenuOptions = {},
+): BoardStackMenuModel | null {
+  if (subject.side !== 'player') return null;
+  const slotIndex = subject.slotIndex;
+  const members = stackMembers(state.board, slotIndex, 'player');
+  if (members.length === 0) return null;
+
+  const top = members[members.length - 1]!;
+  const topCard = ROSTER.spirits.find((candidate) => candidate.id === top.spiritId);
+  if (!topCard) return null;
+
+  const summary = boardStackSummary(state, slotIndex, members);
+  const summaryLines = stackSummaryLines(summary);
+  const attribution = portraitAttribution(topCard.id, 'spirit')?.lines ?? [];
+  const source = spiritTooltipSource(
+    topCard,
+    renderer.eraTitleFor(topCard.eraId),
+    top.strengthReduction,
+  );
+  const budget = options.budget ?? DEFAULT_TOOLTIP_WIDTH_BUDGET;
+
+  const actions: ContextMenuAction[] = [];
+  const earlierSlot = slotIndex - 1;
+  if (earlierSlot >= 0 && canMoveStackOnTimeline(state, slotIndex, earlierSlot)) {
+    actions.push({
+      id: MOVE_UP_ACTION_ID,
+      label: 'Move up',
+      enabled: true,
+      kind: 'move-stack-up',
+      slotIndex: earlierSlot,
+    });
+  }
+  const laterSlot = slotIndex + 1;
+  if (laterSlot < BOARD_SLOT_COUNT && canMoveStackOnTimeline(state, slotIndex, laterSlot)) {
+    actions.push({
+      id: MOVE_DOWN_ACTION_ID,
+      label: 'Move down',
+      enabled: true,
+      kind: 'move-stack-down',
+      slotIndex: laterSlot,
+    });
+  }
+  if (transition(state, { type: 'retire-spirit', slotIndex }).result.legal) {
+    actions.push({
+      id: RETIRE_ACTION_ID,
+      label: 'Discard',
+      enabled: true,
+      kind: 'retire',
+    });
+  }
+
+  return {
+    target: {
+      kind: 'board-stack',
+      side: 'player',
+      slotIndex,
+      cardIds: members.map((member) => member.spiritId),
+    },
+    detailLines: cardTooltipLines(source, attribution, summaryLines),
+    detailContent: cardTooltipContent(source, attribution, summaryLines, budget),
     actions,
   };
 }
