@@ -204,6 +204,28 @@ export const TIMELINE_STACK_DESTINATION_REASON =
   'A timeline stack moves to an adjacent empty slot or retires to your discard pile.';
 
 /**
+ * The direction a context menu's *Move up* / *Move down* action moves a stack
+ * (RISE-0MWO84FJP0019WPR).
+ *
+ * `up` is the **earlier** adjacent timeline slot (a lower index) and `down` the
+ * later one, matching the menu model's labels and the producer's adjacent-slot
+ * answer recorded on the parent item. The menu never offers a direction with no
+ * legal adjacent slot, but the dispatch still validates the single step so a
+ * stale menu can never move a stack two slots.
+ */
+export type StackMoveDirection = 'up' | 'down';
+
+/**
+ * The toast for a menu action aimed at a side the player cannot act on.
+ *
+ * Only player hand cards and player timeline stacks offer a menu, so this is
+ * defence in depth: a stale or forged request rejects like any other refused
+ * menu action rather than moving an adversary stack.
+ */
+export const MENU_STACK_NOT_PLAYER_REASON =
+  'You can only act on your own timeline stack.';
+
+/**
  * One `discard`-destination disposal captured before the settled repaint
  * (RISE-0MW3MIV5U0031FK9 AC1/AC2).
  *
@@ -4276,6 +4298,177 @@ export class TheRisingTurnController {
     }
     this.eventLog.redone(command?.description);
     return true;
+  }
+
+  // ── Context-menu action dispatch (RISE-0MWO84FJP0019WPR) ──
+
+  /**
+   * Dispatch the menu's *Play to slot N* action for a hand card.
+   *
+   * A thin wrapper over {@link handleHandDrop} — the seam the play **drag**
+   * already commits through — so the menu applies exactly the gesture's
+   * transition, contest cascade, transcript entry, one undo step, flight and
+   * settle (parent AC3). The menu model already omits an illegal slot, but the
+   * dispatch re-runs the live seam, so a slot that changed between paint and
+   * choice is refused with the rules reason instead of acting on a stale menu.
+   *
+   * The dispatch-level gates (a playing resolution, a card that is no longer in
+   * the hand) are the ones the drag path refuses **silently**; they speak
+   * through the shared rejection-feedback choke point here, so a chosen action
+   * is never a dead click (AC5). A rules-level refusal is toasted exactly once
+   * by the seam itself (`commitPlay` / `commitMomentPlayOnSlot`).
+   *
+   * @param handIndex The pressed card's live hand position.
+   * @param slotIndex The 0-based timeline slot the action names.
+   * @returns The seam's {@link LegalityResult}, so the caller learns why a
+   *   refusal happened.
+   */
+  dispatchHandPlay(handIndex: number, slotIndex: number): LegalityResult {
+    const rejection = this.dispatchHandGate(handIndex);
+    if (rejection) return rejection;
+    return this.handleHandDrop(handIndex, slotIndex);
+  }
+
+  /**
+   * Dispatch the menu's *Discard* action for a hand card.
+   *
+   * Routes through {@link handleDiscardDrop}, the seam the discard **drag**
+   * commits through, so the menu discards the same batch (the pressed card, or
+   * its pending selection), with the same atomic refusal, one undo step,
+   * flights and settle (parent AC3). The dispatch-level gates speak through the
+   * shared rejection seam as in {@link dispatchHandPlay}; the rules-level
+   * refusal is toasted once by `commitDiscard` (AC5).
+   *
+   * @param handIndex The pressed card's live hand position.
+   * @returns The seam's {@link LegalityResult}.
+   */
+  dispatchHandDiscard(handIndex: number): LegalityResult {
+    const rejection = this.dispatchHandGate(handIndex);
+    if (rejection) return rejection;
+    // `commitDiscard` refuses an in-flight discard **silently** (its own
+    // presentation guard), so the menu surfaces that seam refusal here with the
+    // same copy; the transition's rules refusal below it is toasted by the seam
+    // itself.
+    if (this.discardPresentationActive) {
+      return this.rejectMenuAction('The discarded card is still settling.');
+    }
+    return this.handleDiscardDrop(handIndex);
+  }
+
+  /**
+   * Dispatch the menu's *Move up* / *Move down* action for a timeline stack.
+   *
+   * The single step is resolved here and committed through
+   * {@link handleBoardStackDrop} — the one legality seam that decides which
+   * gesture a timeline release means — so the menu's move applies the same
+   * `move-timeline-card` transition, one undo step, whole-stack slide and
+   * settle as tapping a highlighted target or dragging the stack (parent AC3).
+   * No rule is re-derived: the transition refuses a destination the menu should
+   * not have offered, and its reason is toasted by `commitStackMove` (AC5).
+   *
+   * The dispatch gates mirror the click and drag-pickup vetoes: only the
+   * player's own stack, never during a resolution, and never while a pending
+   * hand play owns the board gestures.
+   *
+   * @param side The stack's side (only `'player'` is actionable).
+   * @param slotIndex The 0-based timeline slot holding the whole stack.
+   * @param direction `up` for the earlier adjacent slot, `down` for the later.
+   * @returns The seam's {@link LegalityResult}.
+   */
+  dispatchStackMove(
+    side: BoardSide,
+    slotIndex: number,
+    direction: StackMoveDirection,
+  ): LegalityResult {
+    const rejection = this.dispatchStackGate(side, slotIndex);
+    if (rejection) return rejection;
+    const targetSlot = direction === 'up' ? slotIndex - 1 : slotIndex + 1;
+    if (targetSlot < 0 || targetSlot >= BOARD_SLOT_COUNT) {
+      return this.rejectMenuAction('That stack cannot move there.');
+    }
+    return this.handleBoardStackDrop(slotIndex, targetSlot);
+  }
+
+  /**
+   * Dispatch the menu's *Discard* (retire) action for a timeline stack.
+   *
+   * Routes through {@link commitRetire} — the retire seam the click and drop
+   * paths commit through — so the whole stack retires as one action, one undo
+   * step, one transcript entry per member, with the same flights and settle as
+   * the gesture (parent AC3). The retire seam's rules refusal is toasted by
+   * `commitRetire` itself (AC5).
+   *
+   * @param side The stack's side (only `'player'` is actionable).
+   * @param slotIndex The 0-based timeline slot holding the whole stack.
+   * @returns The seam's {@link LegalityResult}.
+   */
+  dispatchStackRetire(side: BoardSide, slotIndex: number): LegalityResult {
+    const rejection = this.dispatchStackGate(side, slotIndex);
+    if (rejection) return rejection;
+    return this.commitRetire(slotIndex);
+  }
+
+  /**
+   * The dispatch-level gates shared by both hand menu actions.
+   *
+   * These are the refusals the drag seams return **without** a toast, so the
+   * menu surfaces them here and the player never chooses a dead action (AC5).
+   * The rules themselves stay in the seam the dispatch then calls.
+   *
+   * @returns The refusal to return, or `null` when the action may be dispatched.
+   */
+  private dispatchHandGate(handIndex: number): LegalityResult | null {
+    if (this.resolutionSequenceActive) {
+      return this.rejectMenuAction('The end-of-round resolution is still playing.');
+    }
+    if (!this.getState().hand[handIndex]) {
+      return this.rejectMenuAction(`No card at hand slot ${handIndex}.`);
+    }
+    return null;
+  }
+
+  /**
+   * The dispatch-level gates shared by both timeline-stack menu actions.
+   *
+   * Mirrors the click path's and drag pickup veto's refusals (`handleBoardStackClick`,
+   * `boardStackPickupRejection`): only the player's own stack, never during a
+   * resolution, and never while a pending hand play owns the board gestures.
+   * Those two messages are the shipped ones, so the menu and the gestures speak
+   * with one voice.
+   *
+   * @returns The refusal to return, or `null` when the action may be dispatched.
+   */
+  private dispatchStackGate(
+    side: BoardSide,
+    slotIndex: number,
+  ): LegalityResult | null {
+    if (side !== 'player') {
+      return this.rejectMenuAction(MENU_STACK_NOT_PLAYER_REASON);
+    }
+    if (this.resolutionSequenceActive) {
+      return this.rejectMenuAction('The end-of-round resolution is still playing.');
+    }
+    if (this.selection.length > 0) {
+      return this.rejectMenuAction(
+        'Finish or clear your hand selection before moving a stack.',
+      );
+    }
+    if (stackDepth(this.getState().board, slotIndex, 'player') === 0) {
+      return this.rejectMenuAction('Only your own stack on the timeline can be moved.');
+    }
+    return null;
+  }
+
+  /**
+   * Refuse a menu action through the one rejection-feedback choke point.
+   *
+   * Toast only — a menu action has no dragged card to shake — and it never
+   * touches game state, so a refused dispatch leaves the state unchanged
+   * (AC5).
+   */
+  private rejectMenuAction(reason: string): LegalityResult {
+    this.animator.rejectPlacement(null, reason);
+    return illegalAction(reason);
   }
 
   // ── Internals ───────────────────────────────────────────

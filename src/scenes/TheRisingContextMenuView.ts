@@ -5,8 +5,10 @@
  * The right-click menu's **model** (`TheRisingContextMenu`) is renderer-free
  * data: the card's detail lines and the ordered list of actions the rules
  * allow. This module is the **view** — the DOM overlay that paints that model
- * at the pointer, routes an action choice back to the caller by its stable id,
- * and dismisses itself on every path the menu must close on.
+ * at the pointer, routes an action choice back to the caller by its stable id
+ * (together with the chosen descriptor, so a dispatcher can route by
+ * `kind`/`slotIndex` without parsing the id), and dismisses itself on every
+ * path the menu must close on.
  *
  * The view deliberately mirrors the engine's DOM tooltip
  * ({@link TooltipManager}) so the menu and the tooltip read as one visual
@@ -54,8 +56,19 @@ export interface ContextMenuViewContent {
   readonly actions: readonly ContextMenuAction[];
 }
 
-/** Called with the chosen action's stable id (e.g. `play-slot-0`, `discard`). */
-export type ContextMenuActionHandler = (actionId: string) => void;
+/**
+ * Called with the chosen action's stable id (e.g. `play-slot-0`, `discard`) and
+ * its full descriptor.
+ *
+ * The id is the stable handle the sibling controller dispatch used before the
+ * descriptor was threaded through; the descriptor is handed over as well so the
+ * caller routes a menu action by its typed `kind` and `slotIndex` rather than
+ * parsing the id string (RISE-0MWO84FJP0019WPR).
+ */
+export type ContextMenuActionHandler = (
+  actionId: string,
+  action: ContextMenuAction,
+) => void;
 
 /** Construction options for {@link ContextMenuView}. */
 export interface ContextMenuViewOptions {
@@ -337,13 +350,13 @@ export class ContextMenuView {
       // without the browser synthesising a second click.
       button.addEventListener('click', (event: Event) => {
         event.preventDefault();
-        this.choose(action.id);
+        this.choose(action);
       });
       button.addEventListener('keydown', (event: Event) => {
         const key = (event as KeyboardEvent).key;
         if (key !== 'Enter' && key !== ' ' && key !== 'Spacebar') return;
         event.preventDefault();
-        this.choose(action.id);
+        this.choose(action);
       });
 
       this.actionsNode.appendChild(button);
@@ -351,9 +364,9 @@ export class ContextMenuView {
     }
   }
 
-  /** Close the menu, then hand the chosen stable id to the caller. */
-  private choose(actionId: string): void {
+  /** Close the menu, then hand the chosen action to the caller. */
+  private choose(action: ContextMenuAction): void {
     this.dismiss();
-    this.onAction(actionId);
+    this.onAction(action.id, action);
   }
 }

@@ -28,6 +28,7 @@ import {
   computeContextMenuPosition,
   type ContextMenuViewContent,
 } from '../../src/scenes/TheRisingContextMenuView';
+import type { ContextMenuAction } from '../../src/TheRisingContextMenu';
 
 /** A listener registered on a fake node/document/window. */
 type FakeListener = (event: FakeEvent) => void;
@@ -215,8 +216,12 @@ function setup(
   const doc = new FakeDocument();
   const win = new FakeWindow(options.viewportWidth ?? 800, options.viewportHeight ?? 600);
   const chosen: string[] = [];
+  const chosenActions: ContextMenuAction[] = [];
   const view = new ContextMenuView({
-    onAction: (actionId) => chosen.push(actionId),
+    onAction: (actionId, action) => {
+      chosen.push(actionId);
+      chosenActions.push(action);
+    },
     document: doc as unknown as Document,
     window: win as unknown as Window,
   });
@@ -227,7 +232,7 @@ function setup(
   const detail = root.children[0] as FakeElement;
   const actionList = root.children[1] as FakeElement;
 
-  return { doc, win, chosen, view, root, detail, actionList };
+  return { doc, win, chosen, chosenActions, view, root, detail, actionList };
 }
 
 /** How many listeners remain on a fake listener map. */
@@ -297,12 +302,17 @@ describe('ContextMenuView — action selection (AC2)', () => {
   });
 
   it('invokes the callback with the stable id on a click and closes', () => {
-    const { actionList, chosen, root, view } = setup();
+    const { actionList, chosen, chosenActions, root, view } = setup();
     view.show(handMenuContent(), 100, 100);
 
     actionList.children[0].dispatch?.('click', { target: actionList.children[0] });
 
     expect(chosen).toEqual(['play-slot-0']);
+    // The full descriptor is threaded through too, so a dispatcher routes by
+    // `kind`/`slotIndex` instead of parsing the id (RISE-0MWO84FJP0019WPR).
+    expect(chosenActions).toEqual([
+      expect.objectContaining({ id: 'play-slot-0', kind: 'play-to-slot', slotIndex: 0 }),
+    ]);
     expect(root.style.display).toBe('none');
     expect(view.isOpen).toBe(false);
   });
