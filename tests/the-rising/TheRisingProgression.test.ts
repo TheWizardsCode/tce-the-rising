@@ -31,10 +31,9 @@ async function freshModule(): Promise<typeof import('../../src/TheRisingProgress
   return import('../../src/TheRisingProgression');
 }
 
-/** The configured values, each resolving to itself. */
+/** Configured values that resolve to themselves (shipped-selectable only). */
 const validRawInputs: ReadonlyArray<ProgressionMechanic> = [
   'progressiveFaceOff',
-  'instantFaceOff',
 ];
 
 /** Inputs that must never throw: all resolve to the default with a diagnostic. */
@@ -55,11 +54,8 @@ const unparseableInputs: ReadonlyArray<unknown> = [
 ];
 
 describe('TheRisingProgression — exposed contract (AC1)', () => {
-  it('exports the two surviving members of the mechanic union', () => {
-    expect(PROGRESSION_MECHANICS).toEqual([
-      'progressiveFaceOff',
-      'instantFaceOff',
-    ]);
+  it('exports the single shipped mechanic', () => {
+    expect(PROGRESSION_MECHANICS).toEqual(['progressiveFaceOff']);
   });
 
   it('defaults to progressiveFaceOff and honours the documented env var name', () => {
@@ -81,15 +77,6 @@ describe('parseProgressionMechanic — valid values', () => {
     expect(resolution.diagnostic).toBeNull();
   });
 
-  it('accepts the third mechanic but keeps progressiveFaceOff as the default', () => {
-    const instant = parseProgressionMechanic('instantFaceOff');
-
-    expect(instant.mechanic).toBe('instantFaceOff');
-    expect(instant.source).toBe('configured');
-    expect(instant.diagnostic).toBeNull();
-    expect(DEFAULT_PROGRESSION_MECHANIC).toBe('progressiveFaceOff');
-  });
-
   it('accepts surrounding whitespace on a valid value', () => {
     const resolution = parseProgressionMechanic('  progressiveFaceOff ');
 
@@ -99,36 +86,64 @@ describe('parseProgressionMechanic — valid values', () => {
   });
 });
 
-describe('a retired mechanic value (AC7)', () => {
-  it('is not a union member or a value-list entry', () => {
-    // The retirement is pinned structurally: the union holds exactly the two
-    // shipped mechanics (the first test above), so any retired name is rejected
-    // by the type and by the runtime guard alike. A generic retired name stands
-    // in for the removed mechanic's own identifier because RISE-0MVPY83CA00335W3
-    // AC6 requires that literal to be absent from every test; the parser rejects
-    // any non-member string through the same branch, so the coverage is
-    // identical.
-    const retired = 'legacyMechanic';
-    expect(PROGRESSION_MECHANICS as readonly string[]).not.toContain(retired);
-    expect(isProgressionMechanic(retired)).toBe(false);
-    const resolution = parseProgressionMechanic(retired);
-    expect(resolution.source).toBe('invalid');
-    expect(resolution.mechanic).toBe('progressiveFaceOff');
-    expect(resolution.diagnostic).toContain(retired);
+describe('instantFaceOff retirement — no longer selectable (AC1)', () => {
+  it('is absent from the shipped value list', () => {
+    expect(PROGRESSION_MECHANICS as readonly string[]).not.toContain(
+      'instantFaceOff',
+    );
   });
 
-  it('falls a build configured with a retired value back to progressiveFaceOff with one diagnostic', async () => {
+  it('is still a union member and type-guard member for internal measurement code (AC3)', () => {
+    // The union retains the member for internal disposal/measurement code, so
+    // the type guard must still accept it; the selector gate (value list +
+    // parser branch) is what rejects it, not a narrowed type guard.
+    expect(isProgressionMechanic('instantFaceOff')).toBe(true);
+  });
+
+  it('resolves to progressiveFaceOff with a retirement diagnostic naming the retirement', () => {
+    const resolution = parseProgressionMechanic('instantFaceOff');
+
+    expect(resolution.mechanic).toBe('progressiveFaceOff');
+    expect(resolution.source).toBe('invalid');
+    expect(resolution.raw).toBe('instantFaceOff');
+    // The diagnostic names the retirement, not merely an unknown value.
+    expect(resolution.diagnostic).toContain('instantFaceOff');
+    expect(resolution.diagnostic).toContain('retired');
+    expect(resolution.diagnostic).toContain('progressiveFaceOff');
+  });
+
+  it('falls a build configured with instantFaceOff back to progressiveFaceOff with one retirement report', async () => {
     const mod = await freshModule();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.stubEnv(PROGRESSION_MECHANIC_ENV_VAR, 'legacyMechanic');
+    vi.stubEnv(PROGRESSION_MECHANIC_ENV_VAR, 'instantFaceOff');
 
     expect(mod.getProgressionMechanic()).toBe('progressiveFaceOff');
 
     const resolution = mod.getProgressionMechanicResolution();
     expect(resolution.source).toBe('invalid');
-    expect(resolution.diagnostic).toContain('legacyMechanic');
+    expect(resolution.diagnostic).toContain('instantFaceOff');
+    expect(resolution.diagnostic).toContain('retired');
     expect(resolution.diagnostic).toContain('progressiveFaceOff');
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the override still accepts the retained internal value (AC3)', () => {
+  it('injects instantFaceOff via the override for measurement-only use', () => {
+    setProgressionMechanicOverride('instantFaceOff');
+
+    expect(getProgressionMechanic()).toBe('instantFaceOff');
+  });
+
+  it('lets the retained override win over a configured env value', async () => {
+    const mod = await freshModule();
+    vi.stubEnv(PROGRESSION_MECHANIC_ENV_VAR, 'progressiveFaceOff');
+
+    mod.setProgressionMechanicOverride('instantFaceOff');
+    expect(mod.getProgressionMechanic()).toBe('instantFaceOff');
+
+    mod.resetProgressionMechanicOverride();
+    expect(mod.getProgressionMechanic()).toBe('progressiveFaceOff');
   });
 });
 
@@ -152,14 +167,13 @@ describe('parseProgressionMechanic — defaults and diagnostics (AC4)', () => {
     }
   });
 
-  it('resolves an unparseable string to the default, naming both valid values', () => {
+  it('resolves an unparseable string to the default, naming the valid value', () => {
     const resolution = parseProgressionMechanic('oldest-death');
 
     expect(resolution.mechanic).toBe(FALLBACK);
     expect(resolution.source).toBe('invalid');
     expect(resolution.raw).toBe('oldest-death');
     expect(resolution.diagnostic).toContain('progressiveFaceOff');
-    expect(resolution.diagnostic).toContain('instantFaceOff');
     expect(resolution.diagnostic).toContain(PROGRESSION_MECHANIC_ENV_VAR);
   });
 
@@ -184,7 +198,11 @@ describe('parseProgressionMechanic — defaults and diagnostics (AC4)', () => {
 });
 
 describe('isProgressionMechanic — type guard', () => {
-  it('accepts exactly the two members of the union', () => {
+  it('accepts both union members, including the retained retired value', () => {
+    // The guard covers the union, not the shipped-selectable set: the retired
+    // instantFaceOff stays a member for internal measurement code, so the
+    // override hooks and tooling remain type-safe. The selector gate (value
+    // list + parser branch) rejects it from a shipped build.
     expect(isProgressionMechanic('progressiveFaceOff')).toBe(true);
     expect(isProgressionMechanic('instantFaceOff')).toBe(true);
   });
@@ -199,7 +217,9 @@ describe('isProgressionMechanic — type guard', () => {
 });
 
 describe('isImmediateFaceOffMechanic — every immediate resolution gate reads one predicate (RISE-0MVS96P6U005WXSM AC1)', () => {
-  it('accepts both shipped mechanics, which both resolve immediately', () => {
+  it('accepts the shipped mechanic and the retained retired value', () => {
+    // Both union members resolve immediately, so measurement code that injects
+    // the retired member via the override still reaches the cascade path.
     expect(isImmediateFaceOffMechanic('progressiveFaceOff')).toBe(true);
     expect(isImmediateFaceOffMechanic('instantFaceOff')).toBe(true);
   });
@@ -215,11 +235,11 @@ describe('isImmediateFaceOffMechanic — every immediate resolution gate reads o
     expect(isImmediateFaceOffMechanic(42)).toBe(false);
   });
 
-  it('matches isProgressionMechanic for every input, since both shipped mechanics are immediate', () => {
-    // The two predicates must never disagree on a value the parser accepts:
-    // every known mechanic is immediate today, and the predicate keeps its own
-    // explicit two-value membership so a future non-immediate mechanic fails
-    // the gate instead of silently passing it.
+  it('matches isProgressionMechanic for every input, since every union member is immediate', () => {
+    // The two predicates must never disagree on a value in the union: every
+    // member is immediate today, and the predicate keeps its own explicit
+    // two-value membership so a future non-immediate mechanic fails the gate
+    // instead of silently passing it.
     for (const value of ['progressiveFaceOff', 'instantFaceOff', '', 'legacyMechanic', undefined, 42]) {
       expect(isImmediateFaceOffMechanic(value)).toBe(isProgressionMechanic(value));
     }
@@ -229,18 +249,20 @@ describe('isImmediateFaceOffMechanic — every immediate resolution gate reads o
 describe('getProgressionMechanic — build configuration (AC1, AC2)', () => {
   it('reads the env var once and returns a configured value', async () => {
     const mod = await freshModule();
-    vi.stubEnv(PROGRESSION_MECHANIC_ENV_VAR, 'instantFaceOff');
+    vi.stubEnv(PROGRESSION_MECHANIC_ENV_VAR, 'progressiveFaceOff');
 
-    expect(mod.getProgressionMechanic()).toBe('instantFaceOff');
+    expect(mod.getProgressionMechanic()).toBe('progressiveFaceOff');
     expect(mod.getProgressionMechanicResolution().source).toBe('configured');
   });
 
-  it('resolves the second mechanic through the env read point', async () => {
+  it('resolves a build that sets the retired value to the shipped default (AC1)', async () => {
     const mod = await freshModule();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.stubEnv(PROGRESSION_MECHANIC_ENV_VAR, 'instantFaceOff');
 
-    expect(mod.getProgressionMechanic()).toBe('instantFaceOff');
-    expect(mod.getProgressionMechanicResolution().source).toBe('configured');
+    expect(mod.getProgressionMechanic()).toBe('progressiveFaceOff');
+    expect(mod.getProgressionMechanicResolution().source).toBe('invalid');
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 
   it('falls back to the default when the env var is unset', async () => {
@@ -255,11 +277,16 @@ describe('getProgressionMechanic — build configuration (AC1, AC2)', () => {
 
   it('caches the build-config read: later env changes are not re-read', async () => {
     const mod = await freshModule();
-    vi.stubEnv(PROGRESSION_MECHANIC_ENV_VAR, 'instantFaceOff');
-
-    expect(mod.getProgressionMechanic()).toBe('instantFaceOff');
     vi.stubEnv(PROGRESSION_MECHANIC_ENV_VAR, 'progressiveFaceOff');
-    expect(mod.getProgressionMechanic()).toBe('instantFaceOff');
+
+    expect(mod.getProgressionMechanic()).toBe('progressiveFaceOff');
+    expect(mod.getProgressionMechanicResolution().source).toBe('configured');
+
+    // Change the configured value to a retired one: the memoised resolution
+    // must not be re-read, so the source stays `configured`.
+    vi.stubEnv(PROGRESSION_MECHANIC_ENV_VAR, 'instantFaceOff');
+    expect(mod.getProgressionMechanic()).toBe('progressiveFaceOff');
+    expect(mod.getProgressionMechanicResolution().source).toBe('configured');
   });
 });
 

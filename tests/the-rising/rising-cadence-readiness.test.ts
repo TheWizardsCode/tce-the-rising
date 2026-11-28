@@ -37,6 +37,7 @@ import { buildReport, parseArgs } from '../../scripts/rising-cadence-report';
 import {
   DEFAULT_PROGRESSION_MECHANIC,
   PROGRESSION_MECHANICS,
+  type ProgressionMechanic,
   isProgressionMechanic,
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
@@ -53,13 +54,19 @@ afterEach(() => {
 });
 
 describe('measurement readiness — in-scope mechanics and the per-build selection (F1)', () => {
-  it('ships exactly progressiveFaceOff (default) and instantFaceOff', () => {
-    expect(PROGRESSION_MECHANICS).toEqual(['progressiveFaceOff', 'instantFaceOff']);
+  it('ships exactly progressiveFaceOff (default); instantFaceOff is retired', () => {
+    expect(PROGRESSION_MECHANICS).toEqual(['progressiveFaceOff']);
     expect(DEFAULT_PROGRESSION_MECHANIC).toBe('progressiveFaceOff');
     for (const mechanic of PROGRESSION_MECHANICS) {
       expect(isProgressionMechanic(mechanic)).toBe(true);
     }
-    // A mechanic outside the shipped set is not accepted by the resolver.
+    // The retired value is no longer a selectable mechanic, though it remains a
+    // union member for measurement-only override use (RISE-0MWZC2BGA003NWKR).
+    expect(PROGRESSION_MECHANICS as readonly string[]).not.toContain(
+      'instantFaceOff',
+    );
+    expect(isProgressionMechanic('instantFaceOff')).toBe(true);
+    // A mechanic outside the union is not accepted by the resolver.
     expect(isProgressionMechanic('latestDeath')).toBe(false);
   });
 
@@ -93,11 +100,18 @@ describe('measurement readiness — in-scope mechanics and the per-build selecti
     ).toThrow(/VITE_RISING_PROGRESSION_MECHANIC/);
   });
 
-  it('names the build-resolved mechanic in the report for both in-scope mechanics', () => {
+  it('names the build-resolved mechanic in the report for both measured mechanics (override path)', () => {
     // The CLI never passes a mechanic: the harness defaults to
     // `getProgressionMechanic()`. The test seam is the same resolver the build
     // variable feeds, so this exercises the production selection path.
-    for (const mechanic of PROGRESSION_MECHANICS) {
+    // `instantFaceOff` is retired from the shipped selector but retained as a
+    // union member for measurement-only override use (RISE-0MWZC2BGA003NWKR),
+    // so the measurement coverage still exercises both mechanisms.
+    const measurementMechanics: ReadonlyArray<ProgressionMechanic> = [
+      ...PROGRESSION_MECHANICS,
+      'instantFaceOff',
+    ];
+    for (const mechanic of measurementMechanics) {
       setProgressionMechanicOverride(mechanic);
       const options = parseArgs(['--seeds', '2', '--player-policy', 'legacy-single']);
       const sweep = runHeadlessSweep(sweepSeeds(2, options.seedPrefix), {
