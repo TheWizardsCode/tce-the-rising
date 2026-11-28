@@ -10,9 +10,7 @@
  * ## The envelope (producer ruling A, RISE-0MVZEOVQG0075XSU)
  *
  * - **win-rate floor 0.38** — ties count as wins (decision D2);
- * - **VP-spread ceiling 1.9** — `|averagePlayerVp − averageAdversaryVp|`;
- * - **`instantFaceOff` retune target 0.40–0.60** — the producer-confirmed
- *   two-sided band for the instant mechanic (RISE-0MWXFK94X0035KEA Q1 = B).
+ * - **VP-spread ceiling 1.9** — `|averagePlayerVp − averageAdversaryVp|`.
  *
  * The constants are **fixed**. A retune changes the *mechanic*, never this
  * module: widening a constant here is a re-baseline, and the evidence-re-baseline
@@ -20,14 +18,21 @@
  * moving the yardstick. A guard spec pins each value, so a widened constant
  * fails a test instead of shipping.
  *
- * ## Why a band is not the same as the floor
+ * ## The retired retune band
  *
- * The accepted envelope pins only a floor for the two shipped mechanics, so a
- * win rate above the floor is in-envelope *by the accepted rules*. The
- * `instantFaceOff` retune is held to the **stricter** two-sided band because a
- * one-sided result is the breach the retune exists to close; the band is a
- * retune target layered on top of the accepted envelope, not a replacement for
- * it.
+ * `instantFaceOff` used to carry a **stricter two-sided retune band**
+ * (0.40–0.60 win rate) layered on top of this envelope. That mechanic has been
+ * **retired rather than retuned** (RISE-0MWZC2CEM0039ACM,
+ * RISE-0MWZ7P7WC006JTFE): its band — `INSTANT_FACE_OFF_WIN_RATE_MIN`,
+ * `INSTANT_FACE_OFF_WIN_RATE_MAX`, `INSTANT_FACE_OFF_ENVELOPE` — is gone, and
+ * the only mechanic judged here is the shipped `progressiveFaceOff`.
+ *
+ * The accepted envelope pins only a floor, so a win rate above it is
+ * in-envelope *by the accepted rules*. `EnvelopeBand.maxWinRate` remains as a
+ * **generic** capability for a future mechanic that targets a two-sided
+ * window — no shipped mechanic uses one, and such a band is a stricter target
+ * layered on the floor, never a replacement for it or a licence to widen the
+ * accepted constants.
  *
  * @module TheRisingBalanceEnvelope
  */
@@ -38,15 +43,10 @@ export const ACCEPTED_WIN_RATE_FLOOR = 0.38;
 /** VP-spread ceiling of the accepted envelope (producer ruling A). */
 export const ACCEPTED_VP_SPREAD_CEILING = 1.9;
 
-/** Lower bound of the `instantFaceOff` retune band (Q1 = B). */
-export const INSTANT_FACE_OFF_WIN_RATE_MIN = 0.4;
-
-/** Upper bound of the `instantFaceOff` retune band (Q1 = B). */
-export const INSTANT_FACE_OFF_WIN_RATE_MAX = 0.6;
-
 /**
  * A window a win rate must sit inside. `maxWinRate: null` means "floor only" —
- * the accepted envelope's shape for a mechanic without a two-sided target.
+ * the shape every shipped mechanic uses today. A non-null `maxWinRate` is a
+ * generic two-sided capability; it is never a reason to widen the floor.
  */
 export interface EnvelopeBand {
   /** Inclusive lower bound. */
@@ -61,13 +61,6 @@ export interface EnvelopeBand {
 export const ACCEPTED_ENVELOPE: EnvelopeBand = {
   minWinRate: ACCEPTED_WIN_RATE_FLOOR,
   maxWinRate: null,
-  vpSpreadCeiling: ACCEPTED_VP_SPREAD_CEILING,
-};
-
-/** The stricter two-sided band the `instantFaceOff` retune must reach. */
-export const INSTANT_FACE_OFF_ENVELOPE: EnvelopeBand = {
-  minWinRate: INSTANT_FACE_OFF_WIN_RATE_MIN,
-  maxWinRate: INSTANT_FACE_OFF_WIN_RATE_MAX,
   vpSpreadCeiling: ACCEPTED_VP_SPREAD_CEILING,
 };
 
@@ -86,9 +79,9 @@ export interface CadenceOutcomeFigures {
 
 /** The axis a payload left — used to build an actionable verdict. */
 export type EnvelopeFailure =
-  | 'win-rate-below-floor'
-  | 'win-rate-above-band'
-  | 'vp-spread-above-ceiling';
+  | "win-rate-below-floor"
+  | "win-rate-above-band"
+  | "vp-spread-above-ceiling";
 
 /** The evaluator's machine-readable verdict for one payload. */
 export interface EnvelopeVerdict {
@@ -127,13 +120,13 @@ export function evaluateEnvelope(
   const failures: EnvelopeFailure[] = [];
 
   if (!(winRate >= band.minWinRate)) {
-    failures.push('win-rate-below-floor');
+    failures.push("win-rate-below-floor");
   }
   if (band.maxWinRate !== null && !(winRate <= band.maxWinRate)) {
-    failures.push('win-rate-above-band');
+    failures.push("win-rate-above-band");
   }
   if (!(vpSpread <= band.vpSpreadCeiling)) {
-    failures.push('vp-spread-above-ceiling');
+    failures.push("vp-spread-above-ceiling");
   }
 
   return {
@@ -163,5 +156,5 @@ export function describeEnvelopeVerdict(verdict: EnvelopeVerdict): string {
   if (verdict.inEnvelope) {
     return `in envelope (${figures}; ${window}, spread ceiling ${verdict.band.vpSpreadCeiling})`;
   }
-  return `out of envelope (${figures}; ${window}, spread ceiling ${verdict.band.vpSpreadCeiling}; failed: ${verdict.failures.join(', ')})`;
+  return `out of envelope (${figures}; ${window}, spread ceiling ${verdict.band.vpSpreadCeiling}; failed: ${verdict.failures.join(", ")})`;
 }
