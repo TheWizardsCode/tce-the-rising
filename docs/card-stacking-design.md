@@ -230,7 +230,9 @@ down to the recorded reduced strength at the exchange that applies the damage.
 So a `2`-strength winner that will survive at `1` reads `2` when the Skirmish
 opens and drops to `1` only when the blow lands, never the other way around, and
 the badge can never contradict the panel's `2 → 1` read-out. The rule holds on
-both presentation paths (the full-screen arena and the in-place duel fallback).
+the single face-off path: the full-screen arena when the renderer can stage it,
+and the static settlement onto the resolved board when it cannot — the retired
+in-place duel beat no longer exists.
 Under reduced motion the entry repaint is skipped, so the static path settles on
 the recorded final value with no countdown. Every painted value — entry and
 intermediate alike — comes from the resolution record, never an invented one.

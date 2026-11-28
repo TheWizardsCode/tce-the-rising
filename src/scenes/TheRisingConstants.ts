@@ -92,15 +92,6 @@ export const RISING_DISCARD_FLIGHT_DEPTH = RISING_FACE_OFF_DEPTH + 2;
  */
 export const RISING_DISCARD_MOMENT_DEPTH = 1;
 
-// ── Helper tuck beat (RISE-0MVPWP2LZ0094T7W, parent AC6) ──────
-//
-// A support helper visibly steps in during its champion's face-off: it slides
-// from its board slot to tuck **behind** the contested card (its base strength
-// still readable), holds for a beat, then returns to its slot. The beat runs in
-// parallel with that pair's attack beat and finishes before the slot's face-off
-// panel reveals, so it never grows the gated per-pair timeline (the budget
-// contract is asserted by `pairBeatFits`).
-
 // ── Timeline slot placeholders (RISE-0MV2T1G9P004DOYF) ──────
 //
 // The Timeline band's placement targets were invisible `Zone`s; players were

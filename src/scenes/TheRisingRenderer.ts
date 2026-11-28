@@ -1359,9 +1359,9 @@ export class TheRisingRenderer {
    *
    * It is also the **entry** repaint: a face-off reveal paints each staged
    * card's badge back to its pre-resolution strength before the duel starts
-   * (`TheRisingTurnController.presentArenaStep` / `presentStepDuel`,
-   * RISE-0MWNE4ZH3008AACX AC1), because the settled repaint has already built
-   * the live sprite at its post-attrition value. Every value it paints comes
+   * (`TheRisingTurnController.presentArenaStep`, RISE-0MWNE4ZH3008AACX AC1),
+   * because the settled repaint has already built the live sprite at its
+   * post-attrition value. Every value it paints comes
    * from the resolution record's `strengthAfter` / row `strength`, so an entry
    * restore and an exchange repaint share one truthful path.
    *
