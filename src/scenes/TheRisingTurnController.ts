@@ -116,6 +116,7 @@ import {
   transition,
   type RisingState,
 } from '../TheRisingState';
+import type { ContextMenuRequest } from '../TheRisingContextMenu';
 import { drawCard } from '../TheRisingEconomy';
 import { playAdversaryRound, type AdversaryRoundResult, type MomentPlayScore } from '../TheRisingAdversary';
 import {
@@ -354,6 +355,150 @@ interface ContestedPlacementSequence {
   readonly presentPlacement?: (onLanding: () => void) => boolean;
 }
 
+/**
+ * The fields of a pointer event the secondary-button wiring reads.
+ *
+ * A `Phaser.Input.Pointer` satisfies this shape; so does a test double. The
+ * gating is expressed against this minimal surface so it can be unit-tested
+ * without a live scene (`RISE-0MWO84ESU0088F0P` AC4).
+ */
+interface PointerButtonFields {
+  readonly button?: unknown;
+  readonly wasTouch?: unknown;
+  readonly primaryDown?: unknown;
+  readonly rightButtonDown?: () => unknown;
+}
+
+/** Read the button fields from a pointer-like value, tolerating `undefined`. */
+function pointerButtonFields(pointer: unknown): PointerButtonFields {
+  return typeof pointer === 'object' && pointer !== null
+    ? (pointer as PointerButtonFields)
+    : {};
+}
+
+/**
+ * Whether a pointer event is a **secondary** (right-button) press.
+ *
+ * Phaser sets `button` to the native `MouseEvent.button` (`2` for the right
+ * button). On macOS a control-click reports the primary button but sets the
+ * secondary `buttons` bit and clears `primaryDown`, so the button-bit check is
+ * honoured too. Touch is never secondary — right-click is a mouse/pen gesture
+ * only (`RISE-0MWO84ESU0088F0P` AC4).
+ */
+export function isSecondaryPointerEvent(pointer: unknown): boolean {
+  const fields = pointerButtonFields(pointer);
+  if (fields.wasTouch === true) return false;
+  if (fields.button === 2) return true;
+  const rightDown =
+    typeof fields.rightButtonDown === 'function' && fields.rightButtonDown() === true;
+  return fields.primaryDown === false && rightDown;
+}
+
+/**
+ * Whether a pointer event is a **primary** (left-button / touch) press.
+ *
+ * Every gesture — drag pickup, hand selection, slot/discard/deck clicks and
+ * stack arming — is gated on this predicate, so a secondary press can never
+ * start one (`RISE-0MWO84ESU0088F0P` AC4). A pointer without button fields
+ * (a synthetic event or a test double) is treated as primary, matching Phaser's
+ * `button` default of `0`.
+ */
+export function isPrimaryPointerEvent(pointer: unknown): boolean {
+  const fields = pointerButtonFields(pointer);
+  if (fields.wasTouch === true) return true;
+  if (typeof fields.button === 'number' && fields.button !== 0) return false;
+  if (isSecondaryPointerEvent(pointer)) return false;
+  return true;
+}
+
+/** Where a pointer pressed, in viewport (client) coordinates. */
+export interface PointerScreenPosition {
+  /** Pointer X in viewport (client) coordinates. */
+  readonly screenX: number;
+  /** Pointer Y in viewport (client) coordinates. */
+  readonly screenY: number;
+}
+
+/**
+ * The viewport (client) position a DOM menu must open at.
+ *
+ * The native `MouseEvent.clientX/clientY` is the coordinate the menu's clamp
+ * uses, so the pointer's game-space `x/y` is only a fallback for a synthetic
+ * event (or a non-mouse pointer) that carries no native client coordinates.
+ */
+export function pointerScreenPosition(pointer: unknown): PointerScreenPosition | null {
+  const fields = typeof pointer === 'object' && pointer !== null
+    ? (pointer as {
+      readonly event?: { readonly clientX?: unknown; readonly clientY?: unknown } | null;
+      readonly x?: unknown;
+      readonly y?: unknown;
+    })
+    : {};
+  const clientX = fields.event?.clientX;
+  const clientY = fields.event?.clientY;
+  if (typeof clientX === 'number' && Number.isFinite(clientX)
+    && typeof clientY === 'number' && Number.isFinite(clientY)) {
+    return { screenX: clientX, screenY: clientY };
+  }
+  if (typeof fields.x === 'number' && Number.isFinite(fields.x)
+    && typeof fields.y === 'number' && Number.isFinite(fields.y)) {
+    return { screenX: fields.x, screenY: fields.y };
+  }
+  return null;
+}
+
+/** The gesture handlers a card face's pointer wiring calls. */
+export interface CardPointerHandlers {
+  /** A primary press: begin the click/drag gesture. */
+  readonly onPrimaryDown?: () => void;
+  /** A primary release: complete the click gesture. */
+  readonly onPrimaryUp?: () => void;
+  /** A secondary press: request the card's context menu at the pointer. */
+  readonly onSecondaryDown?: (pointer: unknown) => void;
+}
+
+/**
+ * Wire one card face's pointer handlers, gating every gesture on its button.
+ *
+ * The wiring discriminates the pressed button **before** the gesture, so a
+ * right-click can never reach the selection, drag or stack-arming paths
+ * (`RISE-0MWO84ESU0088F0P` AC4). A secondary press calls
+ * {@link CardPointerHandlers.onSecondaryDown} only; the following release is
+ * swallowed (even if the platform reports it as primary, as a macOS
+ * control-click can), so toggling the hand selection needs a fresh primary
+ * press.
+ *
+ * The wiring lives here rather than in the view because it is the same for a
+ * hand face and a board card face: only the handlers differ.
+ */
+export function wireCardPointerHandlers(
+  sprite: Phaser.GameObjects.GameObject,
+  handlers: CardPointerHandlers,
+): void {
+  let secondaryPressed = false;
+
+  sprite.on('pointerdown', (pointer: unknown) => {
+    if (isSecondaryPointerEvent(pointer)) {
+      secondaryPressed = true;
+      handlers.onSecondaryDown?.(pointer);
+      return;
+    }
+    secondaryPressed = false;
+    if (isPrimaryPointerEvent(pointer)) handlers.onPrimaryDown?.();
+  });
+
+  if (!handlers.onPrimaryUp) return;
+  sprite.on('pointerup', (pointer: unknown) => {
+    if (secondaryPressed || !isPrimaryPointerEvent(pointer)) {
+      // A secondary release (or the release that closes a secondary press)
+      // ends the right-click; it must never complete a click gesture.
+      secondaryPressed = false;
+      return;
+    }
+    handlers.onPrimaryUp?.();
+  });
+}
+
 /** Options accepted by {@link TheRisingTurnController}. */
 export interface RisingTurnControllerOptions {
   /** The Phaser scene that owns the board. */
@@ -406,6 +551,15 @@ export interface RisingTurnControllerOptions {
   readonly gameEvents?: GameEventEmitter;
   /** Optional shared undo/redo manager (a fresh one is created by default). */
   readonly undoRedo?: UndoRedoManager;
+  /**
+   * Called when a secondary-button press resolves to a live player card.
+   *
+   * The request carries the freshly-built menu model and the pointer's
+   * viewport position; the scene paints it through the menu view
+   * (`RISE-0MWO84ESU0088F0P` AC1/AC2/AC5). Without a handler a right-click is
+   * inert — the scene-integration item installs it.
+   */
+  readonly onContextMenu?: (request: ContextMenuRequest) => void;
 }
 
 /**
@@ -670,6 +824,8 @@ export class TheRisingTurnController {
   /** The gate-release hook (see {@link RisingTurnControllerOptions.onResolutionSequenceReleased}). */
   private readonly onResolutionSequenceReleased?: () => void;
   private readonly onGameEnd?: (state: RisingState) => void;
+  /** The scene's menu sink for a resolved secondary-button press. */
+  private readonly onContextMenu?: (request: ContextMenuRequest) => void;
   private readonly transcript: TheRisingTranscriptRecorder | null;
   /**
    * The single record-and-emit path every significant action goes through
@@ -819,6 +975,7 @@ export class TheRisingTurnController {
     this.onRoundCompleted = options.onRoundCompleted;
     this.onResolutionSequenceReleased = options.onResolutionSequenceReleased;
     this.onGameEnd = options.onGameEnd;
+    this.onContextMenu = options.onContextMenu;
     this.transcript = options.transcript ?? null;
     this.eventLog = new TheRisingEventLog({
       recorder: this.transcript,
@@ -4128,24 +4285,74 @@ export class TheRisingTurnController {
     this.onSpiritTurnSettled?.(state);
   }
 
+  /**
+   * Request the context menu for a right-clicked hand face.
+   *
+   * The hand index is resolved from the live row inside the renderer, never
+   * captured here at paint time, and the request is built afresh on every
+   * press — so a repaint or an animated reorder can never make the menu act on
+   * the wrong card (`RISE-0MWO84ESU0088F0P` AC1/AC5). The pending selection is
+   * the controller's model, so it is handed over for the menu's gesture rule.
+   */
+  private requestHandContextMenu(
+    gameObject: Phaser.GameObjects.GameObject,
+    pointer: unknown,
+  ): void {
+    const handler = this.onContextMenu;
+    if (!handler) return;
+    const position = pointerScreenPosition(pointer);
+    if (!position) return;
+    const request = this.renderer.contextMenuForHand(gameObject, this.selection, position);
+    if (request) handler(request);
+  }
+
+  /**
+   * Request the whole-stack context menu for a right-clicked board card.
+   *
+   * The side, slot and stack membership are resolved from the live board model
+   * inside the renderer at event time, so a cascade shift or a repaint can
+   * never point the menu at a slot the card has left
+   * (`RISE-0MWO84ESU0088F0P` AC2/AC5).
+   */
+  private requestBoardContextMenu(
+    card: Phaser.GameObjects.Container,
+    pointer: unknown,
+  ): void {
+    const handler = this.onContextMenu;
+    if (!handler) return;
+    const position = pointerScreenPosition(pointer);
+    if (!position) return;
+    const request = this.renderer.contextMenuForBoardCard(card, position);
+    if (request) handler(request);
+  }
+
   /** Wire per-sprite pointer handlers for the hand. */
   private wireCardInteractivity(): void {
     this.renderer.handView.getSprites().forEach((sprite) => {
       const gameObject = sprite as Phaser.GameObjects.Container;
 
-      gameObject.on('pointerdown', () => {
-        this.gestureDragged = false;
-      });
-      gameObject.on('pointerup', () => {
-        if (this.gestureDragged) {
+      // One button-discriminating wiring for every card face
+      // (`RISE-0MWO84ESU0088F0P` AC4/AC5): a primary press/release owns the
+      // click-to-select gesture, a secondary press asks for the context menu
+      // and its release is swallowed, so a right-click never toggles the
+      // selection. The hand index is resolved **at event time**, never
+      // captured at paint time (AC1).
+      wireCardPointerHandlers(gameObject, {
+        onPrimaryDown: () => {
           this.gestureDragged = false;
-          return;
-        }
-        // Derived on demand, not captured: after an animated reorder the
-        // sprites keep their objects in a new order, so a captured index would
-        // select the wrong card (RISE-0MWCQA5VB003H029 AC3/AC5).
-        const index = this.handIndexForSprite(gameObject);
-        if (index >= 0) this.handleHandCardClick(index);
+        },
+        onPrimaryUp: () => {
+          if (this.gestureDragged) {
+            this.gestureDragged = false;
+            return;
+          }
+          // Derived on demand, not captured: after an animated reorder the
+          // sprites keep their objects in a new order, so a captured index would
+          // select the wrong card (RISE-0MWCQA5VB003H029 AC3/AC5).
+          const index = this.handIndexForSprite(gameObject);
+          if (index >= 0) this.handleHandCardClick(index);
+        },
+        onSecondaryDown: (pointer) => this.requestHandContextMenu(gameObject, pointer),
       });
     });
 
@@ -4191,22 +4398,34 @@ export class TheRisingTurnController {
     for (let slot = 0; slot < renderer.boardSlots().length; slot += 1) {
       for (const side of sides) {
         for (const card of renderer.findBoardStack(side, slot)) {
-          card.on('pointerdown', () => {
-            const live = renderer.boardCardSlotIndex(card);
-            if (live === undefined) return;
-            // With a moment selected, a card click names the **figure** the
-            // moment lands on — the precise polarity choice for a two-person
-            // moment (RISE-0MWR1A414003RSF3 Q1). Otherwise the click is the
-            // ordinary slot gesture.
-            const momentId = this.selectedMomentId();
-            if (momentId !== null) {
-              const cardId = card.getData('cardId');
-              if (typeof cardId === 'string') {
-                this.commitMomentPlay(momentId, cardId);
-                return;
+          // The card face routes its **primary** press to the slot click and
+          // its **secondary** press to the whole-stack context menu. Only the
+          // player's cards offer a menu: an adversary card is not
+          // player-controllable, so a right-click on it stays inert
+          // (`RISE-0MWO84ESU0088F0P` AC2/AC3). The side is captured from the
+          // loop, but the slot itself is still resolved at event time below.
+          wireCardPointerHandlers(card, {
+            onPrimaryDown: () => {
+              const live = renderer.boardCardSlotIndex(card);
+              if (live === undefined) return;
+              // With a moment selected, a card click names the **figure** the
+              // moment lands on — the precise polarity choice for a two-person
+              // moment (RISE-0MWR1A414003RSF3 Q1). Otherwise the click is the
+              // ordinary slot gesture.
+              const momentId = this.selectedMomentId();
+              if (momentId !== null) {
+                const cardId = card.getData('cardId');
+                if (typeof cardId === 'string') {
+                  this.commitMomentPlay(momentId, cardId);
+                  return;
+                }
               }
-            }
-            this.surfaceBoardSlotClick(live);
+              this.surfaceBoardSlotClick(live);
+            },
+            onSecondaryDown:
+              side === 'player'
+                ? (pointer) => this.requestBoardContextMenu(card, pointer)
+                : undefined,
           });
         }
       }
@@ -4296,6 +4515,12 @@ export class TheRisingTurnController {
       gameObject,
       data,
       canPickUp: (payload) => {
+        // Drag start is a primary-button gesture. Phaser only begins a drag
+        // while the primary button is down; this explicit gate makes the rule
+        // part of the wiring (and unit-testable) so a secondary press can never
+        // pick a card up, even if the input layer changes
+        // (`RISE-0MWO84ESU0088F0P` AC4).
+        if (!isPrimaryPointerEvent(payload.pointer)) return false;
         const dragged = payload.data as HandDragData | undefined;
         const pickupable = dragged ? this.canPickUpHandCard(dragged.spiritId) : false;
         this.pickupVetoed = !pickupable;
@@ -4481,6 +4706,10 @@ export class TheRisingTurnController {
       gameObject,
       data,
       canPickUp: (payload) => {
+        // A stack is picked up by a primary-button drag only; a secondary
+        // press asks for its context menu instead
+        // (`RISE-0MWO84ESU0088F0P` AC4).
+        if (!isPrimaryPointerEvent(payload.pointer)) return false;
         const dragged = payload.data as BoardStackDragData | undefined;
         if (!dragged) return false;
         const live = this.liveBoardStackSlot(gameObject, slot);
@@ -4512,7 +4741,10 @@ export class TheRisingTurnController {
     const zone = this.scene.add.zone(layout.drawDeck.center.x, layout.drawDeck.center.y, RISING_CARD_W, RISING_CARD_H);
     zone.setInteractive({ useHandCursor: true });
     zone.setName('draw-deck-zone');
-    zone.on('pointerup', () => {
+    zone.on('pointerup', (pointer: unknown) => {
+      // A secondary press never draws: the deck offers no menu and must not
+      // change state on right-click (`RISE-0MWO84ESU0088F0P` AC3/AC4).
+      if (!isPrimaryPointerEvent(pointer)) return;
       this.handleDrawCard();
     });
     this.drawZone = zone;
@@ -4544,7 +4776,12 @@ export class TheRisingTurnController {
     );
     zone.setRectangleDropZone(RISING_CARD_W, RISING_CARD_H);
     zone.setName('discard-zone');
-    zone.on('pointerdown', () => this.handleDiscardZoneClick());
+    zone.on('pointerdown', (pointer: unknown) => {
+      // The discard pile is not a menu target; a right-click on it changes no
+      // state (`RISE-0MWO84ESU0088F0P` AC3/AC4).
+      if (!isPrimaryPointerEvent(pointer)) return;
+      this.handleDiscardZoneClick();
+    });
 
     this.dragManager?.registerDropZone({
       zone,
@@ -4824,7 +5061,13 @@ export class TheRisingTurnController {
       const zone = this.scene.add.zone(position.x, position.y, zoneWidth, zoneHeight);
       zone.setRectangleDropZone(zoneWidth, zoneHeight);
       zone.setName(`board-slot-${slot}`);
-      zone.on('pointerdown', () => this.surfaceBoardSlotClick(slot));
+      zone.on('pointerdown', (pointer: unknown) => {
+        // Right-clicking an empty slot (or a slot the card faces leave
+        // half-covered) opens no menu and must not run the click gesture
+        // (`RISE-0MWO84ESU0088F0P` AC3/AC4).
+        if (!isPrimaryPointerEvent(pointer)) return;
+        this.surfaceBoardSlotClick(slot);
+      });
 
       this.dragManager?.registerDropZone({
         zone,

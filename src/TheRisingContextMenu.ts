@@ -212,6 +212,32 @@ export interface BoardStackMenuOptions {
   readonly budget?: TooltipWidthBudget;
 }
 
+/**
+ * Where the player pressed: viewport (client / screen) coordinates.
+ *
+ * The DOM menu paints at the pointer, so the event-time pointer position is
+ * carried through unchanged from the input layer — never a paint-time one.
+ */
+export interface ContextMenuPointerPosition {
+  /** Pointer X in viewport (client) coordinates. */
+  readonly screenX: number;
+  /** Pointer Y in viewport (client) coordinates. */
+  readonly screenY: number;
+}
+
+/**
+ * One context-menu request: the model to paint and where to paint it.
+ *
+ * This is the seam between the pointer wiring (which resolves the pressed face
+ * to a live target and builds the model) and the menu view (which paints it).
+ * A request is built afresh on **every** secondary-button press, so a repaint
+ * or a shifted card can never make the menu act on the wrong card.
+ */
+export interface ContextMenuRequest extends ContextMenuPointerPosition {
+  /** The renderer-free model of the pressed card's menu. */
+  readonly model: HandCardMenuModel | BoardStackMenuModel;
+}
+
 /** The stable id of the *Play to slot N* action for a 0-based timeline index. */
 function playToSlotActionId(slotIndex: number): string {
   return `play-slot-${slotIndex}`;

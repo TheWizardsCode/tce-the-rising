@@ -69,6 +69,13 @@ import {
 import type { BoardSide, SlotFaceOff } from '../TheRisingRules';
 import { evaluateMatchOutcome, evaluateProgressiveEndCondition } from '../TheRisingRules';
 import {
+  buildBoardStackMenu,
+  buildHandCardMenu,
+  type ContextMenuPointerPosition,
+  type ContextMenuRendererFacts,
+  type ContextMenuRequest,
+} from '../TheRisingContextMenu';
+import {
   boardSlotCellWidth,
   boardSlotFanBudget,
   boardSlotCentres,
@@ -1333,6 +1340,94 @@ export class TheRisingRenderer {
   boardCardSlotIndex(container: Phaser.GameObjects.Container): number | undefined {
     const entry = this.boardSprites.find((candidate) => candidate.sprite === container);
     return entry?.slotIndex;
+  }
+
+  /**
+   * The live hand position of a rendered hand face, or `-1` when it is not in
+   * the hand row.
+   *
+   * Resolved from {@link handView} **at call time** rather than captured at
+   * paint time, so an animated reorder (the sprites keep their objects in a new
+   * order) can never make a right-click target the card the pressed face used
+   * to show (RISE-0MWO84ESU0088F0P AC1).
+   */
+  handIndexForSprite(gameObject: Phaser.GameObjects.GameObject): number {
+    return this.handView.getSprites().indexOf(gameObject);
+  }
+
+  /**
+   * The renderer-supplied facts the context-menu model composes with.
+   *
+   * The renderer owns the shared era-title lookup, so the menu's detail block
+   * resolves a chapter title exactly as its tooltip does.
+   */
+  contextMenuFacts(): ContextMenuRendererFacts {
+    return { eraTitleFor: (eraId: string) => this.eraTitleFor(eraId) };
+  }
+
+  /** The era chapter title the tooltip and the context menu both resolve. */
+  eraTitleFor(eraId: string): string {
+    return this.eraTitleById.get(eraId) ?? eraId;
+  }
+
+  /**
+   * Build the context-menu request for a right-clicked **hand** face.
+   *
+   * The hand index is resolved from the live hand row at call time (never a
+   * captured paint-time index) and the menu is built from the current state, so
+   * a repaint or a shifted card can never make the menu act on the wrong card
+   * (RISE-0MWO84ESU0088F0P AC1). The pressed card's pending multi-card
+   * selection is supplied by the caller, because the selection is the
+   * controller's model — the menu mirrors the gesture rule rather than
+   * inventing one.
+   *
+   * @returns The request, or `null` when the face is not a live hand card or
+   *   the card offers no menu (a moment, out of scope for this item).
+   */
+  contextMenuForHand(
+    gameObject: Phaser.GameObjects.GameObject,
+    selectedHandIndexes: readonly number[],
+    position: ContextMenuPointerPosition,
+  ): ContextMenuRequest | null {
+    const handIndex = this.handIndexForSprite(gameObject);
+    if (handIndex < 0) return null;
+    const model = buildHandCardMenu(handIndex, this.state, this.contextMenuFacts(), {
+      selectedHandIndexes,
+    });
+    if (!model) return null;
+    return { model, screenX: position.screenX, screenY: position.screenY };
+  }
+
+  /**
+   * Build the **whole-stack** context-menu request for a right-clicked board
+   * card.
+   *
+   * The side and slot are resolved from the live board model at call time
+   * ({@link boardSprites} / {@link boardCardSlotIndex}) and the stack's
+   * membership from {@link findBoardStack}, so a cascade shift or a repaint can
+   * never make the menu act on the wrong slot or on a single member of a stack
+   * (RISE-0MWO84ESU0088F0P AC2). A card on the adversary's side offers no menu
+   * — it is not player-controllable (AC3).
+   *
+   * @returns The request, or `null` when the pressed container is not a live
+   *   player board card.
+   */
+  contextMenuForBoardCard(
+    gameObject: Phaser.GameObjects.Container,
+    position: ContextMenuPointerPosition,
+  ): ContextMenuRequest | null {
+    const entry = this.boardSprites.find((candidate) => candidate.sprite === gameObject);
+    if (!entry || entry.side !== 'player') return null;
+    const slotIndex = this.boardCardSlotIndex(gameObject);
+    if (slotIndex === undefined) return null;
+    if (this.findBoardStack('player', slotIndex).length === 0) return null;
+    const model = buildBoardStackMenu(
+      { side: 'player', slotIndex },
+      this.state,
+      this.contextMenuFacts(),
+    );
+    if (!model) return null;
+    return { model, screenX: position.screenX, screenY: position.screenY };
   }
 
   /**
