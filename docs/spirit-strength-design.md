@@ -326,6 +326,15 @@ What the dwell does **not** change:
   completes, not where the pointer entered the face, and it keeps that live
   anchor for as long as the pointer stays on the face.
 
+**Right-click bypasses the dwell (RISE-0MWO84H4V000ESXO).** A right-click on a
+player card opens the right-click menu **immediately** rather than waiting out
+the hover-intent dwell: the menu reuses this composition (including the stack
+summary block) but paints at the cursor straight away, and while it is open it
+supersedes that card's tooltip. Closing the menu clears the tooltip bookkeeping
+as well, so no stale overlay reappears. The menu's own dismissal keys, viewport
+clamp and action set are documented in `docs/card-stacking-design.md` and the
+help panel's *Right-click Menu* section.
+
 **Maintainer note — why the trigger is geometric, and what to keep.** The
 region is `risingCardFaceRect()` in `src/scenes/TheRisingRenderer.ts`: a
 rectangle of `RISING_CARD_W × RISING_CARD_H` in card-local (centre-relative)

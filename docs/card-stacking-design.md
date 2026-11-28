@@ -302,6 +302,22 @@ supersedes the old "select a card in hand first" prompt for the player's own
 stack — selecting it is now a meaningful gesture — while empty and
 adversary-held slots keep that prompt.
 
+**Right-click route (RISE-0MWO84H4V000ESXO).** The same whole-stack move and
+retire actions are offered by the right-click menu
+(`src/TheRisingContextMenu.ts`): a right-click on **any** member of a player
+stack resolves the whole stack and lists **Move up** / **Move down** only when
+the respective adjacent slot is a legal destination
+(`canMoveStackOnTimeline`) and **Discard** (retire) only when the
+`retire-spirit` transition accepts the uncontested slot. The entries dispatch
+through the same turn-controller seams as the tap and drag gestures, so the
+menu, the highlights and the click/drag paths cannot disagree, and the whole
+stack is the unit whichever member was right-clicked. The menu model is
+renderer-free and unit-tested headlessly; the DOM overlay
+(`src/scenes/TheRisingContextMenuView.ts`) paints at the cursor and dismisses
+on Escape, an outside click, another card's right-click, a repaint, the target
+leaving play, window blur or a hidden tab. Right-click never arms a stack or
+starts a drag — a secondary-button press is never a selection.
+
 ## Balance considerations
 
 - **Summed VP inflation (high).** With the five-card hand cap and a 1–3

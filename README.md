@@ -376,6 +376,40 @@ are refused while an end-of-round resolution is still playing. Each is one undo
 step, neither triggers a cascade, and each is recorded in the same turn history
 as a placement.
 
+### Right-click menu
+
+Right-clicking one of your own cards opens a menu **at the cursor** that shows
+that card's details and offers only the actions the rules allow, so reading and
+acting on a card no longer needs a remembered gesture. It is the pointer route
+to the same facts the card tooltip carries and the same transitions the click
+and drag paths commit: the model is `src/TheRisingContextMenu.ts` and the
+overlay is `src/scenes/TheRisingContextMenuView.ts`, so neither re-implements a
+rule.
+
+- **Hand card** — the menu repeats the tooltip's facts (name, dates, era,
+  strength, description) and lists one **Play to Slot N** entry for each slot
+  the pending play may legally occupy, followed by **Discard**. Slot labels are
+  **1-based**: `Slot 1` is timeline index 0. When the right-clicked card is part
+  of a pending multi-card selection, the whole selection is the unit — the same
+  rule the drag and click paths apply.
+- **Timeline stack** — the menu shows the top card's facts plus the stack
+  summary (every member's strength, the summed total and the representative
+  year) and lists **Move up** and/or **Move down** when the adjacent slot is a
+  legal destination, plus **Discard** (retire) when the uncontested stack may
+  retire. The whole stack is the unit, whichever member is right-clicked.
+
+Choosing an entry applies exactly the same state transition, undo step,
+transcript entry, animation and settle as the equivalent click or drag, then
+closes the menu; a rejected action surfaces the existing reason above the board
+and leaves state unchanged. The menu dismisses **without changing state** on
+**Escape**, a left- or right-click outside it, a right-click on another card
+(which re-opens for that card), a board repaint or the card leaving play, and
+window blur or a hidden tab. It is always clamped fully inside the viewport —
+the tooltip's flip-and-clamp rule — and right-click never starts a drag, changes
+the hand selection, arms a timeline stack or spends a turn. The native context
+menu is suppressed over the board, adversary cards and face-down backs offer no
+menu, and the help panel's **Right-click Menu** section carries the same copy.
+
 ### Progression mechanics
 
 The progression mechanic is chosen when the game is built, so it is identical

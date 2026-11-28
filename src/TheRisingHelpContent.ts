@@ -165,6 +165,21 @@
  * claim more than {@link ./TheRisingRules} and {@link ./TheRisingAdversary}
  * enforce.
  *
+ * The **Right-click Menu** section (RISE-0MWO84H4V000ESXO, parent
+ * RISE-0MWNEC7QC003KN5W) documents the pointer menu the sibling items build:
+ * right-clicking a hand card or a player timeline stack shows the same details
+ * the tooltip composes plus only the actions the rules allow — *Play to Slot N*
+ * (1-based labels, so Slot 1 is timeline index 0) and *Discard* for a hand
+ * card, *Move up* / *Move down* and *Discard* (retire) for a whole stack — and
+ * applying one performs the same transition, undo step and settle as the
+ * equivalent click or drag. It also names every dismissal path (Escape, an
+ * outside click, another card, a repaint or the card leaving play, blur or a
+ * hidden tab), the viewport clamp, and that right-click never drags, selects,
+ * arms a stack or spends a turn. It is the player-facing counterpart of
+ * {@link ./TheRisingContextMenu} and
+ * {@link ./scenes/TheRisingContextMenuView}, and the copy names only actions
+ * those modules derive from the shared legality seams.
+ *
  * Section order follows the Gym scene pattern: Features, Controls, Usage
  * Example and Test Plan, alongside the game-specific How to Play and
  * Win / Loss Conditions sections (AC6).

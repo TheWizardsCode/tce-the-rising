@@ -9,7 +9,11 @@
  * budget. It is deliberately free of Phaser and scene imports so the
  * composition is unit-testable headlessly (matches the
  * {@link TheRisingCardFace} precedent), and it stays the single place where
- * the "all the information about the card" contract lives.
+ * the "all the information about the card" contract lives. The same
+ * composition also feeds the **right-click context menu**
+ * ({@link ./TheRisingContextMenu}), so the menu's detail block shows exactly
+ * the tooltip's facts — including the stack summary — and the two surfaces
+ * can never disagree (RISE-0MWO84H4V000ESXO).
  *
  * **Why the width budget, not a character count.** The DOM overlay the engine
  * paints is capped at 320 px wide with 8 px padding a side. A fixed
