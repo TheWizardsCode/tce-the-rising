@@ -57,8 +57,8 @@ interface ImportMetaEnv {
    * diagnostic and parsing never throws.
    *
    * It is orthogonal to `VITE_RISING_PROGRESSION_MECHANIC` and
-   * `VITE_RISING_TIMELINE_VICTORY`, so it composes with both shipped mechanics
-   * and the other ruleset. There is no
+   * `VITE_RISING_TIMELINE_VICTORY`, so it composes with the shipped progression
+   * mechanic and the other ruleset. There is no
    * Settings entry and no runtime toggle (a build-time decision only). Read
    * through `src/TheRisingSupportSweep.ts` (via `getFaceOffSupportSweep`) —
    * never parse this variable anywhere else.
@@ -78,7 +78,8 @@ interface ImportMetaEnv {
    *
    * It is orthogonal to `VITE_RISING_PROGRESSION_MECHANIC`,
    * `VITE_RISING_TIMELINE_VICTORY` and `VITE_RISING_FACE_OFF_SUPPORT_SWEEP`, so
-   * it composes with both shipped mechanics and the other ruleset. There is no Settings entry and no
+   * it composes with the shipped progression mechanic and the other ruleset.
+   * There is no Settings entry and no
    * runtime toggle (a build-time decision only). Read through
    * `src/TheRisingSlot0Shift.ts` (via `getSlot0Shift`) — never parse this
    * variable anywhere else.

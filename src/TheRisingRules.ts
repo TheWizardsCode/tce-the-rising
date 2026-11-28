@@ -2327,9 +2327,10 @@ export interface CardDisposal {
  * How resolved cards leave the board under an immediate mechanic
  * (RISE-0MWXFK94X0035KEA child 2).
  *
- * - `winner-deck` — the shipped `instantFaceOff` policy: the loser goes to its
- *   owner's discard pile and the winner to the bottom of its owner's draw deck
- *   (so it can be drawn and replayed);
+ * - `winner-deck` — the retired `instantFaceOff` policy, retained for the
+ *   measurement-only disposal path: the loser goes to its owner's discard pile
+ *   and the winner to the bottom of its owner's draw deck (so it can be drawn
+ *   and replayed);
  * - `winner-stays` — the shipped `progressiveFaceOff` policy: only the losing
  *   card leaves, the winner keeps the slot;
  * - `both-discard` — a measurement-only candidate: every resolved card goes to
@@ -2888,10 +2889,10 @@ export interface ResolveImmediateFaceOffsOptions extends ResolveBoardFaceOffsOpt
    * An override for the mechanic's **disposal policy** — **measurement-only**
    * scaffolding (RISE-0MWXFK94X0035KEA child 2).
    *
-   * Omitted means the mechanic's shipped policy (`instantFaceOff` disposes the
-   * loser to discard and the winner to its deck bottom; every other mechanic
-   * leaves the winner on the board). A sweep may probe an alternative policy
-   * without editing the shipped rule.
+   * Omitted means the mechanic's own policy (`instantFaceOff`, retained for
+   * measurement-only coverage, disposes the loser to discard and the winner to
+   * its deck bottom; every other mechanic leaves the winner on the board). A
+   * sweep may probe an alternative policy without editing the shipped rule.
    */
   readonly disposalPolicy?: FaceOffDisposalPolicy;
   /**

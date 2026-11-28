@@ -1,6 +1,12 @@
 /**
  * Documentation guards for the shipped end-of-match rules
- * (RISE-0MW7V58ZP0058NMI, AC9).
+ * (RISE-0MW7V58ZP0058NMI, AC9) and for the single shipped progression mechanic
+ * (RISE-0MWZC2EKZ000XW4R, parent RISE-0MWZ7P7WC006JTFE AC3/AC7).
+ *
+ * `instantFaceOff` is **retired, not retuned**: the player-facing copy and the
+ * balance record may name it only as history, never as a selectable or current
+ * mechanic. The retirement's ruling, lever frontier and reversal path live in
+ * `docs/balance/instantFaceOff-retirement-decision.md`.
  *
  * AC9 requires every related code comment and doc to describe the two shipped
  * ends — a side that can make no legal action (immobility) and a completed
@@ -32,6 +38,8 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import { buildRisingHelpSections } from '../../src/TheRisingHelpContent';
+
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 /**
@@ -57,6 +65,26 @@ function walk(dir: string): string[] {
 function read(relativePath: string): string {
   return readFileSync(join(REPO_ROOT, relativePath), 'utf8');
 }
+
+/** A Markdown section body, from its heading to the next `##`/`###` heading. */
+function markdownSection(source: string, heading: string): string {
+  const start = source.indexOf(heading);
+  if (start < 0) throw new Error(`document must carry the "${heading}" heading`);
+  const next = source.indexOf('\n##', start + heading.length);
+  return next < 0 ? source.slice(start) : source.slice(start, next);
+}
+
+/** The parsed body of one authored in-game help section. */
+function helpSectionBody(heading: string): string {
+  const section = buildRisingHelpSections().find((candidate) => candidate.heading === heading);
+  if (!section) throw new Error(`help content must carry the "${heading}" section`);
+  return section.body ?? '';
+}
+
+const RETIRED_MECHANIC = 'instantFaceOff';
+const SHIPPED_MECHANIC = 'progressiveFaceOff';
+const RETIREMENT_RECORD = 'instantFaceOff-retirement-decision.md';
+const RETUNE_FRONTIER = 'instantFaceOff-retune-candidates.md';
 
 /**
  * The comment text of a source file — `//` lines, `/* … *\/` blocks and `*`
@@ -201,5 +229,74 @@ describe('end-of-match documentation guards (AC9)', () => {
 
     expect(source).not.toMatch(/terminates via the last-slot rule/i);
     expect(source).toMatch(/terminates on[^\n]*(wall|deck exhaustion)/i);
+  });
+});
+
+describe('single shipped progression mechanic documentation guards (AC3/AC7)', () => {
+  it('lists only the shipped mechanic as a selectable build value in the README', () => {
+    const row = read('README.md')
+      .split('\n')
+      .find((line) => line.startsWith('| `VITE_RISING_PROGRESSION_MECHANIC`'));
+
+    expect(row, 'README build-variable table row for the progression mechanic').toBeDefined();
+    expect(row).toContain(`\`${SHIPPED_MECHANIC}\``);
+    expect(row).not.toContain(`\`${RETIRED_MECHANIC}\``);
+  });
+
+  it('describes the shipped loop as one mechanic in the README core loop', () => {
+    const section = markdownSection(read('README.md'), '### Core loop');
+
+    expect(section).not.toMatch(/two progression mechanics ship/i);
+    expect(section).toContain(`\`${SHIPPED_MECHANIC}\``);
+  });
+
+  it('marks the retired mechanic as retired in the README progression section', () => {
+    const section = markdownSection(read('README.md'), '### Progression mechanics');
+
+    expect(section).not.toMatch(/two mechanics|second shipped mechanic/i);
+    expect(section).toContain(`\`${RETIRED_MECHANIC}\`** is retired`);
+    expect(section).toContain(RETIREMENT_RECORD);
+  });
+
+  it('presents only the shipped mechanic in the in-game Progression Mechanics help', () => {
+    const body = helpSectionBody('Progression Mechanics');
+
+    expect(body).not.toContain(`\`${RETIRED_MECHANIC}\``);
+    expect(body).not.toMatch(/two progression mechanics/i);
+    expect(body).toContain(`\`${SHIPPED_MECHANIC}\``);
+  });
+
+  it('documents no retired disposal rule in the in-game face-off help', () => {
+    const body = helpSectionBody('Face-off Damage Exchange');
+
+    expect(body).not.toContain(RETIRED_MECHANIC);
+  });
+
+  it('does not call the retired mechanic a shipped mechanic in the help module comments', () => {
+    const comments = commentText(read('src/TheRisingHelpContent.ts'));
+
+    expect(comments).not.toMatch(/second shipped mechanic/i);
+    expect(comments).not.toMatch(/documents both build-time mechanics/i);
+    expect(comments).toMatch(/retired/i);
+  });
+
+  it('records the breach as resolved by retirement in the balance record', () => {
+    const source = read('docs/balance/README.md');
+
+    expect(source).toContain(RETIREMENT_RECORD);
+    expect(source).toContain(RETUNE_FRONTIER);
+    expect(source).toMatch(/retired[\s\S]{0,40}not retuned/i);
+    expect(source).toMatch(/resolved by\s+retirement/i);
+    // Today's shipped reading, corrected to the accepted-envelope figures.
+    expect(source).toMatch(/0\.524/);
+    expect(source).toMatch(/1\.40/);
+  });
+
+  it('never presents the retired mechanic as a second shipped mechanic', () => {
+    const offenders = ['README.md', 'docs/balance/README.md'].filter((path) =>
+      /second shipped mechanic,? `?instantFaceOff/i.test(read(path)),
+    );
+
+    expect(offenders).toEqual([]);
   });
 });

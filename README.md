@@ -104,17 +104,15 @@ constants that balance tooling can override without touching policy code.
 
 ### Core loop
 
-The ordered steps below are the **shipped loop**. Two progression mechanics ship
-in the same game and the **build** selects one of them —
-`progressiveFaceOff` (the **default**) and `instantFaceOff` — with the
-`VITE_RISING_PROGRESSION_MECHANIC` build variable, so two players of the same
-build always play the same loop and there is no in-game switch and no saved
-preference (see
-[Build-time gameplay configuration](#build-time-gameplay-configuration)). Both
-are **immediate**: a contested slot resolves as it is formed, so there is no
-grace turn and no end-of-board resolution. The
-[Progression mechanics](#progression-mechanics) section below states each
-mechanic's rules.
+The ordered steps below are the **shipped loop**. One progression mechanic,
+`progressiveFaceOff`, ships in the game. The mechanic is still chosen at build
+time with the `VITE_RISING_PROGRESSION_MECHANIC` build variable, so two players
+of the same build always play the same loop and there is no in-game switch and
+no saved preference (see
+[Build-time gameplay configuration](#build-time-gameplay-configuration)). It is
+**immediate**: a contested slot resolves as it is formed, so there is no grace
+turn and no end-of-board resolution. The
+[Progression mechanics](#progression-mechanics) section below states its rules.
 
 Each turn is a single decision — **draw**, **play**, **discard** or **retire**:
 
@@ -413,10 +411,14 @@ menu, and the help panel's **Right-click Menu** section carries the same copy.
 ### Progression mechanics
 
 The progression mechanic is chosen when the game is built, so it is identical
-for every player of a build. The rules layer stays pure and deterministic under
-both, which is what makes seeded matches and balance sweeps reproducible.
+for every player of a build. Exactly one mechanic is selectable,
+`progressiveFaceOff`; the build variable keeps its single-value plumbing so a
+future mechanic can be added without a new in-game switch. The rules layer
+stays pure and deterministic, which is what makes seeded matches and balance
+sweeps reproducible.
 
-**`progressiveFaceOff`** (the default) — the immediate conveyor loop: there is
+**`progressiveFaceOff`** (the shipped mechanic) — the immediate conveyor loop:
+there is
 **no grace turn, no end-of-board resolution and no clock**. A slot contested by
 a placement resolves the moment it is formed: the higher total strength wins
 and the winner's side scores the summed base strength of the opposing cards the
@@ -435,15 +437,18 @@ slot 0 is uncontested or empty. A **tie at slot 0** removes both cards with **no
 victory points** to either side, and the shift still happens when the ruleset
 is on.
 
-**`instantFaceOff`** — the immediate loop with disposal: a contested slot
-resolves on placement with exactly the same arithmetic and damage-based award
-as `progressiveFaceOff` (with the optional slot-0 shift and cascade), but every
-resolved card then leaves the board — the losing card goes face-up to its
-owner's discard pile (never reshuffled) and the winning card is appended to the
-bottom of its owner's draw deck, so a resolved slot outside slot 0 is left empty
-and a winner can be drawn and replayed later. Under `instantFaceOff` the
-adversary may also deliberately lose a face-off when removing your card is worth
-more than the card it gives up (its strategic-sacrifice objective).
+**`instantFaceOff`** is retired. The disposal mechanic used to be selectable
+behind the same build variable, but it measured a **0.908** player win rate and
+a **13.44** VP spread — far outside the accepted envelope (win-rate floor 0.38,
+VP-spread ceiling 1.9) — and the retune epic's lever search found no authorised
+lever that reaches the 0.40–0.60 band without collapsing the victory-point
+economy. The producer ruled it **retired, not retuned**: a build that sets
+`VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff` plays `progressiveFaceOff` and
+reports one diagnostic that names the retirement. The mechanic's rules and
+committed evidence are retained as measurement-only history, never as a
+description of the shipped game; the ruling, the lever frontier and the
+reversal path are recorded in
+[`docs/balance/instantFaceOff-retirement-decision.md`](docs/balance/instantFaceOff-retirement-decision.md).
 
 The in-game **Help → Progression Mechanics** and **Help → Face-off Damage
 Exchange** pages state the same rules with the live constants of the build.
@@ -551,10 +556,14 @@ victory points and every removal rule are unchanged.
 introduced together (`RISE-0MWKP0SOS003607R`). Producer ruling A
 (RISE-0MVZEOVQG0075XSU) set the accepted envelope for the current game to a
 player win-rate floor **0.38** and an average VP-spread ceiling **1.9**. On the
-shipped symmetric damage-exchange ruleset the default, `progressiveFaceOff`,
-measures **0.524** win rate with a **1.40** VP spread — inside the envelope —
-and `instantFaceOff` measures **0.908** with a **13.44** spread, a pre-existing
-breach carried by the named follow-up `RISE-0MWXFK94X0035KEA`. The earlier
+shipped symmetric damage-exchange ruleset the only selectable mechanic,
+`progressiveFaceOff`, measures **0.524** win rate with a **1.40** VP spread —
+inside the envelope. The retired `instantFaceOff` measured **0.908** with a
+**13.44** spread; that breach is recorded as **resolved by retirement**
+(RISE-0MWXFK94X0035KEA) and belongs to the retired mechanic's own era, never to
+today's reading (see
+[`docs/balance/instantFaceOff-retirement-decision.md`](docs/balance/instantFaceOff-retirement-decision.md)).
+The earlier
 final-tree figures (0.348 / 0.580) predate that rules change and are kept as
 history in [`docs/balance/contested-slot-gate-cadence-decision.md`](docs/balance/contested-slot-gate-cadence-decision.md).
 See [`docs/balance/README.md`](docs/balance/README.md) for the regenerated
@@ -632,8 +641,7 @@ language (RISE-0MWJ74O1E009NYXW).
 
 ### Victory and defeat
 
-How a match ends is the same under both shipped mechanics —
-`progressiveFaceOff` and `instantFaceOff` (see
+How a match ends is part of the shipped `progressiveFaceOff` rules (see
 [Progression mechanics](#progression-mechanics)): a side can make **no legal
 action at all** — no card to place, draw or discard, so it has an empty hand
 and an empty deck — or a single side completes the **whole-timeline wall** (a
@@ -965,46 +973,42 @@ changing one requires a new build:
 
 | Variable | Values | Default |
 |----------|--------|---------|
-| `VITE_RISING_PROGRESSION_MECHANIC` | `progressiveFaceOff`, `instantFaceOff` | `progressiveFaceOff` |
+| `VITE_RISING_PROGRESSION_MECHANIC` | `progressiveFaceOff` | `progressiveFaceOff` |
 | `VITE_RISING_FACE_OFF_SUPPORT_SWEEP` | `true`, `false` | `true` (on) |
 | `VITE_RISING_TIMELINE_VICTORY` | `true`, `false` | `true` (on) |
 | `VITE_RISING_SLOT0_SHIFT` | `true`, `false` | `false` (off) |
 
-`progressiveFaceOff` (the default) resolves contested slots immediately; slot 0
+`progressiveFaceOff` resolves contested slots immediately; slot 0
 plays as an ordinary slot unless the **slot-0 shift** flag
 (`VITE_RISING_SLOT0_SHIFT`, **off by default**) is on, which restores the
 established timeline shift (see
-`src/TheRisingProgression.ts` and the rules layer). `instantFaceOff` also
-resolves contested slots immediately, but every resolved card leaves the board:
-the loser goes to its owner's face-up discard pile and the winner to the bottom
-of its owner's draw deck, so a winning card can be drawn and replayed later
-(RISE-0MVN2V6YO002AHL4). It reuses the `progressiveFaceOff` end condition
-(the shared ends — immobility, or a completed whole-timeline wall) and adds a
-**strategic-sacrifice** objective: the adversary
-will knowingly give up a card when the enemy card it removes is worth more
-(the exported `SACRIFICE_*` weights in `src/TheRisingAdversary.ts`, overridable
-through `AdversaryTurnOptions`). Both mechanics' adversary win-first ladder
-also values a **slot-0** contest or claim while the slot-0 shift flag is on
+`src/TheRisingProgression.ts` and the rules layer). Its adversary win-first
+ladder values a **slot-0** contest or claim while the slot-0 shift flag is on
 (the shared
 `SLOT_ZERO_CONTEST_WEIGHT` in `src/TheRisingAdversary.ts`) and, when the
 timeline-victory ruleset is on, whole-timeline coverage
-(`TIMELINE_COVERAGE_WEIGHT`) instead of the retired last-slot push. Any other
-value — including one an old build script still passes — is not a selectable
-mechanic: the resolver falls back to the default and reports one diagnostic
-(see below).
+(`TIMELINE_COVERAGE_WEIGHT`) instead of the retired last-slot push.
+`instantFaceOff` is **retired** and no longer selectable, so a build that still
+sets it plays `progressiveFaceOff` and receives one diagnostic that names the
+retirement. Any other value — including one an old build script still passes —
+is likewise not a selectable mechanic: the resolver falls back to the default
+and reports one diagnostic (see below).
 
 Set the variable in the environment or in a `.env`/`.env.local` file before
 building or serving:
 
 ```bash
-VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff npm run build
+VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff npm run build
 npm run dev     # .env.local is picked up by Vite in dev too
+# The retired `instantFaceOff` is not selectable: setting it plays
+# `progressiveFaceOff` and reports one retirement diagnostic.
 ```
 
 The variable is parsed by `src/TheRisingProgression.ts` only. An unset, blank
 or unrecognised value falls back to `progressiveFaceOff` and reports one
 diagnostic; parsing never throws, so a mis-typed build still runs the default
-mechanic.
+mechanic. The retired `instantFaceOff` value takes the same fallback with a
+diagnostic that names the retirement rather than an unknown value.
 
 **Face-off damage exchange (not a flag).** The symmetric damage exchange is part
 of the shipped rules, so every build plays it: there is no attrition flag and no
@@ -1050,9 +1054,9 @@ flag-off build is byte-identical to today's game (pinned by regression tests).
 
 ```bash
 VITE_RISING_TIMELINE_VICTORY=false npm run build
-# it composes with either mechanic, e.g.:
+# it composes with the shipped mechanic, e.g.:
 VITE_RISING_TIMELINE_VICTORY=false \
-  VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff npm run build
+  VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff npm run build
 ```
 
 **Slot-0 shift (`VITE_RISING_SLOT0_SHIFT`).** An independent boolean
@@ -1071,7 +1075,8 @@ own lookahead evaluations flow through the rules layer, so it plays the flag
 automatically.
 
 The flag is **orthogonal** to every other `VITE_RISING_*` variable and composes
-with both progression mechanics and all other rulesets. Accepted values are
+with the shipped progression mechanic and all other rulesets. Accepted values
+are
 `true` and `false` (trimmed, case-insensitive); unset, blank and anything else
 resolve to **off** with one diagnostic and never throw, so a build that says
 nothing plays slot 0 as an ordinary slot. There is no Settings Panel entry and
@@ -1082,9 +1087,9 @@ behaviour byte-for-byte (pinned by a regression suite behind the override).
 
 ```bash
 VITE_RISING_SLOT0_SHIFT=true npm run build
-# it composes with either mechanic, e.g.:
+# it composes with the shipped mechanic, e.g.:
 VITE_RISING_SLOT0_SHIFT=true \
-  VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff npm run build
+  VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff npm run build
 ```
 
 ## Project layout
@@ -1204,9 +1209,10 @@ game-specific notes:
   destination path is silent. Timing is exported, never a hardcoded window:
   `RISING_DISCARD_FLIGHT_DURATION` and the derived total
   `RISING_DISCARD_REVEAL_MS` (flight + the landing flip), asserted to fit the
-  per-slot beat budget the way `pairBeatFits` pins the attack beat. Under
-  `instantFaceOff` the same beat carries the **disposal flights**
-  (RISE-0MW3MIV5U0031FK9): each resolved step's `discard`-destination losers
+  per-slot beat budget the way `pairBeatFits` pins the attack beat. The
+  retired, measurement-only `instantFaceOff` path (RISE-0MW3MIV5U0031FK9) uses
+  the same beat for its **disposal flights**, but it is not reachable from a
+  shipped build: each resolved step's `discard`-destination losers
   are captured **before** the settled repaint and fly from their board position
   to their **owner's** pile on that step's beat — one flight per disposal, with
   no flight for `deck`-destination disposals or for a tied step.
@@ -1358,8 +1364,9 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
 
   A face-off plays the same **face-off key sequence** whichever side starts it
   (RISE-0MWMPAW9P002DGZF): `sfx-card-swap` on the placement,
-  `sfx-slash-impact` once per decided pair, `sfx-card-discard` on a discard or
-  an `instantFaceOff` disposal, and the shared VP-pop score reveal — so an
+  `sfx-slash-impact` once per decided pair, `sfx-card-discard` on a discard (or,
+  in the retained measurement-only `instantFaceOff` path, a disposal), and the
+  shared VP-pop score reveal — so an
   adversary-initiated fight is audible exactly like the player's, never a
   second, quieter class.
 
@@ -1439,9 +1446,10 @@ enough that each stage can be followed:
   mutual wipe's badge reads `WIPED` instead of `DRAWN` (the contest had a winner
   even though neither side scored). On the settled board a survivor's badge
   paints its **reduced** strength with a damage-coloured stroke, and the card
-  tooltip states `reduced from N` beside it. The panel read-out is the only
-  on-screen report under `instantFaceOff`, where the resolved cards leave the
-  board on the same beat.
+  tooltip states `reduced from N` beside it. In the retained measurement-only
+  `instantFaceOff` path the panel read-out is the
+  only on-screen report, because the resolved cards leave the board on the same
+  beat.
 - **Cascade** — when the slot-0 shift ruleset is on, a slot-0 resolution whose
   exchange cleared both stacks also removes them and compacts every remaining
   card to the front (shifting to the first occupied slot, closing the whole

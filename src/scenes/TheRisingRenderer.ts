@@ -5062,10 +5062,11 @@ export function risingEndStateTitle(state: RisingState): 'Victory' | 'Defeat' {
 /**
  * The end-state detail copy for the game-over modal (RISE-0MVM8CS9S004ADDS AC1).
  *
- * Both shipped mechanics — `progressiveFaceOff` and `instantFaceOff` — end the
- * match the same way (RISE-0MW7V58ZP0058NMI): a side can make **no legal action
- * at all** (no card to place, draw or discard), i.e. an empty hand and an empty
- * deck, or a single side completes the **whole-timeline wall** (a character in
+ * `progressiveFaceOff` and the retained measurement-only `instantFaceOff` both
+ * end the match the same way (RISE-0MW7V58ZP0058NMI): a side can make **no
+ * legal action at all** (no card to place, draw or discard), i.e. an empty hand
+ * and an empty deck, or a single side completes the **whole-timeline wall** (a
+ * character in
  * every slot — Q2=A, the wall ends the match immediately). Last-slot occupancy
  * is no longer an end trigger, so the copy never words a last-slot race. The
  * retired death-date clock wording ("The Rising reaches <year>.") was deleted

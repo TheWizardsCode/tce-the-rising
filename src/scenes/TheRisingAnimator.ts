@@ -1713,7 +1713,8 @@ export class TheRisingAnimator {
    * `destX`/`destY` from the layout document, a flight {@link depth} above the
    * hand row and the board, and the pile sprite reused after landing
    * (`destroyAfter: false`) unless the caller is disposing of a board card
-   * under `instantFaceOff`. The helper is handed `soundManager` + `sfx` for
+   * under the retained measurement-only `instantFaceOff` path. The helper is
+   * handed `soundManager` + `sfx` for
    * policy parity, but its destination path plays **no** SFX and its
    * reduced-motion branch returns before any `onStart` — so this method plays
    * the single `SPIRIT_DISCARD` beat itself, on both paths (AC6/AC10: exactly

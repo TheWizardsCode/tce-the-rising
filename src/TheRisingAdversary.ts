@@ -2851,7 +2851,8 @@ function loopBoardWithPlay(
  * - **Place** a deliberate sacrifice (RISE-0MVPXOELJ0039KAL, parent AC7) when
  *   the mechanic is `instantFaceOff` and a losing placement's net exceeds the
  *   documented sacrifice threshold — decided, not accidental. The rung is
- *   gated to `instantFaceOff`, so the shipped mechanics' ladder is unchanged.
+ *   gated to the retained measurement-only `instantFaceOff` path, so the
+ *   shipped mechanic's ladder is unchanged.
  * - **Draw** when no play can win and a draw is legal (AC3) — a draw
  *   only ever happens while there is no winning play and no likely winning
  *   play, hunting for a card that can.

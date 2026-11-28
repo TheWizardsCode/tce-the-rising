@@ -123,10 +123,10 @@
  * is refused with the reason — so the copy never describes a timeline card as
  * immovable except by losing a face-off.
  *
- * The **Progression Mechanics** section documents both build-time mechanics
- * (`progressiveFaceOff` and `instantFaceOff`) and names the mechanic the
- * current build resolves (RISE-0MVM8CU5F00909WK, RISE-0MVPXOG5S007Y1SS), so the
- * copy states only behaviour the build can actually play.
+ * The **Progression Mechanics** section documents the single selectable
+ * build-time mechanic, `progressiveFaceOff`, and names the mechanic the current
+ * build resolves (RISE-0MVM8CU5F00909WK, RISE-0MVPXOG5S007Y1SS), so the copy
+ * states only behaviour the build can actually play.
  *
  * The **Face-off Damage Exchange** section (parent RISE-0MWKP0SOS003607R)
  * documents the symmetric aftermath, which is the same in every build: both
@@ -154,16 +154,14 @@
  * {@link ./TheRisingRules.evaluateMatchOutcome} composes at the end trigger, so
  * the copy never invents a new end condition or a Settings toggle.
  *
- * The second shipped mechanic, `instantFaceOff` (RISE-0MVN2V6YO002AHL4), is
- * documented with its **disposal** and **zone** invariants: a contested slot resolves with
- * the same arithmetic as `progressiveFaceOff`, but every resolved card then
- * leaves the board — the loser to its owner's face-up discard pile, the winner
- * appended to the bottom of its owner's draw deck so it can be drawn and
- * replayed later, leaving a resolved slot outside slot 0 empty. The copy names
- * the shared end conditions — immobility (a side with no legal action) and the
- * completed whole-timeline wall — plus the adversary's strategic-sacrifice objective, so the player-facing rules never
- * claim more than {@link ./TheRisingRules} and {@link ./TheRisingAdversary}
- * enforce.
+ * `instantFaceOff` is **retired, not retuned** (parent RISE-0MWZ7P7WC006JTFE),
+ * so the player-facing copy no longer documents it: a build that still sets the
+ * value plays `progressiveFaceOff` with a retirement diagnostic, and the
+ * retained internal disposal and zone paths are measurement-only and never
+ * reachable from a shipped build. The ruling, the lever frontier, the retained
+ * evidence and the reversal path are recorded in
+ * `docs/balance/instantFaceOff-retirement-decision.md`, so the help copy can
+ * never present the retired mechanic as a current one.
  *
  * The **Right-click Menu** section (RISE-0MWO84H4V000ESXO, parent
  * RISE-0MWNEC7QC003KN5W) documents the pointer menu the sibling items build:

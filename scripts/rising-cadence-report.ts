@@ -32,9 +32,11 @@
  *   npx vite-node scripts/rising-cadence-report.ts --seeds 250 --json
  *   npx vite-node scripts/rising-cadence-report.ts --seeds 250 \
  *     --player-policy legacy-single --json
- *   VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
- *     npx vite-node scripts/rising-cadence-report.ts --seeds 250 \
- *     --compare --write docs/balance/rising-sweep-250-instantFaceOff
+ *   npx vite-node scripts/rising-cadence-report.ts --seeds 250 \
+ *     --compare --write docs/balance/rising-sweep-250
+ *
+ * The retired `instantFaceOff` is not selectable and is never swept: its
+ * committed payloads are history.
  *
  * **The reference opponent is a flag** (RISE-0MW3N3K65002K7EB).
  * `--player-policy <strategic|legacy-single|stack-max>` selects the harness's
@@ -1247,8 +1249,8 @@ export function buildReport(
       ).length,
     },
     /**
-     * The `instantFaceOff` disposal records (zero under the shipped
-     * mechanics): how many face-off winners were returned to the bottom of
+     * The `instantFaceOff` disposal records (zero for the shipped mechanic):
+     * how many face-off winners were returned to the bottom of
      * their owner's deck and later drawn again and replayed
      * ({@link HeadlessMatchSummary.winnerReentries}), and how many deliberate
      * adversary sacrifices were chosen (parent AC7/AC8).
@@ -1600,8 +1602,10 @@ function renderWeightSweep(
  * Render the per-mechanic comparison section (RISE-0MVPXOHUW0084KDL AC2).
  *
  * The columns are every mechanic swept **in this run** over the same seeded
- * batch: the report's own mechanic plus, when `--compare` was given, the other
- * two. The shipped mechanics' committed reports are never regenerated — the
+ * batch: the report's own mechanic plus, when `--compare` was given, every
+ * other mechanic the selector lists. The selectable list holds one value after
+ * the `instantFaceOff` retirement, so a `--compare` run reports a single
+ * mechanic; the shipped mechanics' committed reports are never regenerated — the
  * comparison is measured fresh so the figures are like-for-like on one tree.
  */
 function renderComparisonSections(
@@ -2296,9 +2300,10 @@ export function main(): void {
         ...retuneHarnessOptions(options),
       })
     : null;
-  // `--compare` sweeps every shipped mechanic on the same batch so the report
-  // carries the like-for-like per-mechanic comparison (AC2). The shipped
-  // mechanics' committed reports are never regenerated.
+  // `--compare` sweeps every selectable mechanic on the same batch so the report
+  // carries the like-for-like per-mechanic comparison (AC2). The selectable list
+  // holds one value after the `instantFaceOff` retirement, and the retired
+  // mechanic's committed reports are never regenerated.
   const companionSweeps = options.compare
     ? [...PROGRESSION_MECHANICS]
         .filter((mechanic) => mechanic !== sweep.cadence.mechanic)
