@@ -169,6 +169,12 @@ same `discard-spirit` transition as a figure, as one undoable step, and its
 flight paints the moment face. A moment is unplayable until a figure stands on
 the board, so this is what keeps a moment-heavy hand from having no legal action.
 
+**Multiple discards per turn — shipped (RISE-0MX0HTUAO0023VIJ).** A discard
+action leaves the phase in `discard`, which allows further discard actions
+(spirits and moments) in the same turn without ending it. Only `end-turn`
+transitions back to `idle`. This turns the discard escape hatch from a
+single-swap option into a true hand-clearing tool for unwieldy hands.
+
 **Test coverage — shipped (RISE-0MWSD365I008AC70).** Every moment surface is
 pinned by a test, so a regression that paints a moment as a figure fails the
 suite: the hand face, the hidden adversary hand, the board attachment chip and

@@ -2374,7 +2374,14 @@ export function transition(
       if (state.phase === 'game-over') {
         return reject(state, 'The game is over.');
       }
-      if (state.phase !== 'idle' && state.phase !== 'place') {
+      // Allow multiple discard actions in a single turn — the phase stays
+      // `discard` after the first batch so the player (or adversary) may
+      // discard again without ending the turn (RISE-0MX0HTUAO0023VIJ).
+      if (
+        state.phase !== 'idle' &&
+        state.phase !== 'place' &&
+        state.phase !== 'discard'
+      ) {
         return reject(state, `Cannot discard while in phase "${state.phase}".`);
       }
       const spiritIds = discardSpiritIds(event);
@@ -2410,7 +2417,13 @@ export function transition(
       if (state.phase === 'game-over') {
         return reject(state, 'The game is over.');
       }
-      if (state.phase !== 'idle' && state.phase !== 'place') {
+      // Symmetric to discard-spirit: the adversary may also discard multiple
+      // times in a single turn (RISE-0MX0HTUAO0023VIJ).
+      if (
+        state.phase !== 'idle' &&
+        state.phase !== 'place' &&
+        state.phase !== 'discard'
+      ) {
         return reject(state, `Cannot discard while in phase "${state.phase}".`);
       }
       if (!state.adversaryHand.includes(event.adversaryId)) {

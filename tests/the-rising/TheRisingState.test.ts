@@ -1171,11 +1171,10 @@ describe('TheRisingState — discard action (AC1/AC2)', () => {
     expect(settled.state.phase).toBe('idle');
   });
 
-  it('rejects a discard from draw, discard and game-over with a readable reason (AC2)', () => {
+  it('rejects a discard from draw and game-over with a readable reason (AC2)', () => {
     const base = handState(['card']);
     const rejected: ReadonlyArray<{ phase: RisingPhase; pattern: RegExp }> = [
       { phase: 'draw', pattern: /Cannot discard while in phase "draw"/ },
-      { phase: 'discard', pattern: /Cannot discard while in phase "discard"/ },
       { phase: 'game-over', pattern: /game is over/i },
     ];
     const events = [
@@ -1194,6 +1193,76 @@ describe('TheRisingState — discard action (AC1/AC2)', () => {
         expect(rejectedTransition.state).toBe(state);
       }
     }
+  });
+
+  it('accepts a second discard-spirit in discard phase (AC1, AC6)', () => {
+    // First discard: idle → discard phase
+    const state = handState(['a', 'b', 'c']);
+    const first = transition(state, { type: 'discard-spirit', spiritId: 'a' });
+    expect(first.result.legal).toBe(true);
+    expect(first.state.phase).toBe('discard');
+    expect(first.state.playerDiscard).toEqual(['a']);
+    expect(first.state.hand).toEqual(['b', 'c']);
+
+    // Second discard: discard → discard phase (phase unchanged)
+    const second = transition(first.state, {
+      type: 'discard-spirit',
+      spiritId: 'b',
+    });
+    expect(second.result.legal).toBe(true);
+    expect(second.state.phase).toBe('discard'); // still discard
+    expect(second.state.playerDiscard).toEqual(['a', 'b']);
+    expect(second.state.hand).toEqual(['c']);
+
+    // end-turn finally closes the discard phase
+    const ended = transition(second.state, { type: 'end-turn' });
+    expect(ended.result.legal).toBe(true);
+    expect(ended.state.phase).toBe('idle');
+  });
+
+  it('accepts a second adversary-discard in discard phase (AC2, AC6)', () => {
+    const state = createInitialState({
+      startingHand: [],
+      adversaryHand: ['x', 'y'],
+    });
+    const first = transition(state, {
+      type: 'adversary-discard',
+      adversaryId: 'x',
+    });
+    expect(first.result.legal).toBe(true);
+    expect(first.state.adversaryDiscard).toEqual(['x']);
+    expect(first.state.phase).toBe('discard');
+
+    const second = transition(first.state, {
+      type: 'adversary-discard',
+      adversaryId: 'y',
+    });
+    expect(second.result.legal).toBe(true);
+    expect(second.state.phase).toBe('discard');
+    expect(second.state.adversaryDiscard).toEqual(['x', 'y']);
+  });
+
+  it('rejects non-discard transitions in discard phase (AC5)', () => {
+    const state = handState(['card']);
+    const discarded = transition(state, { type: 'discard-spirit', spiritId: 'card' });
+    expect(discarded.result.legal).toBe(true);
+    expect(discarded.state.phase).toBe('discard');
+
+    const place = transition(discarded.state, {
+      type: 'place-spirit',
+      slotIndex: 0,
+      placement: placement('card', 1110),
+    });
+    expect(place.result.legal).toBe(false);
+
+    const draw = transition(discarded.state, { type: 'draw' });
+    expect(draw.result.legal).toBe(false);
+
+    const retire = transition(discarded.state, {
+      type: 'retire-spirit',
+      slotIndex: 0,
+    });
+    expect(retire.result.legal).toBe(false);
   });
 
   it('rejects discarding a card that is not in hand (AC2)', () => {
@@ -1715,7 +1784,7 @@ describe('TheRisingState — batch discard (RISE-0MW3UHJLT002YGCX)', () => {
 
   it('rejects a batch in a phase that forbids a discard, leaving the state untouched (AC2)', () => {
     const base = buildDiscardBatchState();
-    const phases: readonly RisingPhase[] = ['draw', 'discard', 'game-over'];
+    const phases: readonly RisingPhase[] = ['draw', 'game-over'];
 
     for (const phase of phases) {
       const state: RisingState = { ...base, phase };
