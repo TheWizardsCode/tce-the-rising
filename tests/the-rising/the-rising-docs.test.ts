@@ -51,6 +51,17 @@ function adversarySection(): string {
   return next < 0 ? DESIGN.slice(start) : DESIGN.slice(start, next);
 }
 
+/** Extract the design page's § *The rule* section body. */
+function ruleSection(): string {
+  const heading = '## The rule';
+  const start = DESIGN.indexOf(heading);
+  if (start < 0) {
+    throw new Error(`design page must carry the "${heading}" section`);
+  }
+  const next = DESIGN.indexOf('\n## ', start + heading.length);
+  return next < 0 ? DESIGN.slice(start) : DESIGN.slice(start, next);
+}
+
 /** Extract the README's § *The game* → **Key moments** paragraph block. */
 function readmeKeyMoments(): string {
   const heading = '### Key moments';
@@ -123,5 +134,82 @@ describe('key-moments docs — the documented weights match the shipped constant
     // pinned by the moment policy spec).
     expect(typeof scoreMomentPlay).toBe('function');
     expect(typeof adversaryChooseMoment).toBe('function');
+  });
+});
+
+/**
+ * Key-moments copy guard (RISE-0MWEZ0CMM0077MKM AC4).
+ *
+ * Pins the *confirmed rule* this item added to the GDD — README § *The game*
+ * and the companion design page — so an edit to either document cannot drop an
+ * invariant the producer decided. AC4's "marks the mechanic design-only" clause
+ * predates the follow-up items that shipped the mechanic
+ * (RISE-0MWJ74D7Z001TDJ3 and siblings), so the status marker is pinned in its
+ * current, truthful state ("shipped") — the same variance the audit accepted
+ * for AC2. What the guard still forbids is an *unmarked* page: the banner must
+ * name the shipped state explicitly, and no retired "design-only / not
+ * implemented" wording may return while the mechanic ships.
+ */
+describe('key-moments docs — the confirmed rule invariants are pinned (AC4)', () => {
+  it('the design page exists and points back at the GDD item it came from', () => {
+    expect(DESIGN).toMatch(/^# Key moments \(design\)/m);
+    expect(DESIGN).toContain('RISE-0MWEZ0CMM0077MKM');
+  });
+
+  it('the design page status banner names the shipped state explicitly', () => {
+    expect(DESIGN).toMatch(/Status: key moments shipped/i);
+    // The retired design-only banner must not come back while the mechanic
+    // ships — a page that read as unshipped would contradict the rulebook.
+    expect(DESIGN).not.toMatch(/design-only/i);
+    expect(DESIGN).not.toMatch(/not implemented/i);
+  });
+
+  it('the README links the design page from its Key moments section', () => {
+    expect(readmeKeyMoments()).toContain('(docs/key-moments-design.md)');
+  });
+
+  it('the README Key moments copy states every agreed invariant', () => {
+    const section = readmeKeyMoments();
+    // Own moments deck per side; a draw may yield either kind of card.
+    expect(section).toMatch(/\*\*own moments deck\*\*/i);
+    expect(section).toMatch(/either a\s+figure or a moment/i);
+    // Playing a moment is the turn's single action, replacing the others.
+    expect(section).toMatch(/single action/i);
+    expect(section).toMatch(/replaces draw, play or\s+discard/i);
+    // Target: a figure already on the board, on either side.
+    expect(section).toMatch(/already on the board/i);
+    expect(section).toMatch(/either side/i);
+    // Base-strength addition — never a face-off modifier or support bonus.
+    expect(section).toMatch(/added to that figure's base\s+strength/i);
+    expect(section).toMatch(/not a\s+face-off modifier/i);
+    expect(section).toMatch(/never enters the support bonus/i);
+    // Single-person moments are positive-only.
+    expect(section).toMatch(/single-person\*\* moment is \*\*positive-only/i);
+    // Two-person moments sit on either participant, polarity as written.
+    expect(section).toMatch(
+      /two-person\*\* moment is played on \*\*either participant\*\*/i,
+    );
+    expect(section).toMatch(/`\+N` strength on the spirit participant/i);
+    expect(section).toMatch(/`−N` on the\s+adversary participant/i);
+    // Both sides play moments.
+    expect(section).toMatch(/The\s+adversary plays moments too/i);
+  });
+
+  it('the design page § The rule states the same invariants', () => {
+    const section = ruleSection();
+    expect(section).toMatch(/\*\*own moments deck\*\*/i);
+    expect(section).toMatch(/either a figure or a moment/i);
+    expect(section).toMatch(/single action/i);
+    expect(section).toMatch(/already on the board/i);
+    expect(section).toMatch(/either side/i);
+    expect(section).toMatch(/added to that\s+figure's base strength/i);
+    expect(section).toMatch(/not a face-off modifier/i);
+    expect(section).toMatch(/never enters\s+the support bonus/i);
+    expect(section).toMatch(/positive-only/i);
+    expect(section).toMatch(/either participant/i);
+    expect(section).toMatch(/`\+N` strength on the spirit participant/i);
+    expect(section).toMatch(/`−N` on the adversary participant/i);
+    // Both sides play moments.
+    expect(section).toMatch(/The\s+adversary plays moments too/i);
   });
 });
