@@ -12787,3 +12787,894 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
     expect(crumbleTweens(addSpy)).toHaveLength(0);
   });
 });
+
+// ── Right-click context menu (RISE-0MWO84HVY0073X0D) ───────────────────────
+//
+// The menu model, view, pointer wiring and controller dispatch each have their
+// own headless specs. These specs drive the **shipped** scene with real DOM
+// right-clicks on the canvas, because a synthetic `emit` bypasses Phaser's
+// input layer and the real overlay's placement. They pin the browser-observable
+// contract of the parent item (RISE-0MWNEC7QC003KN5W): open-at-cursor with the
+// tooltip's facts and the legal actions, action application through the shared
+// seams, the existing rejection toast, every dismissal path, the no-side-effect
+// guarantee and the four-edge viewport clamp.
+describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () => {
+  let game: Phaser.Game | null = null;
+
+  /** The timeline slot the stack fixture occupies (both neighbours empty). */
+  const STACK_SLOT = 2;
+
+  /** A figure whose lifespan cannot overlap Diarmait's (the illegal-play fixture). */
+  const ASENATH = 'asenath-nicholson';
+
+  /**
+   * Wall-clock ceiling for the menu to paint after a press.
+   *
+   * A real press is followed by a Phaser frame before the DOM overlay appears;
+   * the host can be heavily loaded while several suites run, so the ceiling is
+   * the same generous multiple the scene-wait helpers use elsewhere.
+   */
+  const MENU_OPEN_LIMIT_MS = 20_000;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    // `game.destroy()` does not always run the scene shutdown hook (the tooltip
+    // specs note the same), so remove any surviving overlay to keep every spec
+    // observing only its own scene's menu.
+    for (const node of Array.from(
+      document.querySelectorAll('body > div[role="menu"][aria-label="Card actions"]'),
+    )) {
+      node.remove();
+    }
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    // The scene preloads all 132 portrait assets; allow generous CI headroom.
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** Replace the scene's state and repaint (the controller reads via closure). */
+  function setState(scene: TheRisingScene, state: RisingState): RisingState {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+    return state;
+  }
+
+  /** An empty shared board. */
+  function emptyBoard(): BoardSlot[] {
+    return Array.from({ length: BOARD_SLOT_COUNT }, () => ({ player: [], adversary: [] }));
+  }
+
+  /**
+   * A session whose hand holds one figure and whose decks keep both sides
+   * mobile, so an action can never trigger the immobility end.
+   */
+  function handMenuState(hand: readonly string[] = [EARLIEST]): RisingState {
+    return sessionState({
+      hand: [...hand],
+      drawDeck: ['richard-de-clare-strongbow', 'anna-parnell'],
+      adversaryHand: [],
+      adversaryDeck: ['robert-fitzstephen'],
+      board: emptyBoard(),
+    });
+  }
+
+  /**
+   * A session whose slot {@link STACK_SLOT} holds a two-card player stack
+   * (Diarmait below Ruaidrí) with both neighbours empty, so *Move up*, *Move
+   * down* and *Discard* are all offered.
+   */
+  function stackMenuState(): RisingState {
+    const board = emptyBoard();
+    board[STACK_SLOT] = {
+      player: [
+        { spiritId: EARLIEST, eraId: 'norman-lordship', year: 1171 },
+        { spiritId: MIDDLE, eraId: 'norman-lordship', year: 1198 },
+      ],
+      adversary: [],
+    };
+    return sessionState({
+      hand: [LATEST],
+      drawDeck: ['richard-de-clare-strongbow', 'anna-parnell'],
+      adversaryHand: [],
+      adversaryDeck: ['robert-fitzstephen'],
+      board,
+    });
+  }
+
+  /** The scene's rendered menu overlay (the newest one belongs to this scene). */
+  function contextMenuNode(): HTMLElement | null {
+    const nodes = Array.from(
+      document.querySelectorAll('body > div[role="menu"][aria-label="Card actions"]'),
+    ) as HTMLElement[];
+    return nodes.length > 0 ? nodes[nodes.length - 1]! : null;
+  }
+
+  /** Whether the overlay is currently painted. */
+  function contextMenuOpen(): boolean {
+    return contextMenuNode()?.style.display === 'block';
+  }
+
+  /** The action entry buttons, in model order. */
+  function contextMenuButtons(): HTMLButtonElement[] {
+    const root = contextMenuNode();
+    return root
+      ? (Array.from(root.querySelectorAll('button[role="menuitem"]')) as HTMLButtonElement[])
+      : [];
+  }
+
+  /** The action labels, in the order the player reads them. */
+  function contextMenuActionLabels(): string[] {
+    return contextMenuButtons().map((button) => button.textContent ?? '');
+  }
+
+  /** The menu's detail block (the first painted section), flattened for comparison. */
+  function contextMenuDetail(): string {
+    const root = contextMenuNode();
+    const detail = root?.firstElementChild as HTMLElement | null | undefined;
+    return flatten(detail?.textContent);
+  }
+
+  /** The action entry with the given label (throws when the menu lacks it). */
+  function contextMenuButton(label: string): HTMLButtonElement {
+    const button = contextMenuButtons().find((candidate) => candidate.textContent === label);
+    if (!button) {
+      throw new Error(
+        `context menu has no ${JSON.stringify(label)} entry (has ${JSON.stringify(contextMenuActionLabels())})`,
+      );
+    }
+    return button;
+  }
+
+  /** The scene coordinate/`client` pair a native pointer at a scene point maps to. */
+  function clientPointFor(
+    scene: TheRisingScene,
+    sceneX: number,
+    sceneY: number,
+  ): { clientX: number; clientY: number; canvas: HTMLCanvasElement } {
+    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
+    const rect = canvas.getBoundingClientRect();
+    return {
+      canvas,
+      clientX: rect.left + (sceneX / scene.scale.width) * rect.width,
+      clientY: rect.top + (sceneY / scene.scale.height) * rect.height,
+    };
+  }
+
+  /** Dispatch a real secondary-button press/release at a scene coordinate. */
+  async function rightClickAt(
+    scene: TheRisingScene,
+    sceneX: number,
+    sceneY: number,
+  ): Promise<void> {
+    const { canvas, clientX, clientY } = clientPointFor(scene, sceneX, sceneY);
+    // A real pointer rests on the card before the press, so move it there first;
+    // doing so also leaves Phaser's hover/pointer state in the same shape a
+    // player's would be (a lone synthetic `mousedown` can leave it stale).
+    canvas.dispatchEvent(new MouseEvent('mousemove', {
+      clientX, clientY, button: 0, buttons: 0, bubbles: true, cancelable: true, view: window,
+    }));
+    await settlePointer();
+    canvas.dispatchEvent(new MouseEvent('mousedown', {
+      clientX, clientY, button: 2, buttons: 2, bubbles: true, cancelable: true, view: window,
+    }));
+    await settlePointer();
+    canvas.dispatchEvent(new MouseEvent('mouseup', {
+      clientX, clientY, button: 2, buttons: 0, bubbles: true, cancelable: true, view: window,
+    }));
+    await settlePointer();
+  }
+
+  /**
+   * A real pointer click on the canvas at an inert scene coordinate.
+   *
+   * The full `pointerdown` → `mousedown` → `pointerup` → `mouseup` sequence a
+   * browser emits lets the DOM view see the press (its outside-dismissal
+   * listener) while Phaser sees a matching mouse pair, so the pointer state a
+   * later press observes is exactly what a player's would be.
+   */
+  async function clickOutsideAt(
+    scene: TheRisingScene,
+    sceneX: number,
+    sceneY: number,
+    button: 0 | 2,
+  ): Promise<void> {
+    const { canvas, clientX, clientY } = clientPointFor(scene, sceneX, sceneY);
+    const init = {
+      clientX, clientY, button, bubbles: true, cancelable: true,
+      pointerId: 1, pointerType: 'mouse',
+    } as const;
+    canvas.dispatchEvent(new PointerEvent('pointerdown', init));
+    canvas.dispatchEvent(new MouseEvent('mousedown', {
+      clientX, clientY, button, buttons: button === 2 ? 2 : 1,
+      bubbles: true, cancelable: true, view: window,
+    }));
+    await settlePointer();
+    canvas.dispatchEvent(new PointerEvent('pointerup', { ...init, buttons: 0 }));
+    canvas.dispatchEvent(new MouseEvent('mouseup', {
+      clientX, clientY, button, buttons: 0, bubbles: true, cancelable: true, view: window,
+    }));
+    await settlePointer();
+  }
+
+  /** The live hand face at a hand position. */
+  function handFace(scene: TheRisingScene, handIndex: number): Phaser.GameObjects.Container {
+    const sprites = scene.boardRenderer.handView.getSprites() as Phaser.GameObjects.Container[];
+    const face = sprites[handIndex];
+    if (!face) throw new Error(`no hand face at index ${handIndex}`);
+    return face;
+  }
+
+  /** The scene point at a card face's centre. */
+  function faceCentre(card: Phaser.GameObjects.Container): { x: number; y: number } {
+    return cardFacePoint(card, { x: 0, y: 0 });
+  }
+
+  /**
+   * The resting scene point of a hand card.
+   *
+   * The hand row's base position is stable while a hover raise lifts the face,
+   * so a press computed from it always lands on the card the player reaches.
+   */
+  function handClickPoint(
+    scene: TheRisingScene,
+    handIndex: number,
+  ): { x: number; y: number } {
+    const base = scene.boardRenderer.handView.getBasePosition(handIndex);
+    if (!base) throw new Error(`no hand position at index ${handIndex}`);
+    return { x: base.x, y: base.y };
+  }
+
+  /**
+   * A point on a player board card that the tiling slot zone leaves uncovered.
+   *
+   * The controller rebuilds its slot drop zones **after** the renderer paints
+   * the board, so Phaser's `topOnly` hit test gives the zone the press at the
+   * slot centre. Each player stack is painted {@link RISING_BOARD_CARD_OFFSET}
+   * below the slot centre, so its lower edge pokes past the zone's bottom —
+   * the strip a real player reaches when right-clicking the card face.
+   */
+  function boardCardLowerStripPoint(
+    card: Phaser.GameObjects.Container,
+  ): { x: number; y: number } {
+    // Between the board slot zone's bottom edge and the hand row zone's top
+    // edge — the uncovered band a press can reach.
+    return cardFacePoint(card, { x: 0, y: RISING_CARD_H / 2 - 37 });
+  }
+
+  /** A point on an adversary board card above the slot zone's top edge. */
+  function boardCardUpperStripPoint(
+    card: Phaser.GameObjects.Container,
+  ): { x: number; y: number } {
+    return cardFacePoint(card, { x: 0, y: -(RISING_CARD_H / 2 - 41) });
+  }
+
+  /** Right-click a hand card and wait for the menu to open; returns the pressed point. */
+  async function openHandMenu(
+    scene: TheRisingScene,
+    handIndex: number,
+  ): Promise<{ x: number; y: number }> {
+    const point = handClickPoint(scene, handIndex);
+    await rightClickAt(scene, point.x, point.y);
+    expect(await waitForCondition(() => contextMenuOpen(), MENU_OPEN_LIMIT_MS)).toBe(true);
+    return point;
+  }
+
+  /**
+   * Right-click the player stack at {@link STACK_SLOT} and wait for its menu.
+   *
+   * @returns The pressed scene point, for the open-at-cursor assertion.
+   */
+  async function openStackMenu(scene: TheRisingScene): Promise<{ x: number; y: number }> {
+    const card = scene.boardRenderer.findBoardCard('player', STACK_SLOT) as
+      | Phaser.GameObjects.Container
+      | undefined;
+    if (!card) throw new Error('no player stack to right-click');
+    const point = boardCardLowerStripPoint(card);
+    await rightClickAt(scene, point.x, point.y);
+    expect(await waitForCondition(() => contextMenuOpen(), MENU_OPEN_LIMIT_MS)).toBe(true);
+    return point;
+  }
+
+  /** Click a menu action entry the way a player does (a real DOM click). */
+  function chooseMenuAction(label: string): void {
+    contextMenuButton(label).click();
+  }
+
+  /** The live reason toasts on the scene (the same surface the player sees). */
+  function toastTexts(scene: TheRisingScene): string[] {
+    return scene.children.list
+      .filter(
+        (child): child is Phaser.GameObjects.Text =>
+          child instanceof Phaser.GameObjects.Text
+          && child.depth === ILLEGAL_MOVE_TOAST_DEPTH,
+      )
+      .map((toast) => toast.text);
+  }
+
+  /** The transcript event types recorded so far. */
+  function transcriptTypes(scene: TheRisingScene): string[] {
+    return scene.transcriptRecorder.getTranscript().events.map((event) => event.type);
+  }
+
+  /**
+   * The observable outcome of an action, for menu-vs-gesture parity.
+   *
+   * Board, hand, discard pile and phase are compared deeply; the undo step and
+   * transcript entry are compared as deltas, because the two runs share one
+   * scene (and therefore one undo/transcript history).
+   */
+  interface ActionOutcome {
+    readonly board: RisingState['board'];
+    readonly hand: readonly string[];
+    readonly playerDiscard: readonly string[];
+    readonly phase: string;
+    readonly undoDelta: number;
+    readonly events: readonly string[];
+  }
+
+  function captureOutcome(
+    scene: TheRisingScene,
+    undoBefore: number,
+    eventsBefore: number,
+  ): ActionOutcome {
+    return {
+      board: scene.risingState.board,
+      hand: scene.risingState.hand,
+      playerDiscard: scene.risingState.playerDiscard,
+      phase: scene.risingState.phase,
+      undoDelta: scene.turnController.undoRedo.undoSize - undoBefore,
+      events: transcriptTypes(scene).slice(eventsBefore),
+    };
+  }
+
+  /**
+   * Assert the overlay is anchored at the pointer: one horizontal edge and one
+   * vertical edge coincide with the pointer (the tooltip's flip/clamp rule).
+   */
+  function expectAnchoredAtCursor(
+    rect: DOMRect,
+    clientX: number,
+    clientY: number,
+  ): void {
+    const anchoredX = Math.abs(rect.left - clientX) <= 2
+      || Math.abs(rect.right - clientX) <= 2;
+    const anchoredY = Math.abs(rect.top - clientY) <= 2
+      || Math.abs(rect.bottom - clientY) <= 2;
+    expect(anchoredX, `menu not anchored horizontally (left ${rect.left}, right ${rect.right}, pointer ${clientX})`)
+      .toBe(true);
+    expect(anchoredY, `menu not anchored vertically (top ${rect.top}, bottom ${rect.bottom}, pointer ${clientY})`)
+      .toBe(true);
+  }
+
+  /** Assert the overlay lies fully inside the visible viewport. */
+  function expectInsideViewport(rect: DOMRect, label: string): void {
+    expect(rect.left, `${label}: menu past the left edge`).toBeGreaterThanOrEqual(0);
+    expect(rect.top, `${label}: menu past the top edge`).toBeGreaterThanOrEqual(0);
+    expect(rect.right, `${label}: menu past the right edge`).toBeLessThanOrEqual(window.innerWidth);
+    expect(rect.bottom, `${label}: menu past the bottom edge`).toBeLessThanOrEqual(window.innerHeight);
+  }
+
+  it('AC1 — a right-click over a hand card opens its menu at the cursor with its facts and legal actions', async () => {
+    const scene = await bootScene();
+    setState(scene, handMenuState());
+    await settlePointer();
+
+    const spirit = ROSTER.spirits.find((candidate) => candidate.id === EARLIEST)!;
+    const eraTitle = ROSTER.eras.find((era) => era.id === spirit.eraId)!.title;
+
+    const pressed = await openHandMenu(scene, 0);
+    const pointer = clientPointFor(scene, pressed.x, pressed.y);
+    const node = contextMenuNode()!;
+
+    // The overlay is the model's detail block, then its actions.
+    expect(node.style.display).toBe('block');
+    expect(contextMenuDetail()).toContain(spirit.name);
+    expect(contextMenuDetail()).toContain(`Dates: ${spirit.dateRange.label}`);
+    expect(contextMenuDetail()).toContain(`Era: ${eraTitle}`);
+    expect(contextMenuDetail()).toContain(`Strength: ${spirit.strength}`);
+    expect(contextMenuDetail()).toContain(flatten(spirit.summary));
+
+    // All five empty slots are legal for a lone figure, ascending and 1-based,
+    // followed by the discard action.
+    expect(contextMenuActionLabels()).toEqual([
+      'Play to Slot 1',
+      'Play to Slot 2',
+      'Play to Slot 3',
+      'Play to Slot 4',
+      'Play to Slot 5',
+      'Discard',
+    ]);
+
+    // It opens at the pointer (flipped/clamped if needed) and stays on screen.
+    const rect = node.getBoundingClientRect();
+    expectAnchoredAtCursor(rect, pointer.clientX, pointer.clientY);
+    expectInsideViewport(rect, 'hand menu');
+  });
+
+  it('AC1 — a right-click over a player timeline stack opens the whole-stack menu', async () => {
+    const scene = await bootScene();
+    setState(scene, stackMenuState());
+    await settlePointer();
+
+    const topSpirit = ROSTER.spirits.find((candidate) => candidate.id === MIDDLE)!;
+    const bottomSpirit = ROSTER.spirits.find((candidate) => candidate.id === EARLIEST)!;
+    const eraTitle = ROSTER.eras.find((era) => era.id === topSpirit.eraId)!.title;
+
+    // A right-click is not a retire-arm: the stack selection stays withdrawn.
+    expect(scene.turnController.selectedTimelineSlot).toBeNull();
+    const pressed = await openStackMenu(scene);
+    expect(scene.turnController.selectedTimelineSlot).toBeNull();
+
+    expect(contextMenuDetail()).toContain(topSpirit.name);
+    expect(contextMenuDetail()).toContain(`Dates: ${topSpirit.dateRange.label}`);
+    expect(contextMenuDetail()).toContain(`Era: ${eraTitle}`);
+    // The stack summary block: depth, total strength and representative year,
+    // then every member with its own strength — the whole stack is the target.
+    expect(contextMenuDetail()).toMatch(/Stack of 2/);
+    expect(contextMenuDetail()).toContain('total strength 3');
+    expect(contextMenuDetail()).toContain('representative year 1198');
+    expect(contextMenuDetail()).toContain(`${bottomSpirit.name} (strength 2)`);
+    expect(contextMenuDetail()).toContain(`${topSpirit.name} (strength 1)`);
+
+    // Both adjacent slots are empty, so both moves and the retire are offered.
+    expect(contextMenuActionLabels()).toEqual(['Move up', 'Move down', 'Discard']);
+
+    const pointer = clientPointFor(scene, pressed.x, pressed.y);
+    const rect = contextMenuNode()!.getBoundingClientRect();
+    expectAnchoredAtCursor(rect, pointer.clientX, pointer.clientY);
+    expectInsideViewport(rect, 'stack menu');
+  });
+
+  it('AC2 — a hand-card menu play applies the same transition, undo step and transcript as the click gesture', async () => {
+    const scene = await bootScene();
+    vi.spyOn(scene.turnController, 'startAdversaryTurn').mockImplementation(() => {});
+    const initial = handMenuState();
+
+    // The equivalent gesture: click the hand card, then its legal slot.
+    setState(scene, initial);
+    await settlePointer();
+    const gestureUndoBefore = scene.turnController.undoRedo.undoSize;
+    const gestureEventsBefore = transcriptTypes(scene).length;
+    const face = faceCentre(handFace(scene, 0));
+    await clickPointerAt(scene, face.x, face.y);
+    const slot = scene.boardRenderer.boardSlots()[0];
+    await clickPointerAt(scene, slot.x, slot.y);
+    expect(await waitForCondition(
+      () => scene.risingState.hand.length === 0,
+      SCENE_WAIT_WALL_LIMIT_MS,
+    )).toBe(true);
+    await waitMs(600);
+    const gesture = captureOutcome(scene, gestureUndoBefore, gestureEventsBefore);
+
+    // The menu path: right-click the same card and choose *Play to Slot 1*.
+    setState(scene, initial);
+    await waitMs(80);
+    const menuUndoBefore = scene.turnController.undoRedo.undoSize;
+    const menuEventsBefore = transcriptTypes(scene).length;
+    await openHandMenu(scene, 0);
+    chooseMenuAction('Play to Slot 1');
+    expect(contextMenuOpen()).toBe(false);
+    expect(await waitForCondition(
+      () => scene.risingState.hand.length === 0,
+      SCENE_WAIT_WALL_LIMIT_MS,
+    )).toBe(true);
+    await waitMs(600);
+    const menu = captureOutcome(scene, menuUndoBefore, menuEventsBefore);
+
+    expect(menu.board).toEqual(gesture.board);
+    expect(menu.hand).toEqual(gesture.hand);
+    expect(menu.playerDiscard).toEqual(gesture.playerDiscard);
+    expect(menu.phase).toBe(gesture.phase);
+    expect(gesture.undoDelta).toBe(1);
+    expect(menu.undoDelta).toBe(gesture.undoDelta);
+    expect(gesture.events.length).toBeGreaterThan(0);
+    expect(menu.events).toEqual(gesture.events);
+  });
+
+  it('AC2 — a hand-card menu discard applies the same transition, undo step and transcript as the drag gesture', async () => {
+    const scene = await bootScene();
+    vi.spyOn(scene.turnController, 'startAdversaryTurn').mockImplementation(() => {});
+    const initial = handMenuState();
+    const layout = scene.boardRenderer.getLayout();
+
+    // The equivalent gesture: drag the card onto the discard pile.
+    setState(scene, initial);
+    await settlePointer();
+    const gestureUndoBefore = scene.turnController.undoRedo.undoSize;
+    const gestureEventsBefore = transcriptTypes(scene).length;
+    const source = faceCentre(handFace(scene, 0));
+    await dragPointerBetween(scene, source, layout.discard.center);
+    expect(await waitForCondition(
+      () => scene.risingState.playerDiscard.includes(EARLIEST),
+      SCENE_WAIT_WALL_LIMIT_MS,
+    )).toBe(true);
+    await waitMs(900);
+    const gesture = captureOutcome(scene, gestureUndoBefore, gestureEventsBefore);
+
+    // The menu path: right-click the same card and choose *Discard*.
+    setState(scene, initial);
+    await waitMs(80);
+    const menuUndoBefore = scene.turnController.undoRedo.undoSize;
+    const menuEventsBefore = transcriptTypes(scene).length;
+    await openHandMenu(scene, 0);
+    chooseMenuAction('Discard');
+    expect(contextMenuOpen()).toBe(false);
+    expect(await waitForCondition(
+      () => scene.risingState.playerDiscard.includes(EARLIEST),
+      SCENE_WAIT_WALL_LIMIT_MS,
+    )).toBe(true);
+    await waitMs(900);
+    const menu = captureOutcome(scene, menuUndoBefore, menuEventsBefore);
+
+    expect(menu.board).toEqual(gesture.board);
+    expect(menu.hand).toEqual(gesture.hand);
+    expect(menu.playerDiscard).toEqual(gesture.playerDiscard);
+    expect(menu.phase).toBe(gesture.phase);
+    expect(gesture.undoDelta).toBe(1);
+    expect(menu.undoDelta).toBe(gesture.undoDelta);
+    expect(gesture.events.length).toBeGreaterThan(0);
+    expect(menu.events).toEqual(gesture.events);
+  });
+
+  it('AC2 — timeline-stack menu actions apply the same transition, undo step and transcript as the gestures', async () => {
+    const scene = await bootScene();
+    vi.spyOn(scene.turnController, 'startAdversaryTurn').mockImplementation(() => {});
+    const initial = stackMenuState();
+    const layout = scene.boardRenderer.getLayout();
+
+    // ── Move: click the stack, then its adjacent slot vs the menu's Move down.
+    setState(scene, initial);
+    await settlePointer();
+    let undoBefore = scene.turnController.undoRedo.undoSize;
+    let eventsBefore = transcriptTypes(scene).length;
+    const stackCard = scene.boardRenderer.findBoardCard('player', STACK_SLOT) as
+      Phaser.GameObjects.Container;
+    const stackCentre = faceCentre(stackCard);
+    await clickPointerAt(scene, stackCentre.x, stackCentre.y);
+    expect(scene.turnController.selectedTimelineSlot).toBe(STACK_SLOT);
+    const laterSlot = scene.boardRenderer.boardSlots()[STACK_SLOT + 1]!;
+    await clickPointerAt(scene, laterSlot.x, laterSlot.y);
+    expect(await waitForCondition(
+      () => scene.risingState.board[STACK_SLOT + 1]?.player.length === 2,
+      SCENE_WAIT_WALL_LIMIT_MS,
+    )).toBe(true);
+    await waitMs(600);
+    const gestureMove = captureOutcome(scene, undoBefore, eventsBefore);
+
+    setState(scene, initial);
+    await waitMs(80);
+    undoBefore = scene.turnController.undoRedo.undoSize;
+    eventsBefore = transcriptTypes(scene).length;
+    await openStackMenu(scene);
+    chooseMenuAction('Move down');
+    expect(await waitForCondition(
+      () => scene.risingState.board[STACK_SLOT + 1]?.player.length === 2,
+      SCENE_WAIT_WALL_LIMIT_MS,
+    )).toBe(true);
+    await waitMs(600);
+    const menuMove = captureOutcome(scene, undoBefore, eventsBefore);
+
+    expect(menuMove.board).toEqual(gestureMove.board);
+    expect(menuMove.phase).toBe(gestureMove.phase);
+    expect(gestureMove.undoDelta).toBe(1);
+    expect(menuMove.undoDelta).toBe(gestureMove.undoDelta);
+    expect(menuMove.events).toEqual(gestureMove.events);
+
+    // ── Retire: click the stack, then the discard pile vs the menu's Discard.
+    setState(scene, initial);
+    await waitMs(80);
+    undoBefore = scene.turnController.undoRedo.undoSize;
+    eventsBefore = transcriptTypes(scene).length;
+    const gestureStack = scene.boardRenderer.findBoardCard('player', STACK_SLOT) as
+      Phaser.GameObjects.Container;
+    const gestureCentre = faceCentre(gestureStack);
+    await clickPointerAt(scene, gestureCentre.x, gestureCentre.y);
+    expect(scene.turnController.selectedTimelineSlot).toBe(STACK_SLOT);
+    await clickPointerAt(scene, layout.discard.center.x, layout.discard.center.y);
+    expect(await waitForCondition(
+      () => scene.risingState.playerDiscard.length === 2,
+      SCENE_WAIT_WALL_LIMIT_MS,
+    )).toBe(true);
+    await waitMs(900);
+    const gestureRetire = captureOutcome(scene, undoBefore, eventsBefore);
+
+    setState(scene, initial);
+    await waitMs(80);
+    undoBefore = scene.turnController.undoRedo.undoSize;
+    eventsBefore = transcriptTypes(scene).length;
+    await openStackMenu(scene);
+    chooseMenuAction('Discard');
+    expect(await waitForCondition(
+      () => scene.risingState.playerDiscard.length === 2,
+      SCENE_WAIT_WALL_LIMIT_MS,
+    )).toBe(true);
+    await waitMs(900);
+    const menuRetire = captureOutcome(scene, undoBefore, eventsBefore);
+
+    expect(menuRetire.board).toEqual(gestureRetire.board);
+    expect(menuRetire.playerDiscard).toEqual(gestureRetire.playerDiscard);
+    expect(menuRetire.phase).toBe(gestureRetire.phase);
+    expect(gestureRetire.undoDelta).toBe(1);
+    expect(menuRetire.undoDelta).toBe(gestureRetire.undoDelta);
+    // One `retire` record per retired member, as the gesture records.
+    expect(gestureRetire.events.filter((type) => type === 'retire')).toHaveLength(2);
+    expect(menuRetire.events).toEqual(gestureRetire.events);
+  });
+
+  it('AC3 — an illegal menu action surfaces the existing rejection toast and changes nothing', async () => {
+    const scene = await bootScene();
+    const initial = handMenuState([ASENATH]);
+    setState(scene, initial);
+    await settlePointer();
+
+    // The menu is built against an empty timeline, so *Play to Slot 1* is offered.
+    await openHandMenu(scene, 0);
+    expect(contextMenuActionLabels()).toContain('Play to Slot 1');
+
+    // The timeline changes **without a repaint**: slot 1 is now held by
+    // Diarmait (d. 1171), who could never have been alive alongside Asenath
+    // (1792–1855) — so the live seam refuses the stale action. This is the
+    // "the rules would reject it" path.
+    const board = initial.board.map((slot, index) =>
+      index === 0
+        ? { player: [{ spiritId: EARLIEST, eraId: 'norman-lordship', year: 1171 }], adversary: [] }
+        : slot,
+    );
+    const stale = { ...initial, board };
+    scene.risingState = stale;
+    const undoBefore = scene.turnController.undoRedo.undoSize;
+
+    chooseMenuAction('Play to Slot 1');
+
+    expect(await waitForCondition(
+      () => toastTexts(scene).some((text) => /alive at the same time/.test(text)),
+      MENU_OPEN_LIMIT_MS,
+    )).toBe(true);
+    // The refusal toasts the rules reason and mutates nothing: the stale action
+    // is never a dead or wrong-card action.
+    expect(scene.risingState).toBe(stale);
+    expect(scene.risingState.hand).toEqual([ASENATH]);
+    expect(scene.risingState.board[0]?.player.map((member) => member.spiritId)).toEqual([EARLIEST]);
+    expect(scene.turnController.undoRedo.undoSize).toBe(undoBefore);
+  });
+
+  it('AC4 — Escape and an outside left/right click dismiss without changing state, and another card re-opens', async () => {
+    const scene = await bootScene();
+    const initial = handMenuState([EARLIEST, LATEST]);
+    setState(scene, initial);
+    await settlePointer();
+    const before = scene.risingState;
+    const undoBefore = scene.turnController.undoRedo.undoSize;
+    const earliest = ROSTER.spirits.find((candidate) => candidate.id === EARLIEST)!;
+    const latest = ROSTER.spirits.find((candidate) => candidate.id === LATEST)!;
+    // Escape.
+    await openHandMenu(scene, 0);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(contextMenuOpen()).toBe(false);
+    expect(scene.risingState).toBe(before);
+    expect(scene.turnController.undoRedo.undoSize).toBe(undoBefore);
+    // The menu owns Escape while it is open: the engine's Settings panel also
+    // defaults to Escape, so the menu must consume the press rather than open
+    // the settings panel (whose input blocker would swallow the next press).
+    expect(
+      (scene as unknown as { settingsPanel?: { isOpen?: boolean } }).settingsPanel?.isOpen ?? false,
+      'Escape closed the menu but also opened the Settings panel',
+    ).toBe(false);
+
+    // A left-button click outside the overlay (an inert canvas point).
+    await openHandMenu(scene, 0);
+    await clickOutsideAt(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y, 0);
+    expect(contextMenuOpen()).toBe(false);
+    expect(scene.risingState).toBe(before);
+    expect(scene.turnController.undoRedo.undoSize).toBe(undoBefore);
+
+    // A right-button click outside the overlay.
+    await openHandMenu(scene, 0);
+    await clickOutsideAt(scene, OFF_CARD_POINT.x, OFF_CARD_POINT.y, 2);
+    expect(contextMenuOpen()).toBe(false);
+    expect(scene.risingState).toBe(before);
+    expect(scene.turnController.undoRedo.undoSize).toBe(undoBefore);
+
+    // A right-click on another card re-opens the same overlay for that card.
+    await openHandMenu(scene, 0);
+    expect(contextMenuDetail()).toContain(earliest.name);
+    await openHandMenu(scene, 1);
+    expect(contextMenuOpen()).toBe(true);
+    expect(contextMenuDetail()).toContain(latest.name);
+    expect(contextMenuDetail()).not.toContain(earliest.name);
+    expect(scene.risingState).toBe(before);
+    expect(scene.turnController.undoRedo.undoSize).toBe(undoBefore);
+  });
+
+  it('AC4 — a board repaint, the target leaving play, window blur and a hidden document dismiss without changing state', async () => {
+    const scene = await bootScene();
+    const initial = handMenuState();
+    setState(scene, initial);
+    await settlePointer();
+    const undoBefore = scene.turnController.undoRedo.undoSize;
+
+    // A board repaint.
+    await openHandMenu(scene, 0);
+    scene.turnController.refresh();
+    expect(contextMenuOpen()).toBe(false);
+    expect(scene.risingState).toBe(initial);
+    expect(scene.turnController.undoRedo.undoSize).toBe(undoBefore);
+
+    // The target card leaves play, and the following repaint closes the menu.
+    await openHandMenu(scene, 0);
+    scene.risingState = { ...initial, hand: [] };
+    scene.turnController.refresh();
+    expect(contextMenuOpen()).toBe(false);
+    expect(scene.risingState.hand).toEqual([]);
+    expect(scene.turnController.undoRedo.undoSize).toBe(undoBefore);
+
+    // Restore the card for the blur/hidden paths.
+    setState(scene, initial);
+    await waitMs(80);
+
+    // Window blur.
+    await openHandMenu(scene, 0);
+    window.dispatchEvent(new Event('blur'));
+    expect(contextMenuOpen()).toBe(false);
+    expect(scene.risingState).toBe(initial);
+    expect(scene.turnController.undoRedo.undoSize).toBe(undoBefore);
+
+    // A hidden document.
+    await openHandMenu(scene, 0);
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    try {
+      document.dispatchEvent(new Event('visibilitychange'));
+    } finally {
+      delete (document as unknown as { hidden?: boolean }).hidden;
+    }
+    expect(contextMenuOpen()).toBe(false);
+    expect(scene.risingState).toBe(initial);
+    expect(scene.turnController.undoRedo.undoSize).toBe(undoBefore);
+  });
+
+  it('AC5 — right-click never drags, selects or arms, and never falls through to the native menu', async () => {
+    const scene = await bootScene();
+    const board = emptyBoard();
+    board[0] = {
+      player: [],
+      adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }],
+    };
+    board[STACK_SLOT] = {
+      player: [{ spiritId: MIDDLE, eraId: 'norman-lordship', year: 1198 }],
+      adversary: [],
+    };
+    const initial = sessionState({
+      hand: [EARLIEST, LATEST],
+      drawDeck: ['richard-de-clare-strongbow', 'anna-parnell'],
+      adversaryHand: [],
+      adversaryDeck: ['robert-fitzstephen'],
+      board,
+    });
+    setState(scene, initial);
+    await settlePointer();
+
+    // Select the first hand card, then right-click the **other** one.
+    const first = handClickPoint(scene, 0);
+    await clickPointerAt(scene, first.x, first.y);
+    expect(scene.turnController.selectedHandIndex).toBe(0);
+    const before = scene.risingState;
+    const undoBefore = scene.turnController.undoRedo.undoSize;
+
+    await openHandMenu(scene, 1);
+    expect(scene.turnController.selectedHandIndex, 'right-click must not change the hand selection').toBe(0);
+    expect(scene.turnController.selectedTimelineSlot).toBeNull();
+    expect(scene.risingState).toBe(before);
+
+    // A right-button drag to a slot never becomes a play/discard drag.
+    const second = handClickPoint(scene, 1);
+    const emptySlot = scene.boardRenderer.boardSlots()[1]!;
+    const start = clientPointFor(scene, second.x, second.y);
+    const end = clientPointFor(scene, emptySlot.x, emptySlot.y);
+    start.canvas.dispatchEvent(new MouseEvent('mousedown', {
+      clientX: start.clientX, clientY: start.clientY, button: 2, buttons: 2,
+      bubbles: true, cancelable: true, view: window,
+    }));
+    await settlePointer();
+    start.canvas.dispatchEvent(new MouseEvent('mousemove', {
+      clientX: end.clientX, clientY: end.clientY, button: 2, buttons: 2,
+      bubbles: true, cancelable: true, view: window,
+    }));
+    await settlePointer();
+    start.canvas.dispatchEvent(new MouseEvent('mouseup', {
+      clientX: end.clientX, clientY: end.clientY, button: 2, buttons: 0,
+      bubbles: true, cancelable: true, view: window,
+    }));
+    await settlePointer();
+    expect(scene.turnController.selectedHandIndex).toBe(0);
+    expect(scene.risingState).toBe(before);
+    expect(scene.turnController.undoRedo.undoSize).toBe(undoBefore);
+
+    // A right-click on the player's timeline stack never arms the retire gesture.
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await openStackMenu(scene);
+    expect(scene.turnController.selectedTimelineSlot).toBeNull();
+    expect(scene.turnController.selectedHandIndex).toBe(0);
+    expect(scene.risingState).toBe(before);
+
+    // An adversary card is not player-controllable, so its right-click is inert.
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const adversary = scene.boardRenderer.findBoardCard('adversary', 0) as Phaser.GameObjects.Container;
+    const adversaryPoint = boardCardUpperStripPoint(adversary);
+    await rightClickAt(scene, adversaryPoint.x, adversaryPoint.y);
+    expect(contextMenuOpen()).toBe(false);
+    expect(scene.risingState).toBe(before);
+
+    // The native context menu is cancelled on the canvas only, never page-wide.
+    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
+    const canvasMenu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, view: window });
+    expect(canvas.dispatchEvent(canvasMenu)).toBe(false);
+    expect(canvasMenu.defaultPrevented).toBe(true);
+    const bodyMenu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, view: window });
+    expect(document.body.dispatchEvent(bodyMenu)).toBe(true);
+    expect(bodyMenu.defaultPrevented).toBe(false);
+  });
+
+  it('AC6 — the menu stays fully inside the viewport at all four edges', async () => {
+    const scene = await bootScene();
+    setState(scene, handMenuState());
+    await settlePointer();
+
+    // A real right-click proves the real overlay is inside the viewport.
+    await openHandMenu(scene, 0);
+    const node = contextMenuNode()!;
+    expectInsideViewport(node.getBoundingClientRect(), 'right-clicked hand menu');
+
+    // Drive the real view to each viewport edge. A realistic (tall) menu is
+    // used so the flip/clamp is genuinely exercised, not just the happy path.
+    const controller = scene.contextMenuView;
+    expect(controller).toBeTruthy();
+    const actions = Array.from({ length: 6 }, (_, index) => ({
+      id: `play-slot-${index}`,
+      label: `Play to Slot ${index + 1}`,
+      enabled: true,
+      kind: 'play-to-slot' as const,
+      slotIndex: index,
+    }));
+    const content = {
+      detailLines: ['A menu that must stay inside the viewport at every edge.'],
+      actions,
+    };
+
+    const edges: ReadonlyArray<{ label: string; x: number; y: number }> = [
+      { label: 'left edge', x: 0, y: window.innerHeight / 2 },
+      { label: 'right edge', x: window.innerWidth, y: window.innerHeight / 2 },
+      { label: 'top edge', x: window.innerWidth / 2, y: 0 },
+      { label: 'bottom edge', x: window.innerWidth / 2, y: window.innerHeight },
+    ];
+    for (const edge of edges) {
+      controller!.view.show(content, edge.x, edge.y);
+      expect(node.style.display).toBe('block');
+      expectInsideViewport(node.getBoundingClientRect(), edge.label);
+    }
+  });
+});

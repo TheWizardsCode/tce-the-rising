@@ -185,8 +185,17 @@ export class ContextMenuView {
 
   private readonly handleKeyDown = (event: Event): void => {
     if (!this.open) return;
-    const key = (event as KeyboardEvent).key;
-    if (key === 'Escape' || key === 'Esc') this.dismiss();
+    const keyboardEvent = event as KeyboardEvent & { stopPropagation?: () => void };
+    const key = keyboardEvent.key;
+    if (key === 'Escape' || key === 'Esc') {
+      // The open menu owns Escape: consume it so a global Escape toggle (the
+      // engine's Settings panel defaults to Escape) cannot open on top of the
+      // dismissal the player asked for. The view listens on `document`, ahead
+      // of the engine's window-level keyboard manager, so stopping propagation
+      // here keeps that manager from seeing this press.
+      keyboardEvent.stopPropagation?.();
+      this.dismiss();
+    }
   };
 
   private readonly handleWindowBlur = (): void => {
