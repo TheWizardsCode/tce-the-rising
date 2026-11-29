@@ -20,7 +20,7 @@ grep -rlI \
   instantFaceOff .
 ```
 
-At the time of writing that finds **908 occurrences in 148 files**. They fall
+At the time of writing that finds **945 occurrences in 151 files**. They fall
 into five classes, and only the first class is *prose that must not call the
 mechanic current*:
 
@@ -51,6 +51,7 @@ measurement.
 | `docs/balance/instantFaceOff-retune-candidates.md` | 18 | Measurement-only lever frontier — history showing why retuning was abandoned. |
 | `docs/balance/README.md` | 68 | Balance index — quotes the breach as retired history; states the value is not selectable. |
 | `docs/balance/retire-cadence-decision.md` | 15 | Historical decision record of its own era — figures kept; framing annotated. |
+| `docs/dev/unit-test-timings.json` | 2 | Per-file unit-suite timing measurement (RISE-0MX1XWSN8006SR3A) — the literal appears only inside the two measured test-file paths in the file list; measurement-only, never a selectable mechanic. |
 | `docs/balance/rising-sweep-1000-post-coexistence/confirmed-clock-cadence.json` | 3 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-1000-post-coexistence/confirmed-clock-cadence.md` | 3 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-1000-progressiveFaceOff-tie-neutral.json` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
