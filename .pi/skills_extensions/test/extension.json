@@ -1,0 +1,9 @@
+{
+  "types": {
+    "unit": ["npm --silent test"],
+    "smoke": [
+      "npx vitest run --project browser tests/the-rising/the-rising-smoke.browser.test.ts"
+    ],
+    "fast": ["npm --silent run test:dev"]
+  }
+}
