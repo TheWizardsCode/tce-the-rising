@@ -65,7 +65,7 @@
  * (`fee408e`, 2026-11-06), and that one is reproduced **exactly**, group by
  * group. For the `*-final-tree` / `*-ai-contest` pairs the reproducible figures
  * are pinned (the `progressiveFaceOff` end split and the clean-escape zeroes),
- * and the current `instantFaceOff` baseline — for which no committed batch
+ * and the retired `instantFaceOff` baseline — for which no committed batch
  * matches any more, as
  * `ai-contest-stacking-decision.md` already records ("the recorded 0.29 is not
  * reproducible on the current tree") — is pinned as a deterministic figure so

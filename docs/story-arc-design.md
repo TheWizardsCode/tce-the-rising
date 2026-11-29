@@ -657,6 +657,12 @@ VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
   --write docs/balance/rising-sweep-250-instantFaceOff
 ```
 
+> **Historical command.** `instantFaceOff` was retired as a shipped mechanic
+> (RISE-0MWZC2GPP0092ANH), so this command now builds `progressiveFaceOff` with
+> a retirement diagnostic and can no longer regenerate an `instantFaceOff`
+> payload. The committed directory it names is that mechanic's era history —
+> see [`instantFaceOff-retirement-decision.md`](./balance/instantFaceOff-retirement-decision.md).
+
 The story arm is measured with the moments-style A/B harness, which the build
 item extends from `scripts/rising-moments-sweep.ts`:
 
@@ -681,8 +687,9 @@ RISE-0MVZEOVQG0075XSU) rather than re-derived:
 | Player win rate (ties count as wins) | **≥ 0.38** floor | `docs/balance/README.md` |
 | Average VP spread (\|player − adversary\|) | **≤ 1.9** ceiling | `docs/balance/README.md` |
 
-The `instantFaceOff` rebalance is still open (RISE-0MWXFK94X0035KEA), so the
-design quotes **targets, not current measurements**. A fresh sweep is the
+The `instantFaceOff` rebalance this brief referenced was **abandoned when the
+mechanic was retired** (RISE-0MWXFK94X0035KEA superseded, RISE-0MWZC2GPP0092ANH),
+so the design quotes **targets, not current measurements**. A fresh sweep is the
 evidence; the committed figures in `docs/balance/README.md` are authoritative
 if a later re-record moves them.
 
@@ -811,8 +818,9 @@ the plan is the contract.
   RISE-0MWJ74HWP002J54C, RISE-0MWJHR4IQ000MHPU, RISE-0MWJ74O1E009NYXW.
 - Sibling GDD work: RISE-0MWEZ0CMM0077MKM (*Expand the GDD to include "key
   moments" cards*).
-- Open balance follow-up: RISE-0MWXFK94X0035KEA (*Rebalance the
-  instantFaceOff mechanic…*).
+- Superseded balance follow-up: RISE-0MWXFK94X0035KEA (*Rebalance the
+  instantFaceOff mechanic…*) — closed by the mechanic's retirement; see
+  [`docs/balance/instantFaceOff-retirement-decision.md`](./balance/instantFaceOff-retirement-decision.md).
 - Design precedent: [`docs/key-moments-design.md`](./key-moments-design.md),
   [`docs/card-stacking-design.md`](./card-stacking-design.md),
   [`docs/spirit-strength-design.md`](./spirit-strength-design.md).

@@ -64,7 +64,10 @@ names the follow-up path.
   coexistence rule alone; an empty slot keeps the combined non-decreasing
   death-year order. **No compensating retune is taken in this item.**
 - **Q2 = A — the shipped mechanics gate the decision.** `progressiveFaceOff`
-  (the default) and `instantFaceOff` are the in-scope mechanics. `latestDeath`
+  (the default) and `instantFaceOff` were the in-scope mechanics at the time of
+  this decision (`instantFaceOff` was later retired — see
+  [`instantFaceOff-retirement-decision.md`](./instantFaceOff-retirement-decision.md)).
+  `latestDeath`
   is continuity evidence only, because the project has deleted it.
 - **Q3 = A — measure once, on the final tree.** The gate epic, the
   supporting-actors cap and the `latestDeath` deletion all landed before this

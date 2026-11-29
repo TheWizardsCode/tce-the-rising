@@ -1,8 +1,11 @@
 # AI contest stacking — measured, recorded and accepted (RISE-0MW18TL9N000NHS2)
 
 **Decision (producer Q2 = B, 2026-11-04): ship, record the evidence and follow
-up — never silently.** The deep-stack contest trigger ships on both progression
-mechanics; the committed 250-seed sweep below is the record it ships with, and
+up — never silently.** The deep-stack contest trigger shipped on both progression
+mechanics current at the time (only `progressiveFaceOff` remains shipped;
+`instantFaceOff` was later retired — see
+[`instantFaceOff-retirement-decision.md`](./instantFaceOff-retirement-decision.md));
+the committed 250-seed sweep below is the record it shipped with, and
 the envelope breach it reproduces was opened as a linked follow-up balance item
 rather than hidden or used to block the change.
 
@@ -367,7 +370,7 @@ is inert and pushes the spread back to 1.02, so the search stopped at `4`.
   **863 to 16** on 14 of 250 seeds — the rung still fires, but it no longer ties
   the player’s stack away on almost every turn.
 - **`instantFaceOff` — win-rate parity met, spread held to the current tree’s
-  baseline.** The retune lands at **0.556** (bar 0.548). Its VP spread of 0.40
+  baseline (at the time of this record; the mechanic was retired later).** The retune lands at **0.556** (bar 0.548). Its VP spread of 0.40
   is above the *historically recorded* 0.29, but the current tree’s own
   like-for-like baseline — the same batch with the denial branch inert
   (`threshold 5`, 0 fires) — measures **0.42**, so the retune *improves* the

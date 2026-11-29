@@ -55,7 +55,10 @@ retuned**. The ruling, the removal, the retained historical evidence and the
 reversal path are one narrative in
 [`instantFaceOff-retirement-decision.md`](./instantFaceOff-retirement-decision.md).
 No figure from the retired mechanic is presented below as a current shipped
-baseline; the figures it does record are its own era's history.
+baseline; the figures it does record are its own era's history. The repository
+sweep that verified no remaining document calls it current — and the historical
+justification for every remaining literal — is
+[`instantFaceOff-retirement-sweep.md`](./instantFaceOff-retirement-sweep.md).
 
 ### Reference opponent and the deep-stack threshold
 

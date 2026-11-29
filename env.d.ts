@@ -17,7 +17,11 @@ interface ImportMetaEnv {
    * Which progression mechanic this build plays.
    *
    * `progressiveFaceOff` — immediate per-slot resolution with a slot-0 shift.
-   * `instantFaceOff` — immediate resolution with both cards leaving the board
+   * `instantFaceOff` — **retired** (RISE-0MWZC2BGA003NWKR): retained only for
+   *   internal measurement and disposal code. A build that sets this value
+   *   resolves to `progressiveFaceOff` with a retirement diagnostic; it is not
+   *   selectable from a shipped build. When injected through the measurement
+   *   override it plays immediate resolution with both cards leaving the board
    *   (the loser to its owner's discard pile, the winner to the bottom of its
    *   owner's draw deck).
    *

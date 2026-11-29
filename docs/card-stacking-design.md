@@ -7,6 +7,13 @@ the rule as it ships, the worked arithmetic the resolver is pinned to, the
 whole-stack sweep consequence and the balance considerations a designer needs
 when tuning the 1–3 strength scale.
 
+> **Retirement note.** `instantFaceOff` was retired as a shipped mechanic
+> (RISE-0MWZC2BGA003NWKR, [decision
+> record](./balance/instantFaceOff-retirement-decision.md)). The
+> `instantFaceOff` comparisons below document the retained, measurement-only
+> internal path — they are that mechanic's history, not a selectable ruleset.
+> Every shipped game plays `progressiveFaceOff`.
+
 ## The rule
 
 A **play** is a non-empty subset of a hand whose cards all land in the **same**

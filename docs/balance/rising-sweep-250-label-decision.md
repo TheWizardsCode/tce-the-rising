@@ -5,7 +5,10 @@
 > `progressiveFaceOff` strategic configuration measures **0.524 win rate / 1.40
 > VP spread**, now **inside** the accepted envelope (≥ 0.38 / ≤ 1.9;
 > RISE-0MWT9SM3M0003GC3 AC7). The residual `instantFaceOff` breach
-> (**0.908 / 13.44**) is carried by **RISE-0MWXFK94X0035KEA**. The figures below
+> (**0.908 / 13.44**) is **resolved by retirement** (RISE-0MWZC2GPP0092ANH): the
+> mechanic is no longer selectable, so the breach is closed rather than retuned
+> — see [`instantFaceOff-retirement-decision.md`](./instantFaceOff-retirement-decision.md).
+> The figures below
 > (0.744 / 7.12 and 0.948 / 22.40) are the retired-arithmetic record and are
 > annotated, not rewritten — see [`face-off-damage-exchange-decision.md`](./face-off-damage-exchange-decision.md).
 
@@ -119,7 +122,9 @@ guard (the per-epoch deck-parity guard is separate and unaffected).
 > (RISE-0MWKP0SOS003607R) re-recorded the strategic cadence at base `f243089`:
 > **0.524** win rate / **1.40** VP spread — **inside** the accepted envelope
 > (win rate ≥ 0.38, VP spread ≤ 1.9). The `instantFaceOff` residual breach
-> (**0.908 / 13.44**) carries a named follow-up, RISE-0MWXFK94X0035KEA. See
+> (**0.908 / 13.44**) is **resolved by retirement** (RISE-0MWZC2GPP0092ANH); the
+> superseded retune follow-up RISE-0MWXFK94X0035KEA never landed, so this figure
+> is that mechanic's era history, not a current baseline. See
 > [`README.md`](./README.md#reference-player-calibration-the-calibration-ruleset-and-the-shipped-configuration-verdict-rise-0mw3gubza009ekre--rise-0mwavdpyp009o77v)
 > and [`face-off-damage-exchange-decision.md`](./face-off-damage-exchange-decision.md)
 > for the current record (RISE-0MWT9SM3M0003GC3 AC7/AC8).

@@ -286,7 +286,9 @@ flip a constant.
 - **RISE-0MWZC2CEM0039ACM** — retire the envelope band (commit `2e85076d`).
 - **RISE-0MWZC2EKZ000XW4R** — README and in-game help copy.
 - **RISE-0MWZC2FNR009753Q** — retire the shipped-baseline test assertions.
-- **RISE-0MWZC2GPP0092ANH** — green gate and documentation sweep.
+- **RISE-0MWZC2GPP0092ANH** — green gate and documentation sweep: the full-suite
+  green run and [`instantFaceOff-retirement-sweep.md`](./instantFaceOff-retirement-sweep.md),
+  which lists every remaining literal with its historical justification.
 - **RISE-0MWZ7OWW8005UJ7Z** — the optional deeper code purge that updates this
   record.
 - **RISE-0MWXFK94X0035KEA** — the superseded retune epic; its clean "before"

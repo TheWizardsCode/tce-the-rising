@@ -71,11 +71,13 @@ material — the retired arithmetic is quoted for comparison:
 | `instantFaceOff` | 0.948 → **0.908** | 32.84 / 19.40 | 22.40 → **13.44** | **breached (VP spread)** |
 
 `progressiveFaceOff` now sits inside the accepted envelope (win rate ≥ 0.38,
-VP spread ≤ 1.9). `instantFaceOff` still breaches the VP-spread ceiling — a
-pre-existing residual breach the rules change reduced (22.40 → 13.44) but did
-not clear. It is recorded here and carried by the named follow-up
-**RISE-0MWXFK94X0035KEA** (retune the mechanic, never relax the envelope
-constant, never quietly re-baseline the breach).
+VP spread ≤ 1.9). At the time of this record `instantFaceOff` still breached the
+VP-spread ceiling — a pre-existing residual breach the rules change reduced
+(22.40 → 13.44) but did not clear. That breach is now **closed by retirement**
+(RISE-0MWZC2GPP0092ANH, not retuned): the value is no longer selectable and the
+row above is that mechanic's era history, so it is not a current baseline. See
+[`instantFaceOff-retirement-decision.md`](./instantFaceOff-retirement-decision.md)
+for the ruling, the evidence that retuning was not viable and the reversal path.
 
 ## Related records
 

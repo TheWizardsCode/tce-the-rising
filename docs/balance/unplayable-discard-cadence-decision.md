@@ -26,7 +26,8 @@ draw is illegal, when the hand holds an unplayable card and the chooser's best
 legal play is a **losing contest** (the one play that concedes VP). The
 superseded lowest-strength rule survives as the deterministic **tie-break**
 among equally unplayable (or equally playable) cards. The win-first rung, the
-`instantFaceOff` sacrifice rung and "draw while a draw is legal" are unchanged,
+`instantFaceOff` sacrifice rung (that mechanic's retained measurement-only path)
+and "draw while a draw is legal" are unchanged,
 and the human player's discard policy is untouched.
 
 ## The measurement

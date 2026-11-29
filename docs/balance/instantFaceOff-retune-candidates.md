@@ -9,6 +9,12 @@ screens the authorised mechanic levers cheaply, confirms the screen winners on
 the acceptance batch, and states plainly whether an authorised lever reaches the
 producer-confirmed target.
 
+> **Retirement.** The mechanic this frontier searched was **retired, not
+> retuned** (RISE-0MWZC2GPP0092ANH): its build value is no longer selectable, so
+> the frontier's verdict stands as the evidence that retuning was abandoned. The
+> figures below are kept unchanged as that search record — see the
+> [retirement decision record](./instantFaceOff-retirement-decision.md).
+
 - **Clean base commit:** `9bda8dba` (no `-dirty`; both "before" payloads below
   record it).
 - **Acceptance batch:** 250 seeds, `--seed-prefix rising-sweep`, strategic
