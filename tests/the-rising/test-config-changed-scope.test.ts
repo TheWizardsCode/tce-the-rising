@@ -1,23 +1,25 @@
 /**
- * Changed-scope validation runs the browser suite under its vitest project
- * (RISE-0MVZINRVC002TSWW).
+ * Changed-scope selection for `tests/the-rising` (RISE-0MX1XYXC800802I5).
  *
  * `implement.py finish`'s changed-scope selection comes from the installed
  * test skill (`run_tests.py`), which consults the `groups` declared in
- * `.pi/test-config.json` before the convention mapping. Before this item the
- * config declared no groups, so a changed `tests/the-rising/*.browser.test.ts`
- * was convention-mapped to a bare `node_modules/.bin/vitest run <file>`
- * command — no `--project browser` — which started the wrong project and died
- * with a browser RPC error before any test result, blocking the finish gate
- * with an `unparsed` classification.
+ * `.pi/test-config.json` before the convention mapping. The `browser` group
+ * was added first (RISE-0MVZINRVC002TSWW) so a changed browser test selects
+ * `--project browser`; the `unit` group that mirrored it is now **dropped**
+ * because group `commands` are static strings — a changed unit test file can
+ * only select *itself* (`node_modules/.bin/vitest run <file>`) through the
+ * runner's convention mapping, never through a static whole-suite command
+ * (`npm --silent test`, which re-ran the full 250-seed unit suite on a
+ * single test edit — the degenerate behaviour this spec pins away).
  *
- * This spec pins the contract two ways:
+ * This spec pins the de-degenerated contract two ways:
  *
  * 1. **Config shape** (pure TypeScript, always runs) — the `browser` group's
  *    `paths` cover the browser tests and its `commands` carry `--project
- *    browser`; the `unit` group resolves unit-test changes to the pinned
- *    `npm --silent test`; `suiteCommands` stays untouched so the dev-push
- *    full-suite gate is unchanged.
+ *    browser`; the `unit` group is absent so a changed unit test file falls
+ *    through to the convention mapping instead of the static whole-suite
+ *    command; `suiteCommands` stays untouched so the dev-push full-suite gate
+ *    is unchanged.
  * 2. **Behavioural proof** (runs the real selector over synthetic changed
  *    sets) — the selector itself, never a re-implementation of its matching,
  *    decides the command. The runner is resolved exactly as the pre-push hook
@@ -26,14 +28,13 @@
  *    (no framework install), the behavioural tests skip — the config-shape
  *    assertions above still run everywhere.
  *
- * Mixed changes are intentionally not optimised: group `commands` are static
- * strings, so a changed browser test plus a non-test source keeps the
- * `browser` group, while the changed source's direct unit-test importers are
- * additionally selected at changed scope by the runner's AST import-graph
- * expansion (SA-0MT6BYQHB008DOGC) — an accepted residual, since the dev-push
- * gate still runs the full pinned `suiteCommands` on every push (see
- * docs/dev/pre-push-hook.md). A browser test plus a unit *test* still selects
- * the `unit` group (the browser test is skipped).
+ * Mixed changes now **union** rather than swallow: the browser group's static
+ * command covers a changed browser test and the changed unit test file is
+ * additionally selected by convention mapping, so the changed scope is the
+ * browser project command plus the per-file unit command (parent risk R2).
+ * A changed browser test plus a non-test source keeps the browser group, with
+ * the changed source's direct importers additionally selected by the runner's
+ * AST import-graph expansion (C2) — unchanged from before.
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -64,7 +65,7 @@ function browserTestFiles(): string[] {
     .map((entry) => path.join('tests', 'the-rising', entry.name));
 }
 
-/** Real unit-test file driving the AC2 proof. */
+/** Real unit-test file driving the per-file and union proofs. */
 function unitTestFile(): string | null {
   const dir = path.join(REPO_ROOT, 'tests', 'the-rising');
   if (!fs.existsSync(dir)) return null;
@@ -146,7 +147,7 @@ function selectorFor(changedFiles: string[]): {
 const runnerMissing = resolveTestRunner(REPO_ROOT) === null;
 
 describe('changed-scope test groups (RISE-0MVZINRVC002TSWW)', () => {
-  it('pins the full suite so the dev-push gate is unchanged (AC3)', () => {
+  it('pins the full suite so the dev-push gate is unchanged (A5)', () => {
     expect(CONFIG.timeoutPerCommand).toBeGreaterThanOrEqual(1800);
     expect(CONFIG.suiteCommands).toEqual([
       'npm --silent test',
@@ -154,7 +155,7 @@ describe('changed-scope test groups (RISE-0MVZINRVC002TSWW)', () => {
     ]);
   });
 
-  it('declares a browser group that covers the browser tests with --project browser (AC1)', () => {
+  it('declares a browser group that covers the browser tests with --project browser (C3)', () => {
     const browser = CONFIG.groups?.browser;
     expect(browser).toBeDefined();
     expect(browser!.paths).toContain('tests/the-rising/*.browser.test.ts');
@@ -162,26 +163,19 @@ describe('changed-scope test groups (RISE-0MVZINRVC002TSWW)', () => {
     expect(browser!.commands[0]).toContain('--project browser');
   });
 
-  it('declares a unit group so a changed unit test still runs npm --silent test (AC2)', () => {
-    const unit = CONFIG.groups?.unit;
-    expect(unit).toBeDefined();
-    expect(unit!.commands).toEqual(['npm --silent test']);
-    // The unit group must cover the unit-test directory so a changed unit
-    // test is group-selected rather than convention-mapped.
-    expect(unit!.paths.some((p) => p.includes('tests/the-rising'))).toBe(true);
-  });
-
-  it('orders browser before unit so a browser-only change selects the browser group', () => {
-    const names = Object.keys(CONFIG.groups ?? {});
-    expect(names.indexOf('browser')).toBeGreaterThanOrEqual(0);
-    expect(names.indexOf('browser')).toBeLessThan(names.indexOf('unit'));
+  it('drops the unit group so a changed unit test is convention-mapped, not whole-suite (C1)', () => {
+    // Group commands are static strings, so a `unit` group could only ever
+    // resolve a changed unit-test file to the whole-suite `npm --silent
+    // test`. The de-degenerated contract selects the changed file itself via
+    // the convention mapping, which requires the group to be gone.
+    expect(CONFIG.groups?.unit).toBeUndefined();
   });
 });
 
 describe.skipIf(runnerMissing)(
   'behavioural proof against the real changed-scope selector',
   () => {
-    it('selects the browser project command for a changed browser test (AC1/AC4)', () => {
+    it('selects the browser project command for a changed browser test (C3)', () => {
       const files = browserTestFiles();
       expect(files.length).toBeGreaterThan(0);
 
@@ -200,21 +194,48 @@ describe.skipIf(runnerMissing)(
       }
     });
 
-    it('still resolves a changed unit test through npm --silent test (AC2)', () => {
+    it('selects only the changed unit test file, not the whole unit suite (C1)', () => {
       const file = unitTestFile();
       expect(file).not.toBeNull();
 
       const selection = selectorFor([file!]);
       expect(selection).not.toBeNull();
       if (selection!.commands !== null) {
-        expect(selection!.commands).toEqual(['npm --silent test']);
-        expect(selection!.group).toBe('unit');
+        // The convention mapping emits a per-file vitest command — never the
+        // static `npm --silent test` whole-suite command, and never the
+        // browser project.
+        expect(selection!.commands).toEqual([
+          `node_modules/.bin/vitest run ${file}`,
+        ]);
+        expect(selection!.group).toBeNull();
       } else {
         expect(selection!.reason).not.toBe('');
       }
     });
 
-    it('documents the mixed-change residual: browser test + non-test source keeps the browser group', () => {
+    it('unions the browser project command with the per-file unit command for a mixed change (R2)', () => {
+      const browserFile = browserTestFiles()[0];
+      const unit = unitTestFile();
+      expect(browserFile).toBeDefined();
+      expect(unit).not.toBeNull();
+
+      const selection = selectorFor([browserFile!, unit!]);
+      expect(selection).not.toBeNull();
+      if (selection!.commands !== null) {
+        // Neither changed file may be swallowed: the browser group covers the
+        // browser test and the unit test file is selected by convention, so
+        // the changed scope is the union of both commands (R2).
+        expect(selection!.group).toBe('browser');
+        expect(selection!.commands).toEqual([
+          'npx vitest run --project browser',
+          `node_modules/.bin/vitest run ${unit}`,
+        ]);
+      } else {
+        expect(selection!.reason).not.toBe('');
+      }
+    });
+
+    it('keeps the source-import-graph expansion for a changed source (C2, no regression)', () => {
       const files = browserTestFiles();
       expect(files.length).toBeGreaterThan(0);
       const source = 'src/TheRisingRules.ts';
@@ -224,13 +245,11 @@ describe.skipIf(runnerMissing)(
         expect(selection!.group).toBe('browser');
         // The browser group stays; the changed source's direct unit-test
         // importer (`TheRisingRules.test.ts`) is additionally selected by the
-        // AST import-graph expansion — the accepted changed-scope residual.
+        // AST import-graph expansion — the unchanged C2 residual.
         expect(selection!.commands).toContain('npx vitest run --project browser');
         // The expansion emits every unit test that imports the changed source
-        // as one command. The earlier expectation required the solo
-        // `… vitest run tests/the-rising/TheRisingRules.test.ts` form, which
-        // went stale once the importer set grew past one file
-        // (RISE-0MWWLQ1X1007LB1Y), so pin the importer's presence instead.
+        // as one command. Pin the importer's presence rather than a solo-file
+        // form: the importer set grew past one file (RISE-0MWWLQ1X1007LB1Y).
         const expanded = selection!.commands.join(' ');
         expect(expanded).toContain('node_modules/.bin/vitest run');
         expect(expanded).toContain('tests/the-rising/TheRisingRules.test.ts');

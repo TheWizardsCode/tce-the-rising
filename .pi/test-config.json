@@ -12,14 +12,6 @@
       "paths": [
         "tests/the-rising/*.browser.test.ts"
       ]
-    },
-    "unit": {
-      "commands": [
-        "npm --silent test"
-      ],
-      "paths": [
-        "tests/the-rising/*.test.ts"
-      ]
     }
   }
 }
