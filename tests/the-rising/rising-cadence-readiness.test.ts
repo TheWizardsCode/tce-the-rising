@@ -2,9 +2,11 @@
  * Measurement readiness for the post-split cadence review
  * (RISE-0MVS6H1740019XRZ, F1 of RISE-0MVRN4V5H0015D7M).
  *
- * The balance review measures exactly two shipped mechanics on the committed
- * 250-seed batch. This file pins the *preconditions* of that measurement so a
- * drift fails here before a report is generated and committed:
+ * The balance review measures the shipped mechanic on the committed 250-seed
+ * batch; the retired `instantFaceOff` is retained only as measurement-only
+ * override coverage (RISE-0MWZC2BGA003NWKR). This file pins the *preconditions*
+ * of that measurement so a drift fails here before a report is generated and
+ * committed:
  *
  * - the in-scope mechanics are exactly the shipped set, with
  *   `progressiveFaceOff` as the default (AC1);

@@ -6,6 +6,20 @@
  * same match, after the test purge (RISE-0MWKP0SOS003607R) removed the original
  * 250-seed match-sweep spec that carried the fixture.
  *
+ * ## Measurement-only coverage (retirement, RISE-0MWZC2FNR009753Q)
+ *
+ * `instantFaceOff` is **retired, not retuned** (RISE-0MWZC2BGA003NWKR):
+ * `PROGRESSION_MECHANICS` no longer lists it and a build that sets
+ * `VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff` resolves to
+ * `progressiveFaceOff`, so the disposal path this spec exercises is **not
+ * reachable from a shipped build**. The harness's `mechanic` option is the
+ * documented measurement-only entry point (it bypasses the build-time selector
+ * gate, exactly like the override hook). This spec therefore provides
+ * **measurement-only coverage** of the retained internal disposal code: it
+ * asserts the internal disposal mechanism, never that `instantFaceOff` is a
+ * selectable or shipped mechanic, until the optional deeper purge
+ * (RISE-0MWZ7OWW8005UJ7Z) removes the code.
+ *
  * The harness (`winnerReentries`, `faceOffs[].disposals`, the `card-disposal`
  * transcript event) records the production path; this spec reads those records
  * rather than re-deriving the disposal rule.

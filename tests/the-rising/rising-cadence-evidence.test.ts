@@ -604,12 +604,6 @@ describe('current-configuration balance verdict (RISE-0MWAVDPYP009O77V)', () => 
     });
   });
 
-  // The residual `instantFaceOff` breach is carried by a **named follow-up**
-  // rather than quietly re-baselined (AC8, producer Q3 = A). The follow-up
-  // cannot relax an envelope constant — it retunes the mechanic to clear the
-  // accepted envelope.
-  const INSTANT_FACE_OFF_FOLLOW_UP = 'RISE-0MWXFK94X0035KEA';
-
   it('the strategic progressiveFaceOff configuration now sits inside the envelope', () => {
     // The symmetric damage-exchange ruleset moved progressiveFaceOff from the
     // old 0.744 win rate / 7.12 spread to 0.524 / 1.40 — inside both accepted
@@ -620,18 +614,36 @@ describe('current-configuration balance verdict (RISE-0MWAVDPYP009O77V)', () => 
     expectWithinEnvelope(report);
   });
 
-  it('the strategic instantFaceOff configuration still breaches both envelope axes (AC8)', () => {
-    // The residual, pre-existing breach: a one-sided 0.908 win rate and a 13.44
-    // VP spread. Recorded, never re-baselined; carried by the named follow-up.
+  it('keeps the retired instantFaceOff campaign payload as history, resolved by retirement (AC4/AC6)', () => {
+    // The committed strategic instantFaceOff payload is that mechanic's era
+    // history: a one-sided 0.908 win rate and a 13.44 VP spread, measured at
+    // its own base 9bda8dba. The mechanic was retired, not retuned
+    // (RISE-0MWZC2BGA003NWKR), so the breach those figures record is **no
+    // longer a live finding**: it is resolved by retirement, and no follow-up
+    // carries it. The historical-payload check is kept (history is annotated,
+    // never rewritten), but the payload is never presented as a shipped
+    // baseline.
     const report = readCurrentConfig('rising-sweep-250-strategic-player-instantFaceOff');
+
+    // Historical figures stay attributable: the committed payload still records
+    // the breach it was measured with.
+    expect(report.outcomes.winRate).toBeCloseTo(0.908, 3);
+    expect(vpSpread(report.outcomes)).toBeCloseTo(13.44, 2);
     expect(vpSpread(report.outcomes)).toBeGreaterThan(CURRENT_VP_CEILING);
-    expect(vpSpread(report.outcomes)).toBeGreaterThan(SUPERSEDED_VP_CEILING);
-    expect(vpSpread(report.outcomes)).toBeGreaterThanOrEqual(5);
-    expect(() => expectWithinEnvelope(report)).toThrow(/VP spread/i);
-    // AC8 — the breach is carried by a **named** follow-up linked from the
-    // decision record, never re-baselined. The record must name it.
-    const decision = readEvidence('face-off-damage-exchange-decision.md');
-    expect(decision).toContain(INSTANT_FACE_OFF_FOLLOW_UP);
+
+    // Resolved by retirement, not re-baselined: the decision record keeps the
+    // same figures and states the ruling.
+    const record = readEvidence('instantFaceOff-retirement-decision.md');
+    expect(record).toContain('0.908');
+    expect(record).toContain('13.44');
+    expect(record).toMatch(/retired, not retuned/i);
+
+    // Today's only selectable mechanic is inside the accepted envelope, so the
+    // retired breach is history rather than a live finding.
+    const shipped = readCurrentConfig('rising-sweep-250-strategic-player');
+    expect(shipped.outcomes.winRate).toBeGreaterThanOrEqual(CURRENT_WIN_FLOOR);
+    expect(vpSpread(shipped.outcomes)).toBeLessThanOrEqual(CURRENT_VP_CEILING);
+    expectWithinEnvelope(shipped);
   });
 
   it('the non-stacking current configuration is inside the envelope', () => {
