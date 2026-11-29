@@ -147,6 +147,57 @@ export default defineConfig(({ mode }) => ({
           },
         },
       },
+      // Fast feedback profile (RISE-0MX1XYZ2W0095J91): the run an agent
+      // pays between edits. It is the unit project minus the measured heavy
+      // 250-seed evidence/sweep files, so `npm run test:dev` returns in ~25 s
+      // instead of ~8 min. The exclude list is measured, not assumed:
+      // per-file durations, the >= 30 s threshold and the method live in
+      // docs/dev/unit-test-timings.md (machine-readable twin:
+      // docs/dev/unit-test-timings.json), recorded by RISE-0MX1XWSN8006SR3A.
+      // Ranked heavy files (measured seconds, 2026-11-29):
+      // TheRisingMechanicCadence 470.2, TheRisingLegacyPlayer 420.8,
+      // TheRisingDeepStackTrigger 394.4, TheRisingCadenceBands 220.8,
+      // TheRisingInstantFaceOffReentry 189.7, rising-weight-sensitivity-
+      // evidence 94.5, rising-cadence-report-cli 51.5,
+      // rising-weight-sensitivity 36.2. They stay in the full unit suite
+      // (dev-push gate unchanged) and are dropped only here. A NEW 250-seed
+      // evidence file must be added to this exclude list (risk R4):
+      // re-measure with the method in docs/dev/unit-test-timings.md and add
+      // any file at or above 30 s.
+      //
+      // testTimeout: the heavy sweeps are excluded, so the unit project's
+      // 2_400_000 ms ceiling (raised for the ~932 s immobility batches) is not
+      // required. The slowest remaining file measured 13.7 s, so 300000 ms is
+      // ~22x headroom for host contention (documented choice, AC A5).
+      //
+      // Scaffold drift (AC A6): this project is not emitted by
+      // core/scripts/game-repo-scaffold.ts renderViteConfig (cross-repo, out
+      // of scope here); it is a reviewed local edit — the scaffold classifies
+      // this file as skip-local, so the drift is accepted exactly as the unit
+      // project's raised timeout and the browser project already are.
+      {
+        extends: true,
+        test: {
+          name: 'fast',
+          globals: true,
+          environment: 'node',
+          env: { GAMES_CONFIG: 'game' },
+          include: ['tests/**/*.test.ts'],
+          exclude: [
+            'tests/**/*.browser.test.ts',
+            'tests/the-rising/TheRisingMechanicCadence.test.ts',
+            'tests/the-rising/TheRisingLegacyPlayer.test.ts',
+            'tests/the-rising/TheRisingDeepStackTrigger.test.ts',
+            'tests/the-rising/TheRisingCadenceBands.test.ts',
+            'tests/the-rising/TheRisingInstantFaceOffReentry.test.ts',
+            'tests/the-rising/rising-weight-sensitivity-evidence.test.ts',
+            'tests/the-rising/rising-cadence-report-cli.test.ts',
+            'tests/the-rising/rising-weight-sensitivity.test.ts',
+          ],
+          testTimeout: 300000,
+          maxWorkers: 4,
+        },
+      },
     ],
   },
 }));

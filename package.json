@@ -15,7 +15,7 @@
     "preview": "vite preview --host",
     "test": "vitest run --project unit",
     "test:smoke": "bash scripts/run-smoke-tests.sh",
-    "test:dev": "bash scripts/run-dev-tests.sh",
+    "test:dev": "vitest run --project fast",
     "context:check": "bash scripts/refresh-context-thresholds.sh --check",
     "context:refresh": "bash scripts/refresh-context-thresholds.sh",
     "prepare:portraits": "tsx scripts/portraits/prepare-portraits.ts",
