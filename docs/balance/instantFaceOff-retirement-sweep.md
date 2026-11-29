@@ -181,6 +181,7 @@ measurement.
 | `tests/the-rising/TheRisingAttrition.test.ts` | 4 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/TheRisingDeepStackTrigger.test.ts` | 3 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/TheRisingFaceOffPathChart.test.ts` | 2 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
+| `tests/the-rising/TheRisingImmediateResolution.test.ts` | 5 | Initiator parity matrix — crosses both resolution policies against one shared resolver; measurement-only coverage of the retained path, never a selectable value. |
 | `tests/the-rising/TheRisingInstantFaceOffReentry.test.ts` | 14 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/the-rising-interaction.browser.test.ts` | 9 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/TheRisingLegacyPlayer.test.ts` | 9 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |

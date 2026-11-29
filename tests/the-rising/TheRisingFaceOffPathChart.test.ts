@@ -727,18 +727,38 @@ describe('face-off path chart (RISE-0MWMPAW9P002DGZF, parent AC2/AC4)', () => {
     expect(tieWithSupport.content).toContain('crumbleCards');
   });
 
-  it('keeps the same path under reduced motion: the static arena, no travel', () => {
-    for (const cell of PLAYER_CHART) {
-      const row = driveCell({ ...cell, initiator: 'player', reducedMotion: true });
+  it('keeps the same path under reduced motion for either initiator', () => {
+    // Both initiators' rows are charted under reduced motion (parent AC5): the
+    // snap is a property of the shared sequencer, not of who struck first, so
+    // the adversary's rows must play the identical static path.
+    const reducedCells = [
+      ...PLAYER_CHART.map((cell) => ({ cell, initiator: 'player' as const })),
+      ...ADVERSARY_CHART.map((cell) => ({ cell, initiator: 'adversary' as const })),
+    ];
+    const paths: string[][] = [];
+    for (const { cell, initiator } of reducedCells) {
+      const row = driveCell({ ...cell, initiator, reducedMotion: true });
       // Reduced motion still routes every class through the static arena: the
       // same reveal → duels → clear sequence, painted on the commit tick.
       for (const beat of ['stageReveal', 'duelPairs', 'stageClear']) {
-        expect(row.log, `reduced — ${row.archetype} (${beat})`).toContain(beat);
+        expect(row.log, `reduced — ${initiator} — ${row.archetype} (${beat})`).toContain(beat);
       }
-      expect(row.log, `reduced — ${row.archetype}`).not.toContain('duelExchange');
+      expect(row.log, `reduced — ${initiator} — ${row.archetype}`).not.toContain('duelExchange');
       // Nothing is scheduled and no travel runs.
-      expect(row.timers, `reduced — ${row.archetype}`).toEqual([]);
+      expect(row.timers, `reduced — ${initiator} — ${row.archetype}`).toEqual([]);
+      paths.push([...row.path]);
     }
+
+    // Every cell — player- or adversary-initiated — snaps down the same path.
+    for (const path of paths) {
+      expect(path, 'reduced motion — one static path for both initiators')
+        .toEqual(paths[0]!);
+    }
+    // The roster really covered both initiators, so the check is not vacuous.
+    expect(
+      reducedCells.filter(({ initiator }) => initiator === 'adversary').length,
+      'the adversary rows are charted under reduced motion',
+    ).toBe(ADVERSARY_CHART.length);
   });
 
   it('settles every step statically when the renderer cannot stage the arena', () => {
