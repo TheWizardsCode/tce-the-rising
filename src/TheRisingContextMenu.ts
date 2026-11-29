@@ -238,6 +238,106 @@ export interface ContextMenuRequest extends ContextMenuPointerPosition {
   readonly model: HandCardMenuModel | BoardStackMenuModel;
 }
 
+/**
+ * The turn-controller call a chosen menu action resolves to.
+ *
+ * The view hands back the action's descriptor; this is the renderer-free
+ * translation of that descriptor (plus the event-time menu target) into the
+ * controller's dispatch seam. Keeping the translation here — rather than in the
+ * scene — means the button/slot mapping is unit-testable without a DOM, a
+ * Phaser scene or a live renderer, and the scene's only job is to forward the
+ * command to the matching controller method.
+ */
+export type ContextMenuDispatchCommand =
+  | {
+      /** Play the pressed hand card (or its selection) to a timeline slot. */
+      readonly kind: 'hand-play';
+      /** The pressed card's live hand position. */
+      readonly handIndex: number;
+      /** The 0-based timeline slot the action names. */
+      readonly slotIndex: number;
+    }
+  | {
+      /** Discard the pressed hand card (or its selection). */
+      readonly kind: 'hand-discard';
+      /** The pressed card's live hand position. */
+      readonly handIndex: number;
+    }
+  | {
+      /** Move the whole player stack to an adjacent slot. */
+      readonly kind: 'stack-move';
+      /** The stack's side (the menu only ever offers the player's own). */
+      readonly side: BoardSide;
+      /** The 0-based slot currently holding the stack. */
+      readonly slotIndex: number;
+      /** The adjacent direction the stack moves in. */
+      readonly direction: 'up' | 'down';
+    }
+  | {
+      /** Retire the whole player stack to the discard pile. */
+      readonly kind: 'stack-retire';
+      /** The stack's side (the menu only ever offers the player's own). */
+      readonly side: BoardSide;
+      /** The 0-based slot holding the stack. */
+      readonly slotIndex: number;
+    };
+
+/**
+ * Translate a chosen menu action into the controller dispatch it must perform.
+ *
+ * The menu target comes from the **request built at event time** (never a
+ * paint-time capture), so a repaint that shifted the hand or the board can
+ * never make the action act on the card the player used to see. A descriptor
+ * whose kind does not belong to the target's menu kind resolves to `null` — a
+ * mismatched or stale action is a no-op, not a wrong-card action.
+ *
+ * @param request The menu request the action was chosen from.
+ * @param action  The chosen action descriptor.
+ * @returns The controller dispatch, or `null` when the descriptor is not a
+ *   legal action for this menu target.
+ */
+export function resolveContextMenuAction(
+  request: ContextMenuRequest,
+  action: ContextMenuAction,
+): ContextMenuDispatchCommand | null {
+  const { target } = request.model;
+
+  if (target.kind === 'hand-card') {
+    if (action.kind === 'play-to-slot' && action.slotIndex !== undefined) {
+      return {
+        kind: 'hand-play',
+        handIndex: target.handIndex,
+        slotIndex: action.slotIndex,
+      };
+    }
+    if (action.kind === 'discard') {
+      return { kind: 'hand-discard', handIndex: target.handIndex };
+    }
+    return null;
+  }
+
+  if (action.kind === 'move-stack-up') {
+    return {
+      kind: 'stack-move',
+      side: target.side,
+      slotIndex: target.slotIndex,
+      direction: 'up',
+    };
+  }
+  if (action.kind === 'move-stack-down') {
+    return {
+      kind: 'stack-move',
+      side: target.side,
+      slotIndex: target.slotIndex,
+      direction: 'down',
+    };
+  }
+  if (action.kind === 'retire') {
+    return { kind: 'stack-retire', side: target.side, slotIndex: target.slotIndex };
+  }
+  return null;
+}
+
 /** The stable id of the *Play to slot N* action for a 0-based timeline index. */
 function playToSlotActionId(slotIndex: number): string {
   return `play-slot-${slotIndex}`;

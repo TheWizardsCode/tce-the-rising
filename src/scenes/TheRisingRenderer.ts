@@ -2605,6 +2605,14 @@ export class TheRisingRenderer {
   }
 
   private onCardTooltipPointerDown(pointer: Phaser.Input.Pointer): void {
+    // A secondary (right) press opens the context menu, which owns the card's
+    // presentation: it must never arm a hover dwell underneath the menu
+    // (RISE-0MWO84GB3005W79O AC4). The menu's own `show` dismisses any tooltip
+    // that was already up.
+    if (pointer?.button === 2) {
+      this.dismissCardTooltip();
+      return;
+    }
     // A finger on a card is a press-and-hold, so it earns the short touch
     // dwell; a mouse press keeps the hover dwell (a click is not a hold, and
     // the pointer is already resting on the face by then).
@@ -2975,11 +2983,17 @@ export class TheRisingRenderer {
       settingsPanel?: { isOpen?: boolean };
       helpPanel?: { isOpen?: boolean };
       gameOverOverlay?: unknown;
+      contextMenuView?: { isOpen?: boolean };
     };
     return Boolean(
       scene.settingsPanel?.isOpen ||
         scene.helpPanel?.isOpen ||
-        scene.gameOverOverlay,
+        scene.gameOverOverlay ||
+        // The right-click menu is a DOM overlay the geometric hover test cannot
+        // see; while it is open the board behind it is not hoverable, so a dwell
+        // started before it opened can never surface a tooltip on top of it
+        // (RISE-0MWO84GB3005W79O AC4).
+        scene.contextMenuView?.isOpen,
     );
   }
 
@@ -3064,6 +3078,20 @@ export class TheRisingRenderer {
     this.restoreRaisedCard();
     this.cardTooltipDwell.reset();
     this.tooltipManager()?.hide();
+  }
+
+  /**
+   * Hide the shared card tooltip and clear its bookkeeping.
+   *
+   * Public because the right-click menu supersedes the hover overlay: opening
+   * the menu hides any tooltip for the pressed card, and closing it must leave
+   * no pending dwell that could resurrect a stale overlay
+   * (RISE-0MWO84GB3005W79O AC4/AC5). It funnels into {@link hideCardTooltip}, so
+   * the menu, the pointer router and teardown can never disagree about what
+   * "dismissed" means.
+   */
+  dismissCardTooltip(): void {
+    this.hideCardTooltip();
   }
 
   /**
@@ -3264,8 +3292,28 @@ export class TheRisingRenderer {
 
   // ── Refresh ─────────────────────────────────────────────
 
+  /**
+   * Close an open right-click menu because the board is being repainted.
+   *
+   * The menu is built at event time from the live renderer model, but a repaint
+   * destroys the faces it describes — so it must be dismissed with them rather
+   * than left pointing at a card that no longer exists
+   * (RISE-0MWO84GB3005W79O AC6/AC7). The scene owns the menu; this is the one
+   * direction the renderer takes, and it tolerates a scene without one.
+   */
+  private dismissContextMenuOnRepaint(): void {
+    const scene = this.scene as unknown as {
+      contextMenuView?: { dismiss?: () => void };
+    };
+    scene.contextMenuView?.dismiss?.();
+  }
+
   /** Repaint every band and the HUD from the current state. */
   refreshAll(): void {
+    // A repaint invalidates the card any open context menu was built for, so
+    // close it before the fresh faces replace the old ones (RISE-0MWO84GB3005W79O
+    // AC6/AC7). The scene owns the menu; the renderer only asks it to dismiss.
+    this.dismissContextMenuOnRepaint();
     this.drawDeckModel.setSpirits(this.state.drawDeck);
     this.drawDeckPile.update();
     this.adversaryDeckModel.setSpirits(this.state.adversaryDeck);

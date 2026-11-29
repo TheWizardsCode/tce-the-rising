@@ -41,7 +41,12 @@
 // safe to evaluate headlessly; only the barrel's other members are not.
 import { computeViewportTooltipPosition, TOOLTIP_BOUNDS_MARGIN } from '@ui/Tooltip';
 import { FONT_FAMILY } from '@ui/constants';
-import type { ContextMenuAction } from '../TheRisingContextMenu';
+import {
+  resolveContextMenuAction,
+  type ContextMenuAction,
+  type ContextMenuDispatchCommand,
+  type ContextMenuRequest,
+} from '../TheRisingContextMenu';
 
 /**
  * The model surface the view paints.
@@ -74,6 +79,16 @@ export type ContextMenuActionHandler = (
 export interface ContextMenuViewOptions {
   /** Invoked with the stable id of the action the player chose. */
   readonly onAction: ContextMenuActionHandler;
+  /**
+   * Invoked on **every** dismissal, whichever path closed the menu.
+   *
+   * The scene uses it to clear the active-tooltip bookkeeping when the menu
+   * closes (RISE-0MWO84GB3005W79O AC5): the menu superseded the tooltip on the
+   * pressed card, so closing it must leave no pending dwell behind that could
+   * later surface a stale overlay. Not invoked by {@link ContextMenuView.destroy}
+   * — scene teardown already hides the tooltip with the rest of the session.
+   */
+  readonly onDismiss?: () => void;
   /**
    * The document the overlay lives in (defaults to `globalThis.document`).
    *
@@ -150,6 +165,7 @@ function pixels(value: number | undefined): number {
  */
 export class ContextMenuView {
   private readonly onAction: ContextMenuActionHandler;
+  private readonly onDismiss?: () => void;
   private readonly doc: Document | null;
   private readonly win: Window | null;
   private readonly root: HTMLElement | null;
@@ -183,6 +199,7 @@ export class ContextMenuView {
 
   constructor(options: ContextMenuViewOptions) {
     this.onAction = options.onAction;
+    this.onDismiss = options.onDismiss;
     this.doc = options.document ?? (globalThis as { document?: Document }).document ?? null;
     this.win = options.window ?? (globalThis as { window?: Window }).window ?? null;
 
@@ -294,6 +311,9 @@ export class ContextMenuView {
     if (!this.open) return;
     this.open = false;
     if (this.root) this.root.style.display = 'none';
+    // One dismissal hook for every close path, so the caller can clear the
+    // tooltip bookkeeping that `show()` superseded (RISE-0MWO84GB3005W79O AC5).
+    this.onDismiss?.();
   }
 
   /**
@@ -364,9 +384,182 @@ export class ContextMenuView {
     }
   }
 
-  /** Close the menu, then hand the chosen action to the caller. */
+  /**
+   * Hand the chosen action to the caller, then close the menu.
+   *
+   * The action callback runs **before** the dismissal hook on purpose: the
+   * callback dispatches against the request that produced this menu (and may
+   * itself repaint, which dismisses the menu). Dismissing afterwards is
+   * idempotent and covers a refused action that repainted nothing.
+   */
   private choose(action: ContextMenuAction): void {
-    this.dismiss();
     this.onAction(action.id, action);
+    this.dismiss();
+  }
+}
+
+/**
+ * Register the scoped native-context-menu suppression for the game canvas.
+ *
+ * The browser's `contextmenu` default action is cancelled **on the canvas
+ * element only** (RISE-0MWO84GB3005W79O AC2): the listener is never installed
+ * on the document or the window, so right-clicking anywhere else on the page
+ * keeps the browser's own menu. Cancelling during the canvas element's phase is
+ * enough to stop the native menu — the default action is decided by the
+ * cancelable flag, not by where the bubble ends.
+ *
+ * @param canvas The game canvas, or `null`/`undefined` in a headless host.
+ * @returns An idempotent disposer that removes exactly this listener — call it
+ *   on scene teardown so no handler survives a scene switch (AC3).
+ */
+export function suppressCanvasContextMenu(
+  canvas: EventTarget | null | undefined,
+): () => void {
+  const target = canvas as {
+    addEventListener?: (type: string, handler: (event: Event) => void) => void;
+    removeEventListener?: (type: string, handler: (event: Event) => void) => void;
+  } | null | undefined;
+  if (!target || typeof target.addEventListener !== 'function') return () => {};
+
+  const handler = (event: Event): void => {
+    event.preventDefault();
+  };
+  target.addEventListener('contextmenu', handler);
+
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    target.removeEventListener?.('contextmenu', handler);
+  };
+}
+
+/** Construction options for {@link ContextMenuSceneController}. */
+export interface ContextMenuSceneControllerOptions {
+  /**
+   * Hide the shared tooltip and clear its bookkeeping for the pressed card.
+   *
+   * The scene supplies `TheRisingRenderer.dismissCardTooltip`, so the menu never
+   * reintroduces a second tooltip mechanism: opening the menu supersedes the
+   * hover overlay, and closing it leaves no pending dwell behind
+   * (RISE-0MWO84GB3005W79O AC4/AC5).
+   */
+  readonly dismissTooltip: () => void;
+  /**
+   * Forward a resolved action to the turn controller's dispatch seam.
+   *
+   * The scene owns the controller, so it supplies the four thin dispatch
+   * wrappers; this module only resolves the descriptor into a command.
+   */
+  readonly dispatch: (command: ContextMenuDispatchCommand) => void;
+  /** Injectable document for headless unit tests (see {@link ContextMenuView}). */
+  readonly document?: Document | null;
+  /** Injectable window for headless unit tests (see {@link ContextMenuView}). */
+  readonly window?: Window | null;
+}
+
+/**
+ * The scene-lifecycle owner of the right-click menu.
+ *
+ * This is the seam between the DOM view and `TheRisingScene`: it creates the
+ * view, installs the canvas-scoped native-menu suppression, remembers the
+ * **event-time** menu request so a chosen action targets the card that was
+ * actually pressed, and tears everything down on scene shutdown
+ * (RISE-0MWO84GB3005W79O). Keeping it renderer-free (it only touches the DOM
+ * and two injected callbacks) makes the whole lifecycle unit-testable without
+ * a Phaser scene.
+ *
+ * The {@link dismiss} method is also the **repaint** seam: the renderer calls it
+ * from `refreshAll`, so a board repaint always closes an open menu (AC6).
+ */
+export class ContextMenuSceneController {
+  /** The DOM overlay this controller owns. */
+  readonly view: ContextMenuView;
+  private readonly dismissTooltip: () => void;
+  private readonly dispatch: (command: ContextMenuDispatchCommand) => void;
+  /** The request the open menu was built from — cleared on every close. */
+  private request: ContextMenuRequest | null = null;
+  private releaseCanvas: (() => void) | null = null;
+
+  constructor(options: ContextMenuSceneControllerOptions) {
+    this.dismissTooltip = options.dismissTooltip;
+    this.dispatch = options.dispatch;
+    this.view = new ContextMenuView({
+      onAction: (_actionId, action) => this.choose(action),
+      onDismiss: () => this.handleDismissed(),
+      document: options.document,
+      window: options.window,
+    });
+  }
+
+  /** Whether the menu is currently painted. */
+  get isOpen(): boolean {
+    return this.view.isOpen;
+  }
+
+  /**
+   * Suppress the native context menu on the game canvas (AC2).
+   *
+   * Re-attaching releases the previous listener first, so a repeated `create()`
+   * can never stack handlers; a headless host without a canvas is a no-op.
+   */
+  attach(canvas: EventTarget | null | undefined): void {
+    this.releaseCanvas?.();
+    this.releaseCanvas = suppressCanvasContextMenu(canvas);
+  }
+
+  /**
+   * Open (or repaint) the menu for an event-time request.
+   *
+   * The tooltip is dismissed **first and synchronously**, so the menu opens
+   * immediately and supersedes any visible tooltip for the pressed card rather
+   * than waiting out the hover dwell (AC4).
+   */
+  show(request: ContextMenuRequest): void {
+    this.dismissTooltip();
+    this.request = request;
+    this.view.show(request.model, request.screenX, request.screenY);
+  }
+
+  /**
+   * Close the menu without an action (repaint, stale target, Escape, outside
+   * click, blur/hidden). The request is dropped with the menu, so a stale
+   * action can never dispatch afterwards (AC6).
+   */
+  dismiss(): void {
+    this.request = null;
+    this.view.dismiss();
+  }
+
+  /**
+   * Resolve a chosen descriptor against the event-time request and dispatch it.
+   *
+   * Public so the unit spec can exercise the routing directly; production
+   * callers reach it through the view's action callback. A descriptor that does
+   * not belong to the open request's menu kind is a no-op.
+   */
+  choose(action: ContextMenuAction): void {
+    const request = this.request;
+    if (!request) return;
+    const command = resolveContextMenuAction(request, action);
+    // Close before dispatching: the action is resolved against the event-time
+    // request, and the menu must never outlive the choice (a dispatch may also
+    // repaint, which dismisses again — idempotently).
+    this.dismiss();
+    if (command) this.dispatch(command);
+  }
+
+  /** Remove the canvas listener and the overlay (scene shutdown, AC1/AC3). */
+  destroy(): void {
+    this.request = null;
+    this.releaseCanvas?.();
+    this.releaseCanvas = null;
+    this.view.destroy();
+  }
+
+  /** Every view dismissal clears the request and the superseded tooltip. */
+  private handleDismissed(): void {
+    this.request = null;
+    this.dismissTooltip();
   }
 }
