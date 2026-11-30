@@ -31,3 +31,17 @@ longer aborts on ` M core`.
 The committed declaration is pinned by
 `tests/infra/implement_extension_declaration.test.ts`, which fails if a
 declared path is no longer materialised (so the list cannot silently rot).
+
+## Manual verification
+
+Confirm the expected-dirty declaration works end-to-end:
+
+1. Create a worktree (or use an existing one) and run
+   `git status --porcelain` — the submodule will show as modified
+   (` M core`) because `core/node_modules` is a linked path inside it.
+2. Run the placement guard (e.g. `implement.py start` or a fresh drive);
+   the guard should report **no violation** — the `core/node_modules`
+   prefix in `ignoreDirtyPaths` exempts it.
+3. Run `npm test -- tests/infra/implement_extension_declaration.test.ts`
+   — the rot-check test must pass, confirming the declared path is still
+   materialised by the bootstrap.
