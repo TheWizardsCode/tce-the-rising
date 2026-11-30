@@ -121,21 +121,30 @@ consults the `groups` declared in `.pi/test-config.json` first
   `vitest run <file>` convention command started the wrong project and died
   with a browser RPC error before any test result (the `unparsed` gate
   failure this item fixes).
-- `unit` — `paths: tests/the-rising/*.test.ts`, command `npm --silent test`.
-  A changed unit test therefore continues to validate through the pinned unit
-  command rather than a bare convention `vitest run <file>`.
 - `suiteCommands` is untouched; the `full` group (the dev-push gate) resolves
   to it verbatim, so the pinned full suite is unchanged.
 
-Group `commands` are static strings — the selected group runs its whole set,
-never per-file interpolation. The browser group therefore runs the entire
-browser project (two files today) and the unit group runs the whole unit
-suite. **Mixed changes are not optimised:** a changed browser test plus a
-non-test source selects only the `browser` group (unit tests are skipped at
-changed scope), and a browser test plus a unit *test* selects `unit`; both
-residuals are accepted because the dev-push gate still runs the full pinned
-suite. The regression pin lives in
-`tests/the-rising/test-config-changed-scope.test.ts`.
+There is deliberately **no `unit` group** (RISE-0MX1XYZYP007FYTU). Group
+`commands` are static strings, so a `unit` group could only resolve a changed
+unit test to the whole-suite `npm --silent test`; dropping it lets the
+runner's convention mapping select the changed test file itself
+(`node_modules/.bin/vitest run <file>`, `group: null`) instead of re-running
+the whole unit suite for a one-file edit.
+
+Mixed changes now **union** rather than swallow: a changed browser test plus a
+changed unit test selects the `browser` project command **and** the per-file
+unit command, so neither changed file is dropped (parent risk R2). A changed
+browser test plus a non-test source keeps the `browser` group and additionally
+selects the changed source's unit-test importers through the runner's AST
+import-graph expansion (parent criterion C2).
+
+The convention command runs the changed file under every vitest project whose
+`include` matches it — `unit`, plus `fast` when the file is not on the heavy
+exclude list — while the `browser` project never instantiates because its
+`include` is `*.browser.test.ts` only. Risk R1 (a bare `vitest run <file>`
+starting the browser project) was proven not to occur with
+`run_tests.py --scope changed` (RISE-0MX1XYZYP007FYTU). The regression pin
+lives in `tests/the-rising/test-config-changed-scope.test.ts`.
 
 ## Cache evidence: push → cache → `--summary`/audit
 

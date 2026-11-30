@@ -169,6 +169,11 @@ describe('changed-scope test groups (RISE-0MVZINRVC002TSWW)', () => {
     // test`. The de-degenerated contract selects the changed file itself via
     // the convention mapping, which requires the group to be gone.
     expect(CONFIG.groups?.unit).toBeUndefined();
+    // Pin the whole configured set, not just the `unit` name: a group under
+    // any other name that matched `tests/the-rising/*.test.ts` would
+    // re-degenerate the selection all the same. `browser` is the only group
+    // the changed-scope selector may consult here.
+    expect(Object.keys(CONFIG.groups ?? {})).toEqual(['browser']);
   });
 });
 
