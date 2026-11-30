@@ -17,7 +17,9 @@ declaration. This repository therefore declares:
 
 in `.pi/skills_extensions/implement/extension.json`. With that declaration the
 `core/node_modules` link farm is never a change surface, so driving an epic no
-longer aborts on ` M core`.
+longer aborts on ` M core`; for the placement guard's pre-existing-dirt clause
+— that ` M core` is expected quiet noise and is not a change surface for a
+driven child — see [worktree-isolation.md](../dev/worktree-isolation.md).
 
 ## What may and may not be declared
 
