@@ -801,18 +801,29 @@ git submodule update --init --recursive
 
 ```bash
 npm install       # install the dependency tree
-npm test          # unit suite (vitest run --project unit)
+npm test          # full unit suite (vitest run --project unit, ~8 min: 250-seed evidence sweeps)
+npm run test:dev  # fast feedback profile (vitest run --project fast, ~25 s)
 npx vitest run --project browser  # browser interaction suite (headless Chromium)
 npm run build     # type-check (tsc --noEmit) + production bundle into dist/
 ```
 
-The two suites live in separate vitest **projects** (`unit` and `browser`)
-defined in `vite.config.ts`. `.pi/test-config.json` additionally declares
-`groups` so that **changed-scope** validation (`implement.py finish`) runs a
-changed `tests/**/*.browser.test.ts` file under `--project browser` and a
-changed unit test through `npm --silent test`, while the pinned
-`suiteCommands` stay the dev-push full-suite gate (see
-[docs/dev/pre-push-hook.md](docs/dev/pre-push-hook.md)).
+The unit and browser suites are separate vitest **projects** defined in
+`vite.config.ts`, plus a **`fast` feedback profile** (`npm run test:dev`):
+it is the unit suite minus the measured heavy 250-seed evidence/sweep files,
+so it returns in ~25 s instead of ~8 min. The exclude list and its measured
+evidence live in [docs/dev/unit-test-timings.md](docs/dev/unit-test-timings.md).
+`.pi/test-config.json` additionally declares a `browser` `group` so that
+**changed-scope** validation (`implement.py finish`) runs a changed
+`tests/**/*.browser.test.ts` file under `--project browser`; a changed unit
+test file selects **only that file**
+(`node_modules/.bin/vitest run <file>` — there is no `unit` group re-running
+the whole suite), while the pinned `suiteCommands` stay the dev-push
+full-suite gate (see [docs/dev/pre-push-hook.md](docs/dev/pre-push-hook.md)).
+Typed runs go through `run_tests.py --type unit|smoke|fast`; only
+`--scope full --type full` (the dev-push gate) is release evidence — a fast
+or unit run never counts as one. `npm run test:smoke` is not wired in this
+repository (it points at a missing `scripts/run-smoke-tests.sh`; tracked
+separately).
 
 Run the game locally in watch mode:
 
