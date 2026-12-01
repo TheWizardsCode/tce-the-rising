@@ -465,3 +465,64 @@ describe('cache evidence visible from the main checkout (AC4)', () => {
     );
   });
 });
+
+describe('author-identity gate (RISE-0MWP3N5OJ006U660 AC3)', () => {
+  it('refuses a dev push when the repo-local user.name starts with "-"', () => {
+    // The incident's misconfiguration: a mis-parsed `git config --global ...`
+    // left the literal value `--global` as this checkout's user.name.
+    git(harness.repo, 'config', 'user.name', '--global');
+
+    const result = runHook(harness, DEV_PUSH);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('user.name');
+    expect(result.stderr).toContain('--global');
+    expect(result.stderr).toContain('git config --local user.name');
+    // The identity gate must fire before the expensive suite run.
+    expect(runnerInvocations(harness)).toEqual([]);
+  });
+
+  it('refuses a dev push when user.name is empty/unset', () => {
+    git(harness.repo, 'config', '--unset', 'user.name');
+
+    const result = runHook(harness, DEV_PUSH);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('user.name');
+    expect(result.stderr).toContain('git config --local user.name');
+    expect(runnerInvocations(harness)).toEqual([]);
+  });
+
+  it('runs the existing gates unchanged for a plausible identity', () => {
+    const result = runHook(harness, DEV_PUSH);
+
+    expect(result.status).toBe(0);
+    expect(runnerInvocations(harness)).toHaveLength(1);
+    expect(runnerInvocations(harness)[0]).toContain('--scope full');
+  });
+
+  it('checks identity before the full-suite gate (no wasted suite run)', () => {
+    git(harness.repo, 'config', 'user.name', '--global');
+
+    const result = runHook(harness, DEV_PUSH);
+
+    expect(result.status).not.toBe(0);
+    expect(runnerInvocations(harness)).toEqual([]);
+    expect(result.stderr).toMatch(/identity|user\.name/i);
+  });
+
+  it('leaves non-gated refs unaffected by the identity gate', () => {
+    git(harness.repo, 'config', 'user.name', '--global');
+
+    const feature = runHook(harness, FEATURE_PUSH);
+    expect(feature.status).toBe(0);
+
+    const worklog = runHook(
+      harness,
+      'refs/worklog/data 9999999999999999999999999999999999999999 refs/worklog/data 0000000000000000000000000000000000000000\n',
+    );
+    expect(worklog.status).toBe(0);
+
+    expect(runnerInvocations(harness)).toEqual([]);
+  });
+});

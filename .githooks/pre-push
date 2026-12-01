@@ -1,17 +1,23 @@
 #!/bin/sh
 # worklog:pre-push-hook:v3
-# 1. Enforce branch naming policy: block pushes to protected branches.
-# 2. Context-budget regression gate (F6, SA-0MSLK7XNZ00366YY): fail the push
+# 1. Refuse a dev/main push when the author identity is unattributable
+#    (empty, unset, or a value beginning with "-" such as the literal
+#    `--global` left by a mis-parsed `git config --global …`).
+# 2. Enforce branch naming policy: block pushes to protected branches.
+# 3. Context-budget regression gate (F6, SA-0MSLK7XNZ00366YY): fail the push
 #    when the startup context surface exceeds committed thresholds.
-# 3. Scope-aware full-suite gate (RISE-0MVSS1KVV002TJUL): run the FULL suite
+# 4. Scope-aware full-suite gate (RISE-0MVSS1KVV002TJUL): run the FULL suite
 #    (run_tests.py --scope full) for a push targeting refs/heads/dev or
 #    refs/heads/main, and refuse the push when it is not green. This hook is
 #    the repository's integration checkpoint — implement.py finish validates
 #    changed scope only, so the full suite first runs here
 #    (SA-0MVECQUGF0064U81). The gate produces the full-suite cache entry the
 #    post-push verification and the audit skill read read-only.
-# 4. Auto-sync Worklog data before pushing (committed hooks).
+# 5. Auto-sync Worklog data before pushing (committed hooks).
 #
+# The author-identity gate has deliberately NO bypass: an unattributable
+#   identity is a configuration defect with a one-command remedy
+#   (`git config --local user.name "<name>"`).
 # Set TEST_SCOPE_SKIP=1 to bypass the full-suite gate (not recommended — it is
 #   the only way to skip it).
 # Set WORKLOG_SKIP_PRE_PUSH=1 to bypass worklog sync (it does NOT skip the
@@ -52,6 +58,30 @@ while read local_ref local_sha remote_ref remote_sha; do
       ;;
   esac
 done
+
+# ── Author-identity gate ─────────────────────────────────────────────────────
+# A dev/main push is the integration boundary, so refuse it when the identity
+# commits here would record is not attributable. The incident's misconfiguration
+# left the literal `--global` as this checkout's user.name, so every commit
+# (including the raced `30934b6` in RISE-0MWP3N5OJ006U660) had an
+# unattributable author.
+#
+# Non-gated refs (feature branches, refs/worklog/data) are unaffected: the
+# identity gate only guards the pushes whose commits cross into dev/main.
+# There is no bypass — the remedy is one command.
+if [ "$need_full_suite" = "1" ]; then
+  author_name="$(git config --get user.name 2>/dev/null || true)"
+  case "$author_name" in
+    ''|-*)
+      echo "ERROR: Refusing push: the repository author identity is not attributable." >&2
+      echo "  Key: user.name" >&2
+      echo "  Current value: '${author_name}'" >&2
+      echo "  Remedy: git config --local user.name \"<your name>\"" >&2
+      echo "  See docs/dev/pre-push-hook.md." >&2
+      exit 1
+      ;;
+  esac
+fi
 
 # ── Branch policy enforcement ────────────────────────────────────────────────
 # Check that the current branch is not a protected branch.

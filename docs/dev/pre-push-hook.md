@@ -43,13 +43,16 @@ later `read` would see EOF and silently skip the gate):
 
 1. **stdin capture** — resolves, in one pass, whether a full-suite run is
    needed and whether the push carries Worklog data.
-2. **Branch policy** — refuses when the *current branch* is `main`, `master`
+2. **Author identity** — refuses a dev/main push when the resolved `user.name`
+   is empty or begins with `-` (see [Author-identity gate](#author-identity-gate);
+   no bypass).
+3. **Branch policy** — refuses when the *current branch* is `main`, `master`
    or `HEAD` (`BRANCH_POLICY_SKIP=1` bypasses; not recommended).
-3. **Context budget** — the startup context surface must stay under
+4. **Context budget** — the startup context surface must stay under
    `docs/dev/context-budget.thresholds.json` (`CONTEXT_BUDGET_SKIP=1`
    bypasses; fail-open when the tooling or thresholds file is absent).
-4. **Full-suite gate** — the subject of this document; see below.
-5. **Worklog sync** — unchanged: skipped inside a linked worktree (no local
+5. **Full-suite gate** — the subject of this document; see below.
+6. **Worklog sync** — unchanged: skipped inside a linked worktree (no local
    store) and for a `refs/worklog/data`-only push, otherwise `wl sync`
    (`WORKLOG_SKIP_PRE_PUSH=1` bypasses).
 
@@ -73,6 +76,27 @@ worktree convenience — neither may skip the suite.
 A feature-branch push is never tested here: its tree was already validated at
 changed scope by `implement.py finish`, and the full suite runs when that work
 reaches `dev`.
+
+## Author-identity gate
+
+Before any suite run, a dev/main push is refused when the identity the commit
+would record is not attributable. The gate reads the resolved `user.name`:
+
+- empty or unset → refused;
+- a value beginning with `-` → refused (the incident's literal `--global`, the
+  residue of a mis-parsed `git config --global …`).
+
+The refusal names the key (`user.name`), its current value and the exact
+remedy:
+
+```bash
+git config --local user.name "<your name>"
+```
+
+Non-gated refs (feature branches, `refs/worklog/data`) are unaffected, and the
+identity check runs **first**, so a misconfigured identity can never burn a
+full-suite run. There is deliberately **no bypass env var**: an unattributable
+identity is a configuration defect, and the documented remedy is one command.
 
 ## What the gate runs
 
@@ -243,6 +267,7 @@ checkout); retire the bridge when it lands.
 | Variable | Scope |
 | --- | --- |
 | `TEST_SCOPE_SKIP=1` | Skips **only** the full-suite gate. The only way to skip it; not recommended. |
+| *(author identity)* | **No bypass.** Fix the identity: `git config --local user.name "<name>"`. |
 | `WORKLOG_SKIP_PRE_PUSH=1` | Skips **only** the Worklog sync. Never skips the suite. |
 | `BRANCH_POLICY_SKIP=1` | Skips the protected-branch check. Not recommended. |
 | `CONTEXT_BUDGET_SKIP=1` | Skips the context-budget gate. Not recommended. |
@@ -278,6 +303,8 @@ throwaway git repositories (plain and linked-worktree) with a fake
 - the worktree path still gates (ordering) and skips only the Worklog sync;
 - a missing runner fails closed, and the installed global runner is the
   fallback;
+- the author-identity gate refuses a dev push when `user.name` starts with `-`
+  or is empty/unset, before the suite runs, and leaves non-gated refs alone;
 - `--project-root` is pinned to the pushed tree and no `--timeout` is passed;
 - the gate's cache entry is mirrored into the main checkout, and an existing
   main-checkout entry is never overwritten.
