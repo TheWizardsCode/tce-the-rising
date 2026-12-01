@@ -168,7 +168,9 @@
  * right-clicking a hand card or a player timeline stack shows the same details
  * the tooltip composes plus only the actions the rules allow — *Play to Slot N*
  * (1-based labels, so Slot 1 is timeline index 0) and *Discard* for a hand
- * card, *Move up* / *Move down* and *Discard* (retire) for a whole stack — and
+ * card, *Move up* / *Move down* and *Discard* (retire) for a whole stack —
+ * which slot each move direction targets (*Move up* is the next
+ * higher-numbered slot, *Move down* the next lower-numbered one) — and
  * applying one performs the same transition, undo step and settle as the
  * equivalent click or drag. It also names every dismissal path (Escape, an
  * outside click, another card, a repaint or the card leaving play, blur or a

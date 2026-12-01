@@ -207,11 +207,12 @@ export const TIMELINE_STACK_DESTINATION_REASON =
  * The direction a context menu's *Move up* / *Move down* action moves a stack
  * (RISE-0MWO84FJP0019WPR).
  *
- * `up` is the **earlier** adjacent timeline slot (a lower index) and `down` the
- * later one, matching the menu model's labels and the producer's adjacent-slot
- * answer recorded on the parent item. The menu never offers a direction with no
- * legal adjacent slot, but the dispatch still validates the single step so a
- * stale menu can never move a stack two slots.
+ * `up` is the **later** adjacent timeline slot (a higher index — moving a stack
+ * from slot 3 into slot 4) and `down` the **earlier** one, matching the menu
+ * model's labels and the producer's correction recorded on the parent item
+ * (RISE-0MWJNMYZ4002CK5V). The menu never offers a direction with no legal
+ * adjacent slot, but the dispatch still validates the single step so a stale
+ * menu can never move a stack two slots.
  */
 export type StackMoveDirection = 'up' | 'down';
 
@@ -4372,7 +4373,8 @@ export class TheRisingTurnController {
    *
    * @param side The stack's side (only `'player'` is actionable).
    * @param slotIndex The 0-based timeline slot holding the whole stack.
-   * @param direction `up` for the earlier adjacent slot, `down` for the later.
+   * @param direction `up` for the later (higher-numbered) adjacent slot, `down`
+   *   for the earlier one.
    * @returns The seam's {@link LegalityResult}.
    */
   dispatchStackMove(
@@ -4382,7 +4384,7 @@ export class TheRisingTurnController {
   ): LegalityResult {
     const rejection = this.dispatchStackGate(side, slotIndex);
     if (rejection) return rejection;
-    const targetSlot = direction === 'up' ? slotIndex - 1 : slotIndex + 1;
+    const targetSlot = direction === 'up' ? slotIndex + 1 : slotIndex - 1;
     if (targetSlot < 0 || targetSlot >= BOARD_SLOT_COUNT) {
       return this.rejectMenuAction('That stack cannot move there.');
     }

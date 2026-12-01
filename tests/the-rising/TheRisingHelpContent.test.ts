@@ -111,6 +111,16 @@ describe('help content — the right-click menu copy is shipped (AC1/AC3)', () =
     expect(body).toMatch(/whole stack is the unit/i);
   });
 
+  it('names which slot each move direction targets', () => {
+    const body = sectionBody('Right-click Menu');
+
+    // RISE-0MWJNMYZ4002CK5V: *Move up* is the next higher-numbered slot and
+    // *Move down* the next lower-numbered one, so the copy can never invert.
+    expect(body).toMatch(/\*\*Move up\*\* is the next higher-numbered slot/);
+    expect(body).toMatch(/Slot 3 moves up into Slot 4/);
+    expect(body).toMatch(/\*\*Move down\*\* is the next lower-numbered one/);
+  });
+
   it('uses the shipped 1-based slot labels (Slot 1 is timeline index 0) (AC3)', () => {
     const body = sectionBody('Right-click Menu');
 
@@ -148,6 +158,7 @@ describe('docs — the right-click path is documented with the gestures it reuse
     expect(README).toMatch(/Play to Slot N/);
     expect(README).toMatch(/Move up/);
     expect(README).toMatch(/Move down/);
+    expect(README).toMatch(/\*\*Move up\*\* steps the stack to the next \*\*higher-numbered\*\* slot/);
     expect(README).toMatch(/Escape/);
     expect(README).toMatch(/never starts a drag/i);
     expect(README).toContain('src/TheRisingContextMenu.ts');

@@ -13422,7 +13422,8 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
     const initial = stackMenuState();
     const layout = scene.boardRenderer.getLayout();
 
-    // ── Move: click the stack, then its adjacent slot vs the menu's Move down.
+    // ── Move: click the stack, then the later adjacent slot vs the menu's
+    // *Move up* (up is the next higher-numbered slot).
     setState(scene, initial);
     await settlePointer();
     let undoBefore = scene.turnController.undoRedo.undoSize;
@@ -13446,7 +13447,7 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
     undoBefore = scene.turnController.undoRedo.undoSize;
     eventsBefore = transcriptTypes(scene).length;
     await openStackMenu(scene);
-    chooseMenuAction('Move down');
+    chooseMenuAction('Move up');
     expect(await waitForCondition(
       () => scene.risingState.board[STACK_SLOT + 1]?.player.length === 2,
       SCENE_WAIT_WALL_LIMIT_MS,
@@ -13718,7 +13719,7 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
     const scene = await bootScene();
     vi.spyOn(scene.turnController, 'startAdversaryTurn').mockImplementation(() => {});
 
-    // ── Timeline stack: *Move down* — the reported bug.
+    // ── Timeline stack: *Move up* — the reported bug was a stack-move entry.
     const stackInitial = stackMenuState();
     setState(scene, stackInitial);
     await settlePointer();
@@ -13734,7 +13735,7 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
     // The press/release land on the *entry* but at the card's coordinates: the
     // menu opens at the cursor, so its entries sit over the card behind it.
     const stackGestures = recordGameGestures(scene);
-    const stackPress = await pressMenuEntry('Move down', stackPoint.clientX, stackPoint.clientY);
+    const stackPress = await pressMenuEntry('Move up', stackPoint.clientX, stackPoint.clientY);
     stackGestures.stop();
 
     // The overlay consumed both halves of the press, so Phaser's window-level

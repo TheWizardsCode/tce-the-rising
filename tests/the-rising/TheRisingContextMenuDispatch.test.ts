@@ -266,8 +266,11 @@ describe('context-menu dispatch — routes through the gesture seams (AC1–AC4)
       .spyOn(harness.controller, 'handleBoardStackDrop')
       .mockReturnValue({ legal: true });
 
-    harness.controller.dispatchStackMove('player', 2, 'down');
+    // *Move up* is the next higher-numbered slot (index 2 → 3) and *Move down*
+    // the next lower one (index 2 → 1), per the producer's correction on
+    // RISE-0MWJNMYZ4002CK5V.
     harness.controller.dispatchStackMove('player', 2, 'up');
+    harness.controller.dispatchStackMove('player', 2, 'down');
 
     expect(seam).toHaveBeenNthCalledWith(1, 2, 3);
     expect(seam).toHaveBeenNthCalledWith(2, 2, 1);
@@ -295,7 +298,7 @@ describe('context-menu dispatch — routes through the gesture seams (AC1–AC4)
     );
     expectParity(
       stackState(),
-      (harness) => expect(harness.controller.dispatchStackMove('player', 2, 'down').legal).toBe(true),
+      (harness) => expect(harness.controller.dispatchStackMove('player', 2, 'up').legal).toBe(true),
       (harness) => expect(harness.controller.handleBoardStackDrop(2, 3).legal).toBe(true),
     );
     expectParity(
@@ -356,7 +359,7 @@ describe('context-menu dispatch — illegal actions toast and mutate nothing (AC
     const harness = makeHarness(stackState({ blockSlot: 3 }));
     const before = harness.state();
 
-    const result = harness.controller.dispatchStackMove('player', 2, 'down');
+    const result = harness.controller.dispatchStackMove('player', 2, 'up');
 
     expect(result.legal).toBe(false);
     if (result.legal) throw new Error('expected a rejection');
@@ -421,14 +424,27 @@ describe('context-menu dispatch — illegal actions toast and mutate nothing (AC
   });
 
   it('rejects a direction that would leave the timeline', () => {
-    const harness = makeHarness(stackState({ slot: 0 }));
-    const before = harness.state();
+    const first = makeHarness(stackState({ slot: 0 }));
+    const firstBefore = first.state();
 
-    const result = harness.controller.dispatchStackMove('player', 0, 'up');
+    // Nothing sits below slot 0...
+    const belowFirst = first.controller.dispatchStackMove('player', 0, 'down');
 
-    expect(result.legal).toBe(false);
-    if (result.legal) throw new Error('expected a rejection');
-    expect(harness.animator.rejectPlacement).toHaveBeenCalledWith(null, result.reason);
-    expect(harness.state()).toBe(before);
+    expect(belowFirst.legal).toBe(false);
+    if (belowFirst.legal) throw new Error('expected a rejection');
+    expect(first.animator.rejectPlacement).toHaveBeenCalledWith(null, belowFirst.reason);
+    expect(first.state()).toBe(firstBefore);
+
+    // ...nor above the last slot.
+    const lastSlot = BOARD_SLOT_COUNT - 1;
+    const last = makeHarness(stackState({ slot: lastSlot }));
+    const lastBefore = last.state();
+
+    const aboveLast = last.controller.dispatchStackMove('player', lastSlot, 'up');
+
+    expect(aboveLast.legal).toBe(false);
+    if (aboveLast.legal) throw new Error('expected a rejection');
+    expect(last.animator.rejectPlacement).toHaveBeenCalledWith(null, aboveLast.reason);
+    expect(last.state()).toBe(lastBefore);
   });
 });

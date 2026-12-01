@@ -88,7 +88,7 @@ export interface ContextMenuAction {
    *
    * `play-slot-<index>` for *Play to slot N* (the `<index>` is the **0-based**
    * timeline index), `discard` for a hand card's *Discard*, `move-up` /
-   * `move-down` for a stack's adjacent reposition (the earlier / later slot)
+   * `move-down` for a stack's adjacent reposition (the later / earlier slot)
    * and `retire` for a stack's *Discard* (retire).
    */
   readonly id: string;
@@ -453,10 +453,10 @@ export function buildHandCardMenu(
   };
 }
 
-/** The stable id of the *Move up* action (the earlier adjacent slot). */
+/** The stable id of the *Move up* action (the **later**, higher-numbered slot). */
 const MOVE_UP_ACTION_ID = 'move-up';
 
-/** The stable id of the *Move down* action (the later adjacent slot). */
+/** The stable id of the *Move down* action (the **earlier**, lower-numbered slot). */
 const MOVE_DOWN_ACTION_ID = 'move-down';
 
 /** The stable id of a stack's *Discard* (retire) action. */
@@ -491,9 +491,12 @@ function boardStackSummary(
  * right-clicked: the model names the stack's slot and every member (bottom →
  * top) and offers
  *
- * - *Move up* when the earlier adjacent slot is a legal destination for the
+ * - *Move up* when the **later** adjacent slot is a legal destination for the
  *   stack ({@link canMoveStackOnTimeline}, the same board-target predicate the
- *   move highlights and drag path use) and *Move down* when the later one is;
+ *   move highlights and drag path use) and *Move down* when the **earlier**
+ *   one is — *up* is the next higher-numbered timeline slot (a stack in slot
+ *   3 moves up into slot 4), *down* the next lower one, per the producer's
+ *   correction on RISE-0MWJNMYZ4002CK5V;
  * - *Discard* (retire) when the `retire-spirit` transition — the seam behind the
  *   view's `commitRetire` — accepts the slot (uncontested and in an action
  *   phase).
@@ -540,24 +543,27 @@ export function buildBoardStackMenu(
   const budget = options.budget ?? DEFAULT_TOOLTIP_WIDTH_BUDGET;
 
   const actions: ContextMenuAction[] = [];
-  const earlierSlot = slotIndex - 1;
-  if (earlierSlot >= 0 && canMoveStackOnTimeline(state, slotIndex, earlierSlot)) {
+  // *Move up* is the next higher-numbered slot and *Move down* the next lower
+  // one (the producer's correction on RISE-0MWJNMYZ4002CK5V); the listing
+  // order stays up-above-down because that is the order the player reads.
+  const laterSlot = slotIndex + 1;
+  if (laterSlot < BOARD_SLOT_COUNT && canMoveStackOnTimeline(state, slotIndex, laterSlot)) {
     actions.push({
       id: MOVE_UP_ACTION_ID,
       label: 'Move up',
       enabled: true,
       kind: 'move-stack-up',
-      slotIndex: earlierSlot,
+      slotIndex: laterSlot,
     });
   }
-  const laterSlot = slotIndex + 1;
-  if (laterSlot < BOARD_SLOT_COUNT && canMoveStackOnTimeline(state, slotIndex, laterSlot)) {
+  const earlierSlot = slotIndex - 1;
+  if (earlierSlot >= 0 && canMoveStackOnTimeline(state, slotIndex, earlierSlot)) {
     actions.push({
       id: MOVE_DOWN_ACTION_ID,
       label: 'Move down',
       enabled: true,
       kind: 'move-stack-down',
-      slotIndex: laterSlot,
+      slotIndex: earlierSlot,
     });
   }
   if (transition(state, { type: 'retire-spirit', slotIndex }).result.legal) {

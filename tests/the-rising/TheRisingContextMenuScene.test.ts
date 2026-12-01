@@ -216,7 +216,7 @@ const MOVE_UP: ContextMenuAction = {
   label: 'Move up',
   enabled: true,
   kind: 'move-stack-up',
-  slotIndex: 1,
+  slotIndex: 4,
 };
 
 const MOVE_DOWN: ContextMenuAction = {
@@ -224,7 +224,7 @@ const MOVE_DOWN: ContextMenuAction = {
   label: 'Move down',
   enabled: true,
   kind: 'move-stack-down',
-  slotIndex: 3,
+  slotIndex: 2,
 };
 
 const RETIRE: ContextMenuAction = {

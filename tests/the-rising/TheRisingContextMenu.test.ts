@@ -411,25 +411,32 @@ describe('TheRisingContextMenu — board-stack details reuse the tooltip composi
 });
 
 describe('TheRisingContextMenu — stack action descriptors (AC2)', () => {
-  it('offers Move up then Move down for empty adjacent slots, then Discard', () => {
+  it('offers Move up (the later slot) then Move down (the earlier slot), then Discard', () => {
     const state = stateWith({ cards: { 2: { player: [DAVITT, ANNA] } } });
     const menu = buildBoardStackMenu({ side: 'player', slotIndex: 2 }, state, RENDERER)!;
 
+    // The producer's correction on RISE-0MWJNMYZ4002CK5V: *Move up* steps a
+    // stack to the **next higher-numbered** slot (index 2 → 3) and *Move down*
+    // to the next lower one (index 2 → 1), whatever the row's left-to-right
+    // drawing order. The listing order stays up-above-down.
     expect(menu.actions.map((action) => [action.id, action.label, action.kind, action.slotIndex])).toEqual([
-      ['move-up', 'Move up', 'move-stack-up', 1],
-      ['move-down', 'Move down', 'move-stack-down', 3],
+      ['move-up', 'Move up', 'move-stack-up', 3],
+      ['move-down', 'Move down', 'move-stack-down', 1],
       ['retire', 'Discard', 'retire', undefined],
     ]);
     expect(menu.actions.every((action) => action.enabled)).toBe(true);
   });
 
-  it('omits Move up at slot 0 and Move down at the last slot', () => {
+  it('offers only Move up at slot 0 and only Move down at the last slot', () => {
     const first = buildBoardStackMenu(
       { side: 'player', slotIndex: 0 },
       stateWith({ cards: { 0: { player: [DAVITT] } } }),
       RENDERER,
     )!;
-    expect(first.actions.map((action) => action.id)).toEqual(['move-down', 'retire']);
+    expect(first.actions.map((action) => [action.id, action.slotIndex])).toEqual([
+      ['move-up', 1],
+      ['retire', undefined],
+    ]);
 
     const lastSlot = BOARD_SLOT_COUNT - 1;
     const last = buildBoardStackMenu(
@@ -437,7 +444,10 @@ describe('TheRisingContextMenu — stack action descriptors (AC2)', () => {
       stateWith({ cards: { [lastSlot]: { player: [DAVITT] } } }),
       RENDERER,
     )!;
-    expect(last.actions.map((action) => action.id)).toEqual(['move-up', 'retire']);
+    expect(last.actions.map((action) => [action.id, action.slotIndex])).toEqual([
+      ['move-down', lastSlot - 1],
+      ['retire', undefined],
+    ]);
   });
 
   it('offers neither move when both adjacent slots are occupied', () => {
@@ -455,7 +465,8 @@ describe('TheRisingContextMenu — stack action descriptors (AC2)', () => {
   it('does not offer a move into a slot already holding another player stack', () => {
     const state = stateWith({ cards: { 1: { player: [CATHAL] }, 2: { player: [DAVITT, ANNA] } } });
     const menu = buildBoardStackMenu({ side: 'player', slotIndex: 2 }, state, RENDERER)!;
-    expect(menu.actions.map((action) => action.id)).toEqual(['move-down', 'retire']);
+    // Slot 1 is taken, so only the later slot (slot 3) is a *Move up* target.
+    expect(menu.actions.map((action) => action.id)).toEqual(['move-up', 'retire']);
   });
 });
 
