@@ -175,6 +175,10 @@ import {
 import type { ArenaDuelSequence } from '../../src/scenes/TheRisingAnimator';
 import { pinLegacySlotZeroShift } from './slot0ShiftConditioning';
 import {
+  resetSlot0ShiftOverride,
+  setSlot0ShiftOverride,
+} from '../../src/TheRisingSlot0Shift';
+import {
   ARENA_FIXTURE_SLOT,
   arenaDecidedWithSupportState,
   arenaLostState,
@@ -13827,5 +13831,333 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
       expect(node.style.display).toBe('block');
       expectInsideViewport(node.getBoundingClientRect(), edge.label);
     }
+  });
+});
+
+// ── Reported stacked face-off, end to end (parent RISE-0MX4IEZQH000ZED2) ──
+//
+// Test slice RISE-0MX4JCR4Z0024ZHS (parent AC6). The producer reported holding
+// two characters (strength 1 and strength 3) on one slot when the adversary
+// placed a strength-3 card there: the build removed the strength-1 member, left
+// the strength-3 member undamaged, and kept the survivor's badge at its full
+// strength until the player's next draw. The shipped rule
+// (`docs/card-stacking-design.md` § "Symmetric damage exchange") prescribes the
+// opposite settled board — player total 4 beats 3, the adversary's card and the
+// strength-1 member leave, and the strength-3 member survives at strength 1
+// (RISE-0MX4JCPYE0075G92 pinned that at the rules layer).
+//
+// This is the one **browser-level** reproduction: the placement is driven
+// through the public turn-controller seam (`startAdversaryTurn`, the path every
+// round handover uses), never by mutating state or calling the resolver
+// directly, and every assertion reads a rendered sprite, a painted badge
+// numeral or the public state read-back.
+//
+// The fixture holds the player's stack alone, so the adversary's deterministic
+// policy prices its losing contest at the stack's own timeline band (date fit
+// 0) above every empty slot (date fit ≥ 1) and attacks the stack — the reported
+// play — without the spec steering the adversary's slot. The slot-0 shift flag
+// is pinned **off**, its shipped default: this file otherwise runs behind the
+// legacy shift pin (the shift/both-card/cascade blocks above), whose both-card
+// award and timeline shift would rewrite the settled board the report
+// describes.
+describe('TheRisingScene reported stacked face-off scenario (parent AC6, RISE-0MX4JCR4Z0024ZHS)', () => {
+  let game: Phaser.Game | null = null;
+
+  /** Ruaidrí Ua Conchobair — the reported stack's strength-1 member. */
+  const ONE = 'ruaidri-ua-conchobair';
+  /** John de Courcy — the reported stack's strength-3 member (the survivor). */
+  const THREE = 'john-de-courcy';
+  /** Raymond FitzGerald — the adversary's strength-3 card. */
+  const ADVERSARY_THREE = 'raymond-fitzgerald';
+  /** The slot the reported stack occupies, and the slot the adversary attacks. */
+  const CONTESTED_SLOT = 0;
+  const ERA = 'norman-lordship';
+
+  beforeEach(async () => {
+    // The shipped slot-0 ruleset (RISE-0MWJ8K6TZ006UY94): the reported contest
+    // is an ordinary-slot resolution with no both-card award and no shift.
+    setSlot0ShiftOverride(false);
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    resetSlot0ShiftOverride();
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  /** Replace the scene's state and repaint (the controller reads via closure). */
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  /**
+   * The reported scenario's board: one player slot holding a strength-1 and a
+   * strength-3 member (a legal stack — their adult windows overlap), the
+   * adversary hand holding its strength-3 card, and nothing else on the board.
+   *
+   * The two player ids are the shared reproduction fixtures' own
+   * (`tests/the-rising/stackFixtures.ts`, `STACKED_FACE_OFF_PLAYER`), used at
+   * their shipped authored strengths so the rules layer reads the same figures
+   * the report describes.
+   */
+  function reportedContestState(): RisingState {
+    const base = createInitialState({
+      seed: 'reported-stacked-face-off',
+      drawDeck: ['diarmait-mac-murchada'],
+      startingHand: [],
+      adversaryDeck: [],
+      adversaryHand: [ADVERSARY_THREE],
+    });
+    const empty: BoardSlot = { player: [], adversary: [] };
+    const board: BoardSlot[] = [
+      {
+        player: [
+          { spiritId: ONE, eraId: ERA, year: 1136 },
+          { spiritId: THREE, eraId: ERA, year: 1170 },
+        ],
+        adversary: [],
+      },
+      empty,
+      empty,
+      empty,
+      empty,
+    ];
+    return { ...base, board, hand: [] };
+  }
+
+  /**
+   * Drive the reported play and wait for the face-off presentation to release
+   * its gate.
+   *
+   * Returns the adversary's chosen slot, the arena duel sequence it staged (the
+   * animator's public entry point, captured the way the entry-badge specs
+   * capture it) and the resolution step the record holds.
+   */
+  async function settleReportedContest(scene: TheRisingScene): Promise<{
+    slotIndex: number | null;
+    staged: ArenaDuelSequence[];
+    step: ImmediateFaceOffStep | undefined;
+  }> {
+    setState(scene, reportedContestState());
+    const staged: ArenaDuelSequence[] = [];
+    const realDuelPairs = scene.animator.duelPairs.bind(scene.animator);
+    vi.spyOn(scene.animator, 'duelPairs').mockImplementation((options) => {
+      staged.push(options.sequence);
+      realDuelPairs(options);
+    });
+
+    const round = scene.turnController.startAdversaryTurn();
+    expect(round.decision, 'the adversary places rather than draws or discards').toBe('place');
+    expect(
+      round.play.adversaryId,
+      'the adversary plays its strength-3 card',
+    ).toBe(ADVERSARY_THREE);
+
+    // Completion-driven waits: the cascade is recorded when the presentation
+    // opens, and the gate then spans the arena's reveal, fight and clear.
+    expect(
+      await waitForCondition(
+        () => scene.turnController.lastImmediateResolution !== undefined,
+        SCENE_WAIT_WALL_LIMIT_MS,
+      ),
+      'the face-off cascade is presented',
+    ).toBe(true);
+    expect(
+      await waitForCondition(
+        () => !scene.turnController.isResolutionSequencePlaying,
+        SCENE_WAIT_WALL_LIMIT_MS,
+      ),
+      'the face-off presentation releases the resolution gate',
+    ).toBe(true);
+
+    return {
+      slotIndex: round.play.slotIndex,
+      staged,
+      step: scene.turnController.lastImmediateResolution?.steps[0],
+    };
+  }
+
+  /** The painted badge numeral of a card's live board sprite. */
+  function boardBadgeNumeral(
+    scene: TheRisingScene,
+    side: 'player' | 'adversary',
+    cardId: string,
+  ): string | undefined {
+    const found = scene.boardRenderer.findBoardCardAtSlot(side, cardId);
+    return found
+      ? visibleBadgeNumeral(found.sprite as Phaser.GameObjects.Container, cardId)
+      : undefined;
+  }
+
+  /**
+   * AC1/AC2 — the adversary's placement resolves the reported contest to the
+   * documented settled board, through the real UI path.
+   */
+  it('AC1/AC2 — the reported [1, 3] versus [3] contest settles to the documented board', async () => {
+    const scene = await bootScene();
+    const { slotIndex, step } = await settleReportedContest(scene);
+
+    // The adversary chose the player's slot: the reported play.
+    expect(slotIndex, 'the adversary attacked the player’s stack').toBe(CONTESTED_SLOT);
+
+    // The resolution record the presentation reads (parent AC1).
+    expect(step, 'the contest resolved').toBeDefined();
+    expect(step!.outcome).toBe('player');
+    expect(step!.playerMembers.map((member) => member.strength)).toEqual([1, 3]);
+    expect(step!.adversaryMembers.map((member) => member.strength)).toEqual([3]);
+    expect(step!.playerTotal).toBe(4);
+    expect(step!.adversaryTotal).toBe(3);
+    expect(step!.removedCardIds).toContain(ADVERSARY_THREE);
+    expect(step!.removedCardIds).toContain(ONE);
+    expect(step!.removedCardIds).not.toContain(THREE);
+    expect(step!.strengthReductions).toMatchObject([
+      { cardId: THREE, side: 'player', strengthBefore: 3, strengthAfter: 1 },
+    ]);
+
+    // The settled board the state holds (parent AC2): the strength-1 member and
+    // the adversary's card are gone, the strength-3 member survives at 1.
+    const settled = scene.risingState;
+    const survivors = stackMembers(settled.board, CONTESTED_SLOT, 'player');
+    expect(survivors.map((member) => member.spiritId)).toEqual([THREE]);
+    expect(survivors[0]!.strengthReduction).toBe(2);
+    expect(stackMembers(settled.board, CONTESTED_SLOT, 'adversary')).toEqual([]);
+    const loop = stateBoardToLoopBoard(settled);
+    expect(
+      loop.cards.find((card) => card.side === 'player' && card.cardId === THREE)?.strength,
+      'the rules read-back sees the member at its reduced strength',
+    ).toBe(1);
+
+    // …and on the board the player is looking at.
+    expect(
+      scene.boardRenderer.findBoardCardAtSlot('adversary', ADVERSARY_THREE),
+      'the adversary’s card left the board',
+    ).toBeUndefined();
+    expect(
+      scene.boardRenderer.findBoardCardAtSlot('player', ONE),
+      'the strength-1 member left the board',
+    ).toBeUndefined();
+    expect(
+      scene.boardRenderer.findBoardCardAtSlot('player', THREE)?.slotIndex,
+      'the strength-3 member still holds the contested slot',
+    ).toBe(CONTESTED_SLOT);
+  });
+
+  /**
+   * AC3 — the settled board paints the survivor's **reduced** strength, with no
+   * later player action (no draw, no placement) needed to correct the badge.
+   *
+   * Pinned red (`it.fails`, the repo's test-first convention): today the arena
+   * restores every staged card's badge to its going-in strength, repaints only
+   * the *paired* combatants during the exchange, and no repaint follows the
+   * stage — so a survivor the record damages but the arena leaves unpaired (the
+   * reported strength-3 member) keeps its authored 3 until the player's next
+   * move. The fix slice RISE-0MX4JCW0O007ZRNA flips this spec to plain `it`.
+   */
+  it.fails('AC3 — the settled badge shows the reduced strength with no further player action', async () => {
+    const scene = await bootScene();
+    const { step } = await settleReportedContest(scene);
+    expect(step?.outcome).toBe('player');
+
+    // No further player action is performed here — the badge must already be
+    // right when the face-off settles.
+    const numeral = boardBadgeNumeral(scene, 'player', THREE);
+    expect(
+      numeral,
+      `the survivor’s badge paints its recorded strength (3 → 1) on settle (painted ${String(numeral)})`,
+    ).toBe('1');
+  });
+
+  /**
+   * AC4 — no attack beat is staged against a card the resolution record leaves
+   * undamaged (parent AC5).
+   *
+   * The record's damage list is the acceptance gate: every card a staged duel
+   * exchanges blows with — the winner's lunge and the defender's counter-strike
+   * alike — must appear in it.
+   */
+  it('AC4 — every staged attack targets a card the resolution record damages', async () => {
+    const scene = await bootScene();
+    const { staged, step } = await settleReportedContest(scene);
+    expect(step, 'the contest resolved').toBeDefined();
+    expect(staged, 'the arena staged the fight').toHaveLength(1);
+
+    const damaged = new Set<string>([
+      ...step!.removedCardIds,
+      ...(step!.strengthReductions ?? []).map((reduction) => reduction.cardId),
+    ]);
+    const sequence = staged[0]!;
+    expect(sequence.tie).toBe(false);
+    expect(sequence.pairs.length).toBeGreaterThan(0);
+    for (const pair of sequence.pairs) {
+      expect(
+        damaged.has(pair.attackerCardId),
+        `${pair.attackerCardId} lunges but the record leaves it undamaged`,
+      ).toBe(true);
+      expect(
+        damaged.has(pair.defenderCardId),
+        `${pair.defenderCardId} is struck but the record leaves it undamaged`,
+      ).toBe(true);
+    }
+  });
+
+  /**
+   * AC5 — the reduced-motion variant settles on the same board and the same
+   * badge values, with no intermediate frames.
+   *
+   * This path paints the recorded values directly (`repaintCardStrength`
+   * no-ops), so the survivor's badge is already the reduced value on the
+   * settle tick — the divergence from the animated path AC3 pins.
+   */
+  it('AC5 — reduced motion settles the same board and badge values', async () => {
+    localStorage.setItem('tce-ui-reduced-motion', 'true');
+    const scene = await bootScene();
+    expect((scene.animator as unknown as { reducedMotion: boolean }).reducedMotion).toBe(true);
+
+    const { slotIndex, step } = await settleReportedContest(scene);
+    expect(slotIndex).toBe(CONTESTED_SLOT);
+    expect(step?.outcome).toBe('player');
+
+    const settled = scene.risingState;
+    expect(
+      stackMembers(settled.board, CONTESTED_SLOT, 'player').map((member) => member.spiritId),
+    ).toEqual([THREE]);
+    expect(
+      stateBoardToLoopBoard(settled).cards.find(
+        (card) => card.side === 'player' && card.cardId === THREE,
+      )?.strength,
+    ).toBe(1);
+    expect(
+      scene.boardRenderer.findBoardCardAtSlot('adversary', ADVERSARY_THREE),
+    ).toBeUndefined();
+    expect(
+      boardBadgeNumeral(scene, 'player', THREE),
+      'the static path paints the recorded strength (3 → 1)',
+    ).toBe('1');
   });
 });
