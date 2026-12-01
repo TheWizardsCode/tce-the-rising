@@ -125,6 +125,12 @@ import type {
   ImmediateFaceOffStep,
   SupportBonus,
 } from '../../src/TheRisingRules';
+import {
+  badgeStrengthValue,
+  cardBadgeStrength,
+  formatStrengthLabel,
+  strengthBadgeRepaint,
+} from '../../src/scenes/TheRisingCardFace';
 
 interface FakeScene {
   time: { delayedCall: ReturnType<typeof vi.fn> };
@@ -4331,5 +4337,536 @@ describe('removed-card exit beat (parent AC1/AC2, test slice RISE-0MWOW4QR5005JG
     // is a no-op that still settles the caller rather than stalling it.
     expect(scene.tweens.add).not.toHaveBeenCalled();
     expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ── Face-off badge and hit-attribution regressions (RISE-0MX4JCQJO0000ZM6) ──
+//
+// Parent RISE-0MX4IEZQH000ZED2 AC3/AC4/AC5. The producer reported two
+// presentation symptoms alongside the resolution defect: a surviving damaged
+// member's badge still painted its authored strength until a later draw
+// repaired it, and the arena duel struck a card the exchange record did not
+// damage (the adversary "attacking the strength 1 character 3 times").
+//
+// These specs derive every expected number from one resolution record — the
+// reported contest's `ImmediateFaceOffStep` — so the arena path, the static
+// settlement path and the settled badge can never disagree about what the
+// rules already settled. The specs that fail on today's build are red-marked
+// `it.fails` (the repo's test-first convention, RISE-0MV5QQZDD00112QN) and
+// name the defect in their comment; the fix items
+// RISE-0MX4JCW0O007ZRNA (badges) and RISE-0MX4JCWNE002HULR (hits) flip them
+// to `it`. A spec that already passes is kept as the regression guard.
+
+/** The reported contest's contested slot (non-slot-0, so it never shifts). */
+const REPORTED_FACE_OFF_SLOT = 2;
+
+/** Every absorption point a resolution record names, in record order. */
+interface RecordedHit {
+  readonly cardId: string;
+  readonly side: 'player' | 'adversary';
+  readonly slotIndex: number;
+  readonly stackIndex: number;
+  /** The strength the record leaves the card at after this point. */
+  readonly strengthAfter: number;
+}
+
+/**
+ * Expand the record's per-side `absorbed` lists into one hit per absorbed
+ * point.
+ *
+ * The symmetric damage exchange names, for each side, the members its opposing
+ * damage reached (`strengthBefore` → `strengthAfter`, weakest first). A member
+ * that absorbed several points is therefore struck several times, and a member
+ * the record never lists is never struck. This is the contract parent AC5
+ * pins: every staged hit's target is the card the record damages at that
+ * point.
+ */
+function recordedHits(step: ImmediateFaceOffStep): RecordedHit[] {
+  const hits: RecordedHit[] = [];
+  for (const side of ['adversary', 'player'] as const) {
+    for (const entry of step.exchange[side].absorbed) {
+      for (
+        let strength = entry.strengthBefore - 1;
+        strength >= entry.strengthAfter;
+        strength -= 1
+      ) {
+        hits.push({
+          cardId: entry.cardId,
+          side: entry.side,
+          slotIndex: entry.slotIndex,
+          stackIndex: entry.stackIndex,
+          strengthAfter: strength,
+        });
+      }
+    }
+  }
+  return hits;
+}
+
+/** The strength the record leaves every contested member at once it settles. */
+function recordedFinalStrengths(
+  step: ImmediateFaceOffStep,
+): Map<string, number> {
+  const removed = new Set(step.removedCardIds);
+  const reduced = new Map(
+    (step.strengthReductions ?? []).map((entry) => [entry.cardId, entry.strengthAfter]),
+  );
+  const final = new Map<string, number>();
+  for (const member of [...step.playerMembers, ...step.adversaryMembers]) {
+    final.set(
+      member.cardId,
+      removed.has(member.cardId) ? 0 : (reduced.get(member.cardId) ?? member.strength),
+    );
+  }
+  return final;
+}
+
+/**
+ * The reported contest: a player slot holding strength 1 and 3 (total 4)
+ * against a strength-3 adversary (total 3).
+ *
+ * The record is the one the sibling damage pin
+ * (RISE-0MX4JCPYE0075G92) proved the rules landscape produces: the player
+ * wins, the adversary's card and the player's strength-1 member are removed,
+ * and the strength-3 member survives at 1. Every expected value below is read
+ * from this record, never re-derived.
+ */
+function reportedFaceOffStep(): ImmediateFaceOffStep {
+  const member = (cardId: string, strength: number, stackIndex: number): FaceOffStackMember => ({
+    cardId,
+    strength,
+    deathYear: 1000 + stackIndex,
+    stackIndex,
+  });
+  const emptySupport: SupportBonus = {
+    helpers: [],
+    helperIds: [],
+    totalStrength: 0,
+    bonus: 0,
+  };
+  return {
+    slotIndex: REPORTED_FACE_OFF_SLOT,
+    playerId: 'p3',
+    adversaryId: 'a3',
+    playerStrength: 4,
+    adversaryStrength: 3,
+    playerMembers: [member('p1', 1, 0), member('p3', 3, 1)],
+    adversaryMembers: [member('a3', 3, 0)],
+    playerBaseStrength: 4,
+    adversaryBaseStrength: 3,
+    playerSupport: emptySupport,
+    adversarySupport: emptySupport,
+    playerTotal: 4,
+    adversaryTotal: 3,
+    tie: false,
+    outcome: 'player',
+    winner: 'player',
+    loser: 'adversary',
+    loserCardId: 'a3',
+    playerVp: 3,
+    adversaryVp: 0,
+    bothCardVp: false,
+    ownStrengthVp: 0,
+    removedCardIds: ['p1', 'a3'],
+    disposals: [],
+    exchange: {
+      player: {
+        dealt: 4,
+        // The adversary's 3 damage: the strength-1 member takes 1 and leaves,
+        // the strength-3 member takes the remaining 2 and survives at 1.
+        absorbed: [
+          {
+            cardId: 'p1',
+            side: 'player',
+            slotIndex: REPORTED_FACE_OFF_SLOT,
+            stackIndex: 0,
+            strengthBefore: 1,
+            strengthAfter: 0,
+            removed: true,
+          },
+          {
+            cardId: 'p3',
+            side: 'player',
+            slotIndex: REPORTED_FACE_OFF_SLOT,
+            stackIndex: 1,
+            strengthBefore: 3,
+            strengthAfter: 1,
+            removed: false,
+          },
+        ],
+        discarded: 0,
+      },
+      adversary: {
+        dealt: 3,
+        // The player's 4 damage: the adversary's only card takes 3 and leaves;
+        // 1 is discarded against the empty row.
+        absorbed: [
+          {
+            cardId: 'a3',
+            side: 'adversary',
+            slotIndex: REPORTED_FACE_OFF_SLOT,
+            stackIndex: 0,
+            strengthBefore: 3,
+            strengthAfter: 0,
+            removed: true,
+          },
+        ],
+        discarded: 1,
+      },
+    },
+    strengthReductions: [
+      {
+        cardId: 'p3',
+        side: 'player',
+        slotIndex: REPORTED_FACE_OFF_SLOT,
+        stackIndex: 1,
+        strengthBefore: 3,
+        strengthAfter: 1,
+      },
+    ],
+    shifted: false,
+  };
+}
+
+/** One `onStrengthChange` repaint recorded while the arena staged the fight. */
+interface StagedRepaint {
+  readonly cardId: string;
+  readonly side: 'player' | 'adversary';
+  readonly slotIndex: number;
+  readonly strength: number;
+}
+
+/**
+ * Drive every scheduled tween/delay to completion, newest-first, until the
+ * arena settles — the same deterministic drain the duel-choreography specs use.
+ */
+function drainArena(
+  scene: FakeScene,
+  settled: ReturnType<typeof vi.fn>,
+): void {
+  let guard = 0;
+  while (settled.mock.calls.length === 0 && guard < 500) {
+    guard += 1;
+    const calls = scene.tweens.add.mock.calls;
+    let fired = false;
+    for (let index = calls.length - 1; index >= 0; index -= 1) {
+      const options = calls[index]?.[0] as
+        | { onComplete?: () => void; _fired?: boolean }
+        | undefined;
+      if (options && typeof options.onComplete === 'function' && !options._fired) {
+        options._fired = true;
+        options.onComplete();
+        fired = true;
+        break;
+      }
+    }
+    if (!fired) {
+      const pending = scene.time.delayedCall.mock.calls.find(
+        (call) => !(call as unknown as { _fired?: boolean })._fired,
+      );
+      if (pending) {
+        (pending as unknown as { _fired?: boolean })._fired = true;
+        (pending[1] as () => void)();
+      } else if (settled.mock.calls.length === 0) {
+        break;
+      }
+    }
+  }
+  expect(guard).toBeLessThan(500);
+}
+
+/**
+ * Stage one recorded step through the real arena duel chain and collect every
+ * badge repaint and removal it emits.
+ *
+ * The combatants' sprites are inert fakes and `displayedStrength` is each row
+ * card's pre-resolution strength (the entry value the controller restores), so
+ * the trace is the presentation the record actually drives — no live scene and
+ * no timers.
+ */
+function driveArenaDuels(
+  step: ImmediateFaceOffStep,
+  bands: {
+    readonly adversaryRow: ReturnType<typeof createTheRisingLayout>['arena']['adversaryRow'];
+    readonly playerRow: ReturnType<typeof createTheRisingLayout>['arena']['playerRow'];
+  },
+  reducedMotion = false,
+): {
+  readonly rows: ReturnType<typeof composeArenaRows>;
+  readonly sequence: ArenaDuelSequence;
+  readonly repaints: StagedRepaint[];
+  readonly removed: Array<{ readonly cardId: string; readonly side: 'player' | 'adversary' }>;
+} {
+  const scene = makeScene();
+  const animator = new TheRisingAnimator(scene as never, null);
+  animator.reducedMotion = reducedMotion;
+  const rows = composeArenaRows(step, bands);
+  const sequence = arenaDuelSequence(rows, step);
+  const repaints: StagedRepaint[] = [];
+  const removed: Array<{ cardId: string; side: 'player' | 'adversary' }> = [];
+  const settled = vi.fn();
+  const rowCards = [...rows.player, ...rows.adversary];
+  const rowCard = (side: 'player' | 'adversary', cardId: string) =>
+    rowCards.find((card) => card.side === side && card.cardId === cardId);
+  const combatant = (side: 'player' | 'adversary', cardId: string) => {
+    const card = rowCard(side, cardId);
+    return {
+      cardId,
+      side,
+      slotIndex: card?.slotIndex ?? step.slotIndex,
+      sprite: { x: 0, y: 0, setScale: vi.fn() },
+      displayedStrength: card?.strength ?? 0,
+    };
+  };
+
+  animator.duelPairs({
+    sequence,
+    resolvePair: (pair) => {
+      if (
+        !rowCard(pair.attackerSide, pair.attackerCardId)
+        || !rowCard(pair.defenderSide, pair.defenderCardId)
+      ) {
+        return undefined;
+      }
+      return {
+        attacker: combatant(pair.attackerSide, pair.attackerCardId) as never,
+        defender: combatant(pair.defenderSide, pair.defenderCardId) as never,
+      };
+    },
+    resolveStraggler: () => ({ x: 0, y: 0, setScale: vi.fn() }) as never,
+    onStrengthChange: (cardId, side, slotIndex, strength) => {
+      repaints.push({ cardId, side, slotIndex, strength });
+    },
+    onRemove: (cardId, side) => {
+      removed.push({ cardId, side });
+    },
+    onComplete: settled,
+  });
+  drainArena(scene, settled);
+  expect(settled).toHaveBeenCalledTimes(1);
+
+  return { rows, sequence, repaints, removed };
+}
+
+/** The reported contest's two arena row bands, from the shipped layout. */
+const REPORTED_ARENA_BANDS = (() => {
+  const layout = createTheRisingLayout(THE_RISING_LAYOUT, THE_RISING_VIEWPORT);
+  return {
+    adversaryRow: layout.arena.adversaryRow,
+    playerRow: layout.arena.playerRow,
+  };
+})();
+
+describe('face-off badge and hit-attribution regressions (RISE-0MX4JCQJO0000ZM6)', () => {
+  it('paints a settled survivor at its effective strength, never its authored strength (parent AC4 guard)', () => {
+    // The settled board carries `strengthReduction` on the surviving placement
+    // (proved by RISE-0MX4JCPYE0075G92), and the badge input derives the
+    // numeral through the one shared helper. The reported survivor is authored
+    // at 3 and reduced by 2, so the face must paint 1.
+    const authored = 3;
+    const strengthReduction = 2;
+    const painted = cardBadgeStrength(authored, strengthReduction);
+
+    expect(painted).toBe(1);
+    expect(formatStrengthLabel(painted)).toBe('1');
+    expect(badgeStrengthValue(painted)).toBe(1);
+    expect(painted).not.toBe(authored);
+
+    // The in-place repaint seam derives the same value from the record's
+    // `strengthAfter`, so a settled repaint and a mid-exchange repaint agree.
+    const repaint = strengthBadgeRepaint(authored, 1);
+    expect(repaint.displayed).toBe(painted);
+    expect(repaint.strengthReduction).toBe(strengthReduction);
+    expect(repaint.damaged).toBe(true);
+  });
+
+  it.fails('leaves a surviving damaged member at its reduced strength once the arena settles (parent AC4)', () => {
+    // The live path paints the settled board at its effective strength, then
+    // restores every staged card to its pre-resolution entry value before the
+    // reveal. Only the cards the duel stages are repainted down again, so a
+    // surviving member the duel never stages keeps its authored entry value
+    // until an unrelated repaint (the producer's "until I draw a card").
+    const step = reportedFaceOffStep();
+    const { rows, repaints } = driveArenaDuels(step, REPORTED_ARENA_BANDS);
+
+    // The badge map the renderer would hold: settled repaint → entry restore →
+    // per-exchange repaint.
+    const badge = new Map(recordedFinalStrengths(step));
+    for (const card of [...rows.player, ...rows.adversary]) {
+      badge.set(card.cardId, card.strength);
+    }
+    for (const repaint of repaints) {
+      badge.set(repaint.cardId, repaint.strength);
+    }
+
+    // Finding (today): p3 settles at 3 (its entry value) instead of 1, and the
+    // removed p1 settles at 1 instead of leaving at 0.
+    expect(badge.get('p3')).toBe(1);
+    expect(badge.get('p1')).toBe(0);
+    expect(badge.get('a3')).toBe(0);
+  });
+
+  it.fails('repaints every damaged card to its recorded strengthAfter for each hit (parent AC3)', () => {
+    // The record names the strength each absorbed point leaves: a3 3→2→1→0,
+    // p1 1→0, p3 3→2→1. A hit that lands must repaint the damaged card to
+    // that value before the next hit is staged, so the countdown is visible.
+    const step = reportedFaceOffStep();
+    const { repaints } = driveArenaDuels(step, REPORTED_ARENA_BANDS);
+
+    const paintedByCard = new Map<string, number[]>();
+    for (const repaint of repaints) {
+      const values = paintedByCard.get(repaint.cardId) ?? [];
+      values.push(repaint.strength);
+      paintedByCard.set(repaint.cardId, values);
+    }
+    const expectedByCard = new Map<string, number[]>();
+    for (const hit of recordedHits(step)) {
+      const values = expectedByCard.get(hit.cardId) ?? [];
+      values.push(hit.strengthAfter);
+      expectedByCard.set(hit.cardId, values);
+    }
+
+    // Finding (today): a3 counts down truthfully 2,1,0 — but p1 is repainted
+    // 1,1,1 (its recorded removal is never painted) and p3 is never repainted
+    // at all, so its two absorbed points are invisible.
+    for (const [cardId, values] of expectedByCard) {
+      expect({ cardId, painted: paintedByCard.get(cardId) ?? [] }).toEqual({
+        cardId,
+        painted: values,
+      });
+    }
+  });
+
+  it.fails('stages every hit on the card the exchange record damages, by card and stack position (parent AC5)', () => {
+    // A member that absorbs several points is struck several times; a member
+    // the record never lists is never struck. The record's absorption entries
+    // are therefore the only legal targets.
+    const step = reportedFaceOffStep();
+    const { sequence, repaints } = driveArenaDuels(step, REPORTED_ARENA_BANDS);
+    const hits = recordedHits(step);
+
+    const expectedPoints = new Map<string, number>();
+    for (const hit of hits) {
+      expectedPoints.set(hit.cardId, (expectedPoints.get(hit.cardId) ?? 0) + 1);
+    }
+    const stagedPoints = new Map<string, number>();
+    for (const repaint of repaints) {
+      stagedPoints.set(repaint.cardId, (stagedPoints.get(repaint.cardId) ?? 0) + 1);
+    }
+
+    // Finding (today): the positional pairing stages only p1 and a3. It treats
+    // the winning p1 as a healthy attacker for all three exchanges (so p1 is
+    // never struck and never leaves) and leaves the recorded p3 reduction
+    // completely unstaged: the record says a3 takes 3 points, p1 takes 1 and
+    // p3 takes 2.
+    expect([...stagedPoints.keys()].sort()).toEqual([...expectedPoints.keys()].sort());
+    for (const [cardId, points] of expectedPoints) {
+      expect({ cardId, staged: stagedPoints.get(cardId) ?? 0 }).toEqual({ cardId, staged: points });
+    }
+
+    // The planned pairs must not name a card the record leaves undamaged.
+    const damaged = new Set(hits.map((hit) => hit.cardId));
+    for (const pair of sequence.pairs) {
+      expect({ cardId: pair.attackerCardId, damaged: damaged.has(pair.attackerCardId) }).toEqual({
+        cardId: pair.attackerCardId,
+        damaged: true,
+      });
+      expect({ cardId: pair.defenderCardId, damaged: damaged.has(pair.defenderCardId) }).toEqual({
+        cardId: pair.defenderCardId,
+        damaged: true,
+      });
+    }
+
+    // Every hit keeps its recorded stack position (the absorption entry's
+    // `stackIndex`) and slot, so a same-id card elsewhere can never be struck
+    // instead. The record's stack position is the authority; the card id
+    // identifies the member in this fixture.
+    const absorptionByCard = new Map(hits.map((hit) => [hit.cardId, hit]));
+    for (const repaint of repaints) {
+      const hit = absorptionByCard.get(repaint.cardId);
+      expect(hit).toBeDefined();
+      expect({ cardId: repaint.cardId, slotIndex: repaint.slotIndex }).toEqual({
+        cardId: hit!.cardId,
+        slotIndex: hit!.slotIndex,
+      });
+    }
+
+    for (const hit of hits) {
+      expect(repaints.some((repaint) => repaint.cardId === hit.cardId)).toBe(true);
+    }
+  });
+
+  it.fails('derives the arena and static settlement paintings from the one resolution record (parent AC3/AC4)', () => {
+    // Both presentation paths must end at the record's final strengths: the
+    // live path after its repaint chain, the static path after its settled
+    // repaint plus the single-tick repaints/removals. Neither may invent a
+    // value the other cannot derive from the same record.
+    const step = reportedFaceOffStep();
+    const expected = recordedFinalStrengths(step);
+
+    const live = driveArenaDuels(step, REPORTED_ARENA_BANDS, false);
+    const liveBadge = new Map(expected);
+    for (const card of [...live.rows.player, ...live.rows.adversary]) {
+      liveBadge.set(card.cardId, card.strength);
+    }
+    for (const repaint of live.repaints) {
+      liveBadge.set(repaint.cardId, repaint.strength);
+    }
+
+    const staticPath = driveArenaDuels(step, REPORTED_ARENA_BANDS, true);
+    const staticBadge = new Map(expected);
+    for (const repaint of staticPath.repaints) {
+      staticBadge.set(repaint.cardId, repaint.strength);
+    }
+    for (const entry of staticPath.removed) {
+      staticBadge.set(entry.cardId, 0);
+    }
+
+    for (const [cardId, finalStrength] of expected) {
+      expect({ cardId, path: 'live', painted: liveBadge.get(cardId) ?? null }).toEqual({
+        cardId,
+        path: 'live',
+        painted: finalStrength,
+      });
+      expect({ cardId, path: 'static', painted: staticBadge.get(cardId) ?? null }).toEqual({
+        cardId,
+        path: 'static',
+        painted: finalStrength,
+      });
+    }
+  });
+
+  it.fails('paints the static path at the recorded final values with no intermediate frames (parent AC3)', () => {
+    // Under reduced motion the face-off settles in one tick. The static path
+    // may not stage a duel or a crumble, and every value it paints must be the
+    // record's final value — never an intermediate countdown.
+    const step = reportedFaceOffStep();
+    const { repaints } = driveArenaDuels(step, REPORTED_ARENA_BANDS, true);
+    const expected = recordedFinalStrengths(step);
+
+    // Finding (today): the static path repaints the recorded-removed p1 at 1
+    // (its pre-resolution attacker value) instead of leaving it removed, so the
+    // single painted frame disagrees with the record.
+    for (const repaint of repaints) {
+      expect({
+        cardId: repaint.cardId,
+        painted: repaint.strength,
+        expected: expected.get(repaint.cardId) ?? null,
+      }).toEqual({
+        cardId: repaint.cardId,
+        painted: expected.get(repaint.cardId) ?? null,
+        expected: expected.get(repaint.cardId) ?? null,
+      });
+    }
+
+    // No intermediate frames: a card is repainted at most once on the static
+    // path, at its final value (a countdown would repaint it repeatedly).
+    const paintsPerCard = new Map<string, number>();
+    for (const repaint of repaints) {
+      paintsPerCard.set(repaint.cardId, (paintsPerCard.get(repaint.cardId) ?? 0) + 1);
+    }
+    for (const [cardId, count] of paintsPerCard) {
+      expect({ cardId, frames: count }).toEqual({ cardId, frames: 1 });
+    }
   });
 });
