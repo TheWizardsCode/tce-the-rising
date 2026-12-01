@@ -809,7 +809,7 @@ git submodule update --init --recursive
 npm install       # install the dependency tree
 npm test          # full unit suite (vitest run --project unit, ~8 min: 250-seed evidence sweeps)
 npm run test:dev  # fast feedback profile (vitest run --project fast, ~25 s)
-npx vitest run --project browser  # browser interaction suite (headless Chromium)
+npx tsx core/scripts/vitest-run-with-retry.ts --project browser --timeout-ms 2400000  # browser suite (headless Chromium, retry-once)
 npm run build     # type-check (tsc --noEmit) + production bundle into dist/
 ```
 
@@ -820,7 +820,9 @@ so it returns in ~25 s instead of ~8 min. The exclude list and its measured
 evidence live in [docs/dev/unit-test-timings.md](docs/dev/unit-test-timings.md).
 `.pi/test-config.json` additionally declares a `browser` `group` so that
 **changed-scope** validation (`implement.py finish`) runs a changed
-`tests/**/*.browser.test.ts` file under `--project browser`; a changed unit
+`tests/**/*.browser.test.ts` file under `--project browser` through the same
+retry runner (a dropped browser WebSocket is retried once instead of failing
+the stage — see [docs/dev/pre-push-hook.md](docs/dev/pre-push-hook.md#browser-stage-retry)); a changed unit
 test file selects **only that file**
 (`node_modules/.bin/vitest run <file>` — there is no `unit` group re-running
 the whole suite), while the pinned `suiteCommands` stay the dev-push

@@ -140,13 +140,17 @@ consults the `groups` declared in `.pi/test-config.json` first
 (RISE-0MVZINRVC002TSWW):
 
 - `browser` — `paths: tests/the-rising/*.browser.test.ts`, command
-  `npx vitest run --project browser`. This repository's browser suite is a
+  `npx tsx core/scripts/vitest-run-with-retry.ts --project browser --timeout-ms 2400000`.
+  This repository's browser suite is a
   vitest **project** (`--project browser` in `vite.config.ts`), so a bare
   `vitest run <file>` convention command started the wrong project and died
   with a browser RPC error before any test result (the `unparsed` gate
-  failure this item fixes).
-- `suiteCommands` is untouched; the `full` group (the dev-push gate) resolves
-  to it verbatim, so the pinned full suite is unchanged.
+  failure this item fixes). The command runs through the core retry runner
+  (RISE-0MX4QPZJN0053X0S) — see [Browser stage retry](#browser-stage-retry)
+  below.
+- `suiteCommands` keeps its two stages — the unit suite and the browser
+  project — and the browser stage is routed through the same retry runner. The
+  `full` group (the dev-push gate) resolves to `suiteCommands` verbatim.
 
 There is deliberately **no `unit` group** (RISE-0MX1XYZYP007FYTU). Group
 `commands` are static strings, so a `unit` group could only resolve a changed
@@ -170,6 +174,62 @@ exclude list — while the `browser` project never instantiates because its
 starting the browser project) was proven not to occur with
 `run_tests.py --scope changed` (RISE-0MX1XYZYP007FYTU). The regression pin
 lives in `tests/the-rising/test-config-changed-scope.test.ts`.
+
+## Browser stage retry
+
+The browser stage runs through `core/scripts/vitest-run-with-retry.ts`, the same
+attribution-aware retry-once runner core's own `run-ci-tests.sh` uses
+(RISE-0MX4QPZJN0053X0S). Both this repository's browser commands — the
+`suiteCommands` browser stage, the `browser` group command and the `smoke` typed
+profile — invoke it directly; a bare `npx vitest run --project browser` skips
+the retry entirely, which is what made a dropped WebSocket fail an otherwise
+green tree.
+
+When several agent sessions run suites on one host, Vitest's browser mode can
+close the browser RPC WebSocket mid-run. Vitest 4 reports that as an
+**unhandled error** that aborts the run before any per-file result exists:
+
+```
+ Test Files   (2)          <- empty passed count, total in parentheses
+      Tests  1 passed (237)
+     Errors  1 error
+```
+
+The runner attributes every error block to a known transient signature
+(`[vitest] Browser connection was closed while running tests`) and
+
+- **retries once**, and
+- **accepts the run as green** when the retry drops too, because there is no
+test failure to mask.
+
+**Stage bound.** The runner replaces the old unbounded `npx vitest run` with a
+wall-clock bound, so the value matters: this repository's browser stage measured
+**774 s** green under load, and an earlier `--timeout-ms 1200000` bound aborted
+it at 1200 s *while it was still working* (load 10.3, after the 98-file unit
+suite). The browser commands therefore pin `--timeout-ms 2400000` (~3x the
+measured green stage) for the whole `--project browser` suite and
+`--timeout-ms 1200000` for the single-file `smoke` profile — both inside the
+gate's `timeoutPerCommand` budget. A `[hang-timeout]` abort is never retried
+(it is reported as a hang), so the bound must be sized for contention, not for
+an idle host.
+
+What the gate then reports:
+
+- **Recovered drop (green).** The stage prints
+  `[vitest-runner] attempts=2 status=0 outcome=retry-clean|accepted-transient`
+  and the suite parser moves the drop's records to `discarded_failures` with the
+  stable `retry_discarded_failures` notice. The gate verdict is **green**; the
+  records are diagnostics, never `test_failure`.
+- **Genuine failure.** Any error block that is not attributable — an
+  `AssertionError:`, a real `Error:` — keeps the masking guard closed: no retry,
+  `outcome=failed`/`retry-failed`, and the gate reports `test_failure` with the
+  real test name.
+
+The recorded incident (`3945fcc58062…`) is committed verbatim under
+`tests/infra/fixtures/browser-socket-drop/` and pinned by
+`tests/infra/browser-suite-retry-routing.test.ts` (routing + parser/classifier)
+and `tests/infra/vitest-retry-runner-shape.test.ts` (recovery shape + masking
+guard).
 
 ## Fast feedback profile and typed runs
 

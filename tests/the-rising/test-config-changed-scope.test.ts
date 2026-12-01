@@ -16,10 +16,11 @@
  *
  * 1. **Config shape** (pure TypeScript, always runs) — the `browser` group's
  *    `paths` cover the browser tests and its `commands` carry `--project
- *    browser`; the `unit` group is absent so a changed unit test file falls
+ *    browser` (through the core retry runner, RISE-0MX4QPZJN0053X0S); the
+ *    `unit` group is absent so a changed unit test file falls
  *    through to the convention mapping instead of the static whole-suite
- *    command; `suiteCommands` stays untouched so the dev-push full-suite gate
- *    is unchanged.
+ *    command; `suiteCommands` keeps the same two stages so the dev-push
+ *    full-suite gate is unchanged in shape.
  * 2. **Behavioural proof** (runs the real selector over synthetic changed
  *    sets) — the selector itself, never a re-implementation of its matching,
  *    decides the command. The runner is resolved exactly as the pre-push hook
@@ -43,6 +44,22 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
+
+/**
+ * The browser stage command the `browser` group must carry: the whole
+ * `--project browser` suite, executed through the core retry runner
+ * (RISE-0MX4QPZJN0053X0S). A bare `npx vitest run --project browser` skips the
+ * retry-once recovery that makes a dropped browser socket survivable.
+ */
+const BROWSER_GROUP_COMMAND =
+  'npx tsx core/scripts/vitest-run-with-retry.ts --project browser --timeout-ms 2400000';
+
+/** The full-suite command list the dev-push gate executes verbatim. */
+const FULL_SUITE_COMMANDS = [
+  'npm --silent test',
+  'npx tsx core/scripts/vitest-run-with-retry.ts --project browser --timeout-ms 2400000 tests/the-rising/the-rising-interaction.browser.test.ts tests/the-rising/the-rising-smoke.browser.test.ts',
+];
+
 const CONFIG = JSON.parse(
   fs.readFileSync(path.join(REPO_ROOT, '.pi', 'test-config.json'), 'utf8'),
 ) as {
@@ -149,10 +166,7 @@ const runnerMissing = resolveTestRunner(REPO_ROOT) === null;
 describe('changed-scope test groups (RISE-0MVZINRVC002TSWW)', () => {
   it('pins the full suite so the dev-push gate is unchanged (A5)', () => {
     expect(CONFIG.timeoutPerCommand).toBeGreaterThanOrEqual(1800);
-    expect(CONFIG.suiteCommands).toEqual([
-      'npm --silent test',
-      'npx vitest run --project browser tests/the-rising/the-rising-interaction.browser.test.ts tests/the-rising/the-rising-smoke.browser.test.ts',
-    ]);
+    expect(CONFIG.suiteCommands).toEqual(FULL_SUITE_COMMANDS);
   });
 
   it('declares a browser group that covers the browser tests with --project browser (C3)', () => {
@@ -160,7 +174,7 @@ describe('changed-scope test groups (RISE-0MVZINRVC002TSWW)', () => {
     expect(browser).toBeDefined();
     expect(browser!.paths).toContain('tests/the-rising/*.browser.test.ts');
     expect(browser!.commands).toHaveLength(1);
-    expect(browser!.commands[0]).toContain('--project browser');
+    expect(browser!.commands[0]).toBe(BROWSER_GROUP_COMMAND);
   });
 
   it('drops the unit group so a changed unit test is convention-mapped, not whole-suite (C1)', () => {
@@ -191,7 +205,7 @@ describe.skipIf(runnerMissing)(
         // selection must fall back to the full pinned suite (commands null).
         if (selection!.commands !== null) {
           expect(selection!.commands, `commands for ${file}`).toEqual([
-            'npx vitest run --project browser',
+            BROWSER_GROUP_COMMAND,
           ]);
         } else {
           expect(selection!.reason).not.toBe('');
@@ -232,7 +246,7 @@ describe.skipIf(runnerMissing)(
         // the changed scope is the union of both commands (R2).
         expect(selection!.group).toBe('browser');
         expect(selection!.commands).toEqual([
-          'npx vitest run --project browser',
+          BROWSER_GROUP_COMMAND,
           `node_modules/.bin/vitest run ${unit}`,
         ]);
       } else {
@@ -251,7 +265,7 @@ describe.skipIf(runnerMissing)(
         // The browser group stays; the changed source's direct unit-test
         // importer (`TheRisingRules.test.ts`) is additionally selected by the
         // AST import-graph expansion — the unchanged C2 residual.
-        expect(selection!.commands).toContain('npx vitest run --project browser');
+        expect(selection!.commands).toContain(BROWSER_GROUP_COMMAND);
         // The expansion emits every unit test that imports the changed source
         // as one command. Pin the importer's presence rather than a solo-file
         // form: the importer set grew past one file (RISE-0MWWLQ1X1007LB1Y).

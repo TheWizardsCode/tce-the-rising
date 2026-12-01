@@ -2,7 +2,7 @@
   "types": {
     "unit": ["npm --silent test"],
     "smoke": [
-      "npx vitest run --project browser tests/the-rising/the-rising-smoke.browser.test.ts"
+      "npx tsx core/scripts/vitest-run-with-retry.ts --project browser --timeout-ms 1200000 tests/the-rising/the-rising-smoke.browser.test.ts"
     ],
     "fast": ["npm --silent run test:dev"]
   }

@@ -41,9 +41,11 @@ const EXTENSION_PATH = path.join(
   'extension.json',
 );
 
-/** The exact smoke command the extension must carry (pinned form, AC A2). */
+/** The exact smoke command the extension must carry (pinned form, AC A2).
+ * Routed through the core retry runner (RISE-0MX4QPZJN0053X0S) so a dropped
+ * browser socket on a loaded host is retried instead of failing the stage. */
 const SMOKE_COMMAND =
-  'npx vitest run --project browser tests/the-rising/the-rising-smoke.browser.test.ts';
+  'npx tsx core/scripts/vitest-run-with-retry.ts --project browser --timeout-ms 1200000 tests/the-rising/the-rising-smoke.browser.test.ts';
 /** The exact fast command the extension must carry (agreed with the fast
  * profile child RISE-0MX1XYZ2W0095J91, AC A3). */
 const FAST_COMMAND = 'npm --silent run test:dev';
