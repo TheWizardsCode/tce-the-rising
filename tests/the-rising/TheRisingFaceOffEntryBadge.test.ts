@@ -251,7 +251,6 @@ function makeHarness(initial: RisingState, options: HarnessOptions) {
     revealFaceOffIndication: vi.fn(),
     popVp: vi.fn(),
     playGameResult: vi.fn(),
-    playTieRemoval: vi.fn(),
     shiftTimelineCards: vi.fn(),
     attackCard: vi.fn((beat: { onComplete?: () => void }) => {
       log.push('attackCard');
@@ -390,8 +389,6 @@ describe('face-off entry badge (RISE-0MWNE4ZH3008AACX)', () => {
     harness.runAll();
 
     expect(harness.animator.duelExchange as ReturnType<typeof vi.fn>)
-      .not.toHaveBeenCalled();
-    expect(harness.animator.playTieRemoval as ReturnType<typeof vi.fn>)
       .not.toHaveBeenCalled();
 
     // No arena beat ran either — the settlement is the settled repaint alone.

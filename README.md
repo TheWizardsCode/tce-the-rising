@@ -1557,9 +1557,12 @@ enough that each stage can be followed:
     defender instead of vanishing when the stage clears; a straggler the record
     keeps is never faded, and one whose sprite cannot be resolved is skipped
     gracefully. A **draw** presents here too: `arenaDuelSequence` reports
-    `tie: true` with no pairs and `duelPairs` plays the existing
-    mutual-destruction beat through its `tieRemoval`, so a drawn stand-off is
-    never a second, quieter class of face-off.
+    `tie: true` **with pairs** — a tie destroys both stacks, so both tied cards
+    end on zero — and `duelPairs` plays each tied pair as one **mutual clash**
+    through the same exchange beat: both sides lunge and strike (the attack slash
+    sounds) and **both** cards crumble together. A draw is therefore never a
+    second, quieter class of face-off, and its single clash keeps it inside
+    `RISING_FACEOFF_STEP_BUDGET` however strong the tied cards are.
   - **Clear** — `stageClear` fades the backdrop out over
     `RISING_ARENA_CLEAR_FADE_DURATION` (500 ms) while the **surviving** cards fly
     home to their timeline slots and depths over

@@ -294,14 +294,15 @@ export function pairBeatFits(
 // the shared per-slot cadence (`RISING_END_ROUND_SLOT_REVEAL_INTERVAL`), so a
 // multi-step cascade plays out beat by beat instead of as a single jump-cut,
 // and the sequence total is a derived constant browser and unit tests can
-// await. A **tied** step has no winner to lunge, so it is presented as a
-// mutual destruction instead ({@link TheRisingAnimator.playTieRemoval}).
+// await. A **tied** step is a mutual destruction — both tied cards leave — so it
+// plays the same
+// {@link TheRisingAnimator.duelExchange} attack beat as a decided step, as one
+// clash that lands both sides on zero and crumbles both.
 // Under a mechanic that is not an immediate face-off (a future non-immediate
 // build — none ships today),
-// {@link TheRisingAnimator.playTieRemoval} and
-// {@link TheRisingAnimator.shiftTimelineCards} are no-ops (they still invoke
-// their completion callbacks so a caller that skips animation never drops a
-// transcript event).
+// {@link TheRisingAnimator.shiftTimelineCards} is a no-op (it still invokes its
+// completion callback so a caller that skips animation never drops a transcript
+// event).
 
 /** Interval (ms) between successive cascade step presentations. */
 export const RISING_CASCADE_STEP_INTERVAL = RISING_END_ROUND_SLOT_REVEAL_INTERVAL;
@@ -359,8 +360,8 @@ export function cascadeReleaseOffset(stepCount: number): number {
   );
 }
 
-/** Duration (ms) of a tied pair's removal beat (each stroke's fade). */
-export const RISING_TIE_REMOVAL_DURATION = RISING_ATTACK_SLASH_DURATION;
+/** Duration (ms) of the arena draw's mutual clash (see {@link TheRisingAnimator.duelExchange}). */
+export const RISING_TIE_CLASH_DURATION = RISING_ATTACK_SLASH_DURATION;
 
 // ── Face-off duel cadence (RISE-0MWBX02H2005S77V, AC4) ──────────────
 //
@@ -723,33 +724,6 @@ export interface AttackCardOptions {
 }
 
 /**
- * One tied cascade step's presentation (RISE-0MVRMID1B0098HAY).
- *
- * A drawn duel has **no winner**: both tied cards are struck down where they
- * stand, so the beat is one slash per card and nothing else — no lunge, no
- * winner VP pop and no attack sound. The caller supplies the two strike points
- * from the slot geometry (the animator derives no position) and, when a tied
- * card's sprite is still on stage, the card itself so it fades out with its
- * stroke.
- */
-export interface TieRemovalOptions {
-  /** 0-based index of the step in the cascade (for the beat cadence). */
-  readonly stepIndex: number;
-  /**
-   * One strike point per tied card, in board coordinates — the caller derives
-   * them from the slot centre and the shared card geometry.
-   */
-  readonly strikes: readonly { readonly x: number; readonly y: number }[];
-  /**
-   * The tied cards' display objects, when their sprites are still on stage.
-   * Each fades out with its stroke; a card already gone contributes no tween.
-   */
-  readonly removed?: readonly RisingCardTarget[];
-  /** Called once the last stroke/card has faded (or immediately when snapped). */
-  readonly onComplete?: () => void;
-}
-
-/**
  * One contesting card's lift into an arena row (parent AC1/AC2).
  *
  * The caller delivers the card's display object and two captured positions:
@@ -1034,13 +1008,20 @@ export interface ArenaDuelStraggler {
  *
  * Pure and presentation-only: it pairs the rows left-to-right (weakest first),
  * reads every strength from the record and reports a **tie** for a tied step so
- * the caller keeps the existing mutual-destruction beat (AC4) rather than a
+ * the caller knows it must present a mutual destruction (AC4) rather than a
  * lopsided pair sequence.
  */
 export interface ArenaDuelSequence {
-  /** Whether the record is a tie (no attack beats — both rows crumble together). */
+  /**
+   * Whether the record is a tie (a mutual destruction).
+   *
+   * The tie still carries **pairs** — both tied cards leave the board, so they
+   * fight the shared attack exchange and both land on zero — and this flag only
+   * marks the draw for the caller's draw semantics (no VP pop, `DRAWN` panel)
+   * and the animator's single mutual clash.
+   */
   readonly tie: boolean;
-  /** The pairs to play, weakest-first. Empty on a tie. */
+  /** The pairs to play, weakest-first. */
   readonly pairs: readonly ArenaDuelPair[];
   /** Cards with no opponent on their row; they settle without a duel. */
   readonly stragglers: readonly ArenaDuelStraggler[];
@@ -1075,9 +1056,15 @@ export function arenaRowFinalStrength(
  * unpaired cards pairs the weakest pair first and walks stronger as the fight
  * goes on (AC1). A decided step pairs the **recorded winner's** row against the
  * loser's (AC5), each attacker carrying its true reduced strength and each
- * defender its recorded removal to zero (AC3). A tied step reports
- * `tie: true` and no pairs, so the caller plays the existing mutual-destruction
- * beat (AC4).
+ * defender its recorded removal to zero (AC3).
+ *
+ * A **tied** step is a mutual destruction — both tied stacks leave the board —
+ * so it is planned as a fight too: the player's row is paired against the
+ * adversary's, one card at a time from the weakest, and every removed card ends
+ * on **zero** because a draw destroys both sides. A tied card has no winner to
+ * orient the pair, so the player's row is the attacker by convention; both
+ * sides lunge and strike in the exchange beat regardless. Anything left unpaired
+ * is a removed straggler, so no tied card ever leaves without its exit beat.
  *
  * @param rows The composed arena rows for the step.
  * @param step The resolution record the rows and every strength derive from.
@@ -1087,7 +1074,41 @@ export function arenaDuelSequence(
   step: ImmediateFaceOffStep,
 ): ArenaDuelSequence {
   if (step.outcome === 'tie') {
-    return { tie: true, pairs: [], stragglers: [] };
+    const tiedPairs: ArenaDuelPair[] = [];
+    const tiedPairCount = Math.min(rows.player.length, rows.adversary.length);
+    for (let index = 0; index < tiedPairCount; index += 1) {
+      const attacker = rows.player[index]!;
+      const defender = rows.adversary[index]!;
+      tiedPairs.push({
+        attackerCardId: attacker.cardId,
+        defenderCardId: defender.cardId,
+        attackerSide: 'player',
+        defenderSide: 'adversary',
+        // Both sides of a draw are destroyed, so each removed card ends at
+        // zero; a card the record somehow keeps keeps its own truth.
+        attackerFinalStrength: attacker.removed ? 0 : arenaRowFinalStrength(attacker, step),
+        defenderFinalStrength: defender.removed ? 0 : arenaRowFinalStrength(defender, step),
+        attackerSlotIndex: attacker.slotIndex,
+        defenderSlotIndex: defender.slotIndex,
+      });
+    }
+    const tiedStragglers: ArenaDuelStraggler[] = [
+      ...rows.player.slice(tiedPairCount).map((card) => ({
+        cardId: card.cardId,
+        side: card.side,
+        finalStrength: card.removed ? 0 : arenaRowFinalStrength(card, step),
+        removed: card.removed,
+        slotIndex: card.slotIndex,
+      })),
+      ...rows.adversary.slice(tiedPairCount).map((card) => ({
+        cardId: card.cardId,
+        side: card.side,
+        finalStrength: card.removed ? 0 : arenaRowFinalStrength(card, step),
+        removed: card.removed,
+        slotIndex: card.slotIndex,
+      })),
+    ];
+    return { tie: true, pairs: tiedPairs, stragglers: tiedStragglers };
   }
   const winnerSide: BoardSide = step.outcome;
   const loserSide: BoardSide = winnerSide === 'player' ? 'adversary' : 'player';
@@ -1136,9 +1157,11 @@ export function arenaDuelSequence(
  * beat — the winner lunges and draws its slash, the loser counter-strikes and
  * crumbles — one pair at a time, left to right, so the arena fights weakest
  * first and repeats until the recorded resolution is complete (AC1/AC2/AC5).
- * Every repaint value is the pair's recorded truth (AC3). A tied step keeps the
- * existing mutual-destruction beat: {@link TheRisingAnimator.playTieRemoval}
- * strikes both tied cards together (AC4).
+ * Every repaint value is the pair's recorded truth (AC3). A **tied** step is a
+ * mutual destruction and plays the same exchange: one clash per pair, both
+ * sides striking and both cards crumbling out together (AC4,
+ * RISE-0MX4UV16W0088AC6 — a draw must show its attack animations, never a
+ * silent fade).
  *
  * The caller supplies {@link ArenaDuelPairsOptions.resolvePair} to map a planned
  * pair onto its live combatants (its own sprite lookup); a pair with no live
@@ -1168,13 +1191,8 @@ export interface ArenaDuelPairsOptions {
     straggler: ArenaDuelStraggler,
   ) => RisingCardTarget | undefined;
   /**
-   * The tied cards' strike points and sprites for the tie beat (AC4). Derived by
-   * the caller from the row seats, like the board tie beat derives its strikes.
+   * Repaint hook, forwarded to every pair's {@link DuelExchangeOptions}.
    */
-  readonly tieRemoval?: Pick<TieRemovalOptions, 'strikes'> & {
-    readonly removed?: TieRemovalOptions['removed'];
-  };
-  /** Repaint hook, forwarded to every pair's {@link DuelExchangeOptions}. */
   readonly onStrengthChange?: DuelExchangeOptions['onStrengthChange'];
   /**
    * Static-path removal hook: drop a defender's display object **without a
@@ -1344,19 +1362,33 @@ export function duelExchangePlan(
  * defender while the defender visibly counter-strikes, then both badges
  * repaint to their truthful reduced strengths. The exchanges repeat while the
  * defender still holds strength; the exchange that takes it to zero crumbles
- * the defender out, and the completion callback fires. A **tie** or an
- * mutual **wipe** is never presented through this shape (the controller
- * keeps `playTieRemoval` for it).
+ * the defender out, and the completion callback fires.
+ *
+ * A **draw** uses the same beat with {@link DuelExchangeOptions.mutualDestruction}
+ * set: one clash in which both sides strike and both cards crumble, because a
+ * tie destroys both stacks (RISE-0MX4UV16W0088AC6 — the attack animations
+ * always play, and a one-clash draw can never outgrow the step budget however
+ * strong the tied cards are).
  */
 export interface DuelExchangeOptions {
-  /** The winner (lunges and slashes). */
+  /** The attacker-side card (lunges and slashes; also counters in a draw). */
   readonly attacker: DuelCombatant;
-  /** The loser (counter-strikes, then crumbles at zero). */
+  /** The defender (counter-strikes, then crumbles at zero). */
   readonly defender: DuelCombatant;
   /** The attacker's truthful final displayed strength (exchange-reduced). */
   readonly attackerFinalStrength: number;
   /** The defender's truthful final displayed strength (0 on a decided step). */
   readonly defenderFinalStrength: number;
+  /**
+   * Present the duel as a **mutual destruction** — a draw's single clash.
+   *
+   * When true the beat plans exactly one exchange that lands both cards on
+   * their final strengths and crumbles **both** of them, instead of a
+   * strength-long series that ends by crumbling only the defender. The one-clash
+   * plan is what keeps a draw inside {@link RISING_FACEOFF_STEP_BUDGET}: a
+   * strength-driven series would break the budget (and throw) from strength 6.
+   */
+  readonly mutualDestruction?: boolean;
   /**
    * Repaint hook fired after each exchange with a card's new displayed value.
    * The controller forwards this to `renderer.repaintCardStrength`.
@@ -2000,78 +2032,6 @@ export class TheRisingAnimator {
   }
 
   /**
-   * Present the removal beat of a **tied** cascade step (RISE-0MVRMID1B0098HAY).
-   *
-   * A drawn duel has no winner to lunge and no VP to pop, so the beat is a
-   * mutual destruction: one slash stroke per tied card, drawn where the cards
-   * stood, fading with the cards themselves. Nothing about it is a winner's
-   * flourish — no attack lunge, no `+N VP` pop and no attack sound — so the
-   * presentation can never read a tie as a win for either side.
-   *
-   * Owned by every **immediate** face-off mechanic (`progressiveFaceOff` and
-   * `instantFaceOff`, via the shared {@link isImmediateFaceOffMechanic}
-   * predicate) like the rest of the cascade: a non-immediate mechanic plays
-   * no cascade beat and the callback still fires so a caller never stalls.
-   * Under reduced motion there is no travel and the panels carry the same
-   * information on the commit tick (the existing reduced-motion contract).
-   *
-   * Since RISE-0MWR0QDFW002I4LZ the controller reaches this beat only through
-   * {@link TheRisingAnimator.duelPairs}'s `tieRemoval` — an arena draw — never
-   * as an in-place stand-in for a stage that could not be painted.
-   */
-  playTieRemoval(options: TieRemovalOptions): void {
-    if (isImmediateFaceOffMechanic(getProgressionMechanic())) {
-      this.presentTieRemoval(options);
-      return;
-    }
-    options.onComplete?.();
-  }
-
-  /**
-   * Present the tied pair's removal itself, for the mechanic that owns it.
-   *
-   * Split out of {@link TheRisingAnimator.playTieRemoval} so the owning
-   * mechanic is named positively at the fork.
-   */
-  private presentTieRemoval(options: TieRemovalOptions): void {
-    const leaving = options.removed ?? [];
-    const beats = options.strikes.length + leaving.length;
-    if (this.reducedMotion || beats === 0) {
-      // Reduced motion: the face-off indication already reads "both cards
-      // gone, nobody scored", so the beat snaps instead of travelling.
-      options.onComplete?.();
-      return;
-    }
-    let remaining = beats;
-    const settled = (): void => {
-      remaining -= 1;
-      if (remaining === 0) options.onComplete?.();
-    };
-    for (const strike of options.strikes) {
-      const stroke = this.drawSlashStroke(strike);
-      this.scene.tweens.add({
-        targets: stroke as unknown as object,
-        alpha: 0,
-        duration: RISING_TIE_REMOVAL_DURATION,
-        ease: 'Sine.out',
-        onComplete: () => {
-          stroke.destroy();
-          settled();
-        },
-      });
-    }
-    for (const card of leaving) {
-      this.scene.tweens.add({
-        targets: card as unknown as object,
-        alpha: 0,
-        duration: RISING_TIE_REMOVAL_DURATION,
-        ease: 'Sine.in',
-        onComplete: settled,
-      });
-    }
-  }
-
-  /**
    * Play a decided face-off as a paced duel of shrinking exchanges
    * (RISE-0MWBX02H2005S77V, parent AC3/AC4/AC5/AC6).
    *
@@ -2088,18 +2048,36 @@ export class TheRisingAnimator {
    * sequence repeats while the defender still holds strength; the exchange
    * that takes it to zero crumbles it out (AC3/AC4) and completes the beat.
    *
+   * A **draw** passes {@link DuelExchangeOptions.mutualDestruction}: the beat is
+   * then one clash — both sides lunge, strike and sound, both badges land on
+   * zero and **both** cards crumble — because a tie destroys both stacks
+   * (RISE-0MX4UV16W0088AC6). One clash also keeps a strong draw inside the step
+   * budget that a strength-long series would exceed.
+   *
+   * Whenever a single exchange leaves **both** combatants at zero, both crumble
+   * together: a mutual wipe removes both cards, never just the defender.
+   *
    * Under reduced motion there is no travel, slash or crumble: the beat snaps
    * and the completion callback fires immediately (AC7) — the face-off panel
    * and settled repaint carry the same information.
    */
   duelExchange(options: DuelExchangeOptions): void {
     const { attacker, defender } = options;
-    const plan = duelExchangePlan(
-      attacker.displayedStrength,
-      options.attackerFinalStrength,
-      defender.displayedStrength,
-      options.defenderFinalStrength,
-    );
+    const plan = options.mutualDestruction
+      ? ([
+          {
+            index: 0,
+            duration: RISING_TIE_CLASH_DURATION,
+            attackerStrength: Math.round(options.attackerFinalStrength),
+            defenderStrength: Math.round(options.defenderFinalStrength),
+          },
+        ] satisfies readonly DuelExchangeStep[])
+      : duelExchangePlan(
+          attacker.displayedStrength,
+          options.attackerFinalStrength,
+          defender.displayedStrength,
+          options.defenderFinalStrength,
+        );
 
     // Bound and assert the cadence before animating: the schedule is a named,
     // tested constant, not ad-hoc arithmetic buried in the beat (AC6).
@@ -2202,6 +2180,18 @@ export class TheRisingAnimator {
             onComplete: () => {
               const defenderDone = step.defenderStrength <= 0;
               const attackerDone = step.attackerStrength <= 0;
+              if (defenderDone && attackerDone) {
+                // A mutual destruction (a draw): both cards leave together, so
+                // the beat settles once the last of the two crumbles lands.
+                let remaining = 2;
+                const bothSettled = (): void => {
+                  remaining -= 1;
+                  if (remaining === 0) options.onComplete?.();
+                };
+                this.crumbleCard(defender.sprite, bothSettled);
+                this.crumbleCard(attacker.sprite, bothSettled);
+                return;
+              }
               if (defenderDone) {
                 this.crumbleCard(defender.sprite, () => options.onComplete?.());
                 return;
@@ -2503,9 +2493,10 @@ export class TheRisingAnimator {
    * cards end their presentation exactly like a paired defender, while a
    * straggler the record keeps is never faded or dropped (AC4). A straggler
    * whose sprite cannot be resolved is skipped without stalling the sequence
-   * (AC5). A tied step keeps the existing mutual-destruction beat:
-   * {@link TheRisingAnimator.playTieRemoval} strikes both tied cards together
-   * when the caller supplies their strike points (AC4).
+   * (AC5). A **tied** step is a mutual destruction and takes the same path: its
+   * pairs fight one mutual clash each, both sides striking, and both tied cards
+   * crumble out together (AC4, RISE-0MX4UV16W0088AC6 — the attack animations
+   * always play, a draw included).
    *
    * The straggler exit beat is documented here and on the arena tail
    * (`TheRisingTurnController.presentArenaStep`'s stage clear) under
@@ -2527,14 +2518,6 @@ export class TheRisingAnimator {
       // stragglers are hidden the same way, on the commit tick and with no
       // crumble/fade tween (parent AC3): nothing new travels under reduced
       // motion.
-      if (sequence.tie) {
-        this.playTieRemoval({
-          stepIndex: 0,
-          strikes: [],
-          ...(options.onComplete ? { onComplete: options.onComplete } : {}),
-        });
-        return;
-      }
       for (const pair of sequence.pairs) {
         options.onStrengthChange?.(
           pair.attackerCardId,
@@ -2549,15 +2532,6 @@ export class TheRisingAnimator {
         options.onRemove?.(straggler.cardId, straggler.side, straggler.slotIndex ?? 0);
       }
       options.onComplete?.();
-      return;
-    }
-    if (sequence.tie) {
-      this.playTieRemoval({
-        stepIndex: 0,
-        strikes: options.tieRemoval?.strikes ?? [],
-        ...(options.tieRemoval?.removed ? { removed: options.tieRemoval.removed } : {}),
-        ...(options.onComplete ? { onComplete: options.onComplete } : {}),
-      });
       return;
     }
     // The stragglers settle after the last pair: only a removed straggler is
@@ -2609,6 +2583,9 @@ export class TheRisingAnimator {
         defender: combatants.defender,
         attackerFinalStrength: pair.attackerFinalStrength,
         defenderFinalStrength: pair.defenderFinalStrength,
+        // A tie destroys **both** combatants, so its pair plays one mutual
+        // clash and crumbles both (RISE-0MX4UV16W0088AC6).
+        ...(sequence.tie ? { mutualDestruction: true } : {}),
         ...(options.onStrengthChange ? { onStrengthChange: options.onStrengthChange } : {}),
         onComplete: () => playPair(index + 1),
       });

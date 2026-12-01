@@ -4585,8 +4585,7 @@ describe('TheRisingScene face-off entry badge (parent RISE-0MWNE4ZH3008AACX, RIS
     (scene.boardRenderer as unknown as { revealArenaBackdrop?: unknown }).revealArenaBackdrop = undefined;
 
     const inPlace = [
-      vi.spyOn(scene.animator, 'duelExchange'),
-      vi.spyOn(scene.animator, 'playTieRemoval'),
+      vi.spyOn(scene.animator, 'duelPairs'),
     ];
 
     playWinner(scene);
@@ -12128,8 +12127,8 @@ describe('TheRisingScene instantFaceOff disposal flights (parent AC7, slice RISE
     expect(scene.risingState.adversaryDiscard).toContain('william-de-burgh');
     expect(scene.risingState.board[2]).toEqual({ player: [], adversary: [] });
 
-    // A tie has no loser, so its existing removal beat presents both cards
-    // leaving — no disposal flight is added (parent AC7).
+    // A tie has no loser, so both tied cards leave through the arena's mutual
+    // clash — no disposal flight is added (parent AC7).
     await sleep(50);
     expect(stub).not.toHaveBeenCalled();
     expect(await waitUntil(() => !scene.turnController.isResolutionSequencePlaying)).toBe(true);

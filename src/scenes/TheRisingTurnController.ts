@@ -3205,14 +3205,14 @@ export class TheRisingTurnController {
 
     // **One presentation path** (RISE-0MWR0QDFW002I4LZ): every step — decided
     // or drawn, supported or not — presents through the arena. The arena
-    // already carries a draw (`arenaDuelSequence` reports `tie: true` with no
-    // pairs, and the animator's `duelPairs` plays the mutual-destruction beat
-    // through its `tieRemoval`), so a draw is never a second, quieter class of
-    // stand-off. When the renderer cannot stage the arena (a headless/replay
-    // renderer with no stage to paint) the step settles **statically** on the
-    // resolved board the settled repaint already paints: the retired in-place
-    // beat is unreachable, the held discard piles are released, and the gate
-    // still releases on the derived offset.
+    // already carries a draw (`arenaDuelSequence` reports `tie: true` **with
+    // pairs**, and the animator's `duelPairs` plays them as one mutual clash
+    // whose attack beats and paired crumble the decided steps use), so a draw is
+    // never a second, quieter class of stand-off. When the renderer cannot stage
+    // the arena (a headless/replay renderer with no stage to paint) the step
+    // settles **statically** on the resolved board the settled repaint already
+    // paints: the retired in-place beat is unreachable, the held discard piles
+    // are released, and the gate still releases on the derived offset.
     // Under reduced motion the arena is still shown — statically (parent AC5,
     // producer Q3: B): no fade, no lift, no strokes, no flights, and it
     // settles on this same tick.
@@ -3252,7 +3252,8 @@ export class TheRisingTurnController {
    *   defender crumbles through `duelPairs`, so the new beat adds
    *   only the swept supporters (parent AC1);
    * - **a tie's contesting stacks** — both tied cards keep the arena's
-   *   mutual-destruction beat unchanged (parent AC3). A tie also sweeps both
+   *   mutual-destruction clash leaves both tied cards leaving together (parent
+   *   AC3). A tie also sweeps both
    *   sides' supporters, and those are never staged by the arena rows, so the
    *   exit beat **does** own them: it is the only beat that can present a
    *   swept helper on a drawn stand-off.
@@ -3276,8 +3277,8 @@ export class TheRisingTurnController {
     const flown = new Set(disposalFlights.map((flight) => flight.cardId));
     const presented = new Set(alreadyPresented);
     if (step.outcome === 'tie') {
-      // The mutual-destruction beat presents both tied stacks on the arena
-      // (`duelPairs`'s `tieRemoval`), so
+      // The arena's tied pair clash presents both tied stacks (the shared
+      // `duelExchange` beat through `duelPairs`), so
       // the exit beat owns only what that beat cannot present: a supporter a
       // **tie** also sweeps. Both support bonuses are swept on a draw, and the
       // rows never stage a swept supporter, so without this the helper would
@@ -3386,7 +3387,7 @@ export class TheRisingTurnController {
    *    board slot into its row seat (`composeArenaRows`).
    * 2. **Duels** — the weakest pair duels first with the existing exchange
    *    beat, repeating until the recorded resolution is complete (a tie keeps
-   *    the mutual-destruction beat). Under reduced motion the outcome is
+   *    the tie's mutual clash). Under reduced motion the outcome is
    *    painted straight on with no strokes or flights.
    * 3. **Clear** — the backdrop fades out and the surviving cards fly home to
    *    their timeline slots; removed cards never return.
@@ -3517,12 +3518,6 @@ export class TheRisingTurnController {
         }
 
         const sequence = arenaDuelSequence(rows, step);
-        const tieStrikes = stagedCards
-          .filter((entry) => entry.card.role === 'contesting')
-          .map((entry) => ({ x: entry.card.seat.x, y: entry.card.seat.y }));
-        const tieSprites = stagedCards
-          .filter((entry) => entry.card.role === 'contesting')
-          .map((entry) => entry.sprite as unknown as RisingCardTarget);
 
         this.animator.duelPairs({
           sequence,
@@ -3551,9 +3546,6 @@ export class TheRisingTurnController {
             const stagedStraggler = staged.get(`${straggler.side}:${straggler.cardId}`);
             return stagedStraggler?.sprite as unknown as RisingCardTarget | undefined;
           },
-          ...(sequence.tie
-            ? { tieRemoval: { strikes: tieStrikes, removed: tieSprites } }
-            : {}),
           onStrengthChange: (cardId, side, slotIndex, strength) => {
             this.renderer.repaintCardStrength(cardId, side, slotIndex, strength);
           },

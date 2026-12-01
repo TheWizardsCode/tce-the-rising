@@ -49,7 +49,6 @@ import {
   RISING_ATTACK_SLASH_DURATION,
   RISING_ATTACK_STAGE_GAP,
   RISING_TIMELINE_SHIFT_DURATION,
-  RISING_TIE_REMOVAL_DURATION,
   RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET,
   RISING_END_ROUND_PAIR_BEAT_BUDGET,
   RISING_END_ROUND_REVEAL_DURATION,
@@ -1659,6 +1658,89 @@ describe('duelExchange (AC3/AC5/AC6)', () => {
     expect(defender.sprite.setScale).toHaveBeenCalledWith(0);
   });
 
+  it('crumbles both combatants when the exchange destroys them both (a draw)', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+    const onComplete = vi.fn();
+    const onStrengthChange = vi.fn();
+    const attacker = combatant('tied-player', 'player', 200, 360, 3);
+    const defender = combatant('tied-adversary', 'adversary', 200, 230, 3);
+
+    animator.duelExchange({
+      attacker: attacker as never,
+      defender: defender as never,
+      attackerFinalStrength: 0,
+      defenderFinalStrength: 0,
+      mutualDestruction: true,
+      onStrengthChange,
+      onComplete,
+    });
+
+    // A draw is one mutual clash — the attacker's lunge is the first tween and
+    // nothing has struck yet.
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    expect(onComplete).not.toHaveBeenCalled();
+
+    let guard = 0;
+    while (!onComplete.mock.calls.length && guard < 200) {
+      guard += 1;
+      const calls = scene.tweens.add.mock.calls;
+      let fired = false;
+      for (let i = calls.length - 1; i >= 0; i -= 1) {
+        const candidate = calls[i]?.[0] as
+          | { onComplete?: () => void; _fired?: boolean }
+          | undefined;
+        if (candidate && typeof candidate.onComplete === 'function' && !candidate._fired) {
+          candidate._fired = true;
+          candidate.onComplete();
+          fired = true;
+          break;
+        }
+      }
+      if (!fired) {
+        const delayed = scene.time.delayedCall.mock.calls;
+        const next = delayed.find((call) => !(call as unknown as { _fired?: boolean })._fired);
+        if (next) {
+          (next as unknown as { _fired?: boolean })._fired = true;
+          (next[1] as () => void)();
+        } else if (!onComplete.mock.calls.length) {
+          break;
+        }
+      }
+    }
+
+    expect(guard).toBeLessThan(200);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    // Both cards leave: a draw destroys both tied stacks, never just the
+    // defender the decided beat would crumble.
+    expect(defender.sprite.setScale).toHaveBeenCalledWith(0);
+    expect(attacker.sprite.setScale).toHaveBeenCalledWith(0);
+    // Both badges repaint to their truthful final zero.
+    expect(onStrengthChange).toHaveBeenCalledWith('tied-player', 'player', 2, 0);
+    expect(onStrengthChange).toHaveBeenCalledWith('tied-adversary', 'adversary', 2, 0);
+    // The attack still sounds: a draw is a clash, not a silent fade.
+    expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.ATTACK_SLASH);
+  });
+
+  it('keeps a strong draw inside the step budget — one mutual clash, not a series', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    // A 40-strength tie would need 40 shrinking exchanges through
+    // `duelExchangePlan` and throw against `RISING_FACEOFF_STEP_BUDGET`; a
+    // draw is presented as one mutual clash, so it always fits.
+    expect(() =>
+      animator.duelExchange({
+        attacker: combatant('tied-player', 'player', 200, 360, 40) as never,
+        defender: combatant('tied-adversary', 'adversary', 200, 230, 40) as never,
+        attackerFinalStrength: 0,
+        defenderFinalStrength: 0,
+        mutualDestruction: true,
+        onComplete: vi.fn(),
+      }),
+    ).not.toThrow();
+  });
+
   it('snaps the whole duel under reduced motion (AC7)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, makeSoundManager());
@@ -2050,145 +2132,6 @@ describe('non-immediate mechanic gates stay no-ops (RISE-0MVS96P6U005WXSM AC4)',
     expect(scene.tweens.add).not.toHaveBeenCalled();
     expect(card).toMatchObject({ x: 100, y: 300 });
     // ...and the completion fires synchronously.
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
-});
-
-// ── Tied cascade step (RISE-0MVRMID1B0098HAY) ──
-
-describe('tied cascade step presentation (RISE-0MVRMID1B0098HAY)', () => {
-  beforeEach(() => {
-    mocks.popTextOrIcon.mockClear();
-    mocks.safePlaySound.mockClear();
-  });
-
-  afterEach(() => {
-    resetProgressionMechanicOverride();
-  });
-
-  it('strikes both tied cards down with no winner flourish and no winner sound', () => {
-    setProgressionMechanicOverride('progressiveFaceOff');
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
-    const onComplete = vi.fn();
-    const playerCard = { x: 100, y: 360, alpha: 1 };
-    const adversaryCard = { x: 100, y: 230, alpha: 1 };
-    const strikes = [{ x: 100, y: 360 }, { x: 100, y: 230 }];
-
-    animator.playTieRemoval({
-      stepIndex: 0,
-      strikes,
-      removed: [playerCard as never, adversaryCard as never],
-      onComplete,
-    });
-
-    // One stroke per tied card, painted where that card stood...
-    expect(scene.add.graphics).toHaveBeenCalledTimes(2);
-    const strokes = scene.add.graphics.mock.results.map(
-      (result) => result.value as ReturnType<typeof makeGraphics>,
-    );
-    for (const stroke of strokes) {
-      expect(stroke.moveTo).toHaveBeenCalledWith(100 - RISING_CARD_W / 2, expect.any(Number));
-    }
-    const strokeCentres = strokes.map((stroke) => stroke.lineTo.mock.calls[0]![1]);
-    expect(strokeCentres).toEqual([360 - RISING_CARD_H / 2, 230 - RISING_CARD_H / 2]);
-
-    // ...and both cards fade where they stand: no lunge, so no card is moved.
-    expect(scene.tweens.add).toHaveBeenCalledTimes(4);
-    const tweened = scene.tweens.add.mock.calls.map(
-      ([options]) => options as Record<string, unknown>,
-    );
-    const cardFades = tweened.filter(
-      (options) => options.targets === playerCard || options.targets === adversaryCard,
-    );
-    expect(cardFades).toHaveLength(2);
-    for (const fade of cardFades) {
-      expect(fade).toMatchObject({ alpha: 0, duration: RISING_TIE_REMOVAL_DURATION });
-      expect(fade).not.toHaveProperty('x');
-      expect(fade).not.toHaveProperty('y');
-    }
-
-    // No winner flourish: no VP pop and no attack sound for a drawn duel.
-    expect(mocks.popTextOrIcon).not.toHaveBeenCalled();
-    expect(mocks.safePlaySound).not.toHaveBeenCalled();
-    expect(onComplete).not.toHaveBeenCalled();
-
-    // The beat completes once every stroke and card has settled.
-    for (const options of tweened) {
-      (options as { onComplete?: () => void }).onComplete?.();
-    }
-    expect(onComplete).toHaveBeenCalledTimes(1);
-    for (const stroke of strokes) {
-      expect(stroke.destroy).toHaveBeenCalledTimes(1);
-    }
-  });
-
-  it('snaps the removal under reduced motion but still completes the beat', () => {
-    setProgressionMechanicOverride('progressiveFaceOff');
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
-    animator.reducedMotion = true;
-    const onComplete = vi.fn();
-
-    animator.playTieRemoval({
-      stepIndex: 1,
-      strikes: [{ x: 100, y: 360 }, { x: 100, y: 230 }],
-      removed: [{ x: 100, y: 360 } as never],
-      onComplete,
-    });
-
-    expect(scene.add.graphics).not.toHaveBeenCalled();
-    expect(scene.tweens.add).not.toHaveBeenCalled();
-    expect(mocks.safePlaySound).not.toHaveBeenCalled();
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
-
-  it('completes immediately when nothing is left on stage to strike', () => {
-    setProgressionMechanicOverride('progressiveFaceOff');
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
-    const onComplete = vi.fn();
-
-    // The settled repaint already removed both tied cards and the caller has no
-    // slot centre: the beat must not stall the cascade's sequencing.
-    animator.playTieRemoval({ stepIndex: 0, strikes: [], onComplete });
-
-    expect(scene.tweens.add).not.toHaveBeenCalled();
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
-
-  it('presents the same tie removal under instantFaceOff as under progressiveFaceOff (parity)', () => {
-    setProgressionMechanicOverride('instantFaceOff');
-    const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
-    const onComplete = vi.fn();
-    const playerCard = { x: 100, y: 360, alpha: 1 };
-    const adversaryCard = { x: 100, y: 230, alpha: 1 };
-    const strikes = [{ x: 100, y: 360 }, { x: 100, y: 230 }];
-
-    animator.playTieRemoval({
-      stepIndex: 0,
-      strikes,
-      removed: [playerCard as never, adversaryCard as never],
-      onComplete,
-    });
-
-    // One stroke per tied card, painted where that card stood, and both cards
-    // fade where they stand — the identical no-winner flourish both mechanics
-    // get.
-    expect(scene.add.graphics).toHaveBeenCalledTimes(2);
-    expect(scene.tweens.add).toHaveBeenCalledTimes(4);
-    expect(mocks.popTextOrIcon).not.toHaveBeenCalled();
-    expect(mocks.safePlaySound).not.toHaveBeenCalled();
-    expect(onComplete).not.toHaveBeenCalled();
-
-    // The beat completes once every stroke and card has settled.
-    const tweened = scene.tweens.add.mock.calls.map(
-      ([options]) => options as Record<string, unknown>,
-    );
-    for (const options of tweened) {
-      (options as { onComplete?: () => void }).onComplete?.();
-    }
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 });
@@ -3312,7 +3255,10 @@ describe('weakest-first arena duel sequencing (parent AC3, RISE-0MWGQM0BY0029RK1
     expect(arenaRowFinalStrength(unreduced, reduced)).toBe(1);
   });
 
-  it('reports a tie with no pairs so the caller keeps the mutual-destruction beat (AC4)', () => {
+  it('plans a tie as attack pairs whose two sides both land on zero (AC4)', () => {
+    // A draw is a mutual destruction: both tied cards leave. The sequence must
+    // therefore carry a **fight**, not an empty pair list — the producer's
+    // rejection (2026-12-01) requires the attack animations to always play.
     const tieStep = step({
       playerMembers: [member('p1', 2, 0)],
       adversaryMembers: [member('a1', 2, 0)],
@@ -3323,13 +3269,47 @@ describe('weakest-first arena duel sequencing (parent AC3, RISE-0MWGQM0BY0029RK1
       loserCardId: null,
       playerVp: 0,
       adversaryVp: 0,
+      removedCardIds: ['p1', 'a1'],
     });
     const rows = composeArenaRows(tieStep, bands);
     const sequence = arenaDuelSequence(rows, tieStep);
 
     expect(sequence.tie).toBe(true);
-    expect(sequence.pairs).toEqual([]);
+    expect(sequence.pairs).toHaveLength(1);
+    expect(sequence.pairs[0]).toMatchObject({
+      attackerCardId: 'p1',
+      defenderCardId: 'a1',
+      attackerSide: 'player',
+      defenderSide: 'adversary',
+      // Both sides of a draw end at zero: neither survives the exchange.
+      attackerFinalStrength: 0,
+      defenderFinalStrength: 0,
+    });
     expect(sequence.stragglers).toEqual([]);
+  });
+
+  it('carries an unpaired tied stack member as a removed straggler (AC4)', () => {
+    // A two-card tied stack against a one-card stack: the extra member has no
+    // opponent, so it leaves through the straggler exit rather than a duel.
+    const tieStep = step({
+      playerMembers: [member('p1', 1, 0), member('p2', 2, 1)],
+      adversaryMembers: [member('a1', 2, 0)],
+      tie: true,
+      outcome: 'tie',
+      winner: null,
+      loser: null,
+      loserCardId: null,
+      playerVp: 0,
+      adversaryVp: 0,
+      removedCardIds: ['p1', 'p2', 'a1'],
+    });
+    const rows = composeArenaRows(tieStep, bands);
+    const sequence = arenaDuelSequence(rows, tieStep);
+
+    expect(sequence.pairs).toHaveLength(1);
+    expect(sequence.stragglers.map((straggler) => straggler.cardId)).toEqual(['p2']);
+    expect(sequence.stragglers.every((straggler) => straggler.removed)).toBe(true);
+    expect(sequence.stragglers.every((straggler) => straggler.finalStrength === 0)).toBe(true);
   });
 
   it('settles cards with no opponent as stragglers, never as an invented duel (AC5)', () => {
@@ -3413,36 +3393,53 @@ describe('weakest-first arena duel sequencing (parent AC3, RISE-0MWGQM0BY0029RK1
     expect(played).toHaveLength(1);
   });
 
-  it('keeps the existing mutual-destruction beat on a tie (AC4)', () => {
+  it('plays a tie as one mutual attack exchange and crumbles both ties (AC4)', () => {
     const scene = makeScene();
-    const animator = new TheRisingAnimator(scene as never, null);
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
     const tieStep = step({
-      playerMembers: [member('p1', 2, 0)],
-      adversaryMembers: [member('a1', 2, 0)],
+      playerMembers: [member('p1', 3, 0)],
+      adversaryMembers: [member('a1', 3, 0)],
       tie: true,
       outcome: 'tie',
       winner: null,
       loser: null,
       loserCardId: null,
+      removedCardIds: ['p1', 'a1'],
     });
     const sequence = arenaDuelSequence(composeArenaRows(tieStep, bands), tieStep);
-    const tieSpy = vi.spyOn(animator, 'playTieRemoval').mockImplementation(() => undefined);
     const duelSpy = vi.spyOn(animator, 'duelExchange');
+    const playerSprite = { x: 100, y: 500, setScale: vi.fn() };
+    const adversarySprite = { x: 100, y: 200, setScale: vi.fn() };
     const onComplete = vi.fn();
 
     animator.duelPairs({
       sequence,
-      resolvePair: () => undefined,
-      tieRemoval: { strikes: [{ x: 100, y: 200 }, { x: 100, y: 500 }] },
+      resolvePair: (pair) => ({
+        attacker: {
+          cardId: pair.attackerCardId,
+          side: pair.attackerSide,
+          slotIndex: 2,
+          sprite: playerSprite as never,
+          displayedStrength: 3,
+        },
+        defender: {
+          cardId: pair.defenderCardId,
+          side: pair.defenderSide,
+          slotIndex: 2,
+          sprite: adversarySprite as never,
+          displayedStrength: 3,
+        },
+      }),
       onComplete,
     });
 
-    // The tied cards crumble together through the existing beat — no duel
-    // exchanges are invented for a tie.
-    expect(duelSpy).not.toHaveBeenCalled();
-    expect(tieSpy).toHaveBeenCalledTimes(1);
-    expect(tieSpy.mock.calls[0]![0]).toMatchObject({
-      strikes: [{ x: 100, y: 200 }, { x: 100, y: 500 }],
+    // A draw fights through the same exchange beat as a decided step — one
+    // mutual clash that carries both cards to zero.
+    expect(duelSpy).toHaveBeenCalledTimes(1);
+    expect(duelSpy.mock.calls[0]![0]).toMatchObject({
+      attackerFinalStrength: 0,
+      defenderFinalStrength: 0,
+      mutualDestruction: true,
     });
   });
 });
@@ -3867,11 +3864,13 @@ describe('reduced-motion arena presentation (parent AC5, RISE-0MWGQM9KB008WA6P)'
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps a tie static — the mutual-destruction beat snaps with no strokes (AC2/AC4)', () => {
+  it('keeps a tie static — both tied cards are removed on the commit tick (AC2/AC4)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
     animator.reducedMotion = true;
     const tieStep = step({
+      playerMembers: [member('p1', 2, 0)],
+      adversaryMembers: [member('a1', 2, 0)],
       outcome: 'tie',
       winner: null,
       loser: null,
@@ -3879,18 +3878,41 @@ describe('reduced-motion arena presentation (parent AC5, RISE-0MWGQM9KB008WA6P)'
       tie: true,
       playerVp: 0,
       adversaryVp: 0,
+      removedCardIds: ['p1', 'a1'],
     });
     const sequence = arenaDuelSequence(composeArenaRows(tieStep, bands), tieStep);
+    const onRemove = vi.fn();
+    const onStrengthChange = vi.fn();
     const onComplete = vi.fn();
     animator.duelPairs({
       sequence,
-      resolvePair: () => undefined,
-      tieRemoval: { strikes: [{ x: 100, y: 200 }, { x: 100, y: 500 }] },
+      resolvePair: (pair) => ({
+        attacker: {
+          cardId: pair.attackerCardId,
+          side: pair.attackerSide,
+          slotIndex: 2,
+          sprite: { x: 0, y: 0, setScale: vi.fn() } as never,
+          displayedStrength: 2,
+        },
+        defender: {
+          cardId: pair.defenderCardId,
+          side: pair.defenderSide,
+          slotIndex: 2,
+          sprite: { x: 0, y: 0, setScale: vi.fn() } as never,
+          displayedStrength: 2,
+        },
+      }),
+      onRemove,
+      onStrengthChange,
       onComplete,
     });
-    // Reduced motion snaps the tie: no strokes drawn, no travel, still settles.
+    // Reduced motion snaps the draw: no strokes, no travel, both sides gone.
     expect(scene.tweens.add).not.toHaveBeenCalled();
     expect(scene.add.graphics).not.toHaveBeenCalled();
+    expect(onRemove.mock.calls.map((call) => [call[0], call[1]])).toEqual([
+      ['a1', 'adversary'],
+    ]);
+    expect(onStrengthChange).toHaveBeenCalledWith('p1', 'player', 2, 0);
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 

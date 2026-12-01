@@ -314,7 +314,6 @@ function makeHarness(initial: RisingState, options: HarnessOptions = {}) {
     revealFaceOffIndication: vi.fn(),
     popVp: vi.fn(),
     playGameResult: vi.fn(),
-    playTieRemoval: vi.fn(),
     shiftTimelineCards: vi.fn(),
     crumbleCards: vi.fn((_cards: readonly unknown[], onComplete?: () => void) => {
       onComplete?.();

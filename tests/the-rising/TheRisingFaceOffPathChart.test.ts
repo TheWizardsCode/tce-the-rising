@@ -15,9 +15,12 @@
  * - **One path for every stand-off.** Every full-motion immediate face-off —
  *   won, lost, drawn, and every support roster — presents through the arena
  *   (`stageReveal → duelPairs → stageClear`) and never through a retired
- *   in-place duel beat (`duelExchange`). Before this item a **draw** was the
- *   odd row: it took the in-place mutual-destruction beat while every decided
- *   step took the arena.
+ *   in-place duel beat (`duelExchange` outside the arena's own `duelPairs`).
+ *   Before this item a **draw** was the odd row: it took the in-place
+ *   mutual-destruction beat while every decided step took the arena, and even
+ *   after the routing it was still the one row with **no** attack exchange — the
+ *   producer's 2026-12-01 rejection, now pinned by the tie-sequence spec below
+ *   (`RISE-0MX4UV16W0088AC6`).
  * - **Both initiators are the same row.** The player and the adversary drive the
  *   identical beat path for the same archetype; the only difference is the
  *   per-side placement motion, which sits **outside** the declared window (the
@@ -83,6 +86,7 @@ import {
   arenaTieWithSupportState,
   arenaWonState,
 } from './arenaStandOffFixtures';
+import type { ArenaDuelPairsOptions } from '../../src/scenes/TheRisingAnimator';
 import type { ImmediateFaceOffStep } from '../../src/TheRisingRules';
 
 // ── The harness ────────────────────────────────────────────
@@ -252,7 +256,6 @@ function makeChartHarness(
       beat.onComplete?.();
     }),
     playGameResult: vi.fn(),
-    playTieRemoval: vi.fn(),
     shiftTimelineCards: vi.fn(),
     crumbleCards: vi.fn((_cards: readonly unknown[], onComplete?: () => void) => {
       onComplete?.();
@@ -359,7 +362,6 @@ const CONTENT_BEATS = [
 
 /** The retired in-place choreography a stand-off must never reach. */
 const IN_PLACE_BEATS = [
-  'playTieRemoval',
   'duelExchange',
 ] as const;
 
@@ -389,6 +391,8 @@ interface ChartRow {
   readonly outcomes: readonly string[];
   /** The cards the step removed that the arena did not stage. */
   readonly unStagedRemovals: readonly string[];
+  /** Every `duelPairs` options payload the controller handed the arena. */
+  readonly duelPairOptions: readonly ArenaDuelPairsOptions[];
   readonly harness: ChartHarness;
 }
 
@@ -417,6 +421,7 @@ function driveCell(options: {
   );
 
   const log: string[] = [];
+  const duelPairOptions: ArenaDuelPairsOptions[] = [];
   const wrap = (target: object, method: string, label = method): void => {
     const record = target as Record<string, (...args: unknown[]) => unknown>;
     const original = record[method];
@@ -425,6 +430,19 @@ function driveCell(options: {
       log.push(label);
       return original.apply(record, args);
     };
+  };
+  // `duelPairs` is wrapped by hand: its **options** are what the draw specs
+  // read, and the generic wrap replaces the `vi.fn` (and its `.mock`) with a
+  // plain function.
+  const animatorRecord = harness.animator as unknown as Record<
+    string,
+    (...args: unknown[]) => unknown
+  >;
+  const realDuelPairs = animatorRecord['duelPairs']!;
+  animatorRecord['duelPairs'] = (...args: unknown[]) => {
+    log.push('duelPairs');
+    duelPairOptions.push(args[0] as ArenaDuelPairsOptions);
+    return realDuelPairs.apply(animatorRecord, args);
   };
   for (const method of [
     'showFaceOffIndication',
@@ -437,14 +455,12 @@ function driveCell(options: {
   for (const method of [
     'revealFaceOffIndication',
     'shiftTimelineCards',
-    'playTieRemoval',
     'popVp',
     'attackCard',
     'duelExchange',
     'discardToPile',
     'crumbleCards',
     'stageReveal',
-    'duelPairs',
     'stageClear',
     'playGameResult',
   ]) wrap(harness.animator as unknown as object, method);
@@ -533,6 +549,7 @@ function driveCell(options: {
       .map((entry) => Number(entry.slice('timer:'.length))),
     outcomes: steps.map((step) => step.outcome),
     unStagedRemovals,
+    duelPairOptions,
     harness,
   };
 }
@@ -841,10 +858,50 @@ describe('face-off path chart (RISE-0MWMPAW9P002DGZF, parent AC2/AC4)', () => {
       reducedMotion: true,
       harness: { resolveWinnerSprite: true },
     });
-    // A draw has no winner to slash and no award to pop.
+    // A draw has no winner to slash and no award to pop, and it is presented
+    // statically on the arena like every other class.
     expect(tie.log).not.toContain('attackCard');
     expect(tie.log).not.toContain('popVp');
-    expect(tie.log).not.toContain('playTieRemoval');
+    expect(tie.log, 'reduced audio — draw still reaches the arena').toContain('duelPairs');
+  });
+
+  it('hands a drawn step a tie duel sequence with attack pairs, not a fade beat', () => {
+    // The producer's 2026-12-01 rejection (RISE-0MX4UV16W0088AC6): on a tie the
+    // attack animations did not play. The controller must therefore offer the
+    // arena a real fight — a tie sequence whose pairs both land on zero — and no
+    // separate removal payload the animator could reduce to a fade.
+    const draws = [
+      { archetype: 'draw', fixture: arenaTieState, slotIndex: ARENA_FIXTURE_SLOT },
+      {
+        archetype: 'draw with support',
+        fixture: arenaTieWithSupportState,
+        slotIndex: ARENA_FIXTURE_SLOT,
+      },
+      { archetype: 'role-tie slot 0', fixture: arenaRoleTieSlotZeroState, slotIndex: 0 },
+    ] as const;
+    for (const cell of draws) {
+      const row = driveCell({
+        archetype: cell.archetype,
+        initiator: 'player',
+        fixture: cell.fixture,
+        slotIndex: cell.slotIndex,
+        playedCardId: 'john-de-courcy',
+      });
+      const options = row.duelPairOptions[0];
+      expect(options, `${cell.archetype} — the arena duels`).toBeTruthy();
+      expect(options!.sequence.tie, cell.archetype).toBe(true);
+      expect(
+        options!.sequence.pairs.length,
+        `${cell.archetype} — a draw carries attack pairs`,
+      ).toBeGreaterThan(0);
+      for (const pair of options!.sequence.pairs) {
+        // Both sides of a draw leave the board, so both land on zero.
+        expect(pair.attackerFinalStrength, `${cell.archetype} — attacker ends at zero`).toBe(0);
+        expect(pair.defenderFinalStrength, `${cell.archetype} — defender ends at zero`).toBe(0);
+      }
+      // No separate tie-removal payload remains on the options.
+      expect('tieRemoval' in options!, `${cell.archetype} — no fade payload`).toBe(false);
+    }
   });
 
   it('drives every contested placement through the one shared sequencer', () => {
