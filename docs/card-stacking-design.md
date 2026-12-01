@@ -322,8 +322,14 @@ stack is the unit whichever member was right-clicked. The menu model is
 renderer-free and unit-tested headlessly; the DOM overlay
 (`src/scenes/TheRisingContextMenuView.ts`) paints at the cursor and dismisses
 on Escape, an outside click, another card's right-click, a repaint, the target
-leaving play, window blur or a hidden tab. Right-click never arms a stack or
-starts a drag — a secondary-button press is never a selection.
+leaving play, window blur or a hidden tab. The overlay **consumes its own mouse
+press/release** inside its root (`preventDefault` + `stopPropagation`), because
+Phaser listens for `mousedown`/`mouseup` on the window and would otherwise
+hit-test an entry press against the game world — selecting the card behind the
+menu, and repainting (which dismisses the menu) before the entry's own `click`
+runs, silently losing the chosen action (RISE-0MX4IYV2L0004ZHG). Right-click
+never arms a stack or starts a drag — a secondary-button press is never a
+selection.
 
 ## Balance considerations
 

@@ -13105,6 +13105,77 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
     contextMenuButton(label).click();
   }
 
+  /**
+   * Choose a menu entry with the **real** press sequence a player produces.
+   *
+   * A synthetic `.click()` fires only the derived `click` and never the
+   * `mousedown`/`mouseup` pair Phaser's window-level listeners need, so it
+   * cannot observe a pass-through press (RISE-0MX4IYV2L0004ZHG). This drives
+   * `pointerdown` → `mousedown` → `pointerup` → `mouseup` → `click` on the
+   * entry button, delivering the press/release at the supplied client
+   * coordinates — the *card's*, so the sequence reproduces the pass-through
+   * the overlay must consume.
+   *
+   * @returns The DOM events it dispatched, so a spec can assert what the
+   *   overlay did to them.
+   */
+  async function pressMenuEntry(
+    label: string,
+    clientX: number,
+    clientY: number,
+  ): Promise<{ readonly press: MouseEvent; readonly release: MouseEvent }> {
+    const button = contextMenuButton(label);
+    const pointer = {
+      clientX, clientY, button: 0, bubbles: true, cancelable: true, view: window,
+      pointerId: 1, pointerType: 'mouse', isPrimary: true,
+    } as const;
+
+    button.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, buttons: 1 }));
+    const press = new MouseEvent('mousedown', { ...pointer, buttons: 1 });
+    button.dispatchEvent(press);
+    await settlePointer();
+
+    button.dispatchEvent(new PointerEvent('pointerup', { ...pointer, buttons: 0 }));
+    const release = new MouseEvent('mouseup', { ...pointer, buttons: 0 });
+    button.dispatchEvent(release);
+    await settlePointer();
+
+    button.dispatchEvent(new MouseEvent('click', { ...pointer, buttons: 0 }));
+    await settlePointer();
+
+    return { press, release };
+  }
+
+  /**
+   * Record every pointer gesture Phaser's input layer processes.
+   *
+   * A press on a body-level overlay reaches Phaser through its **window**
+   * listeners and is reported as a `pointerdownoutside` / `pointerupoutside`
+   * gesture (the DOM target is the overlay, not the canvas), so all four event
+   * kinds are recorded. An empty list after a menu press is the direct proof
+   * that the overlay consumed its own press (RISE-0MX4IYV2L0004ZHG).
+   */
+  function recordGameGestures(
+    scene: TheRisingScene,
+  ): { readonly seen: string[]; stop(): void } {
+    const seen: string[] = [];
+    const listeners = (
+      ['pointerdown', 'pointerup', 'pointerdownoutside', 'pointerupoutside'] as const
+    ).map((type) => {
+      const handler = (): void => {
+        seen.push(type);
+      };
+      scene.input.on(type, handler);
+      return { type, handler };
+    });
+    return {
+      seen,
+      stop: () => {
+        for (const { type, handler } of listeners) scene.input.off(type, handler);
+      },
+    };
+  }
+
   /** The live reason toasts on the scene (the same surface the player sees). */
   function toastTexts(scene: TheRisingScene): string[] {
     return scene.children.list
@@ -13639,8 +13710,88 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
     expect(bodyMenu.defaultPrevented).toBe(false);
   });
 
-  it('AC6 — the menu stays fully inside the viewport at all four edges', async () => {
+  it('AC1/B1 — a real press/release/click on a menu entry never clicks through to the card behind', async () => {
     const scene = await bootScene();
+    vi.spyOn(scene.turnController, 'startAdversaryTurn').mockImplementation(() => {});
+
+    // ── Timeline stack: *Move down* — the reported bug.
+    const stackInitial = stackMenuState();
+    setState(scene, stackInitial);
+    await settlePointer();
+
+    const stackCard = scene.boardRenderer.findBoardCard('player', STACK_SLOT) as
+      Phaser.GameObjects.Container;
+    const behindStack = boardCardLowerStripPoint(stackCard);
+    const stackPoint = clientPointFor(scene, behindStack.x, behindStack.y);
+    await openStackMenu(scene);
+    expect(scene.turnController.selectedTimelineSlot).toBeNull();
+    let undoBefore = scene.turnController.undoRedo.undoSize;
+
+    // The press/release land on the *entry* but at the card's coordinates: the
+    // menu opens at the cursor, so its entries sit over the card behind it.
+    const stackGestures = recordGameGestures(scene);
+    const stackPress = await pressMenuEntry('Move down', stackPoint.clientX, stackPoint.clientY);
+    stackGestures.stop();
+
+    // The overlay consumed both halves of the press, so Phaser's window-level
+    // listeners never saw them ...
+    expect(stackPress.press.defaultPrevented, 'mousedown on a menu entry was not consumed').toBe(true);
+    expect(stackPress.release.defaultPrevented, 'mouseup on a menu entry was not consumed').toBe(true);
+    expect(stackGestures.seen, 'the game input layer processed the menu press').toEqual([]);
+    // ... the card behind the menu was untouched ...
+    expect(scene.turnController.selectedTimelineSlot, 'the press armed the stack behind the menu').toBeNull();
+    expect(scene.turnController.selectedHandIndex).toBeNull();
+    // ... and the chosen move applied exactly once: one stack move, one undo
+    // step, no extra transcript record and no rejection toast.
+    expect(contextMenuOpen()).toBe(false);
+    expect(await waitForCondition(
+      () => scene.risingState.board[STACK_SLOT]?.player.length === 0
+        && scene.risingState.board[STACK_SLOT + 1]?.player.length === 2,
+      SCENE_WAIT_WALL_LIMIT_MS,
+    )).toBe(true);
+    expect(scene.turnController.undoRedo.undoSize - undoBefore).toBe(1);
+    expect(toastTexts(scene)).toEqual([]);
+    expect(scene.risingState.hand).toEqual(stackInitial.hand);
+
+    // ── Hand card: *Play to Slot 1* — the same pass-through path.
+    const handInitial = handMenuState();
+    setState(scene, handInitial);
+    await settlePointer();
+    const handPoint = handClickPoint(scene, 0);
+    const handClientPoint = clientPointFor(scene, handPoint.x, handPoint.y);
+    await openHandMenu(scene, 0);
+    undoBefore = scene.turnController.undoRedo.undoSize;
+
+    const handGestures = recordGameGestures(scene);
+    const handPress = await pressMenuEntry(
+      'Play to Slot 1',
+      handClientPoint.clientX,
+      handClientPoint.clientY,
+    );
+    handGestures.stop();
+
+    expect(handPress.press.defaultPrevented).toBe(true);
+    expect(handPress.release.defaultPrevented).toBe(true);
+    expect(handGestures.seen, 'the game input layer processed the menu press').toEqual([]);
+    expect(scene.turnController.selectedHandIndex, 'the press selected the hand card behind the menu').toBeNull();
+    expect(scene.turnController.selectedTimelineSlot).toBeNull();
+    expect(contextMenuOpen()).toBe(false);
+    expect(await waitForCondition(
+      () => scene.risingState.hand.length === 0
+        && scene.risingState.board[0]?.player.length === 1,
+      SCENE_WAIT_WALL_LIMIT_MS,
+    )).toBe(true);
+    // Exactly one play: one undo step and one legal placement record.
+    expect(scene.turnController.undoRedo.undoSize - undoBefore).toBe(1);
+    expect(
+      scene.transcriptRecorder.getTranscript().events.filter(
+        (event) => event.type === 'placement-attempted' && event.legal,
+      ),
+    ).toHaveLength(1);
+    expect(toastTexts(scene)).toEqual([]);
+  });
+
+  it('AC6 — the menu stays fully inside the viewport at all four edges', async () => {    const scene = await bootScene();
     setState(scene, handMenuState());
     await settlePointer();
 

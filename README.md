@@ -399,7 +399,10 @@ rule.
 Choosing an entry applies exactly the same state transition, undo step,
 transcript entry, animation and settle as the equivalent click or drag, then
 closes the menu; a rejected action surfaces the existing reason above the board
-and leaves state unchanged. The menu dismisses **without changing state** on
+and leaves state unchanged. The overlay consumes its own mouse press and
+release, so the press on an entry never reaches the game input layer beneath it:
+the card behind the menu is not selected and the choice is never lost to a
+pass-through repaint. The menu dismisses **without changing state** on
 **Escape**, a left- or right-click outside it, a right-click on another card
 (which re-opens for that card), a board repaint or the card leaving play, and
 window blur or a hidden tab. It is always clamped fully inside the viewport —

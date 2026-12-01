@@ -30,6 +30,18 @@
  * action. A right-click on another card is the caller's next `show()`, which
  * repaints the same overlay for the new target.
  *
+ * **The overlay consumes its own press/release.** Phaser listens for mouse
+ * input on the **window**, not only the canvas (`input.windowEvents` defaults
+ * to `true`), and its `MouseManager` deliberately processes events whose
+ * `target` is not the canvas — exactly a body-level overlay sitting above it.
+ * Without consuming them, a press on a menu entry is hit-tested against the
+ * game world at the pointer's coordinates, so the card behind the menu is
+ * selected; that pass-through click also repaints the board, which dismisses
+ * the menu before the entry's own `click` runs and the chosen action is lost
+ * (RISE-0MX4IYV2L0004ZHG). The root therefore default-prevents and stops
+ * `mousedown`/`mouseup` that land inside it, before they reach the window
+ * (see {@link ContextMenuView.handleOverlayPress}).
+ *
  * @module src/scenes/TheRisingContextMenuView
  */
 
@@ -183,8 +195,35 @@ export class ContextMenuView {
     this.dismiss();
   };
 
-  private readonly handleKeyDown = (event: Event): void => {
+  /**
+   * Consume a mouse press/release that lands inside the overlay.
+   *
+   * Phaser's `MouseManager` installs **window-level** `mousedown`/`mouseup`
+   * handlers (`input.windowEvents` defaults to `true`) that process events whose
+   * `target` is not the canvas, and it skips them only when
+   * `event.defaultPrevented` is already set. The menu is a body-level overlay
+   * above the canvas, so an unconsumed press is hit-tested against the game
+   * world at the pointer's coordinates and lands on the card behind the menu —
+   * selecting it, and (because that pass-through click completes synchronously)
+   * repainting the board, which dismisses the menu before the entry's own
+   * `click` runs and silently loses the chosen action (RISE-0MX4IYV2L0004ZHG).
+   *
+   * The listener sits on the root in the **bubble** phase, so it runs after the
+   * entry's own handlers but before the event reaches `document`/`window`:
+   * `preventDefault()` is what Phaser's window handlers check, and
+   * `stopPropagation()` keeps the press out of every other window-level input
+   * listener. The `click` the browser derives afterwards is left alone, so the
+   * chosen entry still dispatches exactly once.
+   */
+  private readonly handleOverlayPress = (event: Event): void => {
     if (!this.open) return;
+    const target = event.target as Node | null;
+    if (!this.root || !target || !this.root.contains(target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  private readonly handleKeyDown = (event: Event): void => {    if (!this.open) return;
     const keyboardEvent = event as KeyboardEvent & { stopPropagation?: () => void };
     const key = keyboardEvent.key;
     if (key === 'Escape' || key === 'Esc') {
@@ -255,6 +294,10 @@ export class ContextMenuView {
     this.doc.addEventListener('keydown', this.handleKeyDown);
     this.doc.addEventListener('visibilitychange', this.handleVisibilityChange);
     this.win?.addEventListener('blur', this.handleWindowBlur);
+    // Bubble-phase on the overlay root: runs before the event reaches the
+    // window, where Phaser's game input listeners live (RISE-0MX4IYV2L0004ZHG).
+    root.addEventListener('mousedown', this.handleOverlayPress);
+    root.addEventListener('mouseup', this.handleOverlayPress);
   }
 
   /** Whether the overlay is currently painted. */
@@ -342,6 +385,11 @@ export class ContextMenuView {
       this.doc.removeEventListener('visibilitychange', this.handleVisibilityChange);
     }
     this.win?.removeEventListener('blur', this.handleWindowBlur);
+
+    if (this.root) {
+      this.root.removeEventListener('mousedown', this.handleOverlayPress);
+      this.root.removeEventListener('mouseup', this.handleOverlayPress);
+    }
 
     for (const node of this.actionNodes) node.remove();
     this.actionNodes = [];

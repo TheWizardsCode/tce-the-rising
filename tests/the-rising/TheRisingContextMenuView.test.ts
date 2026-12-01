@@ -20,7 +20,11 @@
  *   - AC4: the pointer placement flips and clamps at all four edges (and falls
  *     back where no viewport is available), using the tooltip's helper;
  *   - AC5: `show` paints synchronously and `destroy` removes the node and every
- *     listener.
+ *     listener;
+ *   - press consumption (RISE-0MX4IYV2L0004ZHG): a press/release inside the
+ *     overlay is default-prevented and stopped before it can reach the game
+ *     input layer, while the entry's own `click` still chooses exactly once and
+ *     every dismissal path is unaffected.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -38,7 +42,12 @@ interface FakeEvent {
   target?: FakeNode | null;
   key?: string;
   button?: number;
+  /** Set when a listener called `preventDefault()`. */
+  defaultPrevented?: boolean;
+  /** Set when a listener called `stopPropagation()`. */
+  propagationStopped?: boolean;
   preventDefault?(): void;
+  stopPropagation?(): void;
 }
 
 /** The minimal node surface the view touches. */
@@ -119,7 +128,17 @@ class FakeElement implements FakeNode {
   }
 
   dispatch(type: string, event: FakeEvent = {}): FakeEvent {
-    const withTarget: FakeEvent = { target: this, preventDefault: () => {}, ...event };
+    const withTarget: FakeEvent = { target: this, ...event };
+    // Record what a listener did to the event, so a spec can assert that the
+    // overlay consumed its own press/release (RISE-0MX4IYV2L0004ZHG).
+    withTarget.defaultPrevented = false;
+    withTarget.propagationStopped = false;
+    withTarget.preventDefault = () => {
+      withTarget.defaultPrevented = true;
+    };
+    withTarget.stopPropagation = () => {
+      withTarget.propagationStopped = true;
+    };
     for (const handler of [...(this.listeners.get(type) ?? [])]) handler(withTarget);
     return withTarget;
   }
@@ -448,6 +467,78 @@ describe('ContextMenuView — dismissal (AC3)', () => {
     view.dismiss();
 
     doc.dispatch('keydown', { key: 'Escape', target: doc.body });
+    doc.dispatch('pointerdown', { target: doc.createElement('div'), button: 0 });
+
+    expect(root.style.display).toBe('none');
+    expect(chosen).toEqual([]);
+  });
+});
+
+describe('ContextMenuView — press consumption (RISE-0MX4IYV2L0004ZHG)', () => {
+  it('consumes a press and release on an action entry', () => {
+    const { actionList, root, view } = setup();
+    view.show(handMenuContent(), 100, 100);
+    const entry = actionList.children[1];
+
+    const press = root.dispatch?.('mousedown', { target: entry })!;
+    const release = root.dispatch?.('mouseup', { target: entry })!;
+
+    // Phaser's window-level `mousedown`/`mouseup` handlers only process an
+    // event whose `defaultPrevented` is false; consuming it here (and stopping
+    // it before it reaches the window) keeps the game input layer from
+    // hit-testing the card behind the menu.
+    expect(press.defaultPrevented).toBe(true);
+    expect(press.propagationStopped).toBe(true);
+    expect(release.defaultPrevented).toBe(true);
+    expect(release.propagationStopped).toBe(true);
+  });
+
+  it('consumes a press anywhere inside the overlay, not only on an entry', () => {
+    const { detail, root, view } = setup();
+    view.show(handMenuContent(), 100, 100);
+
+    const press = root.dispatch?.('mousedown', { target: detail })!;
+
+    expect(press.defaultPrevented).toBe(true);
+    expect(press.propagationStopped).toBe(true);
+  });
+
+  it('leaves the derived click free to choose the action exactly once', () => {
+    const { actionList, chosen, root, view } = setup();
+    view.show(handMenuContent(), 100, 100);
+    const entry = actionList.children[0];
+
+    // The browser's real sequence: press, release, then the derived `click`.
+    root.dispatch?.('mousedown', { target: entry });
+    root.dispatch?.('mouseup', { target: entry });
+    entry.dispatch?.('click', { target: entry });
+
+    expect(chosen).toEqual(['play-slot-0']);
+    expect(view.isOpen).toBe(false);
+  });
+
+  it('does not consume a press once the menu is closed', () => {
+    const { actionList, root, view } = setup();
+    view.show(handMenuContent(), 100, 100);
+    view.dismiss();
+    const entry = actionList.children[0];
+
+    const press = root.dispatch?.('mousedown', { target: entry })!;
+
+    expect(press.defaultPrevented).toBe(false);
+    expect(press.propagationStopped).toBe(false);
+  });
+
+  it('still dismisses on an outside press now that inside presses are consumed', () => {
+    const { actionList, doc, chosen, root, view } = setup();
+    view.show(handMenuContent(), 100, 100);
+
+    // An inside press is consumed and does not dismiss ...
+    root.dispatch?.('mousedown', { target: actionList.children[0] });
+    expect(root.style.display).toBe('block');
+    expect(chosen).toEqual([]);
+
+    // ... while a press outside the overlay still dismisses it.
     doc.dispatch('pointerdown', { target: doc.createElement('div'), button: 0 });
 
     expect(root.style.display).toBe('none');
