@@ -2131,6 +2131,41 @@ describe('TheRisingRules — stacked face-off damage regressions (RISE-0MX4JCPYE
     ).toBe(1);
   });
 
+  it('fights a later face-off with the survivor at 1, not its authored 3', () => {
+    // docs/card-stacking-design.md § "Symmetric damage exchange": every rules
+    // read sees `authored − strengthReduction`, so a **later** face-off in the
+    // survivor's slot fights the member at its reduced strength rather than the
+    // authored one (parent AC2). This is the clause the read-back spec above
+    // only reaches indirectly, so it is pinned against a fresh contest.
+    const { folded } = foldReportedContest();
+
+    // A fresh adversary arrives in the survivor's slot after the contest.
+    const arriving = figureToBoardCard(
+      shippedAdversary('raymond-fitzgerald'),
+      'adversary',
+      REPORTED_SLOT,
+    );
+    const later = {
+      cards: [...stateBoardToLoopBoard(folded.state).cards, arriving],
+    };
+    const step = resolveImmediateFaceOffs(
+      later,
+      { side: 'adversary', slotIndex: REPORTED_SLOT },
+      { mechanic: 'progressiveFaceOff', supportSweep: false },
+    ).steps.find((candidate) => candidate.slotIndex === REPORTED_SLOT);
+    expect(step).toBeDefined();
+    if (!step) return;
+
+    // The survivor fights at 1, so the player's total is 1 — not the authored
+    // 3 an unpersisted reduction would have left behind.
+    expect(step.playerMembers.map((member) => member.strength)).toEqual([1]);
+    expect(step.playerTotal).toBe(1);
+    expect(step.adversaryTotal).toBe(3);
+    // 1 < 3, so the reduced survivor loses the later contest and leaves whole.
+    expect(step.outcome).toBe('adversary');
+    expect(step.removedCardIds).toContain('john-de-courcy');
+  });
+
   // ── Regression pins: what the fix must not break ──────────────────────────
 
   it('keeps one member absorbing several points in a single exchange (3 → 1)', () => {
