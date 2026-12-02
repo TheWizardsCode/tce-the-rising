@@ -4351,11 +4351,11 @@ describe('removed-card exit beat (parent AC1/AC2, test slice RISE-0MWOW4QR5005JG
 // These specs derive every expected number from one resolution record — the
 // reported contest's `ImmediateFaceOffStep` — so the arena path, the static
 // settlement path and the settled badge can never disagree about what the
-// rules already settled. The specs that fail on today's build are red-marked
-// `it.fails` (the repo's test-first convention, RISE-0MV5QQZDD00112QN) and
-// name the defect in their comment; the fix items
-// RISE-0MX4JCW0O007ZRNA (badges) and RISE-0MX4JCWNE002HULR (hits) flip them
-// to `it`. A spec that already passes is kept as the regression guard.
+// rules already settled. They shipped red-marked `it.fails` (the repo's
+// test-first convention, RISE-0MV5QQZDD00112QN); RISE-0MX4JCWNE002HULR derives
+// the staged exchange from the record's absorption order, which stages the
+// recorded strength-3 member the positional pairing never touched, so every
+// spec below now pins the shipped behaviour as plain `it`.
 
 /** The reported contest's contested slot (non-slot-0, so it never shifts). */
 const REPORTED_FACE_OFF_SLOT = 2;
@@ -4680,12 +4680,12 @@ describe('face-off badge and hit-attribution regressions (RISE-0MX4JCQJO0000ZM6)
     expect(repaint.damaged).toBe(true);
   });
 
-  it.fails('leaves a surviving damaged member at its reduced strength once the arena settles (parent AC4)', () => {
+  it('leaves a surviving damaged member at its reduced strength once the arena settles (parent AC4)', () => {
     // The live path paints the settled board at its effective strength, then
     // restores every staged card to its pre-resolution entry value before the
-    // reveal. Only the cards the duel stages are repainted down again, so a
-    // surviving member the duel never stages keeps its authored entry value
-    // until an unrelated repaint (the producer's "until I draw a card").
+    // reveal; the record-driven duel then repaints **every** card the exchange
+    // damages, so no survivor keeps its authored entry value until an unrelated
+    // repaint (the producer's "until I draw a card").
     const step = reportedFaceOffStep();
     const { rows, repaints } = driveArenaDuels(step, REPORTED_ARENA_BANDS);
 
@@ -4699,14 +4699,14 @@ describe('face-off badge and hit-attribution regressions (RISE-0MX4JCQJO0000ZM6)
       badge.set(repaint.cardId, repaint.strength);
     }
 
-    // Finding (today): p3 settles at 3 (its entry value) instead of 1, and the
-    // removed p1 settles at 1 instead of leaving at 0.
+    // The record gives p3 1 (its last absorbed point), the removed p1 0 and the
+    // removed a3 0 — the entry restore cannot leave any of them stale.
     expect(badge.get('p3')).toBe(1);
     expect(badge.get('p1')).toBe(0);
     expect(badge.get('a3')).toBe(0);
   });
 
-  it.fails('repaints every damaged card to its recorded strengthAfter for each hit (parent AC3)', () => {
+  it('repaints every damaged card to its recorded strengthAfter for each hit (parent AC3)', () => {
     // The record names the strength each absorbed point leaves: a3 3→2→1→0,
     // p1 1→0, p3 3→2→1. A hit that lands must repaint the damaged card to
     // that value before the next hit is staged, so the countdown is visible.
@@ -4726,9 +4726,10 @@ describe('face-off badge and hit-attribution regressions (RISE-0MX4JCQJO0000ZM6)
       expectedByCard.set(hit.cardId, values);
     }
 
-    // Finding (today): a3 counts down truthfully 2,1,0 — but p1 is repainted
-    // 1,1,1 (its recorded removal is never painted) and p3 is never repainted
-    // at all, so its two absorbed points are invisible.
+    // The positional pairing used to stage only p1 and a3: it treated the
+    // winning p1 as a healthy attacker for all three exchanges (so p1 was never
+    // struck) and left the recorded p3 reduction completely unstaged. The
+    // record-driven sequence strikes a3 three times, p1 once and p3 twice.
     for (const [cardId, values] of expectedByCard) {
       expect({ cardId, painted: paintedByCard.get(cardId) ?? [] }).toEqual({
         cardId,
@@ -4737,7 +4738,7 @@ describe('face-off badge and hit-attribution regressions (RISE-0MX4JCQJO0000ZM6)
     }
   });
 
-  it.fails('stages every hit on the card the exchange record damages, by card and stack position (parent AC5)', () => {
+  it('stages every hit on the card the exchange record damages, by card and stack position (parent AC5)', () => {
     // A member that absorbs several points is struck several times; a member
     // the record never lists is never struck. The record's absorption entries
     // are therefore the only legal targets.
@@ -4754,11 +4755,11 @@ describe('face-off badge and hit-attribution regressions (RISE-0MX4JCQJO0000ZM6)
       stagedPoints.set(repaint.cardId, (stagedPoints.get(repaint.cardId) ?? 0) + 1);
     }
 
-    // Finding (today): the positional pairing stages only p1 and a3. It treats
-    // the winning p1 as a healthy attacker for all three exchanges (so p1 is
-    // never struck and never leaves) and leaves the recorded p3 reduction
-    // completely unstaged: the record says a3 takes 3 points, p1 takes 1 and
-    // p3 takes 2.
+    // The positional pairing used to stage only p1 and a3, treating the winning
+    // p1 as a healthy attacker for all three exchanges (so p1 was never struck
+    // and never left) and leaving the recorded p3 reduction unstaged. The record
+    // says a3 takes 3 points, p1 takes 1 and p3 takes 2, and every point is now
+    // staged on its recorded target.
     expect([...stagedPoints.keys()].sort()).toEqual([...expectedPoints.keys()].sort());
     for (const [cardId, points] of expectedPoints) {
       expect({ cardId, staged: stagedPoints.get(cardId) ?? 0 }).toEqual({ cardId, staged: points });
@@ -4796,7 +4797,7 @@ describe('face-off badge and hit-attribution regressions (RISE-0MX4JCQJO0000ZM6)
     }
   });
 
-  it.fails('derives the arena and static settlement paintings from the one resolution record (parent AC3/AC4)', () => {
+  it('derives the arena and static settlement paintings from the one resolution record (parent AC3/AC4)', () => {
     // Both presentation paths must end at the record's final strengths: the
     // live path after its repaint chain, the static path after its settled
     // repaint plus the single-tick repaints/removals. Neither may invent a
@@ -4836,7 +4837,7 @@ describe('face-off badge and hit-attribution regressions (RISE-0MX4JCQJO0000ZM6)
     }
   });
 
-  it.fails('paints the static path at the recorded final values with no intermediate frames (parent AC3)', () => {
+  it('paints the static path at the recorded final values with no intermediate frames (parent AC3)', () => {
     // Under reduced motion the face-off settles in one tick. The static path
     // may not stage a duel or a crumble, and every value it paints must be the
     // record's final value — never an intermediate countdown.
@@ -4844,9 +4845,10 @@ describe('face-off badge and hit-attribution regressions (RISE-0MX4JCQJO0000ZM6)
     const { repaints } = driveArenaDuels(step, REPORTED_ARENA_BANDS, true);
     const expected = recordedFinalStrengths(step);
 
-    // Finding (today): the static path repaints the recorded-removed p1 at 1
-    // (its pre-resolution attacker value) instead of leaving it removed, so the
-    // single painted frame disagrees with the record.
+    // The positional pairing used to repaint the recorded-removed p1 at 1 (its
+    // pre-resolution attacker value) instead of leaving it removed, so the
+    // single painted frame disagreed with the record. The static path now
+    // settles each card on the record's final value.
     for (const repaint of repaints) {
       expect({
         cardId: repaint.cardId,
@@ -4868,5 +4870,277 @@ describe('face-off badge and hit-attribution regressions (RISE-0MX4JCQJO0000ZM6)
     for (const [cardId, count] of paintsPerCard) {
       expect({ cardId, frames: count }).toEqual({ cardId, frames: 1 });
     }
+  });
+
+  /**
+   * The supporter-spill contest: the player champion (1) is exhausted by the
+   * adversary's strength-3 blow and the remaining 2 spill onto the player's
+   * strength-3 supporter, which survives at 1. The player still wins on totals
+   * (4 vs 3), so the supporter is a **winner-side** card that absorbed a spill.
+   */
+  function supporterSpillStep(): ImmediateFaceOffStep {
+    const base = reportedFaceOffStep();
+    const support: SupportBonus = {
+      helpers: [{ cardId: 'sup', slotIndex: 1, strength: 3 }],
+      helperIds: ['sup'],
+      totalStrength: 3,
+      bonus: 3,
+    };
+    return {
+      ...base,
+      playerMembers: [
+        { cardId: 'p1', strength: 1, deathYear: 1000, stackIndex: 0 },
+      ],
+      playerSupport: support,
+      playerBaseStrength: 1,
+      playerStrength: 1,
+      playerTotal: 4,
+      adversaryMembers: [
+        { cardId: 'a1', strength: 3, deathYear: 1000, stackIndex: 0 },
+      ],
+      adversaryId: 'a1',
+      adversaryStrength: 3,
+      adversaryBaseStrength: 3,
+      adversaryTotal: 3,
+      loserCardId: 'a1',
+      removedCardIds: ['p1', 'a1'],
+      exchange: {
+        player: {
+          dealt: 4,
+          absorbed: [
+            {
+              cardId: 'p1',
+              side: 'player',
+              slotIndex: REPORTED_FACE_OFF_SLOT,
+              stackIndex: 0,
+              strengthBefore: 1,
+              strengthAfter: 0,
+              removed: true,
+            },
+            {
+              cardId: 'sup',
+              side: 'player',
+              slotIndex: 1,
+              stackIndex: 0,
+              strengthBefore: 3,
+              strengthAfter: 1,
+              removed: false,
+            },
+          ],
+          discarded: 0,
+        },
+        adversary: {
+          dealt: 3,
+          absorbed: [
+            {
+              cardId: 'a1',
+              side: 'adversary',
+              slotIndex: REPORTED_FACE_OFF_SLOT,
+              stackIndex: 0,
+              strengthBefore: 3,
+              strengthAfter: 0,
+              removed: true,
+            },
+          ],
+          discarded: 1,
+        },
+      },
+      strengthReductions: [
+        {
+          cardId: 'sup',
+          side: 'player',
+          slotIndex: 1,
+          stackIndex: 0,
+          strengthBefore: 3,
+          strengthAfter: 1,
+        },
+      ],
+    };
+  }
+
+  it('stages a spill on the contributing supporter that absorbed it (parent AC5)', () => {
+    // The player wins, so its cards are the attackers; the supporter absorbed
+    // the adversary's spill (3 → 1), so it must be counter-struck twice on the
+    // stage and settle on its recorded reduced strength.
+    const step = supporterSpillStep();
+    const { sequence, repaints, removed } = driveArenaDuels(step, REPORTED_ARENA_BANDS);
+
+    const supStrikes = sequence.pairs.filter(
+      (pair) => pair.attackerCardId === 'sup' || pair.defenderCardId === 'sup',
+    );
+    expect(supStrikes).toHaveLength(2);
+    expect(supStrikes.every((pair) => pair.attackerCardId === 'sup')).toBe(true);
+    expect(supStrikes.map((pair) => pair.attackerStrengthBefore)).toEqual([3, 2]);
+    expect(supStrikes.map((pair) => pair.attackerFinalStrength)).toEqual([2, 1]);
+    // The recorded point's slot travels with the pair, so a same-id card in
+    // another slot can never be struck instead.
+    expect(supStrikes.every((pair) => pair.attackerSlotIndex === 1)).toBe(true);
+
+    expect(repaints.filter((repaint) => repaint.cardId === 'sup')).toEqual([
+      { cardId: 'sup', side: 'player', slotIndex: 1, strength: 2 },
+      { cardId: 'sup', side: 'player', slotIndex: 1, strength: 1 },
+    ]);
+    // The supporter survives, so it takes no removal exit.
+    expect(removed.some((entry) => entry.cardId === 'sup')).toBe(false);
+    expect(sequence.stragglers).toEqual([]);
+  });
+
+  it('never stages an undamaged winner as a stand-in and settles it as a straggler (parent AC5)', () => {
+    // Player [1, 1, 3] (5) beats adversary [2] (2). The adversary's 2 damage
+    // removes the two strength-1 members; the strength-3 member is never
+    // damaged, so no exchange may name it.
+    const base = reportedFaceOffStep();
+    const step: ImmediateFaceOffStep = {
+      ...base,
+      playerMembers: [
+        { cardId: 'p1', strength: 1, deathYear: 1000, stackIndex: 0 },
+        { cardId: 'p2', strength: 1, deathYear: 1001, stackIndex: 1 },
+        { cardId: 'p3', strength: 3, deathYear: 1002, stackIndex: 2 },
+      ],
+      playerStrength: 5,
+      playerBaseStrength: 5,
+      playerTotal: 5,
+      adversaryMembers: [
+        { cardId: 'a1', strength: 2, deathYear: 1000, stackIndex: 0 },
+      ],
+      adversaryId: 'a1',
+      adversaryStrength: 2,
+      adversaryBaseStrength: 2,
+      adversaryTotal: 2,
+      loserCardId: 'a1',
+      removedCardIds: ['p1', 'p2', 'a1'],
+      exchange: {
+        player: {
+          dealt: 5,
+          absorbed: [
+            {
+              cardId: 'p1',
+              side: 'player',
+              slotIndex: REPORTED_FACE_OFF_SLOT,
+              stackIndex: 0,
+              strengthBefore: 1,
+              strengthAfter: 0,
+              removed: true,
+            },
+            {
+              cardId: 'p2',
+              side: 'player',
+              slotIndex: REPORTED_FACE_OFF_SLOT,
+              stackIndex: 1,
+              strengthBefore: 1,
+              strengthAfter: 0,
+              removed: true,
+            },
+          ],
+          discarded: 0,
+        },
+        adversary: {
+          dealt: 2,
+          absorbed: [
+            {
+              cardId: 'a1',
+              side: 'adversary',
+              slotIndex: REPORTED_FACE_OFF_SLOT,
+              stackIndex: 0,
+              strengthBefore: 2,
+              strengthAfter: 0,
+              removed: true,
+            },
+          ],
+          discarded: 3,
+        },
+      },
+      strengthReductions: undefined,
+    };
+
+    const { sequence, repaints, removed } = driveArenaDuels(step, REPORTED_ARENA_BANDS);
+    const stagedIds = new Set([
+      ...sequence.pairs.flatMap((pair) => [pair.attackerCardId, pair.defenderCardId]),
+    ]);
+
+    expect(stagedIds.has('p3')).toBe(false);
+    expect(repaints.some((repaint) => repaint.cardId === 'p3')).toBe(false);
+    expect(removed.some((entry) => entry.cardId === 'p3')).toBe(false);
+    expect(sequence.stragglers).toEqual([
+      { cardId: 'p3', side: 'player', finalStrength: 3, removed: false, slotIndex: REPORTED_FACE_OFF_SLOT },
+    ]);
+    // Every staged card is one the record names, so no undamaged card is used
+    // as a stand-in for another member.
+    expect([...stagedIds].sort()).toEqual(['a1', 'p1', 'p2']);
+  });
+
+  it('keeps a recorded removal settled when the record damages an unstageable supporter (parent AC5)', () => {
+    // Player champion 1 plus helpers 1 and 3 (total 5) beats an adversary of 2.
+    // The adversary's 2 damage removes the champion and the strength-1 helper;
+    // a removed supporter is never lifted into the row, so its absorbed point
+    // cannot be fought. The strength-2 adversary still counts down to zero and
+    // leaves — its recorded removal is never lost to the unstageable point.
+    const base = reportedFaceOffStep();
+    const step: ImmediateFaceOffStep = {
+      ...base,
+      playerMembers: [{ cardId: 'p1', strength: 1, deathYear: 1000, stackIndex: 0 }],
+      playerSupport: {
+        helpers: [
+          { cardId: 'h1', slotIndex: 1, strength: 1 },
+          { cardId: 'h3', slotIndex: 3, strength: 3 },
+        ],
+        helperIds: ['h1', 'h3'],
+        totalStrength: 4,
+        bonus: 4,
+      },
+      playerStrength: 1,
+      playerBaseStrength: 1,
+      playerTotal: 5,
+      adversaryMembers: [{ cardId: 'a1', strength: 2, deathYear: 1000, stackIndex: 0 }],
+      adversaryId: 'a1',
+      adversaryStrength: 2,
+      adversaryBaseStrength: 2,
+      adversaryTotal: 2,
+      loserCardId: 'a1',
+      removedCardIds: ['p1', 'h1', 'a1'],
+      exchange: {
+        player: {
+          dealt: 5,
+          absorbed: [
+            { cardId: 'p1', side: 'player', slotIndex: REPORTED_FACE_OFF_SLOT, stackIndex: 0, strengthBefore: 1, strengthAfter: 0, removed: true },
+            { cardId: 'h1', side: 'player', slotIndex: 1, stackIndex: 0, strengthBefore: 1, strengthAfter: 0, removed: true },
+          ],
+          discarded: 0,
+        },
+        adversary: {
+          dealt: 2,
+          absorbed: [
+            { cardId: 'a1', side: 'adversary', slotIndex: REPORTED_FACE_OFF_SLOT, stackIndex: 0, strengthBefore: 2, strengthAfter: 0, removed: true },
+          ],
+          discarded: 3,
+        },
+      },
+      strengthReductions: undefined,
+    };
+
+    const { sequence, repaints } = driveArenaDuels(step, REPORTED_ARENA_BANDS);
+
+    // The unstageable helper is never named; the stageable champion keeps the
+    // beat, and the adversary's two recorded points both land.
+    expect(
+      sequence.pairs.map((pair) => [
+        pair.attackerCardId,
+        pair.defenderCardId,
+        pair.defenderFinalStrength,
+      ]),
+    ).toEqual([
+      ['p1', 'a1', 1],
+      ['p1', 'a1', 0],
+    ]);
+    expect(repaints.filter((repaint) => repaint.cardId === 'a1').map((r) => r.strength)).toEqual([
+      1,
+      0,
+    ]);
+    // The last beat lands the adversary on zero, so the live path crumbles it
+    // out (a defender at zero is the paired crumble exit).
+    expect(sequence.pairs[sequence.pairs.length - 1]!.defenderFinalStrength).toBe(0);
+    // The removed helper is not a row card, so it is neither staged nor listed
+    // as a straggler — the caller's sweep/exit beat removes it where it stood.
+    expect(sequence.stragglers.some((straggler) => straggler.cardId === 'h1')).toBe(false);
   });
 });

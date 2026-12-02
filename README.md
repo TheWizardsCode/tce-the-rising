@@ -1547,23 +1547,30 @@ enough that each stage can be followed:
     (never from visual state), ordered **weakest → strongest with the weakest at
     the left**; a supporter the contest removed is not staged, and unequal-width
     rows centre on the same row band.
-  - **Weakest-first duels** — `arenaDuelSequence` pairs each row's left-most
-    unpaired cards, so the weakest pair fights first and the sequence walks
-    stronger until the recorded resolution is complete; `duelPairs` plays each
-    pair with the existing exchange/crumble beat (no new fight motion) and each
-    victor's badge repaints to its **true** recorded strength
-    (`arenaRowFinalStrength` reads the record's reduction; nothing is invented).
-    Once the last pair resolves, every removed **straggler** — the surplus card
-    on the longer row that takes no part in an exchange — is consumed with that
-    same crumble beat where it stood, so it leaves exactly like a paired
-    defender instead of vanishing when the stage clears; a straggler the record
-    keeps is never faded, and one whose sprite cannot be resolved is skipped
-    gracefully. A **draw** presents here too: `arenaDuelSequence` reports
-    `tie: true` **with pairs** — a tie destroys both stacks, so both tied cards
-    end on zero — and `duelPairs` plays each tied pair as one **mutual clash**
-    through the same exchange beat: both sides lunge and strike (the attack slash
-    sounds) and **both** cards crumble together. A draw is therefore never a
-    second, quieter class of face-off, and its single clash keeps it inside
+  - **Duels follow the record** — `arenaDuelSequence` stages the fight the record
+    describes: a decided step is derived from the exchange's `absorbed` lists,
+    one exchange per absorbed damage point in absorption order, so every hit
+    lands on the card the record damages at that point — a member that absorbs
+    several points is struck several times, a supporter the spill reached is
+    struck where it stands, the recorded strength-3 member counts down 3 → 2 →
+    1, and no card is ever staged as a stand-in for another. A record with no
+    exchange (a tie, or a pre-exchange fixture) falls back to pairing each row's
+    left-most cards, weakest pair first.
+    `duelPairs` plays each pair with the existing exchange/crumble beat (no new
+    fight motion), counting each card down from the point's recorded
+    `strengthBefore` to its `strengthAfter` (`arenaRowFinalStrength` reads the
+    record's reduction; nothing is invented).
+    Once the last pair resolves, every removed **straggler** — a card the record
+    removes that no exchange stages — is consumed with that same crumble beat
+    where it stood, so it leaves exactly like a paired defender instead of
+    vanishing when the stage clears; a straggler the record keeps is never
+    faded, and one whose sprite cannot be resolved is skipped gracefully. A
+    **draw** presents here too: `arenaDuelSequence` reports `tie: true` **with
+    pairs** — a tie destroys both stacks, so both tied cards end on zero — and
+    `duelPairs` plays each tied pair as one **mutual clash** through the same
+    exchange beat: both sides lunge and strike (the attack slash sounds) and
+    **both** cards crumble together. A draw is therefore never a second, quieter
+    class of face-off, and its single clash keeps it inside
     `RISING_FACEOFF_STEP_BUDGET` however strong the tied cards are.
   - **Clear** — `stageClear` fades the backdrop out over
     `RISING_ARENA_CLEAR_FADE_DURATION` (500 ms) while the **surviving** cards fly

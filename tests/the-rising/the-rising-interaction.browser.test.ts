@@ -14072,14 +14072,15 @@ describe('TheRisingScene reported stacked face-off scenario (parent AC6, RISE-0M
    * AC3 — the settled board paints the survivor's **reduced** strength, with no
    * later player action (no draw, no placement) needed to correct the badge.
    *
-   * Pinned red (`it.fails`, the repo's test-first convention): today the arena
-   * restores every staged card's badge to its going-in strength, repaints only
-   * the *paired* combatants during the exchange, and no repaint follows the
-   * stage — so a survivor the record damages but the arena leaves unpaired (the
-   * reported strength-3 member) keeps its authored 3 until the player's next
-   * move. The fix slice RISE-0MX4JCW0O007ZRNA flips this spec to plain `it`.
+   * Shipped red (`it.fails`, the repo's test-first convention): the arena used
+   * to restore every staged card's badge to its going-in strength and repaint
+   * only the *paired* combatants, so a survivor the positional pairing left
+   * unpaired (the reported strength-3 member) kept its authored 3 until the
+   * player's next move. RISE-0MX4JCWNE002HULR derives the staged exchange from
+   * the record's absorption order, so the survivor's two absorbed points are
+   * staged and its badge counts down to the recorded 1 before the stage clears.
    */
-  it.fails('AC3 — the settled badge shows the reduced strength with no further player action', async () => {
+  it('AC3 — the settled badge shows the reduced strength with no further player action', async () => {
     const scene = await bootScene();
     const { step } = await settleReportedContest(scene);
     expect(step?.outcome).toBe('player');

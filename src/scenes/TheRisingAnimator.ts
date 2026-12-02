@@ -46,7 +46,7 @@ import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH
 import { risingSfxAssetKey } from './TheRisingSfx';
 import type { BoardSide } from '../TheRisingOrdering';
 import { getProgressionMechanic, isImmediateFaceOffMechanic } from '../TheRisingProgression';
-import type { FaceOffStackMember, ImmediateFaceOffStep, SupportBonus } from '../TheRisingRules';
+import type { DamageAbsorption, FaceOffStackMember, ImmediateFaceOffStep, SupportBonus } from '../TheRisingRules';
 import { arenaRowCentres } from './TheRisingLayoutAdapter';
 import type { RisingBandLayout } from './TheRisingLayoutAdapter';
 
@@ -938,21 +938,27 @@ export function composeArenaRows(
 
 // ── Weakest-first arena duels (RISE-0MWGQM0BY0029RK1, parent AC3) ──
 //
-// The staged fight walks the two composed rows from the left: the weakest pair
-// (each row's left-most card) duels first, then the next pair, until the rows
-// run out of opponents. Every number the fight paints comes from the resolution
-// record — the victor's truthful reduced strength (never a reduction invented
-// here) and the defender's recorded removal — so the staged arena can never
-// disagree with the outcome the rules layer already settled.
+// The staged fight follows the resolution record's **absorption order**: one
+// exchange per absorbed damage point, each staged against the card the record
+// damages at that point (parent AC5 of RISE-0MX4IEZQH000ZED2). A member that
+// absorbs several points is struck several times; a card the record leaves
+// undamaged is never paired. Every number the fight paints comes from the
+// record — the point's `strengthBefore` → `strengthAfter` — so the staged arena
+// can never disagree with the outcome the rules layer already settled.
 
 /**
- * One pair of the weakest-first arena duel (parent AC3, RISE-0MWGQM0BY0029RK1).
+ * One exchange of the arena duel (parent AC3, RISE-0MWGQM0BY0029RK1).
  *
- * The pair is ordered by **row position**, not by strength: both rows are
- * composed weakest → strongest, so pairing their left-most unpaired cards pairs
- * the weakest pair first. The attacking side is the side the record names as the
- * contest's winner; the defender is a card the record removes, so its truthful
- * final strength is `0`.
+ * A decided step derives one pair per absorbed damage point, walking each
+ * side's `absorbed` list in the record's absorption order: the winner-side card
+ * at that point is the attacker (it lunges and slashes) and the loser-side card
+ * is the defender (it counter-strikes). Both cards are therefore cards the
+ * record really damages, and both report the strength the record gives them for
+ * that point.
+ *
+ * A record without an absorption list (a tie, which reports no exchange, or a
+ * fixture built before the exchange existed) falls back to pairing the two
+ * composed rows left to right, weakest first — the pre-record choreography.
  */
 export interface ArenaDuelPair {
   /** The winner-side card that lunges and slashes. */
@@ -963,14 +969,27 @@ export interface ArenaDuelPair {
   readonly attackerSide: BoardSide;
   /** The side that owns {@link defenderCardId} (the recorded loser). */
   readonly defenderSide: BoardSide;
-  /** The attacker's **true** strength after this step's recorded reductions. */
+  /** The attacker's **true** strength after this exchange. */
   readonly attackerFinalStrength: number;
-  /** The defender's recorded final strength (`0` — the step removes it). */
+  /** The defender's recorded strength after this exchange (`0` when removed). */
   readonly defenderFinalStrength: number;
   /** The slot the attacker stood in when the contest was recorded. */
   readonly attackerSlotIndex: number;
   /** The slot the defender stood in when the contest was recorded. */
   readonly defenderSlotIndex: number;
+  /**
+   * The attacker's recorded strength **before** this exchange, when the pair is
+   * derived from the exchange's absorption record.
+   *
+   * Absent on a row-paired fallback pair, whose exchange starts from the live
+   * combatant's displayed strength. Present so the duel counts each recorded
+   * point down from the value the record held at that point instead of
+   * re-deriving a spread from the card's composed strength.
+   */
+  readonly attackerStrengthBefore?: number;
+  /** The defender's recorded strength before this exchange (see
+   * {@link attackerStrengthBefore}). */
+  readonly defenderStrengthBefore?: number;
 }
 
 /**
@@ -1003,13 +1022,15 @@ export interface ArenaDuelStraggler {
 }
 
 /**
- * The weakest-first duel the composed arena rows imply for one resolution step
- * (parent AC3, RISE-0MWGQM0BY0029RK1 AC1/AC3/AC5).
+ * The arena duel the composed rows and the resolution record imply for one
+ * step (parent AC3, RISE-0MWGQM0BY0029RK1 AC1/AC3/AC5).
  *
- * Pure and presentation-only: it pairs the rows left-to-right (weakest first),
- * reads every strength from the record and reports a **tie** for a tied step so
- * the caller knows it must present a mutual destruction (AC4) rather than a
- * lopsided pair sequence.
+ * Pure and presentation-only: a decided step is planned from the exchange's
+ * absorption record (one pair per absorbed point, in absorption order), a step
+ * that reports no exchange falls back to pairing the rows left-to-right
+ * (weakest first), every strength is read from the record, and a **tie** is
+ * flagged so the caller knows it must present a mutual destruction (AC4) rather
+ * than a lopsided pair sequence.
  */
 export interface ArenaDuelSequence {
   /**
@@ -1021,9 +1042,12 @@ export interface ArenaDuelSequence {
    * and the animator's single mutual clash.
    */
   readonly tie: boolean;
-  /** The pairs to play, weakest-first. */
+  /**
+   * The pairs to play, in the record's absorption order on a decided step (and
+   * weakest-first on a row-paired fallback or a tie).
+   */
   readonly pairs: readonly ArenaDuelPair[];
-  /** Cards with no opponent on their row; they settle without a duel. */
+  /** Cards the pairs never stage; they settle without a duel. */
   readonly stragglers: readonly ArenaDuelStraggler[];
 }
 
@@ -1048,15 +1072,71 @@ export function arenaRowFinalStrength(
   return reduction ? reduction.strengthAfter : card.strength;
 }
 
+/** One absorbed damage point, in the record's absorption order. */
+interface ArenaAbsorptionPoint {
+  /** The card the damage reached. */
+  readonly cardId: string;
+  /** The side that owns the card (it is the side that absorbed the damage). */
+  readonly side: BoardSide;
+  /** The slot the member occupied when the damage reached it. */
+  readonly slotIndex: number;
+  /** The strength the member held before this point landed. */
+  readonly strengthBefore: number;
+  /** The strength the point leaves it at (`strengthBefore - 1`). */
+  readonly strengthAfter: number;
+}
+
 /**
- * Derive the weakest-first duel from the composed rows and the record
+ * Expand one side's `absorbed` record into one point per absorbed damage unit.
+ *
+ * The symmetric exchange records a member that absorbed several points as one
+ * entry (`strengthBefore` → `strengthAfter`); the arena stages every point as
+ * its own exchange, so the badge counts down exactly as the record did. Entries
+ * are emitted in the record's absorption order, so repeated points keep their
+ * recorded sequence.
+ */
+function absorptionPoints(
+  absorbed: readonly DamageAbsorption[] | undefined,
+): ArenaAbsorptionPoint[] {
+  const points: ArenaAbsorptionPoint[] = [];
+  for (const entry of absorbed ?? []) {
+    for (
+      let strength = Math.trunc(entry.strengthBefore) - 1;
+      strength >= Math.trunc(entry.strengthAfter);
+      strength -= 1
+    ) {
+      points.push({
+        cardId: entry.cardId,
+        side: entry.side,
+        slotIndex: entry.slotIndex,
+        strengthBefore: strength + 1,
+        strengthAfter: strength,
+      });
+    }
+  }
+  return points;
+}
+
+/**
+ * Derive the arena duel from the composed rows and the record
  * (parent AC1/AC3/AC4/AC5, RISE-0MWGQM0BY0029RK1).
  *
- * The rows are already ordered weakest → strongest, so pairing their left-most
- * unpaired cards pairs the weakest pair first and walks stronger as the fight
- * goes on (AC1). A decided step pairs the **recorded winner's** row against the
- * loser's (AC5), each attacker carrying its true reduced strength and each
- * defender its recorded removal to zero (AC3).
+ * A **decided** step is driven by the exchange's absorption record, not by row
+ * position (parent AC5 of RISE-0MX4IEZQH000ZED2): one pair per absorbed damage
+ * point, in absorption order. The winner side's point is the attacker and the
+ * loser side's point is the defender, so every pair is fought between cards the
+ * record really damages — a member that absorbed several points is struck
+ * several times, a supporter the spill reached is struck where it stands, and no
+ * card is ever staged as a stand-in for another. Each pair carries the point's
+ * own `strengthBefore` → `strengthAfter`, so the badges count down exactly as
+ * the record did.
+ *
+ * A record with no absorption list falls back to pairing the rows left to right
+ * (the pre-record choreography): a **tied** step reports no exchange, and older
+ * fixtures carry none either. There the rows are already ordered weakest →
+ * strongest, so pairing their left-most unpaired cards walks stronger as the
+ * fight goes on (AC1), the recorded winner's row is the attacker (AC5), and each
+ * defender ends on the recorded removal to zero (AC3).
  *
  * A **tied** step is a mutual destruction — both tied stacks leave the board —
  * so it is planned as a fight too: the player's row is paired against the
@@ -1114,6 +1194,56 @@ export function arenaDuelSequence(
   const loserSide: BoardSide = winnerSide === 'player' ? 'adversary' : 'player';
   const winnerRow = rows[winnerSide];
   const loserRow = rows[loserSide];
+
+  // The record's absorption lists are the authority for a decided step: they
+  // name every card the exchange damages, in the order the damage reached it.
+  // A step that reports no exchange (a tie) or a fixture built before the
+  // exchange existed falls back to the row pairing below.
+  const winnerPoints = absorptionPoints(step.exchange?.[winnerSide]?.absorbed);
+  const loserPoints = absorptionPoints(step.exchange?.[loserSide]?.absorbed);
+  // A point whose card the arena cannot stage (a supporter the damage removed
+  // is never lifted into the row) cannot be shown. Filtering it out — rather
+  // than pairing the rows by raw index — keeps every **staged** point landing
+  // on its own recorded card, so no recorded removal is lost to an unstageable
+  // neighbour.
+  const isStaged = (row: readonly ArenaRowCard[], cardId: string): boolean =>
+    row.some((card) => card.cardId === cardId);
+  const stagedWinnerPoints = winnerPoints.filter((point) =>
+    isStaged(winnerRow, point.cardId),
+  );
+  const stagedLoserPoints = loserPoints.filter((point) =>
+    isStaged(loserRow, point.cardId),
+  );
+  if (stagedWinnerPoints.length > 0 && stagedLoserPoints.length > 0) {
+    const recordPairs: ArenaDuelPair[] = [];
+    for (let index = 0; index < stagedLoserPoints.length; index += 1) {
+      // Every staged loser point is played, because the loser side is the one
+      // the record removes: a skipped beat there could leave a removed card
+      // standing. When the winner side has fewer staged points, its last
+      // staged card keeps the beat at its recorded final value (a repaint that
+      // is already idempotent) rather than inventing a different attacker.
+      const attacker = stagedWinnerPoints[Math.min(index, stagedWinnerPoints.length - 1)]!;
+      const defender = stagedLoserPoints[index]!;
+      recordPairs.push({
+        attackerCardId: attacker.cardId,
+        defenderCardId: defender.cardId,
+        attackerSide: winnerSide,
+        defenderSide: loserSide,
+        attackerFinalStrength: attacker.strengthAfter,
+        defenderFinalStrength: defender.strengthAfter,
+        attackerStrengthBefore: attacker.strengthBefore,
+        defenderStrengthBefore: defender.strengthBefore,
+        attackerSlotIndex: attacker.slotIndex,
+        defenderSlotIndex: defender.slotIndex,
+      });
+    }
+    return {
+      tie: false,
+      pairs: recordPairs,
+      stragglers: arenaRowStragglers(rows, recordPairs, step),
+    };
+  }
+
   const pairs: ArenaDuelPair[] = [];
   const pairCount = Math.min(winnerRow.length, loserRow.length);
   for (let index = 0; index < pairCount; index += 1) {
@@ -1150,18 +1280,51 @@ export function arenaDuelSequence(
 }
 
 /**
- * The weakest-first duel sequence over the live arena (parent AC3,
+ * Every composed row card the planned pairs do not stage (parent AC3).
+ *
+ * A record-derived decided step pairs every card the exchange damages, so the
+ * only unpaired cards are undamaged survivors — they settle at the strength the
+ * record leaves them, never inside an invented duel. A removed unpaired card
+ * still carries its recorded removal so the caller can play its exit beat.
+ */
+function arenaRowStragglers(
+  rows: ArenaRows,
+  pairs: readonly ArenaDuelPair[],
+  step: ImmediateFaceOffStep,
+): ArenaDuelStraggler[] {
+  const paired = new Set<string>();
+  for (const pair of pairs) {
+    paired.add(`${pair.attackerSide}:${pair.attackerCardId}`);
+    paired.add(`${pair.defenderSide}:${pair.defenderCardId}`);
+  }
+  return (['player', 'adversary'] as const).flatMap((side) =>
+    rows[side]
+      .filter((card) => !paired.has(`${card.side}:${card.cardId}`))
+      .map((card) => ({
+        cardId: card.cardId,
+        side: card.side,
+        finalStrength: arenaRowFinalStrength(card, step),
+        removed: card.removed,
+        slotIndex: card.slotIndex,
+      })),
+  );
+}
+
+/**
+ * The arena duel sequence over the live arena (parent AC3,
  * RISE-0MWGQM0BY0029RK1 AC1–AC5).
  *
  * Each pair plays with the existing {@link TheRisingAnimator.duelExchange}
  * beat — the winner lunges and draws its slash, the loser counter-strikes and
- * crumbles — one pair at a time, left to right, so the arena fights weakest
- * first and repeats until the recorded resolution is complete (AC1/AC2/AC5).
- * Every repaint value is the pair's recorded truth (AC3). A **tied** step is a
- * mutual destruction and plays the same exchange: one clash per pair, both
- * sides striking and both cards crumbling out together (AC4,
- * RISE-0MX4UV16W0088AC6 — a draw must show its attack animations, never a
- * silent fade).
+ * crumbles — one pair at a time, so the arena follows the recorded exchange
+ * until the resolution is complete (AC1/AC2/AC5). Every repaint value is the
+ * pair's recorded truth (AC3): a decided step's pairs come from the exchange's
+ * absorption record, so each exchange strikes the card the record damages at
+ * that point and counts it down from its recorded `strengthBefore` to its
+ * `strengthAfter`. A **tied** step is a mutual destruction and plays the same
+ * exchange: one clash per pair, both sides striking and both cards crumbling
+ * out together (AC4, RISE-0MX4UV16W0088AC6 — a draw must show its attack
+ * animations, never a silent fade).
  *
  * The caller supplies {@link ArenaDuelPairsOptions.resolvePair} to map a planned
  * pair onto its live combatants (its own sprite lookup); a pair with no live
@@ -2481,22 +2644,25 @@ export class TheRisingAnimator {
   }
 
   /**
-   * Present the weakest-first arena duel (parent AC3, RISE-0MWGQM0BY0029RK1).
+   * Present the arena duel (parent AC3, RISE-0MWGQM0BY0029RK1).
    *
-   * Pairs play one at a time from the weakest (each row's left-most card) using
-   * the existing {@link TheRisingAnimator.duelExchange} beat, each repainting the
-   * winner's badge to its recorded true strength and crumbling the recorded
-   * loser, then handing over to the next pair — so the fight repeats until the
-   * recorded resolution is complete (AC1/AC2/AC3/AC5). Once the last pair has
+   * Pairs play one at a time using the existing
+   * {@link TheRisingAnimator.duelExchange} beat, each repainting both cards to the
+   * strength the resolution record gives them for that exchange and crumbling
+   * the cards it removes, then handing over to the next pair — so the fight
+   * follows the recorded exchange until it is complete (AC1/AC2/AC3/AC5). A
+   * decided step's pairs are derived from the exchange's absorption record, so
+   * every exchange is fought against the card the record really damages; a pair
+   * carrying its recorded `strengthBefore` counts down from that value rather
+   * than from a strength re-derived by the presentation. Once the last pair has
    * resolved, every straggler the record **removes** is consumed with the same
-   * crumble beat where it stands (parent AC1/AC2): the losing row's unpaired
-   * cards end their presentation exactly like a paired defender, while a
-   * straggler the record keeps is never faded or dropped (AC4). A straggler
-   * whose sprite cannot be resolved is skipped without stalling the sequence
-   * (AC5). A **tied** step is a mutual destruction and takes the same path: its
-   * pairs fight one mutual clash each, both sides striking, and both tied cards
-   * crumble out together (AC4, RISE-0MX4UV16W0088AC6 — the attack animations
-   * always play, a draw included).
+   * crumble beat where it stands (parent AC1/AC2), while a straggler the record
+   * keeps is never faded or dropped (AC4). A straggler whose sprite cannot be
+   * resolved is skipped without stalling the sequence (AC5). A **tied** step is
+   * a mutual destruction and takes the same path: its pairs fight one mutual
+   * clash each, both sides striking, and both tied cards crumble out together
+   * (AC4, RISE-0MX4UV16W0088AC6 — the attack animations always play, a draw
+   * included).
    *
    * The straggler exit beat is documented here and on the arena tail
    * (`TheRisingTurnController.presentArenaStep`'s stage clear) under
@@ -2512,20 +2678,80 @@ export class TheRisingAnimator {
     if (this.reducedMotion) {
       // Static arena (parent AC5, producer Q3: B): no strokes, no lunge, no
       // counter-strike, no flights. The outcome is painted straight onto the
-      // stage — every winning card repainted to its true recorded strength and
-      // every loser removed outright — so nothing the fight would have shown is
+      // stage, on the commit tick — so nothing the fight would have shown is
       // lost, and the audio beats belong to the caller's presentation. Removed
-      // stragglers are hidden the same way, on the commit tick and with no
-      // crumble/fade tween (parent AC3): nothing new travels under reduced
-      // motion.
+      // stragglers are hidden the same way, with no crumble/fade tween
+      // (parent AC3): nothing new travels under reduced motion.
+      if (sequence.tie) {
+        // A draw's player-side card is painted on zero and only its opponent is
+        // removed outright (the tied player card leaves with the settled
+        // repaint, not an arena removal), exactly as the static tie beat has
+        // always presented it.
+        for (const pair of sequence.pairs) {
+          options.onStrengthChange?.(
+            pair.attackerCardId,
+            pair.attackerSide,
+            pair.attackerSlotIndex,
+            pair.attackerFinalStrength,
+          );
+          options.onRemove?.(pair.defenderCardId, pair.defenderSide, pair.defenderSlotIndex);
+        }
+        for (const straggler of sequence.stragglers) {
+          if (!straggler.removed) continue;
+          options.onRemove?.(straggler.cardId, straggler.side, straggler.slotIndex ?? 0);
+        }
+        options.onComplete?.();
+        return;
+      }
+      // A decided step is a countdown of recorded points, but the static path
+      // settles in one tick: paint each card **once** at the last value the
+      // record gives it (its final strength) and remove the cards the record
+      // removes, rather than replaying intermediate frames. The map keeps the
+      // pair order for the first paint, so the stage reads in record order.
+      const settlement = new Map<
+        string,
+        {
+          readonly cardId: string;
+          readonly side: BoardSide;
+          readonly slotIndex: number;
+          readonly strength: number;
+          readonly removed: boolean;
+        }
+      >();
+      const settle = (
+        cardId: string,
+        side: BoardSide,
+        slotIndex: number,
+        strength: number,
+      ): void => {
+        settlement.set(`${side}:${cardId}`, {
+          cardId,
+          side,
+          slotIndex,
+          strength,
+          removed: strength <= 0,
+        });
+      };
       for (const pair of sequence.pairs) {
-        options.onStrengthChange?.(
+        settle(
           pair.attackerCardId,
           pair.attackerSide,
           pair.attackerSlotIndex,
           pair.attackerFinalStrength,
         );
-        options.onRemove?.(pair.defenderCardId, pair.defenderSide, pair.defenderSlotIndex);
+        settle(
+          pair.defenderCardId,
+          pair.defenderSide,
+          pair.defenderSlotIndex,
+          pair.defenderFinalStrength,
+        );
+      }
+      for (const entry of settlement.values()) {
+        if (entry.removed) {
+          options.onRemove?.(entry.cardId, entry.side, entry.slotIndex);
+          continue;
+        }
+        options.onStrengthChange?.(entry.cardId, entry.side, entry.slotIndex, entry.strength);
       }
       for (const straggler of sequence.stragglers) {
         if (!straggler.removed) continue;
@@ -2578,9 +2804,18 @@ export class TheRisingAnimator {
         playPair(index + 1);
         return;
       }
+      // A record-derived pair carries the point's recorded `strengthBefore`, so
+      // the exchange counts down from the value the record held at that point
+      // instead of spreading a reduction across the card's composed strength.
+      const attacker = pair.attackerStrengthBefore === undefined
+        ? combatants.attacker
+        : { ...combatants.attacker, displayedStrength: pair.attackerStrengthBefore };
+      const defender = pair.defenderStrengthBefore === undefined
+        ? combatants.defender
+        : { ...combatants.defender, displayedStrength: pair.defenderStrengthBefore };
       this.duelExchange({
-        attacker: combatants.attacker,
-        defender: combatants.defender,
+        attacker,
+        defender,
         attackerFinalStrength: pair.attackerFinalStrength,
         defenderFinalStrength: pair.defenderFinalStrength,
         // A tie destroys **both** combatants, so its pair plays one mutual

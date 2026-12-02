@@ -244,6 +244,20 @@ Under reduced motion the entry repaint is skipped, so the static path settles on
 the recorded final value with no countdown. Every painted value — entry and
 intermediate alike — comes from the resolution record, never an invented one.
 
+**Duel staging follows the absorption record (parent AC5).** The arena walks the
+exchange's own `absorbed` lists rather than pairing the two rows by position: one
+exchange per absorbed damage point, in absorption order, with the winner side's
+card lunging and the loser side's card counter-striking. Every hit therefore
+lands on the card the record damages at that point — a member that absorbs
+several points is struck several times (the recorded `3 → 2 → 1` survivor), a
+point that spills to a contributing supporter is struck on that supporter, and no
+card the record leaves undamaged is ever staged as a stand-in for another. The
+pair carries the point's own `strengthBefore` → `strengthAfter`, so the badge
+counts down exactly as the record did; the stage clear then returns the
+survivors and lets the cards the record removed leave with their exit beat. A
+step that reports no exchange (a tie, or a fixture built before the exchange
+existed) falls back to the pre-record row pairing.
+
 ## Repositioning a stack on the timeline
 
 A stack on the shared board is not fixed: the player may **reposition the whole
