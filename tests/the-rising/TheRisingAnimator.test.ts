@@ -131,6 +131,7 @@ import {
   formatStrengthLabel,
   strengthBadgeRepaint,
 } from '../../src/scenes/TheRisingCardFace';
+import { describeStrength } from '../../src/TheRisingCardTooltip';
 
 interface FakeScene {
   time: { delayedCall: ReturnType<typeof vi.fn> };
@@ -4678,6 +4679,14 @@ describe('face-off badge and hit-attribution regressions (RISE-0MX4JCQJO0000ZM6)
     expect(repaint.displayed).toBe(painted);
     expect(repaint.strengthReduction).toBe(strengthReduction);
     expect(repaint.damaged).toBe(true);
+
+    // The tooltip's strength line derives from the same value, so the three
+    // surfaces — numeral, damaged stroke and `reduced from N` — agree
+    // (parent AC4). The browser spec pins the numeral and the stroke on the
+    // real settled survivor; this pins the tooltip text from the same record.
+    expect(describeStrength(painted, repaint.strengthReduction)).toBe(
+      '1 (reduced from 3)',
+    );
   });
 
   it('leaves a surviving damaged member at its reduced strength once the arena settles (parent AC4)', () => {

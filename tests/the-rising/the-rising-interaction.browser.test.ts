@@ -14095,6 +14095,44 @@ describe('TheRisingScene reported stacked face-off scenario (parent AC6, RISE-0M
   });
 
   /**
+   * AC4 — the settled survivor’s painted badge and its damage-coloured stroke
+   * state the same recorded value.
+   *
+   * The record reduces the strength-3 member to 1 (`strengthReduction` 2). The
+   * numeral and the stroke are two surfaces of that one fact; after the
+   * face-off settles neither may disagree, and no later player action may be
+   * needed to reconcile them. (The third surface — the `reduced from N`
+   * tooltip line — is pinned deterministically by the animator unit guard from
+   * the same record value, because a hover during the settle tween is timing
+   * sensitive.)
+   */
+  it('AC4 — the settled damaged survivor keeps its damage-coloured badge stroke', async () => {
+    const scene = await bootScene();
+    const { step } = await settleReportedContest(scene);
+    expect(step?.strengthReductions).toMatchObject([
+      { cardId: THREE, side: 'player', strengthBefore: 3, strengthAfter: 1 },
+    ]);
+
+    const found = scene.boardRenderer.findBoardCardAtSlot('player', THREE);
+    expect(found, 'the survivor holds its slot on settle').toBeDefined();
+    const face = found!.sprite as Phaser.GameObjects.Container;
+
+    // The painted numeral is the record’s final value.
+    expect(visibleBadgeNumeral(face, THREE)).toBe('1');
+
+    // The badge keeps the distinct damage-coloured stroke, so the reduced
+    // numeral reads as damage rather than a naturally weak card.
+    const group = face.getByName(
+      `strength-badge-group-${THREE}`,
+    ) as Phaser.GameObjects.Container;
+    const circle = group.getByName(`strength-badge-${THREE}`) as Phaser.GameObjects.Arc;
+    expect(
+      circle.strokeColor,
+      'the settled survivor’s badge keeps its damage-coloured stroke',
+    ).toBe(BADGE_DAMAGED_STROKE_COLOUR);
+  });
+
+  /**
    * AC4 — no attack beat is staged against a card the resolution record leaves
    * undamaged (parent AC5).
    *
