@@ -7025,6 +7025,19 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
   /** Wall-clock ceiling for a toast to appear (a generous multiple of a frame). */
   const TOAST_APPEAR_LIMIT_MS = 2_000;
 
+  /**
+   * Wall-clock ceiling for one beat of a simulated drag gesture.
+   *
+   * The drop manager reports a refused drop from its snap-back tween's
+   * completion (`DEFAULT_SNAP_BACK_DURATION`, 200 ms of *tween* time), and a
+   * tween only advances with the frame loop — so on a starved host the 200 ms
+   * of tween time costs seconds of wall clock. The gesture beats therefore
+   * poll for their observable progress under a generous ceiling (the same
+   * discipline the toast dwell wait uses) instead of a fixed sleep that races
+   * the tween (RISE-0MX7G1GXA002U2BI).
+   */
+  const DRAG_SETTLE_LIMIT_MS = 30_000;
+
   /** Wall-clock ceiling for the toast to auto-dismiss once its dwell has run. */
   /**
    * Wall-clock ceiling for the toast to auto-dismiss once its dwell has run.
@@ -7083,7 +7096,21 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
     scene.turnController.refresh();
   }
 
-  /** Simulate a full drag gesture from (sx,sy) to (dx,dy) at scene coordinates. */
+  /**
+   * Simulate a full drag gesture from (sx,sy) to (dx,dy) at scene coordinates.
+   *
+   * Completion-driven, not sleep-driven (RISE-0MX7G1GXA002U2BI). Two beats of
+   * a real drag are *asynchronous*: `dragstart` only fires once Phaser has seen
+   * a move beyond the manager's 5 px threshold, and a refused drop is reported
+   * from the snap-back tween's completion (`DEFAULT_SNAP_BACK_DURATION`, 200 ms
+   * of tween time). A fixed sleep per beat therefore races the frame loop: on a
+   * starved host press + move can coalesce into one frame (no drag at all), and
+   * the 200 ms tween can outlive a 250 ms wall-clock sleep (the rejection never
+   * reaches `onIllegal` before the assertions). Each beat below instead waits
+   * for the gesture's own observable progress — the pressed card leaving its
+   * resting position, then returning to it — so the synthetic gesture always
+   * lands as a real, completed drag.
+   */
   async function simulateDrag(
     scene: TheRisingScene,
     sx: number,
@@ -7099,14 +7126,38 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
         clientY: rect.top + (y / scene.scale.height) * rect.height,
         bubbles: true, cancelable: true, view: window, button: 0,
       }));
+    const nextFrame = () =>
+      new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const hand = scene.boardRenderer.handView;
+    const resting = hand.getBasePosition(0);
+    /** True once the pressed card has left its resting hand position. */
+    const offRest = (): boolean => {
+      const centre = hand.getCardCenters()[0];
+      return Boolean(centre && resting)
+        && (Math.abs(centre!.x - resting!.x) > 1 || Math.abs(centre!.y - resting!.y) > 1);
+    };
+
     at('mousedown', sx, sy);
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    at('mousemove', sx + 6, sy);
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await nextFrame();
+
+    // Nudge past the manager's 5 px drag threshold and repeat the move (a real
+    // gesture is a stream of moves) until the pressed card actually follows the
+    // pointer — the observable proof that `dragstart` fired.
+    const startDeadline = Date.now() + DRAG_SETTLE_LIMIT_MS;
+    while (!offRest() && Date.now() < startDeadline) {
+      at('mousemove', sx + 12, sy);
+      await nextFrame();
+    }
+
     at('mousemove', dx, dy);
-    await new Promise((resolve) => setTimeout(resolve, 80));
+    await nextFrame();
     at('mouseup', dx, dy);
-    await new Promise((resolve) => setTimeout(resolve, 250));
+
+    // A refused drop is explained from the snap-back tween's completion, and
+    // an accepted drop leaves the card where it landed, so the gesture is
+    // complete once the card is at rest again. A drag that never started is
+    // already at rest, so this returns at once and the assertion reports it.
+    await waitForCondition(() => !offRest(), DRAG_SETTLE_LIMIT_MS);
   }
 
   /**
@@ -7241,6 +7292,13 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
     expect(source).toBeTruthy();
     await simulateDrag(scene, source!.x, source!.y, target.x, target.y);
 
+    // Await the player-visible refusal before inspecting the choke point: the
+    // reason is raised from the drag manager's snap-back completion, so the
+    // toast is the observable proof the rejection has been delivered
+    // (RISE-0MX7G1GXA002U2BI).
+    expect(
+      await waitForCondition(() => toastTexts(scene).includes(reason), TOAST_APPEAR_LIMIT_MS),
+    ).toBe(true);
     // The card snaps back and the drag-drop onIllegal hook explains why.
     expect(scene.risingState.board[3]?.player).toEqual([]);
     expect(scene.risingState.hand).toContain(LATEST);
@@ -7249,9 +7307,6 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
     const chokePointCall = rejectSpy.mock.calls.at(-1) ?? [];
     expect(chokePointCall[0]).toBeTruthy();
     expect(chokePointCall[1]).toBe(reason);
-    expect(
-      await waitForCondition(() => toastTexts(scene).includes(reason), TOAST_APPEAR_LIMIT_MS),
-    ).toBe(true);
   });
 
   it('AC1 — a legal placement shows no reason toast', async () => {
