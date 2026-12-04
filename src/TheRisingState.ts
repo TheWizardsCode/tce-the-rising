@@ -217,7 +217,7 @@ export type RisingPhase =
   | 'draw'            /** A card was drawn from the deck into a hand. */
   | 'place'           /** A card was placed on the shared board. */
   | 'discard'         /** A hand card was discarded to its side's face-up discard pile (escape hatch when no legal placement exists, RISE-0MVLJDX0J0070QXV). */
-  | 'game-over';      /** The match has ended (a side can make no legal action). */
+  | 'game-over';      /** The match has ended: a side can make no legal action at all (immobility), or a side completed the whole-timeline wall (RISE-0MW7V58ZP0058NMI). */
 
 /** All phases. */
 export const RISING_PHASES: readonly RisingPhase[] = [
@@ -1345,9 +1345,17 @@ export function topOfStack(
 
 /**
  * The **effective strength** of a side's stack at a slot: the sum of the
- * members' effective strengths (`authored − strengthReduction`, floored at 0),
- * resolved through the shipped rosters. An unknown member id is skipped — the
- * same tolerance `stateBoardToLoopBoard` applies. An empty stack is `0`.
+ * members' effective strengths
+ * (`max(0, authored + momentValue − strengthReduction)`, floored at 0), resolved
+ * through the shipped rosters. An unknown member id is skipped — the same
+ * tolerance `stateBoardToLoopBoard` applies. An empty stack is `0`.
+ *
+ * A member carrying a key moment contributes its **moment-inclusive** raised
+ * base strength, exactly as the rules fold reads it (`withMoment` before
+ * `withPersistedReduction` in `stateBoardToLoopBoard`): the moment adds base
+ * strength and the persisted reduction applies to the raised total
+ * (RISE-0MX87YVT1002C4ZJ). No state-layer read therefore disagrees with the
+ * strength the resolver fought at.
  *
  * An **undamaged** board reads exactly as it always did, so the shipped
  * balance is unchanged. Once the exchange has damaged a card
@@ -1362,20 +1370,49 @@ export function stackStrength(
   side: StackSide,
   roster: Roster = ROSTER,
   adversaryDeck: AdversaryDeck = ADVERSARIES,
+  momentDeck: MomentDeck = MOMENT_CARDS,
 ): number {
   let total = 0;
   if (side === 'player') {
     for (const member of stackMembers(board, slotIndex, 'player')) {
       const spirit = roster.spirits.find((candidate) => candidate.id === member.spiritId);
-      total += effectiveStrength(spirit?.strength, member.strengthReduction);
+      total += effectiveStrength(
+        momentInclusiveBaseStrength(
+          spirit?.strength,
+          memberMomentValue('player', member.momentId, momentDeck),
+        ),
+        member.strengthReduction,
+      );
     }
   } else {
     for (const member of stackMembers(board, slotIndex, 'adversary')) {
       const adversary = adversaryDeck.find((candidate) => candidate.id === member.adversaryId);
-      total += effectiveStrength(adversary?.strength, member.strengthReduction);
+      total += effectiveStrength(
+        momentInclusiveBaseStrength(
+          adversary?.strength,
+          memberMomentValue('adversary', member.momentId, momentDeck),
+        ),
+        member.strengthReduction,
+      );
     }
   }
   return total;
+}
+
+/**
+ * A figure's **moment-inclusive** base strength: its authored strength plus the
+ * signed value of the moment it carries.
+ *
+ * The moment adds base strength (`withMoment` in the rules layer), so every
+ * persisted reduction reads the raised total. An unknown authored strength
+ * (`undefined`) stays `undefined` — the tolerance {@link effectiveStrength}
+ * already applies — rather than becoming `NaN`.
+ */
+function momentInclusiveBaseStrength(
+  authoredStrength: number | undefined,
+  momentValue: number,
+): number | undefined {
+  return authoredStrength === undefined ? undefined : authoredStrength + momentValue;
 }
 
 /**
@@ -2374,7 +2411,14 @@ export function transition(
       if (state.phase === 'game-over') {
         return reject(state, 'The game is over.');
       }
-      if (state.phase !== 'idle' && state.phase !== 'place') {
+      // Allow multiple discard actions in a single turn — the phase stays
+      // `discard` after the first batch so the player (or adversary) may
+      // discard again without ending the turn (RISE-0MX0HTUAO0023VIJ).
+      if (
+        state.phase !== 'idle' &&
+        state.phase !== 'place' &&
+        state.phase !== 'discard'
+      ) {
         return reject(state, `Cannot discard while in phase "${state.phase}".`);
       }
       const spiritIds = discardSpiritIds(event);
@@ -2410,7 +2454,13 @@ export function transition(
       if (state.phase === 'game-over') {
         return reject(state, 'The game is over.');
       }
-      if (state.phase !== 'idle' && state.phase !== 'place') {
+      // Symmetric to discard-spirit: the adversary may also discard multiple
+      // times in a single turn (RISE-0MX0HTUAO0023VIJ).
+      if (
+        state.phase !== 'idle' &&
+        state.phase !== 'place' &&
+        state.phase !== 'discard'
+      ) {
         return reject(state, `Cannot discard while in phase "${state.phase}".`);
       }
       if (!state.adversaryHand.includes(event.adversaryId)) {
@@ -3113,9 +3163,9 @@ export function transition(
       if (state.phase === 'game-over') {
         return reject(state, 'The game is already over.');
       }
-      // The end condition is evaluated by the live caller (immobility — a
-      // side with no legal action); the state machine only records the
-      // terminal phase.
+      // The end condition is evaluated by the live caller — immobility (a side
+      // with no legal action) or a completed whole-timeline wall; the state
+      // machine only records the terminal phase.
       return accept({ ...state, phase: 'game-over', gameOver: true });
     }
 

@@ -7,6 +7,13 @@ the rule as it ships, the worked arithmetic the resolver is pinned to, the
 whole-stack sweep consequence and the balance considerations a designer needs
 when tuning the 1–3 strength scale.
 
+> **Retirement note.** `instantFaceOff` was retired as a shipped mechanic
+> (RISE-0MWZC2BGA003NWKR, [decision
+> record](./balance/instantFaceOff-retirement-decision.md)). The
+> `instantFaceOff` comparisons below document the retained, measurement-only
+> internal path — they are that mechanic's history, not a selectable ruleset.
+> Every shipped game plays `progressiveFaceOff`.
+
 ## The rule
 
 A **play** is a non-empty subset of a hand whose cards all land in the **same**
@@ -219,6 +226,38 @@ states `reduced from N`; a mutual wipe's badge reads `WIPED` rather than
 `DRAWN`. Under `instantFaceOff` every resolved card leaves the board on the same
 beat, so the panel read-out is the only on-screen report.
 
+**Entry badge, then the exchange (RISE-0MWNE4ZH3008AACX).** Below the panel, the
+card badges follow the same record in reveal order. The settled repaint has
+already folded the attrition into the board, so a live sprite is built at its
+**post-attrition** value; the Face-Off reveal therefore paints each staged
+card's badge back to the strength it holds **going in** — the resolution
+record's pre-resolution `playerMembers` / `adversaryMembers` strength — before
+the first exchange. The existing per-exchange repaint then carries the badge
+down to the recorded reduced strength at the exchange that applies the damage.
+So a `2`-strength winner that will survive at `1` reads `2` when the Skirmish
+opens and drops to `1` only when the blow lands, never the other way around, and
+the badge can never contradict the panel's `2 → 1` read-out. The rule holds on
+the single face-off path: the full-screen arena when the renderer can stage it,
+and the static settlement onto the resolved board when it cannot — the retired
+in-place duel beat no longer exists.
+Under reduced motion the entry repaint is skipped, so the static path settles on
+the recorded final value with no countdown. Every painted value — entry and
+intermediate alike — comes from the resolution record, never an invented one.
+
+**Duel staging follows the absorption record (parent AC5).** The arena walks the
+exchange's own `absorbed` lists rather than pairing the two rows by position: one
+exchange per absorbed damage point, in absorption order, with the winner side's
+card lunging and the loser side's card counter-striking. Every hit therefore
+lands on the card the record damages at that point — a member that absorbs
+several points is struck several times (the recorded `3 → 2 → 1` survivor), a
+point that spills to a contributing supporter is struck on that supporter, and no
+card the record leaves undamaged is ever staged as a stand-in for another. The
+pair carries the point's own `strengthBefore` → `strengthAfter`, so the badge
+counts down exactly as the record did; the stage clear then returns the
+survivors and lets the cards the record removed leave with their exit beat. A
+step that reports no exchange (a tie, or a fixture built before the exchange
+existed) falls back to the pre-record row pairing.
+
 ## Repositioning a stack on the timeline
 
 A stack on the shared board is not fixed: the player may **reposition the whole
@@ -283,6 +322,31 @@ selection only takes a bare click (no hand card selected). This deliberately
 supersedes the old "select a card in hand first" prompt for the player's own
 stack — selecting it is now a meaningful gesture — while empty and
 adversary-held slots keep that prompt.
+
+**Right-click route (RISE-0MWO84H4V000ESXO).** The same whole-stack move and
+retire actions are offered by the right-click menu
+(`src/TheRisingContextMenu.ts`): a right-click on **any** member of a player
+stack resolves the whole stack and lists **Move up** / **Move down** only when
+the respective adjacent slot is a legal destination
+(`canMoveStackOnTimeline`) and **Discard** (retire) only when the
+`retire-spirit` transition accepts the uncontested slot. **Move up** is the
+next **higher-numbered** slot (a stack in slot 3 moves up into slot 4) and
+**Move down** the next lower-numbered one, matching the producer's correction
+on RISE-0MWJNMYZ4002CK5V. The entries dispatch
+through the same turn-controller seams as the tap and drag gestures, so the
+menu, the highlights and the click/drag paths cannot disagree, and the whole
+stack is the unit whichever member was right-clicked. The menu model is
+renderer-free and unit-tested headlessly; the DOM overlay
+(`src/scenes/TheRisingContextMenuView.ts`) paints at the cursor and dismisses
+on Escape, an outside click, another card's right-click, a repaint, the target
+leaving play, window blur or a hidden tab. The overlay **consumes its own mouse
+press/release** inside its root (`preventDefault` + `stopPropagation`), because
+Phaser listens for `mousedown`/`mouseup` on the window and would otherwise
+hit-test an entry press against the game world — selecting the card behind the
+menu, and repainting (which dismisses the menu) before the entry's own `click`
+runs, silently losing the chosen action (RISE-0MX4IYV2L0004ZHG). Right-click
+never arms a stack or starts a drag — a secondary-button press is never a
+selection.
 
 ## Balance considerations
 
@@ -360,9 +424,9 @@ adversary-held slots keep that prompt.
   `balance/support-sweep-ruleset-decision.md`).
   The **presentation** names the stack's cards individually — `+5 (3+1+1)` for
   a 3/1/1 helper — in both the panel read-out and the events log, while the
-  bonus still reads the summed strength once per stack and the helper-tuck beat
-  animates the stack's representative card. Naming the members is what keeps the
-  read-out honest: the tuck shows one card, so a summed figure alone read to the
+  bonus still reads the summed strength once per stack and the arena stages the
+  stack's representative card. Naming the members is what keeps the
+  read-out honest: the arena shows one card, so a summed figure alone read to the
   player as one card's worth of help (RISE-0MWJPCUQY001WV1G, documented
   RISE-0MWJP9I3F002SR5B).
 - **Mechanic parity.** Both shipped mechanics (`progressiveFaceOff` and
@@ -565,7 +629,7 @@ appear after the interaction ended. **Leaving always restores**: on
   When a contributing neighbour is a **stack**, the face-off panel's support
   line and the events log name its cards individually in stack order —
   `+5 (3+1+1)` for a 3/1/1 helper — matching the single **representative card**
-  the helper-tuck beat animates in. The bonus still reads the stack's summed
+  the arena stages for it. The bonus still reads the stack's summed
   base strength **once**, and the summed `strength` remains the fallback for a
   record without per-member detail, so a one-member helper still reads exactly
   its own figure. The panel and the log derive their text from the same

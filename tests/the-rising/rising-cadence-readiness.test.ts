@@ -2,9 +2,11 @@
  * Measurement readiness for the post-split cadence review
  * (RISE-0MVS6H1740019XRZ, F1 of RISE-0MVRN4V5H0015D7M).
  *
- * The balance review measures exactly two shipped mechanics on the committed
- * 250-seed batch. This file pins the *preconditions* of that measurement so a
- * drift fails here before a report is generated and committed:
+ * The balance review measures the shipped mechanic on the committed 250-seed
+ * batch; the retired `instantFaceOff` is retained only as measurement-only
+ * override coverage (RISE-0MWZC2BGA003NWKR). This file pins the *preconditions*
+ * of that measurement so a drift fails here before a report is generated and
+ * committed:
  *
  * - the in-scope mechanics are exactly the shipped set, with
  *   `progressiveFaceOff` as the default (AC1);
@@ -19,11 +21,13 @@
  *
  * The remaining readiness checks are pinned by existing suites and are not
  * duplicated here: the contested-vs-empty gate pin lives in
- * `TheRisingPlacementGate.test.ts` (AC3/AC6), and the zero-`stuck` /
- * zero-`masked-stall` / zero-illegal-transition escape hatches on the full
- * committed batch live in `TheRisingMechanicCadence.test.ts` and
- * `the-rising-match.test.ts` (AC4). All of them run in the full suite at the
- * dev-push gate.
+ * `TheRisingPlacementGate.test.ts` (AC3/AC6), the **accepted cadence bands and**
+ * the zero-`stuck` / zero-`masked-stall` / zero-illegal-transition escape
+ * hatches are asserted by `TheRisingCadenceBands.test.ts` (restored by
+ * RISE-0MWX1XQJH001NUUY, AC4; the escape hatches are also recorded on the sweep
+ * summary — `HeadlessSweepSummary.maskedStallSeeds`, `maskedStallTurns`,
+ * `discardSeeds`) and in the committed sweep artefacts. All of them run in the
+ * full suite at the dev-push gate.
  *
  * The measured figures are deterministic for the committed seeds, so the smoke
  * assertions are about *shape* (which mechanic, which batch), never about the
@@ -35,6 +39,7 @@ import { buildReport, parseArgs } from '../../scripts/rising-cadence-report';
 import {
   DEFAULT_PROGRESSION_MECHANIC,
   PROGRESSION_MECHANICS,
+  type ProgressionMechanic,
   isProgressionMechanic,
   resetProgressionMechanicOverride,
   setProgressionMechanicOverride,
@@ -51,13 +56,19 @@ afterEach(() => {
 });
 
 describe('measurement readiness — in-scope mechanics and the per-build selection (F1)', () => {
-  it('ships exactly progressiveFaceOff (default) and instantFaceOff', () => {
-    expect(PROGRESSION_MECHANICS).toEqual(['progressiveFaceOff', 'instantFaceOff']);
+  it('ships exactly progressiveFaceOff (default); instantFaceOff is retired', () => {
+    expect(PROGRESSION_MECHANICS).toEqual(['progressiveFaceOff']);
     expect(DEFAULT_PROGRESSION_MECHANIC).toBe('progressiveFaceOff');
     for (const mechanic of PROGRESSION_MECHANICS) {
       expect(isProgressionMechanic(mechanic)).toBe(true);
     }
-    // A mechanic outside the shipped set is not accepted by the resolver.
+    // The retired value is no longer a selectable mechanic, though it remains a
+    // union member for measurement-only override use (RISE-0MWZC2BGA003NWKR).
+    expect(PROGRESSION_MECHANICS as readonly string[]).not.toContain(
+      'instantFaceOff',
+    );
+    expect(isProgressionMechanic('instantFaceOff')).toBe(true);
+    // A mechanic outside the union is not accepted by the resolver.
     expect(isProgressionMechanic('latestDeath')).toBe(false);
   });
 
@@ -91,11 +102,18 @@ describe('measurement readiness — in-scope mechanics and the per-build selecti
     ).toThrow(/VITE_RISING_PROGRESSION_MECHANIC/);
   });
 
-  it('names the build-resolved mechanic in the report for both in-scope mechanics', () => {
+  it('names the build-resolved mechanic in the report for both measured mechanics (override path)', () => {
     // The CLI never passes a mechanic: the harness defaults to
     // `getProgressionMechanic()`. The test seam is the same resolver the build
     // variable feeds, so this exercises the production selection path.
-    for (const mechanic of PROGRESSION_MECHANICS) {
+    // `instantFaceOff` is retired from the shipped selector but retained as a
+    // union member for measurement-only override use (RISE-0MWZC2BGA003NWKR),
+    // so the measurement coverage still exercises both mechanisms.
+    const measurementMechanics: ReadonlyArray<ProgressionMechanic> = [
+      ...PROGRESSION_MECHANICS,
+      'instantFaceOff',
+    ];
+    for (const mechanic of measurementMechanics) {
       setProgressionMechanicOverride(mechanic);
       const options = parseArgs(['--seeds', '2', '--player-policy', 'legacy-single']);
       const sweep = runHeadlessSweep(sweepSeeds(2, options.seedPrefix), {

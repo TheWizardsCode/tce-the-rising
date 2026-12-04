@@ -106,8 +106,10 @@ time (2026-10-30):
   it is `completed`/`in_review` and its deletion is on `dev` at `cd1be97`, so the item-level
   condition "has not yet landed" is **not** satisfied.
 - The **mechanic itself is gone** from the tree, so there is nothing to measure:
-  `PROGRESSION_MECHANICS` is `['progressiveFaceOff', 'instantFaceOff']`
-  (`src/TheRisingProgression.ts`), `latestDeath` occurs **0 times** in `src/`, `tests/` and
+  `PROGRESSION_MECHANICS` **was** `['progressiveFaceOff', 'instantFaceOff']` at the time of this
+  record (it is `['progressiveFaceOff']` today — `instantFaceOff` was retired later,
+  RISE-0MWZC2BGA003NWKR, [`instantFaceOff-retirement-decision.md`](./instantFaceOff-retirement-decision.md)),
+  `latestDeath` occurs **0 times** in `src/`, `tests/` and
   `scripts/`, and the clock/grace/board-resolution machinery was deleted earlier by `b1bd763`
   (RISE-0MVRZKAKN002SFWM). A build that configures the retired value falls back to
   `progressiveFaceOff` with an `invalid` diagnostic. Nothing was resurrected to measure it.
@@ -115,9 +117,11 @@ time (2026-10-30):
   single `-support-tuned` directory. The historical `latestDeath` columns in this page's sibling
   tables are removal evidence, not live measurement.
 
-`instantFaceOff` is **outside this gate** (its evidence is owned by RISE-0MVPXOHUW0084KDL), but it
-**inherits the capped rule**: it resolves through the same shared `evaluateSupportBonus` in
-`src/TheRisingRules.ts`, so the `+2` cap applies to it unchanged and no separate constant exists.
+At the time of this record `instantFaceOff` was **outside this gate** (its evidence is owned by
+RISE-0MVPXOHUW0084KDL), but it **inherited the capped rule**: it resolved through the same shared
+`evaluateSupportBonus` in `src/TheRisingRules.ts`, so the `+2` cap applied to it unchanged and no
+separate constant existed. The mechanic is now retired, so this is the retained measurement-only
+path's history, not a second shipped mechanic.
 
 ## Envelope check (AC1)
 

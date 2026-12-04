@@ -43,13 +43,16 @@ later `read` would see EOF and silently skip the gate):
 
 1. **stdin capture** — resolves, in one pass, whether a full-suite run is
    needed and whether the push carries Worklog data.
-2. **Branch policy** — refuses when the *current branch* is `main`, `master`
+2. **Author identity** — refuses a dev/main push when the resolved `user.name`
+   is empty or begins with `-` (see [Author-identity gate](#author-identity-gate);
+   no bypass).
+3. **Branch policy** — refuses when the *current branch* is `main`, `master`
    or `HEAD` (`BRANCH_POLICY_SKIP=1` bypasses; not recommended).
-3. **Context budget** — the startup context surface must stay under
+4. **Context budget** — the startup context surface must stay under
    `docs/dev/context-budget.thresholds.json` (`CONTEXT_BUDGET_SKIP=1`
    bypasses; fail-open when the tooling or thresholds file is absent).
-4. **Full-suite gate** — the subject of this document; see below.
-5. **Worklog sync** — unchanged: skipped inside a linked worktree (no local
+5. **Full-suite gate** — the subject of this document; see below.
+6. **Worklog sync** — unchanged: skipped inside a linked worktree (no local
    store) and for a `refs/worklog/data`-only push, otherwise `wl sync`
    (`WORKLOG_SKIP_PRE_PUSH=1` bypasses).
 
@@ -74,6 +77,27 @@ A feature-branch push is never tested here: its tree was already validated at
 changed scope by `implement.py finish`, and the full suite runs when that work
 reaches `dev`.
 
+## Author-identity gate
+
+Before any suite run, a dev/main push is refused when the identity the commit
+would record is not attributable. The gate reads the resolved `user.name`:
+
+- empty or unset → refused;
+- a value beginning with `-` → refused (the incident's literal `--global`, the
+  residue of a mis-parsed `git config --global …`).
+
+The refusal names the key (`user.name`), its current value and the exact
+remedy:
+
+```bash
+git config --local user.name "<your name>"
+```
+
+Non-gated refs (feature branches, `refs/worklog/data`) are unaffected, and the
+identity check runs **first**, so a misconfigured identity can never burn a
+full-suite run. There is deliberately **no bypass env var**: an unattributable
+identity is a configuration defect, and the documented remedy is one command.
+
 ## What the gate runs
 
 ```sh
@@ -90,7 +114,7 @@ python3 "<runner>" --scope full --strict-git-env --project-root "<pushed tree>" 
   pushed tree, so the run (and its cache) describes that checkout rather than
   wherever the runner happens to be installed.
 - **No timeout and no concurrency mechanism of our own.** `run_tests.py`
-  applies `.pi/test-config.json`'s `timeoutPerCommand` (1800 s in this
+  applies `.pi/test-config.json`'s `timeoutPerCommand` (5400 s in this
   repository) to each command and takes the shared host `test` semaphore, so a
   gate run serialises with other agent test runs instead of saturating the
   host. Do not add a shorter cap to the hook.
@@ -116,26 +140,128 @@ consults the `groups` declared in `.pi/test-config.json` first
 (RISE-0MVZINRVC002TSWW):
 
 - `browser` — `paths: tests/the-rising/*.browser.test.ts`, command
-  `npx vitest run --project browser`. This repository's browser suite is a
+  `npx tsx core/scripts/vitest-run-with-retry.ts --project browser --timeout-ms 2400000`.
+  This repository's browser suite is a
   vitest **project** (`--project browser` in `vite.config.ts`), so a bare
   `vitest run <file>` convention command started the wrong project and died
   with a browser RPC error before any test result (the `unparsed` gate
-  failure this item fixes).
-- `unit` — `paths: tests/the-rising/*.test.ts`, command `npm --silent test`.
-  A changed unit test therefore continues to validate through the pinned unit
-  command rather than a bare convention `vitest run <file>`.
-- `suiteCommands` is untouched; the `full` group (the dev-push gate) resolves
-  to it verbatim, so the pinned full suite is unchanged.
+  failure this item fixes). The command runs through the core retry runner
+  (RISE-0MX4QPZJN0053X0S) — see [Browser stage retry](#browser-stage-retry)
+  below.
+- `suiteCommands` keeps its two stages — the unit suite and the browser
+  project — and the browser stage is routed through the same retry runner. The
+  `full` group (the dev-push gate) resolves to `suiteCommands` verbatim.
 
-Group `commands` are static strings — the selected group runs its whole set,
-never per-file interpolation. The browser group therefore runs the entire
-browser project (two files today) and the unit group runs the whole unit
-suite. **Mixed changes are not optimised:** a changed browser test plus a
-non-test source selects only the `browser` group (unit tests are skipped at
-changed scope), and a browser test plus a unit *test* selects `unit`; both
-residuals are accepted because the dev-push gate still runs the full pinned
-suite. The regression pin lives in
-`tests/the-rising/test-config-changed-scope.test.ts`.
+There is deliberately **no `unit` group** (RISE-0MX1XYZYP007FYTU). Group
+`commands` are static strings, so a `unit` group could only resolve a changed
+unit test to the whole-suite `npm --silent test`; dropping it means a
+**changed unit test file selects only that file**
+(`node_modules/.bin/vitest run <file>`, `group: null`) through the runner's
+convention mapping, instead of re-running the whole unit suite for a one-file
+edit.
+
+Mixed changes now **union** rather than swallow: a changed browser test plus a
+changed unit test selects the `browser` project command **and** the per-file
+unit command, so neither changed file is dropped (parent risk R2). A changed
+browser test plus a non-test source keeps the `browser` group and additionally
+selects the changed source's unit-test importers through the runner's AST
+import-graph expansion (parent criterion C2).
+
+The convention command runs the changed file under every vitest project whose
+`include` matches it — `unit`, plus `fast` when the file is not on the heavy
+exclude list — while the `browser` project never instantiates because its
+`include` is `*.browser.test.ts` only. Risk R1 (a bare `vitest run <file>`
+starting the browser project) was proven not to occur with
+`run_tests.py --scope changed` (RISE-0MX1XYZYP007FYTU). The regression pin
+lives in `tests/the-rising/test-config-changed-scope.test.ts`.
+
+## Browser stage retry
+
+The browser stage runs through `core/scripts/vitest-run-with-retry.ts`, the same
+attribution-aware retry-once runner core's own `run-ci-tests.sh` uses
+(RISE-0MX4QPZJN0053X0S). Both this repository's browser commands — the
+`suiteCommands` browser stage, the `browser` group command and the `smoke` typed
+profile — invoke it directly; a bare `npx vitest run --project browser` skips
+the retry entirely, which is what made a dropped WebSocket fail an otherwise
+green tree.
+
+When several agent sessions run suites on one host, Vitest's browser mode can
+close the browser RPC WebSocket mid-run. Vitest 4 reports that as an
+**unhandled error** that aborts the run before any per-file result exists:
+
+```
+ Test Files   (2)          <- empty passed count, total in parentheses
+      Tests  1 passed (237)
+     Errors  1 error
+```
+
+The runner attributes every error block to a known transient signature
+(`[vitest] Browser connection was closed while running tests`) and
+
+- **retries once**, and
+- **accepts the run as green** when the retry drops too, because there is no
+test failure to mask.
+
+**Stage bound.** The runner replaces the old unbounded `npx vitest run` with a
+wall-clock bound, so the value matters: this repository's browser stage measured
+**774 s** green under load, and an earlier `--timeout-ms 1200000` bound aborted
+it at 1200 s *while it was still working* (load 10.3, after the 98-file unit
+suite). The browser commands therefore pin `--timeout-ms 2400000` (~3x the
+measured green stage) for the whole `--project browser` suite and
+`--timeout-ms 1200000` for the single-file `smoke` profile — both inside the
+gate's `timeoutPerCommand` budget. A `[hang-timeout]` abort is never retried
+(it is reported as a hang), so the bound must be sized for contention, not for
+an idle host.
+
+What the gate then reports:
+
+- **Recovered drop (green).** The stage prints
+  `[vitest-runner] attempts=2 status=0 outcome=retry-clean|accepted-transient`
+  and the suite parser moves the drop's records to `discarded_failures` with the
+  stable `retry_discarded_failures` notice. The gate verdict is **green**; the
+  records are diagnostics, never `test_failure`.
+- **Genuine failure.** Any error block that is not attributable — an
+  `AssertionError:`, a real `Error:` — keeps the masking guard closed: no retry,
+  `outcome=failed`/`retry-failed`, and the gate reports `test_failure` with the
+  real test name.
+
+The recorded incident (`3945fcc58062…`) is committed verbatim under
+`tests/infra/fixtures/browser-socket-drop/` and pinned by
+`tests/infra/browser-suite-retry-routing.test.ts` (routing + parser/classifier)
+and `tests/infra/vitest-retry-runner-shape.test.ts` (recovery shape + masking
+guard).
+
+## Fast feedback profile and typed runs
+
+The dev-push gate above is deliberately slow — it is the only release
+evidence. For the loop **between** edits there is a `fast` vitest project
+(`npm run test:dev`, i.e. `vitest run --project fast`) and the corresponding
+`run_tests.py --type fast`, mapped in `.pi/skills_extensions/test/extension.json`.
+It runs the unit suite **minus the measured heavy files** — the 250-seed
+evidence/sweep tests whose per-file duration is 30 s or more — so a ~8-minute
+unit suite becomes a ~25-second loop while every sweep stays in the full
+suite and therefore in the dev-push gate.
+
+The exclude list is **measured, not assumed**: the per-file timings, the
+threshold, the rationale per file and the re-measurement method live in
+[docs/dev/unit-test-timings.md](unit-test-timings.md). The canonical list is
+the `fast` project's `exclude` array in `vite.config.ts` — one reviewed place
+beside its measurement comment. A **new 250-seed evidence file must be added
+there** (parent risk R4): re-measure with the documented method and add any
+file at or above 30 s, or the fast profile silently absorbs it.
+
+Only `--scope full --type full` (the command the gate runs) is release
+evidence. Non-`full` types — `unit`, `smoke`, `fast` — **never populate the
+full-suite cache**, so a cheap run can never be mistaken for a green gate
+verdict by `--summary` or the audit skill.
+
+`vite.config.ts` is auto-generated by `core/scripts/game-repo-scaffold.ts`
+(`renderViteConfig`, a cross-repo engine script); the template emits only a
+bare `unit` project, so the whole `fast` project is **accepted local drift**,
+documented in its config comment (parent risk R3). The scaffold classifies a
+diverged generated file as `skip-local`, so a re-scaffold leaves the fast
+project in place instead of clobbering it — the drift is intentional and
+visible, never silent.
 
 ## Cache evidence: push → cache → `--summary`/audit
 
@@ -191,7 +317,7 @@ checkout); retire the bridge when it lands.
   checkout while the gate runs can fail the gate. Retry once the other session
   is idle.
 - **Push timeout.** `implement.py` sizes the `git push` timeout from the same
-  `timeoutPerCommand` (1800 s). The suite has two commands, so a slow run can
+  `timeoutPerCommand` (5400 s). The suite has two commands, so a slow run can
   outlast the push timeout even though each command is within its own limit. If
   that is observed repeatedly, raise the push-timeout headroom in a follow-up
   rather than weakening the gate.
@@ -201,6 +327,7 @@ checkout); retire the bridge when it lands.
 | Variable | Scope |
 | --- | --- |
 | `TEST_SCOPE_SKIP=1` | Skips **only** the full-suite gate. The only way to skip it; not recommended. |
+| *(author identity)* | **No bypass.** Fix the identity: `git config --local user.name "<name>"`. |
 | `WORKLOG_SKIP_PRE_PUSH=1` | Skips **only** the Worklog sync. Never skips the suite. |
 | `BRANCH_POLICY_SKIP=1` | Skips the protected-branch check. Not recommended. |
 | `CONTEXT_BUDGET_SKIP=1` | Skips the context-budget gate. Not recommended. |
@@ -236,6 +363,8 @@ throwaway git repositories (plain and linked-worktree) with a fake
 - the worktree path still gates (ordering) and skips only the Worklog sync;
 - a missing runner fails closed, and the installed global runner is the
   fallback;
+- the author-identity gate refuses a dev push when `user.name` starts with `-`
+  or is empty/unset, before the suite runs, and leaves non-gated refs alone;
 - `--project-root` is pinned to the pushed tree and no `--timeout` is passed;
 - the gate's cache entry is mirrored into the main checkout, and an existing
   main-checkout entry is never overwritten.

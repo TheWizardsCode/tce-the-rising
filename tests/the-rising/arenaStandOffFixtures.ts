@@ -10,10 +10,13 @@
  * (`RISE-0MWR0QDFW002I4LZ`, `RISE-0MWR0QDZU0034ZSI`) can all pick an outcome
  * without re-deriving a seed, a role tie or a support helper.
  *
- * Only the classes the arena already routes today (won, lost,
- * decided-with-support) are asserted by the matrix; the tie fixtures are
- * staged and validated for their **rules** outcome and join the arena matrix
- * with the routing item. Nothing here touches production code.
+ * Only the classes the arena routes today (won, lost, decided-with-support) were
+ * asserted by the original matrix; the tie and support-roster fixtures are
+ * staged and validated for their **rules** outcome, and the routing item
+ * (`RISE-0MWR0QDFW002I4LZ`) joins them to the presentation matrix. The
+ * face-off path chart (`TheRisingFaceOffPathChart.test.ts`, RISE-0MWMPAW9P002DGZF)
+ * drives every fixture through both initiators and pins one path for all of
+ * them.
  *
  * Card facts used below (authored strength, adult window `birth + 20 → death`):
  *
@@ -26,9 +29,10 @@
  * - diarmait-mac-murchada — 2, 1110–1171
  * - aoife-mac-murrough — 1, 1145–1188
  *
- * The support bonus is `min(2, ceil(sum(supporter strengths) / 2))` per side,
- * so a lone strength-1 or strength-2 supporter adds `+1` and a strength-3
- * supporter adds `+2`.
+ * Support contributes its **full** summed base strength (the `+2` cap and the
+ * `ceil(sum / 2)` rounding were retired by RISE-0MWKP0SOS003607R), so a
+ * strength-1 supporter adds `1` and a strength-3 supporter adds `3`. Every
+ * fixture total in this module is declared from those full-strength sums.
  *
  * @module tests/the-rising/arenaStandOffFixtures
  */
@@ -143,18 +147,68 @@ export function arenaTieState(): RisingState {
 }
 
 /**
- * **Tie-with-support** — john-de-courcy (3) plus diarmait-mac-murchada (2,
- * `+1`) ties william-de-burgh (3) plus henry-ii (1, `+1`) at 4:4. Both sides'
- * supporters are staged in the rows, so the arena must carry a drawn contest
- * that still moves the helpers.
+ * **Tie-with-support** — john-de-courcy (3) plus ruaidri-ua-conchobair (1,
+ * adjacent slot 1) ties william-de-burgh (3) plus henry-ii (1, adjacent slot 1)
+ * at 4:4 under the full-strength support arithmetic. Both sides' supporters are
+ * swept by the tie, so neither is staged in the rows and both leave through the
+ * arena's removal exit beat.
  */
 export function arenaTieWithSupportState(): RisingState {
   return fixtureState({
     seed: 'arena-outcome-tie-with-support',
     hand: [ARENA_FIXTURE_PLAYED_CARD],
     board: {
-      1: slot([{ spiritId: 'diarmait-mac-murchada', year: 1110 }], ['henry-ii']),
+      1: slot([{ spiritId: 'ruaidri-ua-conchobair', year: 1116 }], ['henry-ii']),
       [ARENA_FIXTURE_SLOT]: slot([], ['william-de-burgh']),
+    },
+  });
+}
+
+/**
+ * **Attacker support, decided** — john-de-courcy (3) plus aoife-mac-murrough
+ * (1, adjacent slot 1) beats strongbow (2) at slot 2, 4:2. The attacker's
+ * supporter survives, so it is staged in the player row.
+ */
+export function arenaAttackerSupportState(): RisingState {
+  return fixtureState({
+    seed: 'arena-outcome-attacker-support',
+    hand: [ARENA_FIXTURE_PLAYED_CARD],
+    board: {
+      1: slot([{ spiritId: 'aoife-mac-murrough', year: 1145 }]),
+      [ARENA_FIXTURE_SLOT]: slot([], ['strongbow']),
+    },
+  });
+}
+
+/**
+ * **Defender support, decided** — john-de-courcy (3) loses to henry-ii (1) plus
+ * william-de-burgh (3, adjacent slot 3) at slot 2, 3:4. The defender's supporter
+ * survives, so the adversary row stages two cards and the player row one.
+ */
+export function arenaDefenderSupportState(): RisingState {
+  return fixtureState({
+    seed: 'arena-outcome-defender-support',
+    hand: [ARENA_FIXTURE_PLAYED_CARD],
+    board: {
+      [ARENA_FIXTURE_SLOT]: slot([], ['henry-ii']),
+      3: slot([], ['william-de-burgh']),
+    },
+  });
+}
+
+/**
+ * **Attacker support, swept** — aoife-mac-murrough (1) plus ruaidri-ua-
+ * conchobair (1, adjacent slot 3) loses to king-john (3) at slot 2, 2:3. The
+ * attacker's supporter is swept by the defeat, so it is not staged in the row
+ * and must leave through the arena's removal exit beat.
+ */
+export function arenaAttackerSupportSweptState(): RisingState {
+  return fixtureState({
+    seed: 'arena-outcome-attacker-support-swept',
+    hand: ['aoife-mac-murrough'],
+    board: {
+      3: slot([{ spiritId: 'ruaidri-ua-conchobair', year: 1116 }]),
+      [ARENA_FIXTURE_SLOT]: slot([], ['king-john']),
     },
   });
 }
@@ -187,21 +241,15 @@ function animatorSpy(
 /**
  * Assert no step reached the retired in-place choreography (parent AC2/AC6).
  *
- * The arena's `duelPairs` owns the fights (including the tie removal), so the
- * in-place lunge, tie removal, duel and helper tuck must all stay silent — one
- * beat per step, never both presentations.
+ * The arena's `duelPairs` owns every fight — a draw included, which plays the
+ * shared `duelExchange` attack beat since RISE-0MX4UV16W0088AC6 — so an in-place
+ * `duelExchange` must stay silent: one beat per step, never both presentations.
  */
 export function expectNoInPlaceBeat(
   harness: { readonly animator: object },
   outcomeClass: string,
 ): void {
-  expect(animatorSpy(harness, 'playCascadeStep'), `${outcomeClass}: in-place lunge`)
-    .not.toHaveBeenCalled();
-  expect(animatorSpy(harness, 'playTieRemoval'), `${outcomeClass}: in-place tie removal`)
-    .not.toHaveBeenCalled();
   expect(animatorSpy(harness, 'duelExchange'), `${outcomeClass}: in-place duel`)
-    .not.toHaveBeenCalled();
-  expect(animatorSpy(harness, 'tuckHelpers'), `${outcomeClass}: in-place helper tuck`)
     .not.toHaveBeenCalled();
 }
 

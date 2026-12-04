@@ -200,11 +200,13 @@ evidence only (it changes no rule, so nothing needs reverting).
   target's `≤ 10%` headroom covers; it is not a stall (no `masked-stall`,
   `stuck` or `turn-cap` end appears in either sweep) and it is bounded by the
   committed targets, so a regression widens it and fails the suite.
-- **`instantFaceOff` sits outside this decision's envelope.** Its own 1,000-seed
+- **`instantFaceOff` sat outside this decision's envelope.** Its own 1,000-seed
   figures (1,000/1,000 `last-slot`, win rate 0.693, VP 13.83 / 9.46) are owned by
   RISE-0MVPXOHUW0084KDL and recorded in the [balance README](./README.md); they
   are quoted here only for the like-for-like record and are not re-baselined by
-  this decision.
+  this decision. The mechanic was later retired
+  ([decision record](./instantFaceOff-retirement-decision.md)); these figures are
+  its era history.
 
 ## What would overturn this decision
 

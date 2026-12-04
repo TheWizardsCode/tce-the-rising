@@ -88,6 +88,7 @@ import {
   type BoardFaceOffResolution,
   type BoardSide,
   type CardDisposal,
+  type FaceOffDisposalPolicy,
   type FaceOffStackMember,
   type ImmediateFaceOffResolution,
   type LoopBoard,
@@ -1226,6 +1227,19 @@ export interface HeadlessMatchOptions {
    */
   readonly adversaryOptions?: AdversaryTurnOptions;
   /**
+   * A measurement-only override for the VP the winner scores per point of
+   * opposing base strength (RISE-0MWXFK94X0035KEA child 2). Omitted means the
+   * shipped {@link FACE_OFF_VP_PER_STRENGTH}, so an ordinary match is
+   * byte-identical.
+   */
+  readonly faceOffVpPerStrength?: number;
+  /**
+   * A measurement-only override for the mechanic's disposal policy
+   * (RISE-0MWXFK94X0035KEA child 2). Omitted means the mechanic's shipped
+   * policy; the retune sweep probes a candidate rule without shipping it.
+   */
+  readonly disposalPolicy?: FaceOffDisposalPolicy;
+  /**
    * Whether the harness models the **retire** action for both sides
    * (RISE-0MWKLL5IN007W3M1, plan decision PD7). Defaults to on for the shipped
    * policies (`'strategic'` and the `'stack-max'` bracket) and off for
@@ -1766,6 +1780,10 @@ export function scorePlayerPlay(
   state: RisingState,
   play: HandPlay,
   weights: Readonly<StrategicPlayerWeights> = DEFAULT_STRATEGIC_PLAYER_WEIGHTS,
+  resolutionOptions: {
+    readonly faceOffVpPerStrength?: number;
+    readonly disposalPolicy?: FaceOffDisposalPolicy;
+  } = {},
 ): ScoredPlayerPlay | null {
   const placed = playHandCards(state, play.slotIndex, play.cardIds);
   if (!placed.result.legal) {
@@ -1776,7 +1794,7 @@ export function scorePlayerPlay(
   const resolution = resolveImmediateFaceOffs(
     boardPlaced,
     { side: 'player', slotIndex: play.slotIndex },
-    { seed: state.seed },
+    { seed: state.seed, ...resolutionOptions },
   );
   const boardAfter = resolution.board;
 
@@ -1798,12 +1816,13 @@ export function scorePlayerPlay(
         .reduce((total, member) => total + member.strength, 0);
     }
   }
-  ownLoss *= FACE_OFF_VP_PER_STRENGTH;
+  ownLoss *= resolutionOptions.faceOffVpPerStrength ?? FACE_OFF_VP_PER_STRENGTH;
   // Enemy stack value = its removed base strength plus the support it no longer
   // lends its neighbours (a marginal read-out, so the cap is honoured).
   const denial =
     (denialStrength + (lentSupport(boardBefore, 'adversary', play.slotIndex)
-      - lentSupport(boardAfter, 'adversary', play.slotIndex))) * FACE_OFF_VP_PER_STRENGTH;
+      - lentSupport(boardAfter, 'adversary', play.slotIndex))) *
+    (resolutionOptions.faceOffVpPerStrength ?? FACE_OFF_VP_PER_STRENGTH);
 
   const playerHeldBefore = boardStackStrength(boardBefore, 'player', play.slotIndex) > 0;
   const playerHeldAfter = boardStackStrength(boardAfter, 'player', play.slotIndex) > 0;
@@ -1839,7 +1858,10 @@ export function scorePlayerPlay(
   const unbeatableByOneCard =
     playerHeldAfter
     && playerTotalAfter > MAX_ADVERSARY_STRENGTH + OPPONENT_SUPPORT_ALLOWANCE;
-  const hold = getProgressionMechanic() === 'instantFaceOff' || !unbeatableByOneCard ? 0 : 1;
+  const disposalPolicy =
+    resolutionOptions.disposalPolicy
+    ?? (getProgressionMechanic() === 'instantFaceOff' ? 'winner-deck' : 'winner-stays');
+  const hold = disposalPolicy !== 'winner-stays' || !unbeatableByOneCard ? 0 : 1;
 
   const supportDelta =
     lentSupport(boardAfter, 'player', play.slotIndex)
@@ -1909,10 +1931,14 @@ function compareStrategicPlays(a: ScoredPlayerPlay, b: ScoredPlayerPlay): number
 export function strategicPlayerChoice(
   state: RisingState,
   weights: Readonly<StrategicPlayerWeights> = DEFAULT_STRATEGIC_PLAYER_WEIGHTS,
+  resolutionOptions: {
+    readonly faceOffVpPerStrength?: number;
+    readonly disposalPolicy?: FaceOffDisposalPolicy;
+  } = {},
 ): ScoredPlayerPlay | null {
   let best: ScoredPlayerPlay | null = null;
   for (const play of playerPlayCandidates(state)) {
-    const scored = scorePlayerPlay(state, play, weights);
+    const scored = scorePlayerPlay(state, play, weights, resolutionOptions);
     if (scored === null) {
       continue;
     }
@@ -2257,6 +2283,19 @@ function runProgressiveMatch(
   // a typo can never silently measure a different opponent.
   const policy = resolvePlayerPolicy(options.playerPolicy);
   const weights = resolvePlayerWeights(options.playerWeights);
+  // Measurement-only retune overrides (RISE-0MWXFK94X0035KEA child 2). They
+  // are threaded into every resolver call and every strategic-player
+  // simulation, so the match and the chooser judge plays under the same rules.
+  // Omitted fields are left out of the object rather than set to `undefined`,
+  // so a default match's behaviour is unchanged.
+  const resolutionOptions = {
+    ...(options.faceOffVpPerStrength === undefined
+      ? {}
+      : { faceOffVpPerStrength: options.faceOffVpPerStrength }),
+    ...(options.disposalPolicy === undefined
+      ? {}
+      : { disposalPolicy: options.disposalPolicy }),
+  };
   // Retire parity for both sides (PD7): on for the shipped policies, off for the
   // historical-reproduction profile, and always overridable by the caller.
   const retireParity = options.retire ?? policy !== 'legacy-single';
@@ -2309,8 +2348,9 @@ function runProgressiveMatch(
       { side, slotIndex },
       // The session seed, matching the turn controller: an attrition
       // equal-strength tie-break is reproducible per step of a cascade
-      // (RISE-0MVXY8J160004XZC).
-      { seed: placedState.seed },
+      // (RISE-0MVXY8J160004XZC). Retune overrides ride along so the measured
+      // rules are the resolver's own (RISE-0MWXFK94X0035KEA child 2).
+      { seed: placedState.seed, ...resolutionOptions },
     );
     const fold = foldImmediateResolution(
       placedState,
@@ -2400,7 +2440,7 @@ function runProgressiveMatch(
     // placement wins its slot's VP (win-first, mirroring the adversary rung).
     const strategicChoice =
       options.playerMoments === true && policy === 'strategic'
-        ? strategicPlayerChoice(state, weights)
+        ? strategicPlayerChoice(state, weights, resolutionOptions)
         : null;
     const candidateMoment =
       options.playerMoments === true && policy === 'strategic'
@@ -2531,7 +2571,7 @@ function runProgressiveMatch(
       const choice =
         policy === 'stack-max'
           ? stackMaxPlayerChoice(state)
-          : (strategicChoice ?? strategicPlayerChoice(state, weights));
+          : (strategicChoice ?? strategicPlayerChoice(state, weights, resolutionOptions));
       if (choice === null) {
         maskedStalls.push({ side: 'player', turn: state.turn });
         endReason = 'masked-stall';
@@ -2856,7 +2896,11 @@ export function runHeadlessMatch(
  * (RISE-0MVJZB2HT00239HH, AC1).
  *
  * Pure aggregation over {@link HeadlessMatchSummary} values — it measures the
- * confirmed loop's cadence, it does not change it.
+ * confirmed loop's cadence, it does not change it. The accepted bands these
+ * figures are asserted against live in
+ * `tests/the-rising/TheRisingCadenceBands.test.ts` (restored by
+ * RISE-0MWX1XQJH001NUUY), the one live consumer that fails the suite when the
+ * committed batch's cadence moves.
  */
 export interface CadenceSummary {
   /** How many matches were aggregated. */
@@ -3038,8 +3082,7 @@ export const DEFAULT_SWEEP_SEED_PREFIX = 'rising-sweep';
 /**
  * Generate a deterministic sweep seed batch: `${prefix}-0` … `${prefix}-${count - 1}`.
  *
- * The same naming the committed 250-seed test
- * (`tests/the-rising/the-rising-match.test.ts`) and
+ * The same naming the committed 250-seed batch and
  * `scripts/rising-cadence-report.ts` have always used, exposed here so the
  * sweep entry points cannot drift apart (RISE-0MVLJDRFV009EQO7, AC3).
  */

@@ -1,5 +1,15 @@
 # Retire parity: the harness measures the action and the cadence is re-baselined
 
+> **Historical baseline — superseded by the symmetric damage-exchange ruleset.**
+> The `rising-sweep-250-retire-parity{,-instantFaceOff}` payloads were measured
+> at base `959c84a` **before** the face-off rules replacement
+> (RISE-0MWKP0SOS003607R). The figures below are the record of that re-baseline
+> and are no longer reproducible on the shipped tree; the current-tree baseline
+> is recorded in [`face-off-damage-exchange-decision.md`](./face-off-damage-exchange-decision.md)
+> and reflected in the regenerated
+> [`rising-sweep-250-strategic-player/`](./rising-sweep-250-strategic-player/confirmed-clock-cadence.md)
+> payloads (RISE-0MWT9SM3M0003GC3). History is annotated, never rewritten.
+
 Work item: **RISE-0MWKLL5IN007W3M1** — *Harness parity for retiring on both sides
 and cadence evidence re-pin*. Parent: **RISE-0MWJNKOGN006RSS0** — *Allow a player
 to discard a card from the timeline*.
@@ -105,6 +115,16 @@ The re-baseline is therefore **accepted**:
    new committed evidence for the strategic cadence.
 2. `tests/the-rising/TheRisingMechanicCadence.test.ts` is re-pointed to those
    payloads; its re-driven 250-seed sweep must reproduce their aggregates.
+   *(Superseded: the suite was re-pointed again to the symmetric
+   damage-exchange regeneration —
+   `rising-sweep-250-strategic-player{,-instantFaceOff}` — by
+   RISE-0MWT9SM3M0003GC3, the rule change that retired the passive capped
+   support and winner-pays attrition. The suite is alive and still re-drives
+   the 250-seed batch; the accepted `progressiveFaceOff` / `legacy-single`
+   cadence bands are pinned separately by
+   `tests/the-rising/TheRisingCadenceBands.test.ts` on the evidence recorded
+   under `docs/balance/rising-sweep-250-progressiveFaceOff-cadence-pin/` —
+   RISE-0MWX1XQJH001NUUY.)*
 3. `tests/the-rising/rising-cadence-evidence.test.ts` gains a retire-parity block
    that pins the fresh payloads (clean base, batch, opponent, retire counters,
    zero-stall escapes) and reproduces their named sub-batch **with the retire

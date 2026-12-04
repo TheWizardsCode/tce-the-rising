@@ -15,6 +15,12 @@
  * {@link ../src/TheRisingOrdering.LoopBoard} level; the match harness's
  * `buildStackedBoard` turns any list of them into a board in one call.
  *
+ * The one exception is the **stacked face-off reproduction** at the end of the
+ * module (RISE-0MX4JCPYE0075G92): it uses shipped roster ids at their authored
+ * numbers so the same fixture can stand up both a `LoopBoard` (for the rules
+ * record) and a `RisingState` (for the `resolve-slot` fold, whose authored-
+ * strength ceiling is read from the shipped roster).
+ *
  * What they cover:
  *
  * - {@link ONE_CARD_STACK} — the ordinary one-card placement (a one-member
@@ -217,5 +223,186 @@ export const DENIAL_TARGET_STACK: StackFixture = {
   ],
   expectedStrength: 4,
   expectedRepresentativeDeathYear: 1597,
+  expectedEligible: true,
+};
+
+// ── Stacked face-off damage regressions (RISE-0MX4JCPYE0075G92) ──
+//
+// The producer's reported contest and the cases the symmetric damage exchange
+// (docs/card-stacking-design.md § "Symmetric damage exchange") must keep
+// working. These fixtures are deliberately **not** part of
+// {@link ALL_STACK_FIXTURES}: several share the same `(side, slot)` pair on
+// purpose (a contest is one slot on each side), and the reproduction uses the
+// shipped roster so the state fold can read it.
+
+/**
+ * The reported contest's player slot: strengths `1` and `3` (total 4).
+ *
+ * Uses shipped cards at their authored numbers — Ruaidrí Ua Conchobair
+ * (strength 1, adult 1136–1198) and John de Courcy (strength 3, adult
+ * 1170–1219) — because the `resolve-slot` fold validates a reduction against
+ * the **shipped** authored strength. Their adult windows overlap (1170–1198),
+ * so the pair is a legal stack.
+ */
+export const STACKED_FACE_OFF_PLAYER: StackFixture = {
+  name: 'reported stacked face-off player (1 + 3)',
+  side: 'player',
+  slotIndex: 1,
+  members: [
+    { cardId: 'ruaidri-ua-conchobair', strength: 1, birthYear: 1116, deathYear: 1198 },
+    { cardId: 'john-de-courcy', strength: 3, birthYear: 1150, deathYear: 1219 },
+  ],
+  expectedStrength: 4,
+  expectedRepresentativeDeathYear: 1219,
+  expectedEligible: true,
+};
+
+/**
+ * The reported contest's adversary slot: a single strength-3 card.
+ *
+ * Raymond FitzGerald (strength 3, adult 1160–1185) coexists with both player
+ * members, so the contest is not void.
+ */
+export const STACKED_FACE_OFF_ADVERSARY: StackFixture = {
+  name: 'reported stacked face-off adversary (3)',
+  side: 'adversary',
+  slotIndex: 1,
+  members: [
+    { cardId: 'raymond-fitzgerald', strength: 3, birthYear: 1140, deathYear: 1185 },
+  ],
+  expectedStrength: 3,
+  expectedRepresentativeDeathYear: 1185,
+  expectedEligible: true,
+};
+
+/**
+ * The two fixture stacks of the reported contest, in board order.
+ *
+ * Together they stand up one board (through `buildStackedBoard`) or one state
+ * (through `buildAttritionState`), so the rules record and the `resolve-slot`
+ * fold read the very same figures.
+ */
+export const STACKED_FACE_OFF_REPRODUCTION: readonly StackFixture[] = [
+  STACKED_FACE_OFF_PLAYER,
+  STACKED_FACE_OFF_ADVERSARY,
+];
+
+/**
+ * Regression pin: one member absorbing several points in a single exchange.
+ *
+ * A strength-3 player against a strength-2 adversary wins 2 VP and survives at
+ * strength 1 — the exchange's weakest-first absorption takes two points off the
+ * only member.
+ */
+export const SINGLE_MEMBER_ABSORPTION_PLAYER: StackFixture = {
+  name: 'single-member absorption player (3)',
+  side: 'player',
+  slotIndex: 1,
+  members: [{ cardId: 'fixture-absorb-3', strength: 3, birthYear: 1140, deathYear: 1210 }],
+  expectedStrength: 3,
+  expectedRepresentativeDeathYear: 1210,
+  expectedEligible: true,
+};
+
+export const SINGLE_MEMBER_ABSORPTION_ADVERSARY: StackFixture = {
+  name: 'single-member absorption adversary (2)',
+  side: 'adversary',
+  slotIndex: 1,
+  members: [{ cardId: 'fixture-absorb-2', strength: 2, birthYear: 1140, deathYear: 1210 }],
+  expectedStrength: 2,
+  expectedRepresentativeDeathYear: 1210,
+  expectedEligible: true,
+};
+
+/**
+ * Regression pin: a **two-member adversary stack reduced in the same
+ * exchange**.
+ *
+ * The player brings strength 2; the adversary stack is `[1, 3]` (total 4) and
+ * wins. The player's 2 points are absorbed weakest-first: the strength-1 member
+ * leaves and the strength-3 member survives at 2.
+ */
+export const TWO_MEMBER_REDUCED_PLAYER: StackFixture = {
+  name: 'two-member reduction player (2)',
+  side: 'player',
+  slotIndex: 1,
+  members: [{ cardId: 'fixture-2member-p', strength: 2, birthYear: 1140, deathYear: 1210 }],
+  expectedStrength: 2,
+  expectedRepresentativeDeathYear: 1210,
+  expectedEligible: true,
+};
+
+export const TWO_MEMBER_REDUCED_ADVERSARY: StackFixture = {
+  name: 'two-member reduction adversary (1 + 3)',
+  side: 'adversary',
+  slotIndex: 1,
+  members: [
+    { cardId: 'fixture-2member-a1', strength: 1, birthYear: 1140, deathYear: 1210 },
+    { cardId: 'fixture-2member-a3', strength: 3, birthYear: 1140, deathYear: 1210 },
+  ],
+  expectedStrength: 4,
+  expectedRepresentativeDeathYear: 1210,
+  expectedEligible: true,
+};
+
+/**
+ * Regression pin: **a supporter spill**.
+ *
+ * The player champion (strength 1) keeps a strength-3 supporter beside it
+ * (total 4) and beats the strength-3 adversary. The loser's 3 points remove the
+ * champion and spill 2 onto the supporter, which survives at strength 1 in its
+ * own slot.
+ */
+export const SUPPORTER_SPILL_PLAYER_CHAMPION: StackFixture = {
+  name: 'supporter spill player champion (1)',
+  side: 'player',
+  slotIndex: 1,
+  members: [{ cardId: 'fixture-spill-champ', strength: 1, birthYear: 1140, deathYear: 1210 }],
+  expectedStrength: 1,
+  expectedRepresentativeDeathYear: 1210,
+  expectedEligible: true,
+};
+
+export const SUPPORTER_SPILL_PLAYER_SUPPORTER: StackFixture = {
+  name: 'supporter spill player supporter (3)',
+  side: 'player',
+  slotIndex: 2,
+  members: [{ cardId: 'fixture-spill-sup', strength: 3, birthYear: 1140, deathYear: 1210 }],
+  expectedStrength: 3,
+  expectedRepresentativeDeathYear: 1210,
+  expectedEligible: true,
+};
+
+export const SUPPORTER_SPILL_ADVERSARY: StackFixture = {
+  name: 'supporter spill adversary (3)',
+  side: 'adversary',
+  slotIndex: 1,
+  members: [{ cardId: 'fixture-spill-adv', strength: 3, birthYear: 1140, deathYear: 1210 }],
+  expectedStrength: 3,
+  expectedRepresentativeDeathYear: 1210,
+  expectedEligible: true,
+};
+
+/**
+ * Regression pin: **an exact tie** — both stacks leave, nobody is reduced and
+ * neither side scores (the mutual-destruction rule).
+ */
+export const EXACT_TIE_PLAYER: StackFixture = {
+  name: 'exact tie player (2)',
+  side: 'player',
+  slotIndex: 1,
+  members: [{ cardId: 'fixture-tie-p', strength: 2, birthYear: 1140, deathYear: 1210 }],
+  expectedStrength: 2,
+  expectedRepresentativeDeathYear: 1210,
+  expectedEligible: true,
+};
+
+export const EXACT_TIE_ADVERSARY: StackFixture = {
+  name: 'exact tie adversary (2)',
+  side: 'adversary',
+  slotIndex: 1,
+  members: [{ cardId: 'fixture-tie-a', strength: 2, birthYear: 1140, deathYear: 1210 }],
+  expectedStrength: 2,
+  expectedRepresentativeDeathYear: 1210,
   expectedEligible: true,
 };

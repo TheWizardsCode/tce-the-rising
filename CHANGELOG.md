@@ -1,5 +1,32 @@
 # Changelog
 
+## v0.3.0 (2026-12-04)
+> **Release focus:** This release focuses on making face-offs fair and consistent, with the AI following the same win-first rules, all contests playing out with full visuals and sounds, and correct damage and strength tracking. It also introduces key-moment cards that can boost spirit or weaken rivals, a right-click card menu, and clearer win conditions based on building a wall across the timeline. Alongside these gameplay changes, developer tooling is improved with faster test feedback and more reliable browser test runs.
+### Features
+- The AI now plays key moments fairly, following the same win-first rules as every other move. (RISE-0MWJ74NH1007PB8W)
+- Slot 0 now behaves like any other slot, so won face-offs hold the front and the board no longer slides. (RISE-0MWIFXXKK003NUJ1)
+- Faster test feedback for developers means quicker fixes and updates for you. (RISE-0MX1X62320018RM8)
+- Historic moments can now boost your spirit or weaken a rival in a face-off. (RISE-0MWEZ0CMM0077MKM)
+- Right-click any card to see its details and available actions in one handy menu. (RISE-0MWNEC7QC003KN5W)
+- AI-initiated face-offs now play out exactly like yours, with the same visuals and sounds. (RISE-0MWMPAW9P002DGZF)
+- Win by building a wall across the whole timeline, not by grabbing the last slot. (RISE-0MW7V58ZP0058NMI)
+- Every stand-off, including draws and supported contests, now plays the full arena clash. (RISE-0MWQZDKGO003V7VD)
+- Browser test runs now retry dropped connections instead of failing, so your green work won't be lost to network hiccups. (RISE-0MX5YLCIJ0051J4N)
+- Balance regressions are now caught automatically before release, not just in manual sweeps. (RISE-0MWX1XQJH001NUUY)
+- Your played cards now visibly fly from your hand to the timeline, even in contests. (RISE-0MWMCVM1E005MS54)
+- Draw key-moment cards and play them on figures to change their strength. (RISE-0MWJ74HWP002J54C)
+### Bug Fixes
+- Right-click menu actions now work reliably without selecting the card behind the menu. (RISE-0MX4IYV2L0004ZHG)
+- Fixes the test suite so finished work can ship again. (RISE-0MX8Y2WEO007OCNP)
+- Driving an epic no longer aborts on harmless leftover files in other worktrees. (RISE-0MWOIAXAG008HMK3)
+- Face-off damage now hits the right cards and strength badges update correctly during and after the fight. (RISE-0MX4IEZQH000ZED2)
+- Browser test runs no longer fail from dropped connections under heavy load, so green work isn't lost. (RISE-0MX4QPZJN0053X0S)
+- Face-offs involving moment-boosted figures now resolve correctly instead of freezing the match. (RISE-0MWRZNCMQ004V5C8)
+- Balance reports now show accurate re-entry data instead of a fixed, misleading claim. (RISE-0MWXH4Q4E007L59K)
+- Face-off cards now show their true starting strength and drop only as blows land. (RISE-0MWNE4ZH3008AACX)
+### Other
+- Retired the unbalanced instant face-off mode so every build uses the fair default ruleset. (RISE-0MWZ7P7WC006JTFE)
+
 ## v0.2.0 (2026-11-25)
 > **Release focus:** This release focuses on making key moment cards fully playable and visible in matches, with detailed card information and a new full-screen face-off arena where support cards actively contribute strength and take hits. It also adds sound effects, improves card tooltip and stack behaviour, ensures fresh shuffles each match, and fixes a bug that blocked future draws.
 ### Features

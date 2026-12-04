@@ -1,0 +1,494 @@
+{
+  "generatedAt": "2026-11-29T17:14:00Z",
+  "method": {
+    "command": "node_modules/.bin/vitest run --project unit --reporter=json --outputFile=/tmp/rise-unit-timings.json",
+    "runner": "run_tests.py --type measure (project-local temporary measure type in .pi/skills_extensions/test/extension.json)",
+    "durationSource": "per-file wall seconds from JSON reporter endTime - startTime (concurrent across 4 forks, VITEST_MAX_WORKERS=4)",
+    "host": "16 vCPU, 29 GiB RAM; load avg 3.9 at full-suite run, 8.2 at fast-subset run (2026-11-29Z)"
+  },
+  "fullUnitSuite": {
+    "files": 91,
+    "tests": 2072,
+    "passed": 2072,
+    "failed": 0,
+    "wallSeconds": 501.9,
+    "sumPerFileSeconds": 1926.7
+  },
+  "fastSubset": {
+    "files": 83,
+    "tests": 1979,
+    "passed": 1979,
+    "failed": 0,
+    "wallSeconds": 23.2,
+    "sumPerFileSeconds": 52.4,
+    "excluded": 8
+  },
+  "thresholdSeconds": 30.0,
+  "excludeList": [
+    "the-rising/TheRisingMechanicCadence.test.ts",
+    "the-rising/TheRisingLegacyPlayer.test.ts",
+    "the-rising/TheRisingDeepStackTrigger.test.ts",
+    "the-rising/TheRisingCadenceBands.test.ts",
+    "the-rising/TheRisingInstantFaceOffReentry.test.ts",
+    "the-rising/rising-weight-sensitivity-evidence.test.ts",
+    "the-rising/rising-cadence-report-cli.test.ts",
+    "the-rising/rising-weight-sensitivity.test.ts"
+  ],
+  "files": [
+    {
+      "file": "the-rising/TheRisingMechanicCadence.test.ts",
+      "seconds": 470.2,
+      "tests": 4
+    },
+    {
+      "file": "the-rising/TheRisingLegacyPlayer.test.ts",
+      "seconds": 420.8,
+      "tests": 7
+    },
+    {
+      "file": "the-rising/TheRisingDeepStackTrigger.test.ts",
+      "seconds": 394.4,
+      "tests": 6
+    },
+    {
+      "file": "the-rising/TheRisingCadenceBands.test.ts",
+      "seconds": 220.8,
+      "tests": 9
+    },
+    {
+      "file": "the-rising/TheRisingInstantFaceOffReentry.test.ts",
+      "seconds": 189.7,
+      "tests": 2
+    },
+    {
+      "file": "the-rising/rising-weight-sensitivity-evidence.test.ts",
+      "seconds": 94.5,
+      "tests": 17
+    },
+    {
+      "file": "the-rising/rising-cadence-report-cli.test.ts",
+      "seconds": 51.5,
+      "tests": 32
+    },
+    {
+      "file": "the-rising/rising-weight-sensitivity.test.ts",
+      "seconds": 36.2,
+      "tests": 16
+    },
+    {
+      "file": "the-rising/rising-cadence-evidence.test.ts",
+      "seconds": 12.7,
+      "tests": 38
+    },
+    {
+      "file": "the-rising/rising-strength-balance-cli.test.ts",
+      "seconds": 7.7,
+      "tests": 9
+    },
+    {
+      "file": "the-rising/rising-key-moments-sweep-evidence.test.ts",
+      "seconds": 5.5,
+      "tests": 10
+    },
+    {
+      "file": "the-rising/TheRisingAdversaryTimeline.test.ts",
+      "seconds": 4.0,
+      "tests": 25
+    },
+    {
+      "file": "the-rising/rising-cadence-readiness.test.ts",
+      "seconds": 3.3,
+      "tests": 5
+    },
+    {
+      "file": "the-rising/rising-era-spread-cli.test.ts",
+      "seconds": 3.3,
+      "tests": 9
+    },
+    {
+      "file": "the-rising/rising-cadence-report-reentry-narrative.test.ts",
+      "seconds": 2.6,
+      "tests": 6
+    },
+    {
+      "file": "the-rising/engine-sync-dev.test.ts",
+      "seconds": 2.1,
+      "tests": 9
+    },
+    {
+      "file": "the-rising/TheRisingState.test.ts",
+      "seconds": 1.8,
+      "tests": 171
+    },
+    {
+      "file": "the-rising/pre-push-hook.test.ts",
+      "seconds": 1.4,
+      "tests": 20
+    },
+    {
+      "file": "the-rising/rising-moment-adversary-evidence.test.ts",
+      "seconds": 1.0,
+      "tests": 8
+    },
+    {
+      "file": "the-rising/test-config-changed-scope.test.ts",
+      "seconds": 0.9,
+      "tests": 7
+    },
+    {
+      "file": "the-rising/TheRisingAdversary.test.ts",
+      "seconds": 0.3,
+      "tests": 26
+    },
+    {
+      "file": "the-rising/TheRisingFaceOffPathChart.test.ts",
+      "seconds": 0.3,
+      "tests": 7
+    },
+    {
+      "file": "the-rising/TheRisingContent.test.ts",
+      "seconds": 0.2,
+      "tests": 159
+    },
+    {
+      "file": "the-rising/TheRisingAnimator.test.ts",
+      "seconds": 0.1,
+      "tests": 151
+    },
+    {
+      "file": "the-rising/TheRisingAttribution.test.ts",
+      "seconds": 0.1,
+      "tests": 19
+    },
+    {
+      "file": "the-rising/TheRisingBalance.test.ts",
+      "seconds": 0.1,
+      "tests": 36
+    },
+    {
+      "file": "the-rising/TheRisingBalanceGuard.test.ts",
+      "seconds": 0.1,
+      "tests": 12
+    },
+    {
+      "file": "the-rising/TheRisingCardTooltip.test.ts",
+      "seconds": 0.1,
+      "tests": 31
+    },
+    {
+      "file": "the-rising/TheRisingContextMenuDispatch.test.ts",
+      "seconds": 0.1,
+      "tests": 13
+    },
+    {
+      "file": "the-rising/TheRisingImmediateResolution.test.ts",
+      "seconds": 0.1,
+      "tests": 74
+    },
+    {
+      "file": "the-rising/TheRisingLayoutAdapter.test.ts",
+      "seconds": 0.1,
+      "tests": 74
+    },
+    {
+      "file": "the-rising/TheRisingMomentDeckWiring.test.ts",
+      "seconds": 0.1,
+      "tests": 30
+    },
+    {
+      "file": "the-rising/TheRisingProgressivePresentation.test.ts",
+      "seconds": 0.1,
+      "tests": 12
+    },
+    {
+      "file": "the-rising/TheRisingResolutionParity.test.ts",
+      "seconds": 0.1,
+      "tests": 40
+    },
+    {
+      "file": "the-rising/TheRisingRules.test.ts",
+      "seconds": 0.1,
+      "tests": 147
+    },
+    {
+      "file": "the-rising/end-of-match-docs.test.ts",
+      "seconds": 0.1,
+      "tests": 16
+    },
+    {
+      "file": "the-rising/portraits-manifest.test.ts",
+      "seconds": 0.1,
+      "tests": 22
+    },
+    {
+      "file": "the-rising/rising-legacy-corpus-label.test.ts",
+      "seconds": 0.1,
+      "tests": 12
+    },
+    {
+      "file": "the-rising/TheRisingAdversaryMomentPolicy.test.ts",
+      "seconds": 0.0,
+      "tests": 12
+    },
+    {
+      "file": "the-rising/TheRisingAdversaryPolicyAlignment.test.ts",
+      "seconds": 0.0,
+      "tests": 10
+    },
+    {
+      "file": "the-rising/TheRisingArenaBackdrop.test.ts",
+      "seconds": 0.0,
+      "tests": 17
+    },
+    {
+      "file": "the-rising/TheRisingAttrition.test.ts",
+      "seconds": 0.0,
+      "tests": 15
+    },
+    {
+      "file": "the-rising/TheRisingBalanceToolkit.test.ts",
+      "seconds": 0.0,
+      "tests": 19
+    },
+    {
+      "file": "the-rising/TheRisingCardFace.test.ts",
+      "seconds": 0.0,
+      "tests": 61
+    },
+    {
+      "file": "the-rising/TheRisingCardTooltipDwell.test.ts",
+      "seconds": 0.0,
+      "tests": 7
+    },
+    {
+      "file": "the-rising/TheRisingCompatibleHandIndexes.test.ts",
+      "seconds": 0.0,
+      "tests": 8
+    },
+    {
+      "file": "the-rising/TheRisingContextMenu.test.ts",
+      "seconds": 0.0,
+      "tests": 32
+    },
+    {
+      "file": "the-rising/TheRisingContextMenuScene.test.ts",
+      "seconds": 0.0,
+      "tests": 22
+    },
+    {
+      "file": "the-rising/TheRisingContextMenuView.test.ts",
+      "seconds": 0.0,
+      "tests": 28
+    },
+    {
+      "file": "the-rising/TheRisingContextMenuWiring.test.ts",
+      "seconds": 0.0,
+      "tests": 17
+    },
+    {
+      "file": "the-rising/TheRisingDeckAssets.test.ts",
+      "seconds": 0.0,
+      "tests": 6
+    },
+    {
+      "file": "the-rising/TheRisingDiscardMomentFace.test.ts",
+      "seconds": 0.0,
+      "tests": 6
+    },
+    {
+      "file": "the-rising/TheRisingDrawMoment.test.ts",
+      "seconds": 0.0,
+      "tests": 13
+    },
+    {
+      "file": "the-rising/TheRisingEconomy.test.ts",
+      "seconds": 0.0,
+      "tests": 9
+    },
+    {
+      "file": "the-rising/TheRisingEndStateCopy.test.ts",
+      "seconds": 0.0,
+      "tests": 11
+    },
+    {
+      "file": "the-rising/TheRisingEraPalette.test.ts",
+      "seconds": 0.0,
+      "tests": 22
+    },
+    {
+      "file": "the-rising/TheRisingEraSpread.test.ts",
+      "seconds": 0.0,
+      "tests": 22
+    },
+    {
+      "file": "the-rising/TheRisingEventPalette.test.ts",
+      "seconds": 0.0,
+      "tests": 17
+    },
+    {
+      "file": "the-rising/TheRisingFaceOffEntryBadge.test.ts",
+      "seconds": 0.0,
+      "tests": 3
+    },
+    {
+      "file": "the-rising/TheRisingGenders.test.ts",
+      "seconds": 0.0,
+      "tests": 13
+    },
+    {
+      "file": "the-rising/TheRisingHelpContent.test.ts",
+      "seconds": 0.0,
+      "tests": 11
+    },
+    {
+      "file": "the-rising/TheRisingMomentFaceRouting.test.ts",
+      "seconds": 0.0,
+      "tests": 7
+    },
+    {
+      "file": "the-rising/TheRisingMomentPersistence.test.ts",
+      "seconds": 0.0,
+      "tests": 5
+    },
+    {
+      "file": "the-rising/TheRisingMomentPlumbing.test.ts",
+      "seconds": 0.0,
+      "tests": 7
+    },
+    {
+      "file": "the-rising/TheRisingMomentPortraits.test.ts",
+      "seconds": 0.0,
+      "tests": 7
+    },
+    {
+      "file": "the-rising/TheRisingMoveInteraction.test.ts",
+      "seconds": 0.0,
+      "tests": 13
+    },
+    {
+      "file": "the-rising/TheRisingPlacementGate.test.ts",
+      "seconds": 0.0,
+      "tests": 19
+    },
+    {
+      "file": "the-rising/TheRisingPlayMoment.test.ts",
+      "seconds": 0.0,
+      "tests": 4
+    },
+    {
+      "file": "the-rising/TheRisingPortraitAssets.test.ts",
+      "seconds": 0.0,
+      "tests": 11
+    },
+    {
+      "file": "the-rising/TheRisingPresentationParity.test.ts",
+      "seconds": 0.0,
+      "tests": 13
+    },
+    {
+      "file": "the-rising/TheRisingProgression.test.ts",
+      "seconds": 0.0,
+      "tests": 32
+    },
+    {
+      "file": "the-rising/TheRisingRetireGesture.test.ts",
+      "seconds": 0.0,
+      "tests": 11
+    },
+    {
+      "file": "the-rising/TheRisingRules.face-off-support.test.ts",
+      "seconds": 0.0,
+      "tests": 18
+    },
+    {
+      "file": "the-rising/TheRisingRules.timeline-victory.test.ts",
+      "seconds": 0.0,
+      "tests": 23
+    },
+    {
+      "file": "the-rising/TheRisingSfx.test.ts",
+      "seconds": 0.0,
+      "tests": 7
+    },
+    {
+      "file": "the-rising/TheRisingSlot0Shift.test.ts",
+      "seconds": 0.0,
+      "tests": 21
+    },
+    {
+      "file": "the-rising/TheRisingSupportSweep.test.ts",
+      "seconds": 0.0,
+      "tests": 44
+    },
+    {
+      "file": "the-rising/TheRisingTimelineVictory.test.ts",
+      "seconds": 0.0,
+      "tests": 39
+    },
+    {
+      "file": "the-rising/TheRisingTimelineVictoryIntegration.test.ts",
+      "seconds": 0.0,
+      "tests": 7
+    },
+    {
+      "file": "the-rising/TheRisingTranscript.test.ts",
+      "seconds": 0.0,
+      "tests": 15
+    },
+    {
+      "file": "the-rising/card-tooltip-dwell-docs.test.ts",
+      "seconds": 0.0,
+      "tests": 5
+    },
+    {
+      "file": "the-rising/contested-slot-gate-decision-docs.test.ts",
+      "seconds": 0.0,
+      "tests": 7
+    },
+    {
+      "file": "the-rising/discardBatchFixtures.test.ts",
+      "seconds": 0.0,
+      "tests": 8
+    },
+    {
+      "file": "the-rising/instantFaceOff-retirement-decision-docs.test.ts",
+      "seconds": 0.0,
+      "tests": 7
+    },
+    {
+      "file": "the-rising/instantFaceOff-retirement-sweep.test.ts",
+      "seconds": 0.0,
+      "tests": 6
+    },
+    {
+      "file": "the-rising/portraits-credits.test.ts",
+      "seconds": 0.0,
+      "tests": 4
+    },
+    {
+      "file": "the-rising/rising-envelope-guard.test.ts",
+      "seconds": 0.0,
+      "tests": 15
+    },
+    {
+      "file": "the-rising/rising-face-off-docs.test.ts",
+      "seconds": 0.0,
+      "tests": 12
+    },
+    {
+      "file": "the-rising/rising-progressive-face-off-invariance.test.ts",
+      "seconds": 0.0,
+      "tests": 15
+    },
+    {
+      "file": "the-rising/stackFixtures.test.ts",
+      "seconds": 0.0,
+      "tests": 8
+    },
+    {
+      "file": "the-rising/the-rising-docs.test.ts",
+      "seconds": 0.0,
+      "tests": 10
+    }
+  ]
+}

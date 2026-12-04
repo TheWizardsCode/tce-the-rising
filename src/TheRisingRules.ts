@@ -673,8 +673,9 @@ export function scorePlacement(
 // wins, each side deals its participating strength as damage, an exact tie is a
 // mutual destruction — both contested stacks removed, no VP — and the winner's
 // side scores the summed base strength of the opposing cards the resolution
-// removed) and an immobility end condition — the match ends when a side can make no
-// legal action at all, and the side with the most VP wins, a level standing
+// removed) and the two end conditions — the match ends when a side can make no
+// legal action at all, or the moment a single side completes the whole-timeline
+// wall; the side with the most VP wins, a level standing
 // being a player win (that match-level VP tie rule is unchanged, decision D2,
 // and distinct from a drawn duel's mutual destruction, RISE-0MVRMI9F0007HXBW).
 //
@@ -1606,6 +1607,14 @@ function damageTargetFor(
  */
 export interface ResolveBoardFaceOffsOptions {
   /**
+   * Override for {@link FACE_OFF_VP_PER_STRENGTH} — **measurement-only**
+   * scaffolding (RISE-0MWXFK94X0035KEA child 2). The shipped game always awards
+   * the constant; a balance sweep may probe another rate to search the retune
+   * frontier without editing the constant. Omitted means the shipped constant,
+   * so an ordinary caller is byte-identical.
+   */
+  readonly faceOffVpPerStrength?: number;
+  /**
    * Whether the **support-sweep** ruleset applies: when a side loses or ties a
    * slot, the adjacent-slot supporters that contributed its support bonus leave
    * with the champion's stack (RISE-0MW3FPLAN003MJ3P). Defaults to the
@@ -1911,6 +1920,17 @@ export function resolveBoardFaceOffs(
   options: ResolveBoardFaceOffsOptions = {},
 ): BoardFaceOffResolution {
   const supportSweepEnabled = options.supportSweep ?? getFaceOffSupportSweep();
+  // The VP rate is the shipped constant unless a sweep asks for a candidate
+  // rate (RISE-0MWXFK94X0035KEA child 2). The state machine's VP amounts are
+  // integers (`isVpAmount`), so an overridden rate is rounded to the nearest
+  // whole VP per award; the shipped rate (1) is already integral, so an
+  // ordinary call is unchanged. Without the rounding a fractional candidate
+  // rate would make the fold reject the transition and the match would measure
+  // nothing (RISE-0MWXFK94X0035KEA child 3).
+  const vpAward = (strength: number): number =>
+    options.faceOffVpPerStrength === undefined
+      ? strength * FACE_OFF_VP_PER_STRENGTH
+      : Math.round(strength * options.faceOffVpPerStrength);
   const faceOffs: SlotFaceOff[] = [];
   const winners: (BoardSide | null)[] = [];
   const winningDeathYears: number[] = [];
@@ -2162,11 +2182,11 @@ export function resolveBoardFaceOffs(
         : slotRemovals.basis[successor === 'player' ? 'adversary' : 'player'];
     const playerVp =
       successor === 'player' && !winnerStackWiped
-        ? slotRemovals.strength.adversary * FACE_OFF_VP_PER_STRENGTH
+        ? vpAward(slotRemovals.strength.adversary)
         : 0;
     const adversaryVp =
       successor === 'adversary' && !winnerStackWiped
-        ? slotRemovals.strength.player * FACE_OFF_VP_PER_STRENGTH
+        ? vpAward(slotRemovals.strength.player)
         : 0;
 
     faceOffs.push({
@@ -2302,6 +2322,24 @@ export interface CardDisposal {
    * to the owner's face-up discard pile. */
   readonly destination: 'deck' | 'discard';
 }
+
+/**
+ * How resolved cards leave the board under an immediate mechanic
+ * (RISE-0MWXFK94X0035KEA child 2).
+ *
+ * - `winner-deck` — the retired `instantFaceOff` policy, retained for the
+ *   measurement-only disposal path: the loser goes to its owner's discard pile
+ *   and the winner to the bottom of its owner's draw deck (so it can be drawn
+ *   and replayed);
+ * - `winner-stays` — the shipped `progressiveFaceOff` policy: only the losing
+ *   card leaves, the winner keeps the slot;
+ * - `both-discard` — a measurement-only candidate: every resolved card goes to
+ *   its owner's discard pile, so a winner cannot return from the deck bottom.
+ *
+ * The shipped mechanics keep their own policy; the sweep override exists so a
+ * retune can measure a candidate disposal rule before it ships.
+ */
+export type FaceOffDisposalPolicy = 'winner-deck' | 'winner-stays' | 'both-discard';
 
 /**
  * One resolved step of an immediate resolution.
@@ -2585,6 +2623,7 @@ function resolveImmediateSlot(
   slotIndex: number,
   shiftTimeline: boolean,
   disposeWinner: boolean,
+  disposalPolicy: FaceOffDisposalPolicy,
   options: ResolveBoardFaceOffsOptions,
 ): { step: ImmediateFaceOffStep; next: LoopBoard } | null {
   const faceOff = resolveBoardFaceOffs(board, options).faceOffs.find(
@@ -2737,8 +2776,12 @@ function resolveImmediateSlot(
   //    so a removed winning supporter goes to the deck like the champion.
   const disposals: CardDisposal[] = [];
   if (disposeWinner) {
-    const destinationFor = (side: BoardSide): 'deck' | 'discard' =>
-      !isTie && side === winner ? 'deck' : 'discard';
+    const destinationFor = (side: BoardSide): 'deck' | 'discard' => {
+      if (disposalPolicy === 'both-discard') {
+        return 'discard';
+      }
+      return !isTie && side === winner ? 'deck' : 'discard';
+    };
     const disposed = new Set<string>();
     const dispose = (
       side: BoardSide,
@@ -2842,6 +2885,16 @@ function resolveImmediateSlot(
 
 /** Options for {@link resolveImmediateFaceOffs}. */
 export interface ResolveImmediateFaceOffsOptions extends ResolveBoardFaceOffsOptions {
+  /**
+   * An override for the mechanic's **disposal policy** — **measurement-only**
+   * scaffolding (RISE-0MWXFK94X0035KEA child 2).
+   *
+   * Omitted means the mechanic's own policy (`instantFaceOff`, retained for
+   * measurement-only coverage, disposes the loser to discard and the winner to
+   * its deck bottom; every other mechanic leaves the winner on the board). A
+   * sweep may probe an alternative policy without editing the shipped rule.
+   */
+  readonly disposalPolicy?: FaceOffDisposalPolicy;
   /**
    * The progression mechanic whose **disposal policy** applies.
    *
@@ -2951,7 +3004,12 @@ export function resolveImmediateFaceOffs(
   options: ResolveImmediateFaceOffsOptions = {},
 ): ImmediateFaceOffResolution {
   const mechanic = options.mechanic ?? getProgressionMechanic();
-  const disposeWinner = mechanic === 'instantFaceOff';
+  // The shipped mechanics keep their own disposal policy; a sweep may override
+  // it to measure a candidate rule (RISE-0MWXFK94X0035KEA child 2).
+  const disposalPolicy: FaceOffDisposalPolicy =
+    options.disposalPolicy
+    ?? (mechanic === 'instantFaceOff' ? 'winner-deck' : 'winner-stays');
+  const disposeWinner = disposalPolicy !== 'winner-stays';
   const steps: ImmediateFaceOffStep[] = [];
   let playerVpGained = 0;
   let adversaryVpGained = 0;
@@ -2992,6 +3050,7 @@ export function resolveImmediateFaceOffs(
       placement.slotIndex,
       false,
       disposeWinner,
+      disposalPolicy,
       stepOptions(placement.slotIndex),
     );
     if (resolved) {
@@ -3011,7 +3070,7 @@ export function resolveImmediateFaceOffs(
   const slot0Shift = getSlot0Shift();
   let cascadeSteps = 0;
   while (cascadeSteps < BOARD_SLOT_COUNT && isContestedSlot(current, 0)) {
-    const resolved = resolveImmediateSlot(current, 0, slot0Shift, disposeWinner, stepOptions(0));
+    const resolved = resolveImmediateSlot(current, 0, slot0Shift, disposeWinner, disposalPolicy, stepOptions(0));
     if (!resolved) {
       break;
     }

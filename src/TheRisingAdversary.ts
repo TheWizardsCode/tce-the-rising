@@ -264,10 +264,13 @@
  * The committed 250-seed `progressiveFaceOff` sweep moves on the finished
  * policy: ends on the then-current rightmost-slot rule 98.8% → 87.2%, deck-exhaustion ends 1.2% → 12.8%,
  * discards 1.58 / 2.67 → 9.36 / 8.56 per side per match, average player turns
- * 38.69 → 68.35, and the lookahead costs ~1.5× per action. The re-baselined
- * bands are pinned in `tests/the-rising/the-rising-match.test.ts` and the
- * figures, the movement and the **win-rate envelope breach** (0.380 against an
- * accepted 0.40 floor, carried to the producer as RISE-0MVZEOVQG0075XSU) are
+ * 38.69 → 68.35, and the lookahead costs ~1.5× per action. Those figures are
+ * the historical record: the re-baselined cadence bands were retired with the
+ * RISE-0MWKP0SOS003607R test purge and **restored by RISE-0MWX1XQJH001NUUY**,
+ * which re-measured the batch and pins it in
+ * `tests/the-rising/TheRisingCadenceBands.test.ts`; the figures, the movement
+ * and the **win-rate envelope breach** (0.380 against an accepted 0.40 floor,
+ * carried to the producer as RISE-0MVZEOVQG0075XSU) are
  * recorded in `docs/balance/unplayable-discard-cadence-decision.md`.
  *
  * The module is deliberately renderer-free and pure. It sits on top of:
@@ -783,6 +786,12 @@ export const DENIAL_COMMIT_COST_WEIGHT = 1;
  * rung still fires (16 fires on 14 of 250 seeds, down from 877). `3` fell just
  * short of the 0.340 floor (0.332); `5` is inert and pushes the spread past
  * 0.38 again, so the search stopped at `4`.
+ *
+ * Those win rates were measured on the pre-exchange arithmetic, which the
+ * symmetric damage-exchange ruleset (`RISE-0MWKP0SOS003607R`) retired: the
+ * shipped `progressiveFaceOff` figure is now 0.524 / spread 1.40
+ * (`docs/balance/`, RISE-0MWT9SM3M0003GC3), so they justify the shipped `4`
+ * against their own baseline and are not a statement about the current tree.
  *
  * A balance review can move it through
  * {@link AdversaryTurnOptions.denialThreshold} without touching the arithmetic,
@@ -2842,7 +2851,8 @@ function loopBoardWithPlay(
  * - **Place** a deliberate sacrifice (RISE-0MVPXOELJ0039KAL, parent AC7) when
  *   the mechanic is `instantFaceOff` and a losing placement's net exceeds the
  *   documented sacrifice threshold — decided, not accidental. The rung is
- *   gated to `instantFaceOff`, so the shipped mechanics' ladder is unchanged.
+ *   gated to the retained measurement-only `instantFaceOff` path, so the
+ *   shipped mechanic's ladder is unchanged.
  * - **Draw** when no play can win and a draw is legal (AC3) — a draw
  *   only ever happens while there is no winning play and no likely winning
  *   play, hunting for a card that can.
@@ -4539,10 +4549,11 @@ export function playAdversaryRound(
     };
   }
   if (decision === 'moment') {
-    // The chooser surfaced the play; the caller applies the model's
-    // `play-moment` transition (which moment onto which figure). There is no
-    // adversary play-moment state transition yet, so the state is unchanged
-    // and the play is carried on the result (RISE-0MWJHR4IQ000MHPU).
+    // The chooser surfaced the play; the state is unchanged and the play is
+    // carried on the result for the turn controller to apply. The
+    // `TheRisingTurnController` seam applies the `adversary-play-moment` transition
+    // (naming the moment and its target figure), so this driver never duplicates
+    // that transition (RISE-0MWJHR4IQ000MHPU).
     const moment = adversaryChooseMoment(state, options);
     return {
       state,
