@@ -4549,10 +4549,11 @@ export function playAdversaryRound(
     };
   }
   if (decision === 'moment') {
-    // The chooser surfaced the play; the caller applies the model's
-    // `play-moment` transition (which moment onto which figure). There is no
-    // adversary play-moment state transition yet, so the state is unchanged
-    // and the play is carried on the result (RISE-0MWJHR4IQ000MHPU).
+    // The chooser surfaced the play; the state is unchanged and the play is
+    // carried on the result for the turn controller to apply. The
+    // `TheRisingTurnController` seam applies the `adversary-play-moment` transition
+    // (naming the moment and its target figure), so this driver never duplicates
+    // that transition (RISE-0MWJHR4IQ000MHPU).
     const moment = adversaryChooseMoment(state, options);
     return {
       state,

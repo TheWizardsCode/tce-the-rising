@@ -213,3 +213,37 @@ describe('key-moments docs — the confirmed rule invariants are pinned (AC4)', 
     expect(section).toMatch(/The\s+adversary plays moments too/i);
   });
 });
+
+/**
+ * The turn driver's own code comments are documentation too (AC6,
+ * RISE-0MWJ74NH1007PB8W). The `decision === 'moment'` branch once claimed
+ * "There is no adversary play-moment state transition yet", which stopped being
+ * true when the `adversary-play-moment` transition shipped in
+ * `src/TheRisingState.ts`. A stale comment invites the next reader to
+ * reimplement the seam that already exists, so the retired claim is pinned out
+ * and the seam that applies the transition is pinned in.
+ */
+describe('key-moments docs — the turn driver names the shipped moment seam (AC6)', () => {
+  const ADVERSARY = readRepoFile('src/TheRisingAdversary.ts');
+  const TURN_CONTROLLER = readRepoFile('src/scenes/TheRisingTurnController.ts');
+
+  it('the state machine ships the adversary play-moment transition', () => {
+    // The seam the driver's comment must point at is real, not a claim.
+    expect(readRepoFile('src/TheRisingState.ts')).toContain("'adversary-play-moment'");
+  });
+
+  it('the decision branch no longer claims the transition is missing', () => {
+    expect(ADVERSARY).not.toMatch(/no adversary play-moment state transition/i);
+    // The comment still states the invariant it always did: this branch returns
+    // the state unchanged and carries the play on the result.
+    expect(ADVERSARY).toMatch(/the state is unchanged/i);
+  });
+
+  it('the decision branch names the controller seam that applies the transition', () => {
+    expect(ADVERSARY).toMatch(/TheRisingTurnController/);
+    expect(ADVERSARY).toMatch(/applies the `adversary-play-moment` transition/);
+    // …and that seam really emits the transition, so the pointer cannot rot
+    // silently into a second stale claim.
+    expect(TURN_CONTROLLER).toContain("type: 'adversary-play-moment'");
+  });
+});
