@@ -45,7 +45,7 @@ import {
   type BoardSide,
   type ImmediateFaceOffStep,
 } from '../../src/TheRisingRules';
-import type { RisingState } from '../../src/TheRisingState';
+import { stackStrength, type RisingState } from '../../src/TheRisingState';
 import type { MomentCard } from '../../src/TheRisingContent';
 import { buildAttritionState } from './attritionFixtures';
 import {
@@ -329,5 +329,87 @@ describe('moment + reduction — rules-board round trip', () => {
     expect(
       reboarded.cards.find((card) => card.cardId === ADVERSARY_CHAMPION_ID)?.strength,
     ).toBe(1);
+  });
+});
+
+/**
+ * The **state-layer** stack total (the number the board face, the context menu
+ * and the turn controller print) reads the same model the rules fold does: a
+ * moment raises the base strength **before** the persisted reduction applies,
+ * so the stack total is `max(0, authored + momentValue − reduction)`
+ * (RISE-0MX87YVT1002C4ZJ). Before this fix `stackStrength` ignored
+ * `member.momentId`, so a stack carrying a moment under-stated (or over-stated)
+ * its strength against every other read of the same figure.
+ */
+describe('stackStrength — the state layer reads the member\u2019s moment', () => {
+  /** The state-layer total for the fixture board, resolved against the fixture moments. */
+  function totalStrength(state: RisingState, side: BoardSide): number {
+    return stackStrength(
+      state.board,
+      CONTESTED_SLOT,
+      side,
+      undefined,
+      undefined,
+      MOMENT_DECK,
+    );
+  }
+
+  it('adds a +N moment to the stack total', () => {
+    // The champion's authored strength is 2; the `+1` moment raises it to 3.
+    const state = withMomentAndReduction(
+      contestedState(CHAMPION, ADVERSARY_CHAMPION),
+      'player',
+      CHAMPION_ID,
+      BOOST_MOMENT.id,
+      0,
+    );
+    expect(totalStrength(state, 'player')).toBe(3);
+  });
+
+  it('applies the persisted reduction to the moment-inclusive total', () => {
+    // authored 2 + moment 1 − reduction 1 = 2, not `authored 2 − reduction 1`.
+    const state = withMomentAndReduction(
+      contestedState(CHAMPION, ADVERSARY_CHAMPION),
+      'player',
+      CHAMPION_ID,
+      BOOST_MOMENT.id,
+      1,
+    );
+    expect(totalStrength(state, 'player')).toBe(2);
+  });
+
+  it('subtracts a −N moment from the stack total', () => {
+    // The reduced adversary's authored strength is 2; the `−1` moment lowers it.
+    const state = withMomentAndReduction(
+      contestedState(CHAMPION, REDUCED_ADVERSARY),
+      'adversary',
+      REDUCED_ADVERSARY_ID,
+      REDUCE_MOMENT.id,
+      0,
+    );
+    expect(totalStrength(state, 'adversary')).toBe(1);
+  });
+
+  it('floors the moment-inclusive total at zero', () => {
+    // authored 2 + moment 1 − reduction 3 floors at 0, never a negative total.
+    const state = withMomentAndReduction(
+      contestedState(CHAMPION, ADVERSARY_CHAMPION),
+      'player',
+      CHAMPION_ID,
+      BOOST_MOMENT.id,
+      3,
+    );
+    expect(totalStrength(state, 'player')).toBe(0);
+  });
+
+  it('ignores an unknown moment id, the tolerance every read applies', () => {
+    const state = withMomentAndReduction(
+      contestedState(CHAMPION, ADVERSARY_CHAMPION),
+      'player',
+      CHAMPION_ID,
+      'moment-fixture-not-in-deck',
+      0,
+    );
+    expect(totalStrength(state, 'player')).toBe(2);
   });
 });
