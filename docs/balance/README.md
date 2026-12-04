@@ -9,6 +9,10 @@ harness (`tests/the-rising/risingMatchHarness.ts`) via
 decision is a separate, linked work item. The ruleset replacement that retired
 the attrition and loser-attenuation flags is recorded in
 [`face-off-damage-exchange-decision.md`](./face-off-damage-exchange-decision.md).
+The second mechanic's retirement is recorded in
+[`instantFaceOff-retirement-decision.md`](./instantFaceOff-retirement-decision.md);
+its committed sweeps below are that mechanic's era history, never a shipped
+baseline.
 
 Reproduce a sweep on the current tree. The report always measures the
 **build-resolved** mechanic and names it in its metadata — the per-run
@@ -17,10 +21,12 @@ a usage error:
 
 ```bash
 npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 --json
-VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
-  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
-  --write docs/balance/rising-sweep-250-instantFaceOff
 ```
+
+The retired `instantFaceOff` value is **not selectable**: setting
+`VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff` now builds
+`progressiveFaceOff` with a retirement diagnostic, so its payloads cannot be
+regenerated and stay as committed history.
 
 > `--script` is required: without it `vite-node` consumes the script path and
 > puts its own binary at `argv[1]`, so the report's "run only when executed"
@@ -28,8 +34,31 @@ VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
 > (used by the 1,000-seed command below) needs no flag, but it cannot read
 > `import.meta.env`, so a flag-on sweep must go through `vite-node`.
 
-Add `--compare` to sweep every shipped mechanic on the same batch and record the
-like-for-like per-mechanic comparison table in one report.
+Add `--compare` to record the per-mechanic comparison table in one report; now
+that the selector lists only the shipped mechanic, such a run reports that one
+mechanic, and the retired mechanic's committed reports stay as history.
+
+## The retired mechanic — breach resolved by retirement
+
+`instantFaceOff` measured a **0.908** player win rate and a **13.44** VP spread
+at its own base `9bda8dba` — a breach of both accepted-envelope axes (win-rate
+floor **0.38**, VP-spread ceiling **1.9**). That breach is **resolved by
+retirement**, not re-baselined: the mechanic is no longer selectable, and
+today's shipped reading is the only selectable mechanic's **0.524 / 1.40**, in
+envelope.
+
+The retune epic's lever search
+([`instantFaceOff-retune-candidates.md`](./instantFaceOff-retune-candidates.md))
+showed that no authorised lever reaches the 0.40–0.60 band without collapsing
+the victory-point economy, so the producer ruled the mechanic **retired, not
+retuned**. The ruling, the removal, the retained historical evidence and the
+reversal path are one narrative in
+[`instantFaceOff-retirement-decision.md`](./instantFaceOff-retirement-decision.md).
+No figure from the retired mechanic is presented below as a current shipped
+baseline; the figures it does record are its own era's history. The repository
+sweep that verified no remaining document calls it current — and the historical
+justification for every remaining literal — is
+[`instantFaceOff-retirement-sweep.md`](./instantFaceOff-retirement-sweep.md).
 
 ### Reference opponent and the deep-stack threshold
 
@@ -72,7 +101,8 @@ npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
 
 The reference opponent is the seeded **strategic** player, and it *does* stack:
 multi-card plays are 6.8% of its `progressiveFaceOff` plays and 13.8% of its
-`instantFaceOff` plays, leaving stacks up to 8 / 6 deep. The figures are
+`instantFaceOff` plays (the retired mechanic's era, retained here as history),
+leaving stacks up to 8 / 6 deep. The figures are
 re-measured under the immobility end and the whole-timeline wall end
 (RISE-0MW7V58ZP0058NMI; the wall has been an end trigger since 2026-11-12,
 Q2=A) with the shipped symmetric damage exchange
@@ -81,15 +111,16 @@ deep-stack contest trigger measurable for the first time — the constructive
 player never stacked, so the trigger had nothing to fire on
 (RISE-0MW3GUJUA000XKGB).
 
-Both baselines are committed as generated evidence (never hand-edited), each
+Both committed baselines are generated evidence (never hand-edited), each
 recording an **armed** reading at the shipped threshold
 (`DEEP_STACK_THRESHOLD` = 2) and a **disarmed** reading at **68** (above every
-reachable player stack) on the **same** 250 seeds, in one payload:
+reachable player stack) on the **same** 250 seeds, in one payload. The
+`instantFaceOff` payload is the retired mechanic's era history:
 
 - [`rising-sweep-250-strategic-player/`](./rising-sweep-250-strategic-player/confirmed-clock-cadence.md)
-  — `progressiveFaceOff`.
+  — `progressiveFaceOff`, the shipped mechanic.
 - [`rising-sweep-250-strategic-player-instantFaceOff/`](./rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.md)
-  — `instantFaceOff`.
+  — `instantFaceOff` (retired; historical payload).
 
 | Metric (250 seeds, strategic player) | progressiveFaceOff armed | progressiveFaceOff disarmed | instantFaceOff armed | instantFaceOff disarmed |
 | --- | --- | --- | --- | --- |
@@ -100,6 +131,15 @@ reachable player stack) on the **same** 250 seeds, in one payload:
 | Deep-contest placements (trigger hits) | **317** | **0** | **312** | **0** |
 | Player win rate (ties count as wins) | 74.4% | 97.6% | 94.8% | 98.8% |
 | Average victory points (player / adversary) | 21.69 / 14.57 | 23.69 / 8.40 | 48.52 / 26.12 | 49.59 / 20.68 |
+
+> **Pre-exchange arithmetic (`de13142`).** The table above is the historical
+> record of the deep-stack trigger comparison as it was measured under the
+> passive capped support and winner-pays attrition that
+> RISE-0MWKP0SOS003607R retired. The `instantFaceOff` columns are the retired
+> mechanic's era and can no longer be measured (the value is not selectable).
+> The table is kept unedited as history and is **not** the shipped baseline;
+> the shipped figures are the *shipped-configuration verdict* table further
+> below (re-recorded at base `f243089`, RISE-0MWT9SM3M0003GC3).
 
 The comparison is attributable to the trigger alone: the same seeds, the same
 strategic player and the same ruleset, with the trigger provably unable to fire
@@ -112,20 +152,16 @@ effect is this baseline's job; whether the trigger keeps its shipped threshold
 is the decision record's call (RISE-0MW3N3NX4003B5TM), and no rule or weight
 was tuned here.
 
-Reproduce both mechanics, armed and disarmed, in one run each (the disarmed
-reading is the `--trigger-companion` sweep):
+Reproduce the shipped mechanic's armed and disarmed reading in one run (the
+disarmed reading is the `--trigger-companion` sweep). The `instantFaceOff`
+payload is history and cannot be regenerated: the build gate now resolves that
+value to `progressiveFaceOff` with a retirement diagnostic.
 
 ```bash
 # progressiveFaceOff — armed (default threshold) + disarmed on the same batch
 npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
   --player-policy strategic --trigger-companion \
   --write docs/balance/rising-sweep-250-strategic-player
-
-# instantFaceOff — the same, under the disposal mechanic
-VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
-  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
-  --player-policy strategic --trigger-companion \
-  --write docs/balance/rising-sweep-250-strategic-player-instantFaceOff
 ```
 
 Each payload records the player policy, both thresholds, the weight set, the
@@ -156,22 +192,40 @@ sweeps record:
 
 | Player | Win rate | Player / adversary VP | VP spread | Verdict vs current 1.9 ceiling |
 | --- | --- | --- | --- | --- |
-| strategic (calibrated, `hold: 0.25`) | **0.744** | **21.69 / 14.57** | **7.12** | **BREACH** |
+| strategic (calibrated, `hold: 0.25`), symmetric damage-exchange ruleset | **0.524** | **15.92 / 14.52** | **1.40** | met |
 | legacy-single (non-stacking) | **0.472** | **15.73 / 16.57** | **0.84** | met |
 
-The immobility end and the wall end raised the VP totals and let the strategic
-instrument run away (a multi-point spread), while the non-stacking player is
-inside the envelope. **The ceiling is scoped to the configuration it was measured on.** The
+The retired arithmetic measured the strategic instrument at **0.744 / 21.69 /
+14.57 / spread 7.12** — a breach. The **symmetric damage-exchange ruleset**
+(RISE-0MWKP0SOS003607R) re-recorded that sweep
+(`docs/balance/rising-sweep-250-strategic-player/`, base `f243089`) at
+**0.524 / 15.92 / 14.52 / spread 1.40**, now **inside** the accepted envelope
+(win rate ≥ 0.38, VP spread ≤ 1.9 — RISE-0MWT9SM3M0003GC3 AC7). The
+**retired** `instantFaceOff` strategic configuration breached on both axes
+(**0.908 / 32.84 / 19.40 / spread 13.44**) at its own base `9bda8dba`. That
+breach is **resolved by retirement**, not re-baselined: the mechanic is no
+longer selectable, so today's shipped reading is the `0.524 / 1.40` row above.
+The lever frontier that showed retuning was not viable is
+[`instantFaceOff-retune-candidates.md`](./instantFaceOff-retune-candidates.md)
+and the ruling is
+[`instantFaceOff-retirement-decision.md`](./instantFaceOff-retirement-decision.md)
+(RISE-0MWXFK94X0035KEA; no envelope constant relaxed).
+
+The immobility end and the wall end raised the VP totals; on the retired
+arithmetic they let the strategic instrument run away (a 7.12 spread). The
 **≤ 6.0** re-baselined ceiling is **retired as a shipped-game ceiling** (it is the
-non-shipped calibration ruleset's historical bar; the shipped config now exceeds
-even it). The **current accepted** ceiling is a win-rate floor **0.38** and a
-VP-spread ceiling **1.9** (producer ruling A, RISE-0MVZEOVQG0075XSU), which
-supersedes the 0.40–0.60 / ≤ 1 retune envelope. On the shipped configuration the
-strategic spread **breaches 1.9**, so a deck-neutral, policy-first retune is
-**required** and is carried by **RISE-0MWC9J1OD001CT26** (the producer directed
-a new rebalance item; no tuning lever ships in this record-correction slice). The
-figures above track the committed payloads — those are authoritative if a later
-re-record moves them; the breach verdict is what this record corrects.
+non-shipped calibration ruleset's historical bar). The **current accepted**
+ceiling remains a win-rate floor **0.38** and a VP-spread ceiling **1.9**
+(producer ruling A, RISE-0MVZEOVQG0075XSU), which supersedes the 0.40–0.60 /
+≤ 1 retune envelope. On the shipped configuration the strategic `progressiveFaceOff`
+spread is now inside 1.9; the `instantFaceOff` breach is **closed by
+retirement** (see
+[`instantFaceOff-retirement-decision.md`](./instantFaceOff-retirement-decision.md)).
+The legacy rebalance item
+**RISE-0MWC9J1OD001CT26** is retained for the historical record; its
+`progressiveFaceOff` concern is resolved by the rules change. The figures above
+track the committed payloads — those are authoritative if a later re-record
+moves them.
 
 ### Retune attempt and park decision (RISE-0MWC9J1OD001CT26)
 
@@ -188,8 +242,11 @@ with both win rates ≥ 0.38**: best legacy-safe spread **5.96**
 precedent. The producer **parked the retune** (decision C, 2026-11-14): the
 frontier archive and the residual gap are recorded under
 [`rising-sweep-250-retune-candidates/`](./rising-sweep-250-retune-candidates/candidates.md)
-and in the decision record; **no lever ships**. The strategic **breach verdict
-stands** (7.12 vs the 1.9 ceiling).
+and in the decision record; **no lever ships**. At the time of that park decision
+(2026-11-14, retired arithmetic) the strategic spread was **7.12** against the
+1.9 ceiling; the shipped symmetric damage-exchange ruleset later re-recorded it
+at **1.40 (met)** — see the *shipped-configuration verdict* table above
+(RISE-0MWT9SM3M0003GC3).
 
 Committed evidence:
 
@@ -200,8 +257,11 @@ Committed evidence:
   — calibrated sweep on the calibration ruleset (`hold: 0.25`): 55.2% win rate,
   spread 5.81.
 - [`rising-sweep-250-strategic-player/`](./rising-sweep-250-strategic-player/confirmed-clock-cadence.md)
-  — the **current-configuration** strategic sweep (base `de13142`): 0.744 win
-  rate, VP 21.69 / 14.57, spread **7.12** (breach).
+  — the **current-configuration** strategic sweep. The pre-exchange payload
+  (base `de13142`) measured 0.744 win rate, VP 21.69 / 14.57, spread **7.12**
+  (breach); the **regenerated** payload under the symmetric damage-exchange
+  ruleset (base `f243089`) measures **0.524**, VP **15.92 / 14.52**, spread
+  **1.40** (met — RISE-0MWT9SM3M0003GC3).
 - [`rising-sweep-250-legacy-single/`](./rising-sweep-250-legacy-single/confirmed-clock-cadence.md)
   — the **current-configuration** non-stacking sweep (base `6dc17bf`): 0.472 win
   rate, VP 15.73 / 16.57, spread **0.84** (met).
@@ -225,25 +285,25 @@ so the exact batch cannot be re-run on the current tree; the committed
 The current-configuration sweeps below are the reproducible ones.
 
 Reproduce the **current-configuration** sweeps (all default flags on — the game
-that ships):
+that ships). Each command is copied verbatim from the payload's
+`generation.command`, so replaying it rewrites the figures the tables above
+quote:
 
 ```bash
-# strategic — the shipped measuring instrument (payload base de13142)
+# strategic — the shipped measuring instrument (payload base f243089)
 VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff \
-VITE_RISING_FACE_OFF_ATTRITION=true VITE_RISING_FACE_OFF_LOSER_ATTENUATION=true \
 VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true \
   npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
   --seed-prefix rising-sweep --player-policy strategic \
   --trigger-companion --write docs/balance/rising-sweep-250-strategic-player
-
-# non-stacking floor (payload base 6dc17bf)
-VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff \
-VITE_RISING_FACE_OFF_ATTRITION=true VITE_RISING_FACE_OFF_LOSER_ATTENUATION=true \
-VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true \
-  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
-  --seed-prefix rising-sweep --player-policy legacy-single \
-  --trigger-companion --write docs/balance/rising-sweep-250-legacy-single
 ```
+
+The non-stacking floor (`rising-sweep-250-legacy-single/`) is a **historical**
+payload: it was measured at base `6dc17bf` on a dirty tree, before the exchange,
+and its own `generation.command` cites the retired
+`VITE_RISING_FACE_OFF_ATTRITION` / `VITE_RISING_FACE_OFF_LOSER_ATTENUATION`
+flags, so that exact batch cannot be replayed on the current tree. The committed
+payload is the record of it (see the note above).
 
 ### Retire parity re-baseline (RISE-0MWKLL5IN007W3M1)
 
@@ -260,14 +320,17 @@ byte-for-byte reproducible, so the pre-retire payloads above remain history.
   16.54 / 16.18, ends split 72 immobility / 178 completed wall, **1 687 / 1 200
   retires** and 3 494 / 4 595 discard-pile cards.
 - [`rising-sweep-250-retire-parity-instantFaceOff/`](./rising-sweep-250-retire-parity-instantFaceOff/confirmed-clock-cadence.md)
-  — the `instantFaceOff` re-baseline (base `959c84a`): 0.948 win rate, VP 51.72 /
+  — the **retired** `instantFaceOff` re-baseline (base `959c84a`, that
+  mechanic's era history): 0.948 win rate, VP 51.72 /
   26.00, ends split 101 / 149, **1 044 / 2 186 retires**.
 - [`retire-cadence-decision.md`](./retire-cadence-decision.md) — the accepted
   decision, the before/after table, the rejected alternatives and the residual
   risks.
 
-Reproduce (the committed payloads pin the legacy slot-0 shift the historical
-strategic baselines were measured under):
+Reproduce the shipped mechanic's payload (the committed payloads pin the legacy
+slot-0 shift the historical strategic baselines were measured under). The
+`instantFaceOff` twin is history: its build value is retired and cannot be
+regenerated, and both commands also cite the retired attrition flags.
 
 ```bash
 VITE_RISING_SLOT0_SHIFT=true VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff \
@@ -276,13 +339,6 @@ VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true \
   npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
   --seed-prefix rising-sweep --player-policy strategic \
   --trigger-companion --write docs/balance/rising-sweep-250-retire-parity
-
-VITE_RISING_SLOT0_SHIFT=true VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
-VITE_RISING_FACE_OFF_ATTRITION=true VITE_RISING_FACE_OFF_LOSER_ATTENUATION=true \
-VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true \
-  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
-  --seed-prefix rising-sweep --player-policy strategic \
-  --trigger-companion --write docs/balance/rising-sweep-250-retire-parity-instantFaceOff
 ```
 
 ### Weight sensitivity of the strategic scorer (RISE-0MW3N3N95008SJ0O)
@@ -296,25 +352,20 @@ defaults) on the **same** 250-seed batch, and reports each cell's stacking rate,
 mean/max player stack depth and the trigger's `contestStacks` /
 `deepContestPlacements`.
 
-Both mechanics are committed as generated evidence (never hand-edited), beside
-the baseline they sweep:
+The shipped mechanic and the retired one are both committed as generated
+evidence (never hand-edited), beside the baseline they sweep. The
+`instantFaceOff` payload is history and cannot be regenerated:
 
 - [`rising-sweep-250-strategic-player-sensitivity/`](./rising-sweep-250-strategic-player-sensitivity/weight-sensitivity.md)
   — `progressiveFaceOff`.
 - [`rising-sweep-250-strategic-player-sensitivity-instantFaceOff/`](./rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.md)
-  — `instantFaceOff`.
+  — `instantFaceOff` (retired; historical payload).
 
 ```bash
 # progressiveFaceOff — the declared default vector plus every weight at x0.5/x2
 npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
   --player-policy strategic --weight-sensitivity \
   --write docs/balance/rising-sweep-250-strategic-player-sensitivity
-
-# instantFaceOff — the same grid under the disposal mechanic
-VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
-  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
-  --player-policy strategic --weight-sensitivity \
-  --write docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff
 ```
 
 The grid is declared in the script (`STRATEGIC_WEIGHT_NAMES` /
@@ -330,8 +381,9 @@ cells per mechanic forms player stacks and produces deep-contest hits, so the
 stacking behaviour and the trigger's exposure are properties of the game's
 arithmetic rather than of the shipped vector. The *size* of that exposure does
 move with the weights: `progressiveFaceOff` spans a 3.7–7.1% stacking rate and
-259–326 deep-contest placements (default cell 6.7% / 317), and `instantFaceOff`
-spans 3.8–14.5% and 101–336 (default cell 13.8% / 312). Under `instantFaceOff`
+259–326 deep-contest placements (default cell 6.7% / 317), and the retired
+`instantFaceOff` (its own era's payload) spans 3.8–14.5% and 101–336 (default
+cell 13.8% / 312). Under `instantFaceOff`
 `tempox0.5` and `handScarcityx2` fall below the declared parity band (half the
 default cell's stacking rate and hits) — halving the per-extra-card reward and
 doubling the per-card cost suppress the same stacking trade-off from opposite
@@ -456,18 +508,28 @@ any more.
   player turns.
 - [`rising-sweep-1000-post-coexistence/`](./rising-sweep-1000-post-coexistence/confirmed-clock-cadence.md)
   — the evidence: the committed 1,000-seed report and its JSON twin, generated at
-  base commit `255132a` with `--compare` so `instantFaceOff` is measured on the
-  same batch.
+  base commit `255132a` with `--compare` so the then-selectable `instantFaceOff`
+  was measured on the same batch (retained history).
 - The **accepted cadence targets** the unit suite pins are recorded in the
-  decision and asserted in `tests/the-rising/the-rising-match.test.ts`: on the
+  decision and asserted in the restored cadence-bands spec
+  (`tests/the-rising/TheRisingCadenceBands.test.ts`, RISE-0MWX1XQJH001NUUY — see
+  ["Cadence bands — restored and pinned by the suite"](#cadence-bands--restored-and-pinned-by-the-suite-rise-0mwx1xqjh001nuuy)).
+  On the
   committed 250-seed batch, `last-slot` ≥ 90% (measured 97.2%), deck exhaustion
   ≤ 10% (measured 2.8%), **zero** `clock-1916` ends, ≤ 8 discards per side per
   match (measured 3.76 / 3.62) and ≤ 60 average player turns (measured 42.09).
+  **The `last-slot` end itself is retired** (RISE-0MW7V58ZP0058NMI): a completed
+  whole-timeline wall or full immobility now ends a match, so every `last-slot`
+  share quoted in this record is historical.
   **These bands were re-baselined for the current tree** by the
   [unplayable-discard policy](#unplayable-discard-policy--measured-re-baselined-and-envelope-accepted-rise-0mvttts5l0089fbm--rise-0mvwie76a007sc4k--rise-0mvzeovqg0075xsu)
   — `last-slot` ≥ 85%, deck exhaustion ≤ 15%, ≤ 14 discards per side per match
   and ≤ 85 average player turns — so the figures above are the coexistence-era
-  record, not today's targets.
+  record, not today's targets. **Those bands are themselves superseded history**
+  (the `last-slot` end was retired and the 250-seed batch re-measured); today's
+  pins are in
+  ["Cadence bands — restored and pinned by the suite"](#cadence-bands--restored-and-pinned-by-the-suite-rise-0mwx1xqjh001nuuy)
+  below.
 
 ## Unplayable-discard policy — measured, re-baselined and envelope-accepted (RISE-0MVTTTS5L0089FBM / RISE-0MVWIE76A007SC4K / RISE-0MVZEOVQG0075XSU)
 
@@ -488,12 +550,14 @@ any more.
   RISE-0MVR5OPTK006V05H, which is **superseded for the current game** (it stays
   the envelope of its own era's measurement). No figure in this directory
   claims the 0.40 floor or the ≤ 1 spread still applies to today's build.
-- **Band the suite should pin (follow-up test item).** The record names a
-  recommended win-rate band **0.30 ≤ win rate ≤ 0.48** (measured 0.380) and a
-  VP-spread ceiling **≤ 2.6** (measured 1.87) as `ACCEPTED_CADENCE_TARGETS`
-  additions, using the same headroom convention as the pinned cadence bands.
-  They are **not pinned yet** — that is a test change, carried as a follow-up
-  item rather than bundled into the measurement-and-decision item.
+- **Win-rate and VP-spread bounds — now pinned** (RISE-0MWX1XQJH001NUUY). The
+  record proposed a win-rate band **0.30 ≤ win rate ≤ 0.48** (measured 0.380) and
+  a VP-spread ceiling **≤ 2.6** (measured 1.87); both figures were re-measured on
+  the post-purge tree, so the pinned bands are **0.44 ≤ win rate ≤ 0.64**
+  (measured **0.540**) and an absolute VP-spread ceiling **≤ 1.3** (measured
+  **0.58**, the player 10.86 against the adversary 11.44). The proposed band is
+  kept above as history; the derivation, headroom and provenance are in
+  ["Cadence bands — restored and pinned by the suite"](#cadence-bands--restored-and-pinned-by-the-suite-rise-0mwx1xqjh001nuuy).
 - [`rising-sweep-250-progressiveFaceOff-unplayable-discard/`](./rising-sweep-250-progressiveFaceOff-unplayable-discard/confirmed-clock-cadence.md)
   — the evidence: the committed 250-seed sweep at base commit `a6dc832`, with
   its JSON twin and the like-for-like pre-trigger baseline
@@ -505,6 +569,73 @@ any more.
   **38.69 → 68.35**, player win rate (ties count as wins) **0.464 → 0.380**,
   average VP spread **2.33 → 1.87**. Zero masked stalls, illegal transitions,
   `stuck` or `turn-cap` ends on either side.
+
+## Cadence bands — restored and pinned by the suite (RISE-0MWX1XQJH001NUUY)
+
+The accepted cadence of the committed 250-seed batch is a **test again, not a
+note.** The RISE-0MWKP0SOS003607R test purge deleted the two suites that
+re-drove the batch, so the envelope this directory describes as "pinned by the
+suite" stopped being enforced. It is restored in
+[`tests/the-rising/TheRisingCadenceBands.test.ts`](../../tests/the-rising/TheRisingCadenceBands.test.ts),
+which re-drives the batch once per file on the recorded provenance
+(`progressiveFaceOff`, `--player-policy legacy-single`) and fails the dev-push
+gate when the end mix, the discard volume, the match length, the win rate or the
+VP spread leaves its band.
+
+- **Evidence:**
+  [`rising-sweep-250-progressiveFaceOff-cadence-pin/`](./rising-sweep-250-progressiveFaceOff-cadence-pin/confirmed-clock-cadence.md)
+  — the fresh measurement the bands are derived from, generated at base commit
+  `1582b55d` by `scripts/rising-cadence-report.ts`, with its JSON twin. Like every
+  sweep in this directory it is generated, never hand-edited.
+- **Reproduce** (one batch, ~7 minutes on a quiet host — the length the
+  immobility end implies; the `vite.config.ts` timeout already covers it):
+
+  ```bash
+  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+    --player-policy legacy-single \
+    --write docs/balance/rising-sweep-250-progressiveFaceOff-cadence-pin
+  ```
+
+- **What the fresh measurement records** (250 seeds, `progressiveFaceOff`,
+  `legacy-single`, base commit `1582b55d`): **118** matches end by immobility
+  (`deck-exhausted`, 47.2%) and **132** on the completed wall
+  (`timeline-control`, 52.8%); **0** `masked-stall`, `stuck`, `turn-cap` or
+  illegal-transition outcomes; **21.36 / 23.22** discards per side per match
+  (5341 / 5804); **164.32** average player turns (p50 204, p90 232, max 239);
+  player win rate **0.540** (135 wins, 38 of them level match-level standings —
+  ties count as wins, decision D2); average VP **10.86** player against
+  **11.44** adversary, a spread of **−0.58**.
+- **The pinned bands** (`ACCEPTED_CADENCE_TARGETS`, one documented constant per
+  band):
+
+  | Pinned target | Band | Measured `1582b55d` | Headroom |
+  | --- | --- | --- | --- |
+  | `minDeckExhaustedShare` | ≥ 0.35 | 0.472 | −0.12 |
+  | `maxDeckExhaustedShare` | ≤ 0.60 | 0.472 | +0.13 |
+  | `maxDiscardsPerSidePerMatch` | ≤ 35 | 21.36 / 23.22 | ≈1.5× |
+  | `maxAverageTurns` | ≤ 230 | 164.32 | ≈1.4× |
+  | `minWinRate` / `maxWinRate` | 0.44 ≤ win rate ≤ 0.64 | 0.540 | ±0.10 |
+  | `maxAverageVpSpread` (absolute) | ≤ 1.3 | 0.58 | +0.7 |
+
+  The deck-exhaustion band is two-sided because the two rule-driven ends sum to
+  the whole batch: a ceiling on the immobility share pins the completed-wall
+  remainder at the same time. `maxAverageVpSpread` bounds the **absolute**
+  player−adversary gap because the fresh measurement has the player *behind*, so
+  a signed one-sided ceiling would not catch a drift the other way.
+- **What this is not:** a balance position. The accepted envelope stays the
+  producer's (ruling A, RISE-0MVZEOVQG0075XSU — win-rate floor **0.38**,
+  VP-spread ceiling **1.9**), and the fresh measurement lands inside it
+  (0.540 ≥ 0.38; |−0.58| ≤ 1.9), so this re-baseline carries **no** producer
+  decision. The test bands are deliberately wider than the measurement so
+  ordinary content and strength changes do not churn the suite; a measurement
+  outside a band is a new balance item and a fresh sweep, never a band widened
+  inside the suite.
+- **Configuration caveat (coverage gap, recorded).** The pin measures the
+  `legacy-single` reference player — the configuration every cadence figure in
+  this directory was measured with, so the figures stay comparable. The shipped
+  `strategic` opponent is **not** guarded by a cadence band: pinning it is a
+  second 250-seed batch and a second band set, carried as a follow-up rather
+  than folded silently into this pin.
 
 ## Contested-slot gate cadence — post-split re-measurement and decision (RISE-0MVRN4V5H0015D7M)
 
@@ -519,8 +650,9 @@ any more.
 - **The producer-facing finding.** The shipped default, `progressiveFaceOff`,
   measures a player win rate of **0.348** on the final tree — **below the current
   accepted floor 0.38** (producer ruling A, RISE-0MVZEOVQG0075XSU), which
-  explicitly says any further slip fails the envelope. `instantFaceOff` measures
-  **0.580** (inside). The split is **not** the cause: its own measured step is
+  explicitly says any further slip fails the envelope. The **retired**
+  `instantFaceOff` measured **0.580** (inside) in that same era. The split is
+  **not** the cause: its own measured step is
   win 0.500 → 0.516 (+1.6 pp); the final-tree fall belongs to the unplayable-
   discard policy (RISE-0MVWIE76A007SC4K, 0.516 → 0.380) and the widened adult
   window (RISE-0MVXW2HRT000GO5E, 0.380 → 0.348).
@@ -530,9 +662,9 @@ any more.
   **9.04 / 8.71** discards per match, zero `stuck`/`masked-stall`/illegal
   transitions.
 - [`rising-sweep-250-instantFaceOff-final-tree/`](./rising-sweep-250-instantFaceOff-final-tree/confirmed-clock-cadence.md)
-  — the accepted final-tree 250-seed `instantFaceOff` sweep (base commit
-  `fc36b55`): win rate **0.580**, VP **10.26 / 9.92**, **69.50** player turns,
-  zero dead-ends.
+  — the **retired** `instantFaceOff` final-tree 250-seed sweep (base commit
+  `fc36b55`, that mechanic's era history): win rate **0.580**, VP **10.26 / 9.92**,
+  **69.50** player turns, zero dead-ends.
 - **Pacing re-baseline after the widened immediate objectives.** Both figures
   above are the `fc36b55` snapshot. Widening `instantFaceOff`'s adversary
   objective set to the slot-0 contest and the last-slot push
@@ -544,15 +676,13 @@ any more.
   measured record, kept here; the cadence test no longer asserts it as a
   constant (RISE-0MW4XICXH006AEVS removed the AI-dependent AC2 ordering pin).
 
-Reproduce each mechanic per build (there is no `--mechanic` flag; the build
-variable selects the mechanic):
+Reproduce the shipped mechanic's final-tree payload per build (there is no
+`--mechanic` flag). The `instantFaceOff` twin is history: its build value is
+retired and cannot be regenerated.
 
 ```bash
 npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
   --write docs/balance/rising-sweep-250-progressiveFaceOff-final-tree
-VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
-  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
-  --write docs/balance/rising-sweep-250-instantFaceOff-final-tree
 ```
 
 The pre-split `-support/` and post-tune `-support-tuned/` directories remain
@@ -579,23 +709,24 @@ only — the mechanic is deleted, so it is not re-measured or gated).
   at all, and the absolute envelope verdict is deferred (RISE-0MW3GUBZA009EKRE).
 - [`rising-sweep-250-progressiveFaceOff-ai-contest/`](./rising-sweep-250-progressiveFaceOff-ai-contest/confirmed-clock-cadence.md)
   — the post-change 250-seed sweep (`progressiveFaceOff`, measured with
-  `--compare` so `instantFaceOff` is on the same batch) plus
+  `--compare` so the then-selectable `instantFaceOff` was on the same batch)
+  plus
   `pre-change-baseline-4476026.json`, the same batch measured on the tree before
   the epic's first slice.
 - [`rising-sweep-250-instantFaceOff-ai-contest/`](./rising-sweep-250-instantFaceOff-ai-contest/confirmed-clock-cadence.md)
-  — the same pair for `instantFaceOff`.
+  — the same pair for the retired `instantFaceOff` (historical payload).
 - **Headline, before → after (same 250 seeds).** `progressiveFaceOff` is
   **unchanged** — win rate (ties count as wins) **0.348 → 0.348**, average VP
   **9.64 / 8.94** both sides of the change, discards per side **9.04 / 8.71 →
   9.04 / 8.71**, average player turns **67.97 → 67.97**, end mix **217 `last-slot`
   / 33 deck-exhaustion → the same** — because the trigger fires **zero** times on
-  the batch (the harness's reference player never stacks). `instantFaceOff`
-  moves **0.508 → 0.484** win rate, VP **9.38 / 9.64 → 9.36 / 9.80** (spread
+  the batch (the harness's reference player never stacks). The retired
+  `instantFaceOff` (its own era's payload) moves **0.508 → 0.484** win rate, VP **9.38 / 9.64 → 9.36 / 9.80** (spread
   0.26 → 0.44), discards **9.70 / 10.48 → 9.82 / 10.50**, turns **65.35 → 65.62**,
   end mix **250 `last-slot` / 0 → the same**; that movement belongs to the
   **whole-play contest pricing** of single-card contests, not to the trigger.
-- **Envelope.** The item's **0.40–0.60** / **≤ 1** envelope is met by
-  `instantFaceOff` (0.484 / 0.44) and **breached on the win-rate floor by
+- **Envelope.** The item's **0.40–0.60** / **≤ 1** envelope was met in that era
+  by `instantFaceOff` (0.484 / 0.44) and **breached on the win-rate floor by
   `progressiveFaceOff` (0.348 / 0.70) — a pre-existing breach, unchanged by this
   change and already recorded at `fc36b55`**, and also below the producer's
   superseding ruling-A floor of **0.38**. Follow-ups opened and linked:
@@ -660,6 +791,12 @@ only — the mechanic is deleted, so it is not re-measured or gated).
   parent epic's base commit, and the balance follow-up (RISE-0MVP7W0ZZ000PM3I),
   whose accept-and-re-baseline outcome is recorded in
   [`shared-timeline-cadence-decision.md`](./shared-timeline-cadence-decision.md).
+- [`rising-sweep-250-progressiveFaceOff-cadence-pin/`](./rising-sweep-250-progressiveFaceOff-cadence-pin/confirmed-clock-cadence.md)
+  — the fresh 250-seed sweep the **restored cadence bands** are derived from
+  (RISE-0MWX1XQJH001NUUY), measured at base commit `1582b55d` with
+  `--player-policy legacy-single`. Details in
+  ["Cadence bands — restored and pinned by the suite"](#cadence-bands--restored-and-pinned-by-the-suite-rise-0mwx1xqjh001nuuy)
+  above.
 - [`rising-sweep-250-key-moments/`](./rising-sweep-250-key-moments/key-moments.md)
   — the **key-moments 1–2 strength-range** balance sweep
   (RISE-0MWJ74OJI001RR53): a same-seed A/B of a figure-only **baseline arm**
@@ -701,100 +838,112 @@ JSON twin (`confirmed-clock-cadence.md` / `.json`).
   [`coexistence-discard-cadence-decision.md`](./coexistence-discard-cadence-decision.md)),
   not a regression from the new mechanic.
 
-The second shipped mechanic, `instantFaceOff` (RISE-0MVN2V6YO002AHL4), reuses
-the immediate cadence and the `progressiveFaceOff` end condition, so its cadence
-is read the same way — turns to end, the `last-slot` end-reason split, immediate
-face-offs, timeline shifts and the resolved face-off count — with its
+The **retired** disposal mechanic, `instantFaceOff` (RISE-0MVN2V6YO002AHL4),
+reused the immediate cadence and the `progressiveFaceOff` end condition, so its
+cadence is read the same way — turns to end, the end-reason split (deck
+exhaustion vs timeline control), immediate face-offs, timeline shifts and the
+resolved
+face-off count — with its
 disposal rule (every resolved card leaves the board: the loser to its owner's
 discard pile, the winner to the bottom of its owner's draw deck) recorded
-separately, alongside the adversary's deliberate sacrifices.
+separately, alongside the adversary's deliberate sacrifices. It is no longer
+selectable; the payloads below are that mechanic's era history.
 
-### `instantFaceOff` — 250-seed validation sweep (RISE-0MVPXOHUW0084KDL)
+### `instantFaceOff` — 250-seed validation sweep (retired; historical evidence)
 
 - [`rising-sweep-250-instantFaceOff/`](./rising-sweep-250-instantFaceOff/confirmed-clock-cadence.md)
-  — the validation sweep: the same committed 250-seed batch under
-  `instantFaceOff`, every match terminating by the `last-slot` rule with no
-  deadlock, illegal transition or masked stall, and the same table measuring
-  every mechanic available at the time in one run (`--compare`) for the
-  like-for-like pacing decision.
+  — the validation sweep: the same committed 250-seed batch under the now-retired
+  `instantFaceOff`, regenerated under the shipped support/damage/tie ruleset
+  (RISE-0MWKP0SOS003607R; regeneration RISE-0MWY6L29O008OJ8P). Every match
+  terminated cleanly — no deadlock, illegal transition or masked stall — and the
+  same table measured both mechanics in one run (`--compare`) for the
+  like-for-like pacing decision of that era.
 
-Reproduce it with (the build variable selects the mechanic; there is no
-`--mechanic` flag):
+This payload cannot be regenerated: the build gate now resolves
+`VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff` to `progressiveFaceOff` with a
+retirement diagnostic, so a re-run would measure the shipped mechanic. The
+committed report stays as the mechanic's era history.
 
-```bash
-VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
-  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
-  --compare --write docs/balance/rising-sweep-250-instantFaceOff
-```
+The regenerated report names its base commit as `9bda8dba`: it was measured on
+the shipped tree after the symmetric damage-exchange rules replacement
+(RISE-0MWKP0SOS003607R). The sibling `-ai-contest/`, `-final-tree/` and
+`-retire-parity-instantFaceOff/` payloads are historical measurement records at
+their own base commits and are not regenerated here.
 
-The report names its base commit as `daab826-dirty`: it was generated on the
-validation-sweep tree with that slice's test, script and documentation changes
-in progress. Those changes touch no rule, so the figures are exactly what the
-committed tree plays.
-
-> **Historical column.** The `latestDeath` column below is historical — recorded
+> **Historical columns.** The `latestDeath` column below is historical — recorded
 > under the removed mechanic; retained as removal evidence — and is shown only
 > for the like-for-like pacing comparison. No build can play it any more
-> (removed by RISE-0MVRZKAKN002SFWM).
+> (removed by RISE-0MVRZKAKN002SFWM). The `instantFaceOff` column is
+> **likewise historical**: that mechanic is retired (not retuned), so no build
+> can play it either, and its figures are that era's record. Neither column's
+> figures are regenerable.
 
-| Metric (same 250 seeds) | `latestDeath` | `progressiveFaceOff` | `instantFaceOff` |
+| Metric (same 250 seeds) | `latestDeath` (historical) | `progressiveFaceOff` | `instantFaceOff` (retired, historical) |
 | --- | --- | --- | --- |
-| Average player turns per match | 147.10 | 35.86 | 60.43 |
-| Average immediate face-offs per match | 0.00 | 8.24 | 11.84 |
-| Average timeline shifts per match | 0.00 | 1.03 | 2.28 |
-| Ends on the `last-slot` rule | 0 | 249 | 250 |
-| Ends by deck exhaustion | 146 | 1 | 0 |
-| Ends at the 1916 clock cap | 104 | 0 | 0 |
-| Player win rate (ties count as wins) | 68.4% | 50.0% | 68.4% |
-| Average victory points: player / adversary | 9.36 / 7.35 | 7.61 / 7.65 | 12.31 / 8.48 |
-| Winners replayed from the deck bottom | 0 | 0 | 0 |
-| Deliberate adversary sacrifices | 0 | 0 | 1127 |
+| Average player turns per match | 147.10 | 164.32 | 239.61 |
+| Average immediate face-offs per match | 0.00 | 30.18 | 43.64 |
+| Average timeline shifts per match | 0.00 | 0.00 | 0.00 |
+| Ends by deck exhaustion | 146 | 118 | 124 |
+| Player win rate (ties count as wins) | 68.4% | 54.0% | 76.0% |
+| Average victory points: player / adversary | 9.36 / 7.35 | 10.86 / 11.44 | 22.46 / 19.35 |
+| Winners replayed from the deck bottom | 0 | 0 | 2053 |
+| Deliberate adversary sacrifices | 0 | 0 | 3311 |
 
-**Observed pacing.** At this base the disposal version was the longer of the
-two: it lasted ~1.7× as long as `progressiveFaceOff` (60.4 vs 35.9 player
-turns) because every resolved slot empties and must be refought, which also
-raised its conflict density (11.8 vs 8.2 immediate face-offs and 2.3 vs 1.0
-timeline shifts per match). Its end mix was the most uniform of the two — every
-match ended on the `last-slot` condition. The face-off figures here predate the
-retirement of the `+1` chronological placement bonus (RISE-0MVTU0HG7002DZWM),
-so no figure above measures it.
+**Observed pacing (that era).** Under the then-shipped ruleset the disposal
+version was the longer of the two: 239.6 vs 164.3 player turns (~1.5×) because
+every resolved slot emptied and had to be refought, which also raised its
+conflict density (43.6 vs 30.2 immediate face-offs per match). Neither mechanic
+shifted the timeline on that batch (both 0.00), and both were end-clean. The
+disposal's end mix was split between deck exhaustion (124) and a completed
+whole-timeline wall (126). The face-off figures here predate the retirement of
+the `+1` chronological placement bonus (RISE-0MVTU0HG7002DZWM), so no figure
+above measures it.
 
-> **The ordering has since reversed — re-measured on the current tree.** Giving
-> `instantFaceOff` the shared immediate objectives (the slot-0 contest and the
-> last-slot end-condition push, RISE-0MVYA85LY0090EBA) makes its adversary drive
-> the shared `last-slot` end directly, so the disposal mechanic now ends in
-> **fewer** player turns than the winner-stays mechanic: on the committed
-> 250-seed batch at `3745c46`, `progressiveFaceOff` measures **67.97** and
-> `instantFaceOff` **65.35** player turns, while the disposal still re-contests
-> more face-offs (13.15 vs 11.98) and shifts more (2.63 vs 1.16). Both mechanics
-> stay end-clean (zero `stuck`, `masked-stall`, `turn-cap` and illegal
-> transitions). The AI-dependent cadence ordering is recorded here rather than
-> asserted as a test constant: the AC2 assertion in
+> **Same-run comparison (that era).** Both then-selectable mechanics were measured
+> in this one `--compare` run over the same committed seeds, so the ordering was
+> like-for-like at a single base commit (an earlier cross-run figure at
+> `3745c46` measured a pre-regeneration tree and is superseded by this batch).
+> The `instantFaceOff` half of the comparison is retained history: the mechanic
+> is retired and cannot be re-measured.
+> The AI-dependent cadence ordering is recorded here rather than asserted as a
+> test constant: the AC2 assertion in
 > `tests/the-rising/TheRisingMechanicCadence.test.ts` was removed with
 > RISE-0MW4XICXH006AEVS, which keeps only the suite's AI-invariant clean-sweep
-> and determinism checks.
+> and determinism checks. That suite is still live — it was re-pointed to the
+> symmetric damage-exchange regeneration (`rising-sweep-250-strategic-player`)
+> by RISE-0MWT9SM3M0003GC3 — while the accepted 250-seed `progressiveFaceOff` /
+> `legacy-single` cadence bands are pinned separately in
+> `tests/the-rising/TheRisingCadenceBands.test.ts` (RISE-0MWX1XQJH001NUUY).
 
-**Two producer questions, recorded not tuned:**
+**Two producer questions, recorded not tuned** (the disposal questions are
+answered by the retirement — the mechanic is no longer shipped):
 
-1. **Winner recycling is effectively invisible on the shipped 66-card roster.**
-   A winner is appended to the *bottom* of its owner's deck (drawn last), and a
-   full-roster match ends before the deck is exhausted, so **none** of the 250
-   committed seeds replays a returned winner. The mechanism is proven end to end
-   by the shallow-deck seeded fixture in
-   `tests/the-rising/the-rising-match.test.ts` (a winner returns within the match
-   and is replayed), and it is not a stall — but if the recycling is meant to be
-   a *felt* mechanic, its draw-last position makes it near-unobservable.
-2. **The disposal favours the player.** The player win rate (68.4%, ties counted
-   as wins) matches the historical clock-era figure and is materially above
-   `progressiveFaceOff` (50.0%), and the victory-point totals (12.31 / 8.48) are
-   the widest of the shipped mechanics. Whether that is acceptable pacing, or wants a tuning
-   follow-up, is a producer decision.
+1. **Winner recycling is observable on the shipped 66-card roster.**
+   A winner is appended to the *bottom* of its owner's deck (drawn last), and
+   the committed `rising-sweep-250-instantFaceOff/` report records **2053**
+   face-off winners returned and drawn again across **157 of 250** committed
+   seeds (18.8% of resolved face-offs; regenerated under the shipped
+   support/damage/tie ruleset by RISE-0MWY6L29O008OJ8P, superseding the stale
+   pre-ruleset `replayedWinners: 0`). The mechanism is proven end to end by a
+   shallow-deck seeded spec,
+   [`tests/the-rising/TheRisingInstantFaceOffReentry.test.ts`](../../tests/the-rising/TheRisingInstantFaceOffReentry.test.ts)
+   (restored by **RISE-0MWXFYXX90099RYM** after the RISE-0MWKP0SOS003607R test
+   purge — the cadence-bands restoration RISE-0MWX1XQJH001NUUY is a different
+   item): a winner returned within the match and was replayed, and it is not a
+   stall. The recycling is observable wherever a seed draws deep enough to reach
+   the appended winner.
+2. **The disposal favoured the player** in that era. The player win rate (76.0%,
+   match-level ties counted as wins) was materially above `progressiveFaceOff`
+   (54.0%), and the victory-point totals (22.46 / 19.35) were the widest of the
+   then-measured mechanics. This is part of why the mechanic was retired rather
+   than retuned: the ruling is recorded in
+   [`instantFaceOff-retirement-decision.md`](./instantFaceOff-retirement-decision.md).
 
-The adversary's strategic sacrifice is **exercised**, not dormant: 1,127
-deliberate sacrifices across 227 of the 250 seeds, each a losing, coexisting
+The adversary's strategic sacrifice is **exercised**, not dormant: 3,311
+deliberate sacrifices across 249 of the 250 seeds, each a losing, coexisting
 contest the policy chose because the removal was worth more than the card given
-up — and zero such placements under the two shipped mechanics, whose policies
-have no sacrifice objective.
+up — and zero such placements under `progressiveFaceOff`, whose policy has no
+sacrifice objective.
 
 ## Supporting-actors bonus — pre-support, post-support and post-tune evidence
 

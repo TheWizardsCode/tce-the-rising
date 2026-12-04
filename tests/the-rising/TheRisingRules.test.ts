@@ -13,6 +13,9 @@ import {
   BOARD_SLOT_COUNT,
   HAND_CAP,
   createInitialState,
+  deserializeRisingState,
+  effectiveStrength,
+  serializeRisingState,
   stackMembers,
   topOfStack,
   type RisingState,
@@ -36,6 +39,7 @@ import {
   evaluateSupportBonus,
   findOrderingViolations,
   figureToBoardCard,
+  foldImmediateResolution,
   isBoardFull,
   mayContestFigures,
   loopBoardToStateBoard,
@@ -58,7 +62,21 @@ import { pinLegacySupportSweep } from './supportSweepConditioning';
 // flag-on removal is pinned by its own slices.
 pinLegacySupportSweep();
 import { buildStackedBoard } from './risingMatchHarness';
-import { TWO_CARD_STACK } from './stackFixtures';
+import { buildAttritionState, type AttritionStack } from './attritionFixtures';
+import {
+  EXACT_TIE_ADVERSARY,
+  EXACT_TIE_PLAYER,
+  SINGLE_MEMBER_ABSORPTION_ADVERSARY,
+  SINGLE_MEMBER_ABSORPTION_PLAYER,
+  STACKED_FACE_OFF_PLAYER,
+  STACKED_FACE_OFF_REPRODUCTION,
+  SUPPORTER_SPILL_ADVERSARY,
+  SUPPORTER_SPILL_PLAYER_CHAMPION,
+  SUPPORTER_SPILL_PLAYER_SUPPORTER,
+  TWO_CARD_STACK,
+  TWO_MEMBER_REDUCED_ADVERSARY,
+  TWO_MEMBER_REDUCED_PLAYER,
+} from './stackFixtures';
 
 // ── Fixtures ────────────────────────────────────────────────
 
@@ -1422,20 +1440,23 @@ function voidBoard(): LoopBoard {
 
 // ── Progressive-face-off end condition (progressiveFaceOff, AC5) ──────────
 //
-// Parent RISE-0MVLFZZDM006YXPI AC5 (this item RISE-0MVM8CLK000259CH). Under
-// `progressiveFaceOff` there is no death-date clock and no end-of-board
-// resolution, so the match ends on a different trigger: one side **occupies the
-// last (rightmost) slot** and the opposing side **cannot draw or play** — its
-// hand is at `HAND_CAP` (so it cannot draw) and it has no legal placement. The
-// draw deck need not be empty, and the unchanged outcome rule applies: most VP
-// wins, and a level **match-level** VP standing is a player win (decision D2 —
-// a different rule from a drawn **duel**, which destroys both cards;
+// Parent RISE-0MVLFZZDM006YXPI AC5 (this item RISE-0MVM8CLK000259CH) first
+// pinned this predicate: under `progressiveFaceOff` there is no death-date
+// clock and no end-of-board resolution, so the match needs its own end
+// trigger. RISE-0MW7V58ZP0058NMI replaced that trigger. The shared end is now
+// a side that can make **no legal action at all** — an empty hand and an empty
+// deck, so it can neither place, draw nor discard — plus, when
+// `VITE_RISING_TIMELINE_VICTORY` is on, a side completing the whole-timeline
+// **wall**, which ends the match immediately (decision Q2=A). Slot occupancy
+// no longer ends anything. The unchanged outcome rule applies: most VP wins,
+// and a level **match-level** VP standing is a player win (decision D2 — a
+// different rule from a drawn **duel**, which destroys both cards;
 // RISE-0MVRMIISC009TXYX AC4).
 //
 // `evaluateProgressiveEndCondition` is the pure, renderer-free predicate the
 // `progressiveFaceOff` turn controller evaluates after each action. These tests
-// pin each clause (last-slot occupancy, hand cap, legal placement, deck
-// independence, outcome) and the "not over" counterparts.
+// pin immobility (each side and both), the retirement of the slot-occupancy
+// trigger, deck and discard availability, and the outcome rule.
 
 /** Roster with high-death board spirits and low-death hand spirits. */
 const END_ROSTER: Roster = {
@@ -1945,6 +1966,349 @@ describe('TheRisingRules — stacks read the representative death year (RISE-0MV
     expect(findOrderingViolations(board, 2, 1470)).toEqual([]);
   });
 
+});
+
+// ── Stacked face-off damage regressions (RISE-0MX4JCPYE0075G92) ────────────
+//
+// Parent RISE-0MX4IEZQH000ZED2 AC1/AC2. The producer reported a player slot
+// holding strengths 1 and 3 losing its strength-1 member and leaving its
+// strength-3 member undamaged against a strength-3 adversary. The shipped rule
+// (`docs/card-stacking-design.md` § "Symmetric damage exchange") prescribes the
+// opposite: the adversary's card is removed, the strength-1 member absorbs 1
+// and is removed, and the strength-3 member absorbs the remaining 2 and
+// survives at strength 1. These specs pin every layer between the resolver's
+// record and the board read-back so the fix session works from evidence, not a
+// guess.
+
+/** The reported contest's two fixture stacks as state-side attrition stacks. */
+function reproductionStacks(): AttritionStack[] {
+  return STACKED_FACE_OFF_REPRODUCTION.map((fixture) => ({
+    side: fixture.side,
+    slotIndex: fixture.slotIndex,
+    members: fixture.members.map((member) => ({
+      cardId: member.cardId,
+      strength: member.strength,
+      birthYear: member.birthYear,
+      deathYear: member.deathYear,
+    })),
+  }));
+}
+
+/** The slot the reported stacked face-off contests. */
+const REPORTED_SLOT = STACKED_FACE_OFF_PLAYER.slotIndex;
+
+/** Resolve the reported contest's immediate step from its fixture board. */
+function resolveReportedContest() {
+  const board = buildStackedBoard(STACKED_FACE_OFF_REPRODUCTION);
+  const resolution = resolveImmediateFaceOffs(
+    board,
+    { side: 'player', slotIndex: REPORTED_SLOT },
+    { mechanic: 'progressiveFaceOff', supportSweep: false },
+  );
+  const step = resolution.steps.find((candidate) => candidate.slotIndex === REPORTED_SLOT);
+  if (step === undefined) {
+    throw new Error('the reported contest must produce an immediate step');
+  }
+  return { board, resolution, step };
+}
+
+/** Resolve the reported contest from a state board and fold it through resolve-slot. */
+function foldReportedContest() {
+  const state = buildAttritionState(reproductionStacks());
+  const resolution = resolveImmediateFaceOffs(
+    stateBoardToLoopBoard(state),
+    { side: 'player', slotIndex: REPORTED_SLOT },
+    { mechanic: 'progressiveFaceOff', supportSweep: false },
+  );
+  const folded = foldImmediateResolution(state, resolution, 'player-play');
+  return { state, resolution, folded };
+}
+
+describe('TheRisingRules — stacked face-off damage regressions (RISE-0MX4JCPYE0075G92)', () => {
+  it('resolves the reported [1, 3] vs [3] contest as player total 4 beating 3', () => {
+    // docs/card-stacking-design.md § "Symmetric damage exchange": the stacks
+    // fight as one body (`Σ base strengths + support`), and the higher total
+    // wins.
+    const { step } = resolveReportedContest();
+
+    expect(step.playerMembers.map((member) => member.strength)).toEqual([1, 3]);
+    expect(step.adversaryMembers.map((member) => member.strength)).toEqual([3]);
+    expect(step.playerTotal).toBe(4);
+    expect(step.adversaryTotal).toBe(3);
+    expect(step.outcome).toBe('player');
+    expect(step.winner).toBe('player');
+  });
+
+  it('removes the strength-1 member (never reduces it) and reduces the strength-3 member 3 → 1', () => {
+    // docs/card-stacking-design.md § "Symmetric damage exchange": incoming
+    // damage is absorbed by the champion stack weakest member first, a member
+    // at zero leaves play, and a survivor keeps the strength the damage left
+    // it with.
+    const { step } = resolveReportedContest();
+
+    // The strength-1 member absorbs 1 and leaves play; the adversary's card
+    // is the defeated stack and leaves whole; the strength-3 member survives.
+    expect(step.removedCardIds).toContain('ruaidri-ua-conchobair');
+    expect(step.removedCardIds).toContain('raymond-fitzgerald');
+    expect(step.removedCardIds).not.toContain('john-de-courcy');
+
+    // A member at zero is removed rather than reduced, so the reduction list
+    // holds only the survivor — with the exact `3 → 1` the exchange applied.
+    expect(step.strengthReductions).toEqual([
+      {
+        cardId: 'john-de-courcy',
+        side: 'player',
+        slotIndex: REPORTED_SLOT,
+        stackIndex: 1,
+        strengthBefore: 3,
+        strengthAfter: 1,
+      },
+    ]);
+    expect(step.removedCardIds).not.toContain('john-de-courcy');
+  });
+
+  it('bases the VP award on the adversary’s removed strength — never on the player’s own loss', () => {
+    // docs/card-stacking-design.md § "Whole-stack removal and the representative
+    // year": the winner scores the summed base strength of the opposing cards
+    // the exchange removed, and only the total-comparison winner scores.
+    const { step } = resolveReportedContest();
+
+    expect(step.vpBasisCardIds).toEqual(['raymond-fitzgerald']);
+    expect(step.adversaryRemovedStrength).toBe(3);
+    // The player's own removed strength-1 member is a loss, not an award.
+    expect(step.playerRemovedStrength).toBe(1);
+    expect(step.playerVp).toBe(
+      (step.adversaryRemovedStrength ?? 0) * FACE_OFF_VP_PER_STRENGTH,
+    );
+    expect(step.playerVp).toBe(3);
+    expect(step.adversaryVp).toBe(0);
+  });
+
+  it('folds the record through resolve-slot and persists strengthReduction = 2', () => {
+    // docs/card-stacking-design.md § "Symmetric damage exchange": the reduction
+    // is a board fact stored on the surviving placement, so its effective
+    // strength reads `authored − reduction` everywhere.
+    const { folded } = foldReportedContest();
+
+    expect(folded.rejected).toBeNull();
+    expect(folded.applied).toBe(1);
+
+    const survivors = stackMembers(folded.state.board, REPORTED_SLOT, 'player');
+    expect(survivors.map((member) => member.spiritId)).toEqual(['john-de-courcy']);
+    const survivor = survivors[0] as SpiritPlacement;
+    expect(survivor.strengthReduction).toBe(2);
+    expect(
+      effectiveStrength(shippedSpirit('john-de-courcy').strength, survivor.strengthReduction),
+    ).toBe(1);
+    expect(stackMembers(folded.state.board, REPORTED_SLOT, 'adversary')).toEqual([]);
+  });
+
+  it('reads the survivor at strength 1 through stateBoardToLoopBoard and keeps it across save/load', () => {
+    // docs/card-stacking-design.md § "Symmetric damage exchange": every rules
+    // read sees `authored − strengthReduction`, and the field survives a
+    // save/load round trip because it is stored on the board placement.
+    const { folded } = foldReportedContest();
+
+    const loop = stateBoardToLoopBoard(folded.state);
+    const survivorCard = loop.cards.find(
+      (card) => card.side === 'player' && card.slotIndex === REPORTED_SLOT,
+    );
+    expect(survivorCard?.cardId).toBe('john-de-courcy');
+    expect(survivorCard?.strength).toBe(1);
+
+    const restored = deserializeRisingState(serializeRisingState(folded.state));
+    const restoredPlacement = stackMembers(
+      restored.board,
+      REPORTED_SLOT,
+      'player',
+    )[0] as SpiritPlacement;
+    expect(restoredPlacement.spiritId).toBe('john-de-courcy');
+    expect(restoredPlacement.strengthReduction).toBe(2);
+    expect(
+      stateBoardToLoopBoard(restored).cards.find(
+        (card) => card.side === 'player' && card.slotIndex === REPORTED_SLOT,
+      )?.strength,
+    ).toBe(1);
+  });
+
+  it('fights a later face-off with the survivor at 1, not its authored 3', () => {
+    // docs/card-stacking-design.md § "Symmetric damage exchange": every rules
+    // read sees `authored − strengthReduction`, so a **later** face-off in the
+    // survivor's slot fights the member at its reduced strength rather than the
+    // authored one (parent AC2). This is the clause the read-back spec above
+    // only reaches indirectly, so it is pinned against a fresh contest.
+    const { folded } = foldReportedContest();
+
+    // A fresh adversary arrives in the survivor's slot after the contest.
+    const arriving = figureToBoardCard(
+      shippedAdversary('raymond-fitzgerald'),
+      'adversary',
+      REPORTED_SLOT,
+    );
+    const later = {
+      cards: [...stateBoardToLoopBoard(folded.state).cards, arriving],
+    };
+    const step = resolveImmediateFaceOffs(
+      later,
+      { side: 'adversary', slotIndex: REPORTED_SLOT },
+      { mechanic: 'progressiveFaceOff', supportSweep: false },
+    ).steps.find((candidate) => candidate.slotIndex === REPORTED_SLOT);
+    expect(step).toBeDefined();
+    if (!step) return;
+
+    // The survivor fights at 1, so the player's total is 1 — not the authored
+    // 3 an unpersisted reduction would have left behind.
+    expect(step.playerMembers.map((member) => member.strength)).toEqual([1]);
+    expect(step.playerTotal).toBe(1);
+    expect(step.adversaryTotal).toBe(3);
+    // 1 < 3, so the reduced survivor loses the later contest and leaves whole.
+    expect(step.outcome).toBe('adversary');
+    expect(step.removedCardIds).toContain('john-de-courcy');
+  });
+
+  // ── Regression pins: what the fix must not break ──────────────────────────
+
+  it('keeps one member absorbing several points in a single exchange (3 → 1)', () => {
+    // docs/card-stacking-design.md § "Symmetric damage exchange": the
+    // absorption is weakest-first and a survivor keeps its reduced strength.
+    const board = buildStackedBoard([
+      SINGLE_MEMBER_ABSORPTION_PLAYER,
+      SINGLE_MEMBER_ABSORPTION_ADVERSARY,
+    ]);
+    const step = resolveImmediateFaceOffs(
+      board,
+      { side: 'player', slotIndex: 1 },
+      { mechanic: 'progressiveFaceOff', supportSweep: false },
+    ).steps.find((candidate) => candidate.slotIndex === 1);
+    expect(step).toBeDefined();
+    if (!step) return;
+
+    expect(step.playerTotal).toBe(3);
+    expect(step.adversaryTotal).toBe(2);
+    expect(step.outcome).toBe('player');
+    expect(step.playerVp).toBe(2);
+    expect(step.strengthReductions).toEqual([
+      {
+        cardId: 'fixture-absorb-3',
+        side: 'player',
+        slotIndex: 1,
+        stackIndex: 0,
+        strengthBefore: 3,
+        strengthAfter: 1,
+      },
+    ]);
+  });
+
+  it('reduces a two-member adversary stack in the same exchange', () => {
+    // docs/card-stacking-design.md § "Symmetric damage exchange": each side
+    // deals its total whether it won or lost, so the winning adversary's own
+    // `[1, 3]` stack is damaged weakest-first too.
+    const board = buildStackedBoard([
+      TWO_MEMBER_REDUCED_PLAYER,
+      TWO_MEMBER_REDUCED_ADVERSARY,
+    ]);
+    const resolution = resolveImmediateFaceOffs(
+      board,
+      { side: 'player', slotIndex: 1 },
+      { mechanic: 'progressiveFaceOff', supportSweep: false },
+    );
+    const step = resolution.steps.find((candidate) => candidate.slotIndex === 1);
+    expect(step).toBeDefined();
+    if (!step) return;
+
+    expect(step.playerTotal).toBe(2);
+    expect(step.adversaryTotal).toBe(4);
+    expect(step.outcome).toBe('adversary');
+    expect(step.adversaryVp).toBe(2);
+    // The strength-1 member takes the first point and leaves; the strength-3
+    // member takes the last point and survives at 2.
+    expect(step.removedCardIds).toContain('fixture-2member-a1');
+    expect(step.removedCardIds).not.toContain('fixture-2member-a3');
+    expect(step.strengthReductions).toEqual([
+      {
+        cardId: 'fixture-2member-a3',
+        side: 'adversary',
+        slotIndex: 1,
+        stackIndex: 1,
+        strengthBefore: 3,
+        strengthAfter: 2,
+      },
+    ]);
+    expect(
+      resolution.board.cards.find((card) => card.cardId === 'fixture-2member-a3')?.strength,
+    ).toBe(2);
+  });
+
+  it('spills excess damage onto a contributing supporter and reduces it where it stands', () => {
+    // docs/card-stacking-design.md § "Symmetric damage exchange": only once
+    // the champion stack is exhausted does damage spill to the contributing
+    // supporters, weakest first, and the survivor keeps the remainder.
+    const board = buildStackedBoard([
+      SUPPORTER_SPILL_PLAYER_CHAMPION,
+      SUPPORTER_SPILL_PLAYER_SUPPORTER,
+      SUPPORTER_SPILL_ADVERSARY,
+    ]);
+    const resolution = resolveImmediateFaceOffs(
+      board,
+      { side: 'player', slotIndex: 1 },
+      { mechanic: 'progressiveFaceOff', supportSweep: false },
+    );
+    const step = resolution.steps.find((candidate) => candidate.slotIndex === 1);
+    expect(step).toBeDefined();
+    if (!step) return;
+
+    // The supporter contributes its full strength: 1 + 3 = 4 beats 3.
+    expect(step.playerTotal).toBe(4);
+    expect(step.adversaryTotal).toBe(3);
+    expect(step.outcome).toBe('player');
+    // The champion absorbs 1 and leaves; the remaining 2 reduce the supporter
+    // in its own slot 2 (3 → 1).
+    expect(step.removedCardIds).toContain('fixture-spill-champ');
+    expect(step.removedCardIds).not.toContain('fixture-spill-sup');
+    // Because the exchange destroyed the winner's own contested stack (the
+    // champion), this is a **mutual wipe** (Q8): it scores nothing even though
+    // the winner's supporter survived. That rule is what the fix must keep.
+    expect(step.playerVp).toBe(0);
+    expect(step.adversaryVp).toBe(0);
+    expect(step.vpBasisCardIds ?? []).toEqual([]);
+    expect(step.strengthReductions).toEqual([
+      {
+        cardId: 'fixture-spill-sup',
+        side: 'player',
+        slotIndex: 2,
+        stackIndex: 0,
+        strengthBefore: 3,
+        strengthAfter: 1,
+      },
+    ]);
+    expect(
+      resolution.board.cards.find((card) => card.cardId === 'fixture-spill-sup')?.strength,
+    ).toBe(1);
+  });
+
+  it('resolves an exact tie as mutual destruction — both stacks leave, no reduction, no VP', () => {
+    // docs/card-stacking-design.md § "Worked arithmetic examples": an exact tie
+    // removes both stacks and neither side scores; there is no exchange to
+    // reduce anyone.
+    const board = buildStackedBoard([EXACT_TIE_PLAYER, EXACT_TIE_ADVERSARY]);
+    const resolution = resolveImmediateFaceOffs(
+      board,
+      { side: 'player', slotIndex: 1 },
+      { mechanic: 'progressiveFaceOff', supportSweep: false },
+    );
+    const step = resolution.steps.find((candidate) => candidate.slotIndex === 1);
+    expect(step).toBeDefined();
+    if (!step) return;
+
+    expect(step.tie).toBe(true);
+    expect(step.outcome).toBe('tie');
+    expect(step.winner).toBeNull();
+    expect(step.playerVp).toBe(0);
+    expect(step.adversaryVp).toBe(0);
+    expect(step.strengthReductions ?? []).toEqual([]);
+    expect([...step.removedCardIds].sort()).toEqual(['fixture-tie-a', 'fixture-tie-p']);
+    expect(resolution.board.cards).toHaveLength(0);
+  });
 });
 
 

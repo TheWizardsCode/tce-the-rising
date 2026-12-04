@@ -88,14 +88,19 @@ function payloadIn(dir: string): string | null {
 
 /** Enumerate every committed sweep artefact under `docs/balance/`. */
 function sweepArtefacts(): SweepArtefact[] {
-  const entries = readdirSync(BALANCE_DIR)
-    .filter((name) => name.startsWith('rising-sweep-'))
-    .sort();
+  const entries = readdirSync(BALANCE_DIR).sort();
   const artefacts: SweepArtefact[] = [];
 
   for (const name of entries) {
     const fullPath = join(BALANCE_DIR, name);
     if (!statSync(fullPath).isDirectory()) {
+      continue;
+    }
+    // A sweep directory is defined by the generated payload it carries, not by
+    // its name: the corpus grew a second family (`rising-moment-adversary-*`)
+    // beside the `rising-sweep-*` one, and a name-prefix filter silently left
+    // it unannotated (RISE-0MWT9SM3M0003GC3 AC4).
+    if (payloadIn(fullPath) === null) {
       continue;
     }
     artefacts.push({
@@ -112,6 +117,13 @@ function sweepArtefacts(): SweepArtefact[] {
 
   for (const name of entries) {
     if (!name.endsWith('.md') || statSync(join(BALANCE_DIR, name)).isDirectory()) {
+      continue;
+    }
+    // Loose report pairs keep the historical `rising-sweep-` convention: every
+    // other markdown file directly under `docs/balance/` is prose (the README
+    // and the decision records), so a filename rule that accepted any pair
+    // would label the documentation itself.
+    if (!name.startsWith('rising-sweep-')) {
       continue;
     }
     // A `*-decision.md` under docs/balance is a decision record, not a sweep
@@ -188,8 +200,16 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
     '66958e62f3ce3a438d750ff17f2d7c12a9f82b4afd78eca90b7a7e048c6edd4f',
   'docs/balance/rising-sweep-250-instantFaceOff-final-tree/confirmed-clock-cadence.json':
     'a1db65cea6d2f0108a14fcd9c840a3b796916047d68e5b0d565bcb2c08b23c66',
+  // RISE-0MWY6L29O008OJ8P: the legacy-single instantFaceOff validation payload
+  // was regenerated from the shipped tree. It was measured before the shipped
+  // support/damage/tie ruleset (RISE-0MWKP0SOS003607R), so it recorded zero
+  // deck-bottom re-entries; re-running the 250-seed `legacy-single` batch under
+  // the shipped ruleset replays 2,053 winners across 157 seeds. Deliberate
+  // re-record of an in-use legacy payload (the sibling `-ai-contest`,
+  // `-final-tree` and `-retire-parity` instantFaceOff payloads keep their own
+  // historical pins).
   'docs/balance/rising-sweep-250-instantFaceOff/confirmed-clock-cadence.json':
-    '038b705087175326370b9306fabfa5a0f26cb55ee56dac79170f374f4c8d7d54',
+    '4feca23c8d96c4cadf1e4712d55bd908c273ddd7ed49b39755b295e6748d89ed',
   'docs/balance/rising-sweep-250-progressiveFaceOff-ai-contest/confirmed-clock-cadence.json':
     'a01023ebb4a8888e21d7c2dd0b4089c0f7e9bf0bf734dce270650a32d75dd6c7',
   'docs/balance/rising-sweep-250-progressiveFaceOff-ai-contest/pre-change-baseline-4476026.json':
@@ -213,9 +233,9 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   'docs/balance/rising-sweep-250-progressiveFaceOff/confirmed-clock-cadence.json':
     '730c29ab42897d7e14f663ca001a877b14676a2884bc20481974210b58bd49a8',
   'docs/balance/rising-sweep-250-strategic-player-sensitivity/weight-sensitivity.json':
-    'c48937ce2da1d82ae53bdd29a9007271f3e6f74bb4954c4c3087b1d203fc4337',
+    '5233575a3fc886da979cfb15ee59700a8911501ca1e709aedff2857d3d5e0ead',
   'docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.json':
-    'd42299a76db34d9ce91f96d472d3fb58f13b36241f5d0d10331925f38aad673e',
+    '8d4059c2f13cb0626fe687872a44e4982cae2b3c45324e2400f270848586d484',
   // RISE-0MW9NLYJV00113AC: the two strategic baselines were re-recorded at a
   // clean commit under the shipped default (loser attenuation on), growing the
   // structured `generation.ruleset` block with the flag they measured. The
@@ -226,10 +246,18 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // rules change that moves the strategic cadence and weight-sensitivity
   // figures. All four strategic evidence payloads were re-recorded under the
   // new ruleset; these pins track that deliberate re-record.
+  //
+  // RISE-0MWT9SM3M0003GC3: the symmetric damage-exchange rules replacement
+  // (RISE-0MWKP0SOS003607R) retired the passive capped support and winner-pays
+  // attrition in favour of full-strength support and a simultaneous damage
+  // exchange. All four strategic evidence payloads were re-recorded under the
+  // shipped ruleset and the key-moments sweep re-run; these pins track that
+  // deliberate re-record (history is annotated, never rewritten — the
+  // pre-change digests above are the historical record, not this one).
   'docs/balance/rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.json':
-    'cd4b9c6d31994a730d5c6667f1abbb6a1c22480c8fd10c65d4f62d00283c5b5e',
+    'baa2f9e1c3c5361269b30324509e9c68d1b08ea9ce73526d336cb3834dafe6cf',
   'docs/balance/rising-sweep-250-strategic-player/confirmed-clock-cadence.json':
-    '22674ff6c3c876630bfde0783543bb30ea9d299a285a959b9b0ad5f020d7d26e',
+    'd562d5caf232d4072830ac0f7517a700b324330452ad3ea426575e00248eb2c1',
   // RISE-0MWAVDPYP009O77V: the current-configuration non-stacking sweep, added
   // as deliberate corpus growth (a payload added is pinned here per the AC3
   // note above), not a rewrite of a historical figure.
@@ -266,8 +294,28 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // RISE-0MWJ74OJI001RR53: the key-moments 1-2 balance sweep — a new
   // same-seed A/B evidence payload, added as deliberate corpus growth (pinned
   // here per the AC3 note above), not a rewrite of a historical figure.
+  // Re-recorded under the symmetric damage-exchange ruleset
+  // (RISE-0MWT9SM3M0003GC3).
   'docs/balance/rising-sweep-250-key-moments/key-moments.json':
-    'd198748c9d53792bb11fd98ea1758c44a143396aaf3d674882970589e78a3417',
+    'd04f7b88eef25ca240c3131e6c0a8a3e876ebffacf5dea48673177863768efa2',
+  // Re-recorded under the symmetric damage-exchange ruleset and now part of
+  // the labelled corpus: the directory has no `rising-sweep-` prefix, so the
+  // name-based enumeration used to skip it entirely (RISE-0MWT9SM3M0003GC3).
+  'docs/balance/rising-moment-adversary-250/moment-adversary.json':
+    'a4735ce505cf209ee9d88d9ecc155d96f962000fea2194dc367607d5b27a8e7f',
+  // RISE-0MWX1XQJH001NUUY: the fresh 250-seed sweep the restored cadence bands
+  // are derived from — deliberate corpus growth (a new payload, pinned here per
+  // the AC3 note above), not a rewrite of a historical figure.
+  'docs/balance/rising-sweep-250-progressiveFaceOff-cadence-pin/confirmed-clock-cadence.json':
+    'aa639394aeeb5a50837db226bc6ee0eeb653066027424f4b801848f68ce773e6',
+  // RISE-0MWXJ8YGF0045T5H: the instantFaceOff retune's own clean-base "before"
+  // sweeps — the shipped configuration re-measured on the retune's base for
+  // both shipped mechanics. Deliberate corpus growth (new payloads), not a
+  // rewrite of a historical figure.
+  'docs/balance/rising-sweep-250-instantFaceOff-retune-before/confirmed-clock-cadence.json':
+    '5895362e91339c50d89a6ddb5c3a9f4bb8f0b737be414df842c3fb77ba3ff8b5',
+  'docs/balance/rising-sweep-250-progressiveFaceOff-retune-before/confirmed-clock-cadence.json':
+    '9c823237e9fb3e1618d863833e8031c2d6440d1165e466e9f9bfdfbc5190f77b',
 };
 
 /** The committed payload paths of every artefact (labelled or not). */
@@ -314,6 +362,12 @@ describe('the historical sweep corpus is labelled with its measuring opponent (A
     // The loose report pair is part of the corpus too, not a stray file.
     expect(ARTEFACTS.map((artefact) => artefact.name)).toContain(
       'rising-sweep-1000-progressiveFaceOff-tie-neutral',
+    );
+    // The moment-adversary family is a sweep family in its own right: its
+    // directory carries a generated payload, so it is labelled even though its
+    // name has no `rising-sweep-` prefix (RISE-0MWT9SM3M0003GC3 AC4).
+    expect(DIRECTORIES.map((artefact) => artefact.name)).toContain(
+      'rising-moment-adversary-250',
     );
   });
 
@@ -416,6 +470,55 @@ describe('every labelled sweep states in prose which opponent measured it (AC2)'
         ).toBe(true);
       }
     }
+  });
+});
+
+describe('the prose points at the script that generated the payload (AC4)', () => {
+  /** The generator script a committed payload records, when it records one. */
+  function recordedScript(payloadPath: string | null): string | null {
+    if (payloadPath === null) {
+      return null;
+    }
+    const payload = JSON.parse(readFileSync(payloadPath, 'utf8')) as {
+      readonly generation?: { readonly script?: string };
+    };
+    const script = payload.generation?.script;
+    return typeof script === 'string' && script.length > 0 ? script : null;
+  }
+
+  it('names the generator the payload records, not the cadence report by default', () => {
+    // A moments or moment-adversary payload replayed with the cadence report is
+    // not its reproduce command: the prose must cite the script that wrote the
+    // figures beside it (RISE-0MWT9SM3M0003GC3 AC4). Payloads that predate the
+    // `generation` block record no script, so the cadence default stands for
+    // them.
+    let scripted = 0;
+    const scripts = new Set<string>();
+    for (const artefact of ARTEFACTS) {
+      const script = recordedScript(artefact.payloadPath);
+      if (script === null) {
+        continue;
+      }
+      scripted += 1;
+      scripts.add(script);
+      for (const markdownPath of artefact.markdownPaths) {
+        const markdown = readFileSync(markdownPath, 'utf8');
+        const prose = PROSE_LINE.exec(markdown);
+        if (prose === null) {
+          // Non-cadence reports state the same facts as structured bullets.
+          continue;
+        }
+        expect(
+          prose[0],
+          `${relativeToBalance(markdownPath)} cites the wrong generator script`,
+        ).toContain(`--script ${script}`);
+      }
+    }
+    // Both non-cadence generators are represented, so the assertion is not
+    // vacuous on a corpus of cadence reports alone.
+    expect(scripted).toBeGreaterThan(10);
+    expect([...scripts]).toContain('scripts/rising-moments-sweep.ts');
+    expect([...scripts]).toContain('scripts/rising-moment-adversary-report.ts');
   });
 });
 

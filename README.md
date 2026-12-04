@@ -104,17 +104,15 @@ constants that balance tooling can override without touching policy code.
 
 ### Core loop
 
-The ordered steps below are the **shipped loop**. Two progression mechanics ship
-in the same game and the **build** selects one of them —
-`progressiveFaceOff` (the **default**) and `instantFaceOff` — with the
-`VITE_RISING_PROGRESSION_MECHANIC` build variable, so two players of the same
-build always play the same loop and there is no in-game switch and no saved
-preference (see
-[Build-time gameplay configuration](#build-time-gameplay-configuration)). Both
-are **immediate**: a contested slot resolves as it is formed, so there is no
-grace turn and no end-of-board resolution. The
-[Progression mechanics](#progression-mechanics) section below states each
-mechanic's rules.
+The ordered steps below are the **shipped loop**. One progression mechanic,
+`progressiveFaceOff`, ships in the game. The mechanic is still chosen at build
+time with the `VITE_RISING_PROGRESSION_MECHANIC` build variable, so two players
+of the same build always play the same loop and there is no in-game switch and
+no saved preference (see
+[Build-time gameplay configuration](#build-time-gameplay-configuration)). It is
+**immediate**: a contested slot resolves as it is formed, so there is no grace
+turn and no end-of-board resolution. The
+[Progression mechanics](#progression-mechanics) section below states its rules.
 
 Each turn is a single decision — **draw**, **play**, **discard** or **retire**:
 
@@ -324,7 +322,7 @@ card reads as its own contributor instead of part of a summed blob. The stack's
 year) and in the **face-off panel**, which states each side's total, its `×N`
 member count and its **support read-out** — the per-member form `+5 (3+1+1)`
 when a 3/3/1 neighbour stack lends +2, naming each contributing card exactly
-as the single representative card the helper tuck animates — so dropping the
+as the single representative card the arena stages for it — so dropping the
 face total loses no face-off information.
 At rest every overlapping grouping follows one pinned **z-order contract**:
 **left → right = back → front** — a hand row (either side) steps its depth by
@@ -376,13 +374,57 @@ are refused while an end-of-round resolution is still playing. Each is one undo
 step, neither triggers a cascade, and each is recorded in the same turn history
 as a placement.
 
+### Right-click menu
+
+Right-clicking one of your own cards opens a menu **at the cursor** that shows
+that card's details and offers only the actions the rules allow, so reading and
+acting on a card no longer needs a remembered gesture. It is the pointer route
+to the same facts the card tooltip carries and the same transitions the click
+and drag paths commit: the model is `src/TheRisingContextMenu.ts` and the
+overlay is `src/scenes/TheRisingContextMenuView.ts`, so neither re-implements a
+rule.
+
+- **Hand card** — the menu repeats the tooltip's facts (name, dates, era,
+  strength, description) and lists one **Play to Slot N** entry for each slot
+  the pending play may legally occupy, followed by **Discard**. Slot labels are
+  **1-based**: `Slot 1` is timeline index 0. When the right-clicked card is part
+  of a pending multi-card selection, the whole selection is the unit — the same
+  rule the drag and click paths apply.
+- **Timeline stack** — the menu shows the top card's facts plus the stack
+  summary (every member's strength, the summed total and the representative
+  year) and lists **Move up** and/or **Move down** when the adjacent slot is a
+  legal destination, plus **Discard** (retire) when the uncontested stack may
+  retire. **Move up** steps the stack to the next **higher-numbered** slot (a
+  stack in Slot 3 moves up into Slot 4) and **Move down** to the next
+  lower-numbered one; the whole stack is the unit, whichever member is
+  right-clicked.
+
+Choosing an entry applies exactly the same state transition, undo step,
+transcript entry, animation and settle as the equivalent click or drag, then
+closes the menu; a rejected action surfaces the existing reason above the board
+and leaves state unchanged. The overlay consumes its own mouse press and
+release, so the press on an entry never reaches the game input layer beneath it:
+the card behind the menu is not selected and the choice is never lost to a
+pass-through repaint. The menu dismisses **without changing state** on
+**Escape**, a left- or right-click outside it, a right-click on another card
+(which re-opens for that card), a board repaint or the card leaving play, and
+window blur or a hidden tab. It is always clamped fully inside the viewport —
+the tooltip's flip-and-clamp rule — and right-click never starts a drag, changes
+the hand selection, arms a timeline stack or spends a turn. The native context
+menu is suppressed over the board, adversary cards and face-down backs offer no
+menu, and the help panel's **Right-click Menu** section carries the same copy.
+
 ### Progression mechanics
 
 The progression mechanic is chosen when the game is built, so it is identical
-for every player of a build. The rules layer stays pure and deterministic under
-both, which is what makes seeded matches and balance sweeps reproducible.
+for every player of a build. Exactly one mechanic is selectable,
+`progressiveFaceOff`; the build variable keeps its single-value plumbing so a
+future mechanic can be added without a new in-game switch. The rules layer
+stays pure and deterministic, which is what makes seeded matches and balance
+sweeps reproducible.
 
-**`progressiveFaceOff`** (the default) — the immediate conveyor loop: there is
+**`progressiveFaceOff`** (the shipped mechanic) — the immediate conveyor loop:
+there is
 **no grace turn, no end-of-board resolution and no clock**. A slot contested by
 a placement resolves the moment it is formed: the higher total strength wins
 and the winner's side scores the summed base strength of the opposing cards the
@@ -401,15 +443,18 @@ slot 0 is uncontested or empty. A **tie at slot 0** removes both cards with **no
 victory points** to either side, and the shift still happens when the ruleset
 is on.
 
-**`instantFaceOff`** — the immediate loop with disposal: a contested slot
-resolves on placement with exactly the same arithmetic and damage-based award
-as `progressiveFaceOff` (with the optional slot-0 shift and cascade), but every
-resolved card then leaves the board — the losing card goes face-up to its
-owner's discard pile (never reshuffled) and the winning card is appended to the
-bottom of its owner's draw deck, so a resolved slot outside slot 0 is left empty
-and a winner can be drawn and replayed later. Under `instantFaceOff` the
-adversary may also deliberately lose a face-off when removing your card is worth
-more than the card it gives up (its strategic-sacrifice objective).
+**`instantFaceOff`** is retired. The disposal mechanic used to be selectable
+behind the same build variable, but it measured a **0.908** player win rate and
+a **13.44** VP spread — far outside the accepted envelope (win-rate floor 0.38,
+VP-spread ceiling 1.9) — and the retune epic's lever search found no authorised
+lever that reaches the 0.40–0.60 band without collapsing the victory-point
+economy. The producer ruled it **retired, not retuned**: a build that sets
+`VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff` plays `progressiveFaceOff` and
+reports one diagnostic that names the retirement. The mechanic's rules and
+committed evidence are retained as measurement-only history, never as a
+description of the shipped game; the ruling, the lever frontier and the
+reversal path are recorded in
+[`docs/balance/instantFaceOff-retirement-decision.md`](docs/balance/instantFaceOff-retirement-decision.md).
 
 The in-game **Help → Progression Mechanics** and **Help → Face-off Damage
 Exchange** pages state the same rules with the live constants of the build.
@@ -507,8 +552,8 @@ strength, not the retired `ceil(3 / 2) = 2`.
 **How the read-out names a helper.** The face-off panel's support line and the
 events log name each contributing helper's **per-member** strengths in stack
 order — `+5 (3+1+1)` for a 3/1/1 neighbour stack — rather than one summed figure,
-so the help shown matches the single **representative card** the helper-tuck
-beat animates in (RISE-0MWJPCUQY001WV1G). A stacked neighbour still contributes
+so the help shown matches the single **representative card** the arena stages
+for it (RISE-0MWJPCUQY001WV1G). A stacked neighbour still contributes
 **once** with its **summed base strength**, and a one-member helper still reads
 exactly its own strength. The read-out is presentation only — the totals, the
 victory points and every removal rule are unchanged.
@@ -516,11 +561,19 @@ victory points and every removal rule are unchanged.
 **Balance note.** Full-strength support and the symmetric exchange were
 introduced together (`RISE-0MWKP0SOS003607R`). Producer ruling A
 (RISE-0MVZEOVQG0075XSU) set the accepted envelope for the current game to a
-player win-rate floor **0.38** and an average VP-spread ceiling **1.9**; on the
-current final tree the shipped default, `progressiveFaceOff`, measures **0.348**
-(below the floor) and `instantFaceOff` measures **0.580**. See
-[`docs/balance/contested-slot-gate-cadence-decision.md`](docs/balance/contested-slot-gate-cadence-decision.md)
-for the final-tree evidence, and
+player win-rate floor **0.38** and an average VP-spread ceiling **1.9**. On the
+shipped symmetric damage-exchange ruleset the only selectable mechanic,
+`progressiveFaceOff`, measures **0.524** win rate with a **1.40** VP spread —
+inside the envelope. The retired `instantFaceOff` measured **0.908** with a
+**13.44** spread; that breach is recorded as **resolved by retirement**
+(RISE-0MWXFK94X0035KEA) and belongs to the retired mechanic's own era, never to
+today's reading (see
+[`docs/balance/instantFaceOff-retirement-decision.md`](docs/balance/instantFaceOff-retirement-decision.md)).
+The earlier
+final-tree figures (0.348 / 0.580) predate that rules change and are kept as
+history in [`docs/balance/contested-slot-gate-cadence-decision.md`](docs/balance/contested-slot-gate-cadence-decision.md).
+See [`docs/balance/README.md`](docs/balance/README.md) for the regenerated
+tables and
 [`docs/balance/face-off-damage-exchange-decision.md`](docs/balance/face-off-damage-exchange-decision.md)
 for the ruleset replacement itself.
 
@@ -594,8 +647,7 @@ language (RISE-0MWJ74O1E009NYXW).
 
 ### Victory and defeat
 
-How a match ends is the same under both shipped mechanics —
-`progressiveFaceOff` and `instantFaceOff` (see
+How a match ends is part of the shipped `progressiveFaceOff` rules (see
 [Progression mechanics](#progression-mechanics)): a side can make **no legal
 action at all** — no card to place, draw or discard, so it has an empty hand
 and an empty deck — or a single side completes the **whole-timeline wall** (a
@@ -646,7 +698,8 @@ Gaelic, Old English and Anglo-Irish figures across communities.
 ### End-of-match dialog
 
 When the match ends — a side can make no legal action at all (an empty hand
-and an empty deck) — the result is presented in a **dialog centred on the game
+and an empty deck), or a single side completes the whole-timeline wall — the
+result is presented in a **dialog centred on the game
 viewport**. The dialog appears only after the deciding face-off beats finish, so
 the face-offs stay readable first (see
 [Face-off resolution feedback](#face-off-resolution-feedback)).
@@ -754,18 +807,31 @@ git submodule update --init --recursive
 
 ```bash
 npm install       # install the dependency tree
-npm test          # unit suite (vitest run --project unit)
-npx vitest run --project browser  # browser interaction suite (headless Chromium)
+npm test          # full unit suite (vitest run --project unit, ~8 min: 250-seed evidence sweeps)
+npm run test:dev  # fast feedback profile (vitest run --project fast, ~25 s)
+npx tsx core/scripts/vitest-run-with-retry.ts --project browser --timeout-ms 2400000  # browser suite (headless Chromium, retry-once)
 npm run build     # type-check (tsc --noEmit) + production bundle into dist/
 ```
 
-The two suites live in separate vitest **projects** (`unit` and `browser`)
-defined in `vite.config.ts`. `.pi/test-config.json` additionally declares
-`groups` so that **changed-scope** validation (`implement.py finish`) runs a
-changed `tests/**/*.browser.test.ts` file under `--project browser` and a
-changed unit test through `npm --silent test`, while the pinned
-`suiteCommands` stay the dev-push full-suite gate (see
-[docs/dev/pre-push-hook.md](docs/dev/pre-push-hook.md)).
+The unit and browser suites are separate vitest **projects** defined in
+`vite.config.ts`, plus a **`fast` feedback profile** (`npm run test:dev`):
+it is the unit suite minus the measured heavy 250-seed evidence/sweep files,
+so it returns in ~25 s instead of ~8 min. The exclude list and its measured
+evidence live in [docs/dev/unit-test-timings.md](docs/dev/unit-test-timings.md).
+`.pi/test-config.json` additionally declares a `browser` `group` so that
+**changed-scope** validation (`implement.py finish`) runs a changed
+`tests/**/*.browser.test.ts` file under `--project browser` through the same
+retry runner (a dropped browser WebSocket is retried once instead of failing
+the stage — see [docs/dev/pre-push-hook.md](docs/dev/pre-push-hook.md#browser-stage-retry)); a changed unit
+test file selects **only that file**
+(`node_modules/.bin/vitest run <file>` — there is no `unit` group re-running
+the whole suite), while the pinned `suiteCommands` stay the dev-push
+full-suite gate (see [docs/dev/pre-push-hook.md](docs/dev/pre-push-hook.md)).
+Typed runs go through `run_tests.py --type unit|smoke|fast`; only
+`--scope full --type full` (the dev-push gate) is release evidence — a fast
+or unit run never counts as one. `npm run test:smoke` is not wired in this
+repository (it points at a missing `scripts/run-smoke-tests.sh`; tracked
+separately).
 
 Run the game locally in watch mode:
 
@@ -926,46 +992,42 @@ changing one requires a new build:
 
 | Variable | Values | Default |
 |----------|--------|---------|
-| `VITE_RISING_PROGRESSION_MECHANIC` | `progressiveFaceOff`, `instantFaceOff` | `progressiveFaceOff` |
+| `VITE_RISING_PROGRESSION_MECHANIC` | `progressiveFaceOff` | `progressiveFaceOff` |
 | `VITE_RISING_FACE_OFF_SUPPORT_SWEEP` | `true`, `false` | `true` (on) |
 | `VITE_RISING_TIMELINE_VICTORY` | `true`, `false` | `true` (on) |
 | `VITE_RISING_SLOT0_SHIFT` | `true`, `false` | `false` (off) |
 
-`progressiveFaceOff` (the default) resolves contested slots immediately; slot 0
+`progressiveFaceOff` resolves contested slots immediately; slot 0
 plays as an ordinary slot unless the **slot-0 shift** flag
 (`VITE_RISING_SLOT0_SHIFT`, **off by default**) is on, which restores the
 established timeline shift (see
-`src/TheRisingProgression.ts` and the rules layer). `instantFaceOff` also
-resolves contested slots immediately, but every resolved card leaves the board:
-the loser goes to its owner's face-up discard pile and the winner to the bottom
-of its owner's draw deck, so a winning card can be drawn and replayed later
-(RISE-0MVN2V6YO002AHL4). It reuses the `progressiveFaceOff` end condition
-(the single immobility end — a side with no legal action) and adds a
-**strategic-sacrifice** objective: the adversary
-will knowingly give up a card when the enemy card it removes is worth more
-(the exported `SACRIFICE_*` weights in `src/TheRisingAdversary.ts`, overridable
-through `AdversaryTurnOptions`). Both mechanics' adversary win-first ladder
-also values a **slot-0** contest or claim while the slot-0 shift flag is on
+`src/TheRisingProgression.ts` and the rules layer). Its adversary win-first
+ladder values a **slot-0** contest or claim while the slot-0 shift flag is on
 (the shared
 `SLOT_ZERO_CONTEST_WEIGHT` in `src/TheRisingAdversary.ts`) and, when the
 timeline-victory ruleset is on, whole-timeline coverage
-(`TIMELINE_COVERAGE_WEIGHT`) instead of the retired last-slot push. Any other
-value — including one an old build script still passes — is not a selectable
-mechanic: the resolver falls back to the default and reports one diagnostic
-(see below).
+(`TIMELINE_COVERAGE_WEIGHT`) instead of the retired last-slot push.
+`instantFaceOff` is **retired** and no longer selectable, so a build that still
+sets it plays `progressiveFaceOff` and receives one diagnostic that names the
+retirement. Any other value — including one an old build script still passes —
+is likewise not a selectable mechanic: the resolver falls back to the default
+and reports one diagnostic (see below).
 
 Set the variable in the environment or in a `.env`/`.env.local` file before
 building or serving:
 
 ```bash
-VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff npm run build
+VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff npm run build
 npm run dev     # .env.local is picked up by Vite in dev too
+# The retired `instantFaceOff` is not selectable: setting it plays
+# `progressiveFaceOff` and reports one retirement diagnostic.
 ```
 
 The variable is parsed by `src/TheRisingProgression.ts` only. An unset, blank
 or unrecognised value falls back to `progressiveFaceOff` and reports one
 diagnostic; parsing never throws, so a mis-typed build still runs the default
-mechanic.
+mechanic. The retired `instantFaceOff` value takes the same fallback with a
+diagnostic that names the retirement rather than an unknown value.
 
 **Face-off damage exchange (not a flag).** The symmetric damage exchange is part
 of the shipped rules, so every build plays it: there is no attrition flag and no
@@ -1011,9 +1073,9 @@ flag-off build is byte-identical to today's game (pinned by regression tests).
 
 ```bash
 VITE_RISING_TIMELINE_VICTORY=false npm run build
-# it composes with either mechanic, e.g.:
+# it composes with the shipped mechanic, e.g.:
 VITE_RISING_TIMELINE_VICTORY=false \
-  VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff npm run build
+  VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff npm run build
 ```
 
 **Slot-0 shift (`VITE_RISING_SLOT0_SHIFT`).** An independent boolean
@@ -1032,7 +1094,8 @@ own lookahead evaluations flow through the rules layer, so it plays the flag
 automatically.
 
 The flag is **orthogonal** to every other `VITE_RISING_*` variable and composes
-with both progression mechanics and all other rulesets. Accepted values are
+with the shipped progression mechanic and all other rulesets. Accepted values
+are
 `true` and `false` (trimmed, case-insensitive); unset, blank and anything else
 resolve to **off** with one diagnostic and never throw, so a build that says
 nothing plays slot 0 as an ordinary slot. There is no Settings Panel entry and
@@ -1043,9 +1106,9 @@ behaviour byte-for-byte (pinned by a regression suite behind the override).
 
 ```bash
 VITE_RISING_SLOT0_SHIFT=true npm run build
-# it composes with either mechanic, e.g.:
+# it composes with the shipped mechanic, e.g.:
 VITE_RISING_SLOT0_SHIFT=true \
-  VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff npm run build
+  VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff npm run build
 ```
 
 ## Project layout
@@ -1089,9 +1152,10 @@ game-specific notes:
   side-agnostic (`ImmediatePlacement.side` is declared but deliberately never
   read, RISE-0MWMRBQCM008VZC6). The adversary's hidden hand adds one prelude,
   turning its card over in the hand before sliding it face-up, which is a
-  property of its hidden hand rather than a separate face-off beat; the
-  player's equivalent contested hand→slot flight is tracked separately
-  (RISE-0MWMCVM1E005MS54).
+  property of its hidden hand rather than a separate face-off beat. The
+  player's contested hand→slot flight is the same shipped beat, not a separate
+  one: every card of the batch flies from its captured hand position through
+  the one `placeOnBoard` entry point (RISE-0MWMCVM1E005MS54).
 - **Animated draw** — a drawn spirit flies **face-down** from the draw deck to
   its hand slot and then flips **face-up in place** (the reveal), while the
   adversary's drawn card flies face-down with no reveal. The flip is a
@@ -1115,21 +1179,22 @@ game-specific notes:
   flight stays face-up and adds no flip — a revealed hand is never forced back
   to a card back (RISE-0MVN2IDVL002NA9C, re-ordered by RISE-0MWBX68GF0066W77).
 - **Presentation only, never a gate** — the rules state settles first; every
-  flight is safety-net fire-and-forget with a **contested** exception: an
-  adversary placement that resolves a cascade is **flown** from the hand to
-  the contested slot — the attack is an event, not a repaint — and the pair
-  stays on the slot for the face-off hold (`RISING_CASCADE_HOLD` from
+  flight is safety-net fire-and-forget with a **contested** exception: a
+  contested placement — **either** side — is **flown** from the hand to the
+  contested slot (the attack is an event, not a repaint) through the one
+  `placeOnBoard` entry point: one shared slide at `RISING_ANIM_DURATION`
+  (380 ms) with the `SPIRIT_PLACE` beat, so the two sides cannot diverge in
+  pace or audio (RISE-0MWMCVM1E005MS54). The pair then stays on the slot for
+  the face-off hold (`RISING_CASCADE_HOLD` from
   `src/scenes/TheRisingAnimator.ts`) before the settled outcome repaints and
-  the face-off beats play. Under reduced motion the attack snaps to the slot
-  with no travel and the hold collapses — the settled outcome and the
-  face-off beats land on the same tick, with no added delay. The player's
-  contested placement joins the **same** sequencer, so its face-off beats
-  match the adversary's; it simply has no placement flight of its own yet (tracked
-  separately, RISE-0MWMCVM1E005MS54), so it settles on the commit tick and
-  the cascade drives the motion rather than leaving a hole in the beat
-  sequence
-  (RISE-0MVXBSR4I008N0PF,
-  RISE-0MVXBSRH4005HTCD).
+  the face-off beats play, in the fixed **interim paint → flight → hold →
+  settled repaint** order. The landing offset is **derived**, never a
+  hardcoded millisecond window: `RISING_ANIM_DURATION` +
+  `RISING_CASCADE_HOLD` + the cascade cadence helpers (`cascadeStepOffset` /
+  `cascadeReleaseOffset`). Under reduced motion both placements snap to the
+  slot with no travel and the hold collapses — the settled outcome and the
+  face-off beats land on the same tick, with no added delay.
+  (RISE-0MVXBSR4I008N0PF, RISE-0MVXBSRH4005HTCD.)
 - **Reduced motion** — the draw, the reveal, the placement and the discard
   settle instantly
   (the card lands painted correctly with no overlay, no travel and no added
@@ -1137,7 +1202,7 @@ game-specific notes:
   animator
   plays them itself because the core helper's reduced-motion branch is silent.
   A contested **face-off resolves on one tick too** (RISE-0MWC4CA23006YAD7):
-  no flights, no slash strokes, no crumble and no helper tucks — the face-off
+  no flights, no slash strokes and no crumble — the face-off
   indication panel lands instantly carrying every strength value and outcome
   (each side's base strength, support bonus and total, plus the result), the
   decided combats still play their slash and VP-pop audio beats, and the
@@ -1163,9 +1228,10 @@ game-specific notes:
   destination path is silent. Timing is exported, never a hardcoded window:
   `RISING_DISCARD_FLIGHT_DURATION` and the derived total
   `RISING_DISCARD_REVEAL_MS` (flight + the landing flip), asserted to fit the
-  per-slot beat budget the way `pairBeatFits` pins the attack beat. Under
-  `instantFaceOff` the same beat carries the **disposal flights**
-  (RISE-0MW3MIV5U0031FK9): each resolved step's `discard`-destination losers
+  per-slot beat budget the way `pairBeatFits` pins the attack beat. The
+  retired, measurement-only `instantFaceOff` path (RISE-0MW3MIV5U0031FK9) uses
+  the same beat for its **disposal flights**, but it is not reachable from a
+  shipped build: each resolved step's `discard`-destination losers
   are captured **before** the settled repaint and fly from their board position
   to their **owner's** pile on that step's beat — one flight per disposal, with
   no flight for `deck`-destination disposals or for a tied step.
@@ -1317,8 +1383,9 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
 
   A face-off plays the same **face-off key sequence** whichever side starts it
   (RISE-0MWMPAW9P002DGZF): `sfx-card-swap` on the placement,
-  `sfx-slash-impact` once per decided pair, `sfx-card-discard` on a discard or
-  an `instantFaceOff` disposal, and the shared VP-pop score reveal — so an
+  `sfx-slash-impact` once per decided pair, `sfx-card-discard` on a discard (or,
+  in the retained measurement-only `instantFaceOff` path, a disposal), and the
+  shared VP-pop score reveal — so an
   adversary-initiated fight is audible exactly like the player's, never a
   second, quieter class.
 
@@ -1380,9 +1447,7 @@ enough that each stage can be followed:
   loser is removed by the resolution itself; nothing waits on the animation.
 - **Withdraw** — after a second 250 ms pause the winner returns to its rest
   position over `RISING_ATTACK_RETURN_DURATION` (~320 ms). The whole fight is
-  `RISING_ATTACK_BEAT_DURATION` (1,460 ms), and the support helpers tuck in
-  behind the contested card on the same beat (`RISING_HELPER_TUCK_BEAT_DURATION`,
-  1,220 ms) so their base strength reads before the withdrawal.
+  `RISING_ATTACK_BEAT_DURATION` (1,460 ms).
 - **Indication reveal** — the slot's face-off panel scales in over
   `RISING_END_ROUND_REVEAL_DURATION` (600 ms) to show the contest: both sides'
   total strength (base + support), a divider, the winning
@@ -1400,9 +1465,10 @@ enough that each stage can be followed:
   mutual wipe's badge reads `WIPED` instead of `DRAWN` (the contest had a winner
   even though neither side scored). On the settled board a survivor's badge
   paints its **reduced** strength with a damage-coloured stroke, and the card
-  tooltip states `reduced from N` beside it. The panel read-out is the only
-  on-screen report under `instantFaceOff`, where the resolved cards leave the
-  board on the same beat.
+  tooltip states `reduced from N` beside it. In the retained measurement-only
+  `instantFaceOff` path the panel read-out is the
+  only on-screen report, because the resolved cards leave the board on the same
+  beat.
 - **Cascade** — when the slot-0 shift ruleset is on, a slot-0 resolution whose
   exchange cleared both stacks also removes them and compacts every remaining
   card to the front (shifting to the first occupied slot, closing the whole
@@ -1433,9 +1499,9 @@ enough that each stage can be followed:
   exchanges; the step's total is asserted against `RISING_FACEOFF_STEP_BUDGET`
   (3,500 ms) via `duelStepFitsBudget` **before** any tween runs, so a future
   re-tune fails loudly instead of silently lengthening the face-off. Both
-  sides' support helpers tuck in behind their champions for the duel's
-  duration (the deferred-return `tuckHelpers` mode) and animate back to their
-  own slots and depths once it settles. Presentation only: the settled board,
+  sides' support helpers are staged in the arena rows beside their champions
+  for the duel, so their base strength reads throughout, and the survivors
+  return home with the clear. Presentation only: the settled board,
   the VP award, the transcript and the end-condition evaluation are exactly
   what the rules layer produced — the choreography never mutates them (the
   state-parity contract the unit tests pin).
@@ -1443,21 +1509,26 @@ enough that each stage can be followed:
 - **Exit beat** (RISE-0MWOW7KL1003UFAW) — every card a face-off removes leaves
   with the same visible exit a paired duel defender plays, so no card ever just
   blinks away. A card struck down in an exchange already **crumbles** (see
-  *The duel*); this beat covers the cards an exchange never reaches. On the
-  in-place cascade path `finishStepPresentation` fades each removed card that
-  has no disposal flight where it stood — notably a supporter the support-sweep
-  ruleset takes with the lost contest — through
-  `fadeFlightlessRemovedCards` and the shipped `crumbleCards` /
-  `RISING_CRUMBLE_DURATION` (500 ms), matching a duelled defender exactly. A
-  `discard`-destined disposal flight keeps its own pile exit, a tie keeps the
-  mutual-destruction beat, survivors are never faded, a card whose sprite cannot
-  be resolved is skipped gracefully, and under reduced motion the settled
-  repaint still paints the removal with no new travel. Presentation only: the
-  VP award, the damage exchange, the settled board, the transcript and
-  save/load state are unchanged.
+  *The duel*); this beat covers the cards an exchange never reaches.
+  `fadeFlightlessRemovedCards` fades each removed card that has no disposal
+  flight where it stood — notably a supporter the support-sweep ruleset takes
+  with the lost contest — through the shipped `crumbleCards` /
+  `RISING_CRUMBLE_DURATION` (500 ms), matching a duelled defender exactly. It
+  runs on the arena tail (`presentArenaStep`'s stage clear), which skips the
+  cards the arena already staged so a swept supporter still leaves visibly. A
+  `discard`-destined disposal flight keeps its own pile exit, a tie's own
+  contesting cards keep the mutual-destruction beat (while a helper that same
+  tie sweeps leaves through the exit beat), survivors are never faded, a card
+  whose sprite cannot be resolved is skipped gracefully, and under reduced
+  motion the settled repaint still paints the removal with no new travel.
+  Presentation only: the VP award, the damage exchange, the settled board, the
+  transcript and save/load state are unchanged.
 
-- **The arena** (RISE-0MWER4KHI0004GF4) — every decided face-off is presented on
-  a **full-screen stage** instead of in place on the board. The contesting cards
+- **The arena** (RISE-0MWER4KHI0004GF4) — every full-motion face-off, decided
+  **or drawn**, is presented on a **full-screen stage** instead of in place on
+  the board, so a face-off takes one path whichever initiator struck and
+  whatever its outcome (charted by `tests/the-rising/TheRisingFaceOffPathChart.test.ts`).
+  The contesting cards
   — each side's entire stack **plus the supporting cards that contributed** —
   lift into two opposing rows (the adversary's above, the player's below) on a
   black backdrop framed by a two-tone border: the top half Irish-tricolour
@@ -1476,18 +1547,31 @@ enough that each stage can be followed:
     (never from visual state), ordered **weakest → strongest with the weakest at
     the left**; a supporter the contest removed is not staged, and unequal-width
     rows centre on the same row band.
-  - **Weakest-first duels** — `arenaDuelSequence` pairs each row's left-most
-    unpaired cards, so the weakest pair fights first and the sequence walks
-    stronger until the recorded resolution is complete; `duelPairs` plays each
-    pair with the existing exchange/crumble beat (no new fight motion) and each
-    victor's badge repaints to its **true** recorded strength
-    (`arenaRowFinalStrength` reads the record's reduction; nothing is invented).
-    Once the last pair resolves, every removed **straggler** — the surplus card
-    on the longer row that takes no part in an exchange — is consumed with that
-    same crumble beat where it stood, so it leaves exactly like a paired
-    defender instead of vanishing when the stage clears; a straggler the record
-    keeps is never faded, and one whose sprite cannot be resolved is skipped
-    gracefully. Ties keep the existing mutual-destruction beat.
+  - **Duels follow the record** — `arenaDuelSequence` stages the fight the record
+    describes: a decided step is derived from the exchange's `absorbed` lists,
+    one exchange per absorbed damage point in absorption order, so every hit
+    lands on the card the record damages at that point — a member that absorbs
+    several points is struck several times, a supporter the spill reached is
+    struck where it stands, the recorded strength-3 member counts down 3 → 2 →
+    1, and no card is ever staged as a stand-in for another. A record with no
+    exchange (a tie, or a pre-exchange fixture) falls back to pairing each row's
+    left-most cards, weakest pair first.
+    `duelPairs` plays each pair with the existing exchange/crumble beat (no new
+    fight motion), counting each card down from the point's recorded
+    `strengthBefore` to its `strengthAfter` (`arenaRowFinalStrength` reads the
+    record's reduction; nothing is invented).
+    Once the last pair resolves, every removed **straggler** — a card the record
+    removes that no exchange stages — is consumed with that same crumble beat
+    where it stood, so it leaves exactly like a paired defender instead of
+    vanishing when the stage clears; a straggler the record keeps is never
+    faded, and one whose sprite cannot be resolved is skipped gracefully. A
+    **draw** presents here too: `arenaDuelSequence` reports `tie: true` **with
+    pairs** — a tie destroys both stacks, so both tied cards end on zero — and
+    `duelPairs` plays each tied pair as one **mutual clash** through the same
+    exchange beat: both sides lunge and strike (the attack slash sounds) and
+    **both** cards crumble together. A draw is therefore never a second, quieter
+    class of face-off, and its single clash keeps it inside
+    `RISING_FACEOFF_STEP_BUDGET` however strong the tied cards are.
   - **Clear** — `stageClear` fades the backdrop out over
     `RISING_ARENA_CLEAR_FADE_DURATION` (500 ms) while the **surviving** cards fly
     home to their timeline slots and depths over

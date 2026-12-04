@@ -69,6 +69,13 @@ import {
 import type { BoardSide, SlotFaceOff } from '../TheRisingRules';
 import { evaluateMatchOutcome, evaluateProgressiveEndCondition } from '../TheRisingRules';
 import {
+  buildBoardStackMenu,
+  buildHandCardMenu,
+  type ContextMenuPointerPosition,
+  type ContextMenuRendererFacts,
+  type ContextMenuRequest,
+} from '../TheRisingContextMenu';
+import {
   boardSlotCellWidth,
   boardSlotFanBudget,
   boardSlotCentres,
@@ -1301,9 +1308,9 @@ export class TheRisingRenderer {
    *
    * Resolution records name cards by id, not by the slot they sat in when the
    * contest was recorded — an immediate cascade can shift the timeline between
-   * the record and its presentation. The helper tuck beat (parent AC6) locates
-   * its helper sprites this way so a shifted or removed helper degrades
-   * gracefully instead of tucking the wrong card.
+   * the record and its presentation. The arena staging locates
+   * its card sprites this way so a shifted or removed card degrades
+   * gracefully instead of staging the wrong card.
    */
   findBoardCardAtSlot(
     side: BoardSide,
@@ -1324,7 +1331,7 @@ export class TheRisingRenderer {
    *
    * Resolved from the live {@link boardSprites} model **at call time** — never
    * captured at paint time — so an input handler wired once can never point at
-   * a slot a card has since left: a helper tuck or a cascade shift re-maps an
+   * a slot a card has since left: a cascade shift re-maps an
    * entry without a repaint, and the entry is dropped together with the
    * container's destruction (RISE-0MWBX8G3M004PTKD AC1). The turn controller
    * uses it to make every occupying card's click resolve to the slot it
@@ -1333,6 +1340,94 @@ export class TheRisingRenderer {
   boardCardSlotIndex(container: Phaser.GameObjects.Container): number | undefined {
     const entry = this.boardSprites.find((candidate) => candidate.sprite === container);
     return entry?.slotIndex;
+  }
+
+  /**
+   * The live hand position of a rendered hand face, or `-1` when it is not in
+   * the hand row.
+   *
+   * Resolved from {@link handView} **at call time** rather than captured at
+   * paint time, so an animated reorder (the sprites keep their objects in a new
+   * order) can never make a right-click target the card the pressed face used
+   * to show (RISE-0MWO84ESU0088F0P AC1).
+   */
+  handIndexForSprite(gameObject: Phaser.GameObjects.GameObject): number {
+    return this.handView.getSprites().indexOf(gameObject);
+  }
+
+  /**
+   * The renderer-supplied facts the context-menu model composes with.
+   *
+   * The renderer owns the shared era-title lookup, so the menu's detail block
+   * resolves a chapter title exactly as its tooltip does.
+   */
+  contextMenuFacts(): ContextMenuRendererFacts {
+    return { eraTitleFor: (eraId: string) => this.eraTitleFor(eraId) };
+  }
+
+  /** The era chapter title the tooltip and the context menu both resolve. */
+  eraTitleFor(eraId: string): string {
+    return this.eraTitleById.get(eraId) ?? eraId;
+  }
+
+  /**
+   * Build the context-menu request for a right-clicked **hand** face.
+   *
+   * The hand index is resolved from the live hand row at call time (never a
+   * captured paint-time index) and the menu is built from the current state, so
+   * a repaint or a shifted card can never make the menu act on the wrong card
+   * (RISE-0MWO84ESU0088F0P AC1). The pressed card's pending multi-card
+   * selection is supplied by the caller, because the selection is the
+   * controller's model — the menu mirrors the gesture rule rather than
+   * inventing one.
+   *
+   * @returns The request, or `null` when the face is not a live hand card or
+   *   the card offers no menu (a moment, out of scope for this item).
+   */
+  contextMenuForHand(
+    gameObject: Phaser.GameObjects.GameObject,
+    selectedHandIndexes: readonly number[],
+    position: ContextMenuPointerPosition,
+  ): ContextMenuRequest | null {
+    const handIndex = this.handIndexForSprite(gameObject);
+    if (handIndex < 0) return null;
+    const model = buildHandCardMenu(handIndex, this.state, this.contextMenuFacts(), {
+      selectedHandIndexes,
+    });
+    if (!model) return null;
+    return { model, screenX: position.screenX, screenY: position.screenY };
+  }
+
+  /**
+   * Build the **whole-stack** context-menu request for a right-clicked board
+   * card.
+   *
+   * The side and slot are resolved from the live board model at call time
+   * ({@link boardSprites} / {@link boardCardSlotIndex}) and the stack's
+   * membership from {@link findBoardStack}, so a cascade shift or a repaint can
+   * never make the menu act on the wrong slot or on a single member of a stack
+   * (RISE-0MWO84ESU0088F0P AC2). A card on the adversary's side offers no menu
+   * — it is not player-controllable (AC3).
+   *
+   * @returns The request, or `null` when the pressed container is not a live
+   *   player board card.
+   */
+  contextMenuForBoardCard(
+    gameObject: Phaser.GameObjects.Container,
+    position: ContextMenuPointerPosition,
+  ): ContextMenuRequest | null {
+    const entry = this.boardSprites.find((candidate) => candidate.sprite === gameObject);
+    if (!entry || entry.side !== 'player') return null;
+    const slotIndex = this.boardCardSlotIndex(gameObject);
+    if (slotIndex === undefined) return null;
+    if (this.findBoardStack('player', slotIndex).length === 0) return null;
+    const model = buildBoardStackMenu(
+      { side: 'player', slotIndex },
+      this.state,
+      this.contextMenuFacts(),
+    );
+    if (!model) return null;
+    return { model, screenX: position.screenX, screenY: position.screenY };
   }
 
   /**
@@ -1356,6 +1451,14 @@ export class TheRisingRenderer {
    * Idempotent: it updates the existing badge objects in place rather than
    * creating new ones, so calling it repeatedly with the same value is a visual
    * no-op and never stacks duplicate badge layers (AC4).
+   *
+   * It is also the **entry** repaint: a face-off reveal paints each staged
+   * card's badge back to its pre-resolution strength before the duel starts
+   * (`TheRisingTurnController.presentArenaStep`, RISE-0MWNE4ZH3008AACX AC1),
+   * because the settled repaint has already built the live sprite at its
+   * post-attrition value. Every value it paints comes
+   * from the resolution record's `strengthAfter` / row `strength`, so an entry
+   * restore and an exchange repaint share one truthful path.
    *
    * Under reduced motion it does nothing: the face-off resolves on one tick and
    * the settled repaint already paints the final value (AC5).
@@ -2502,6 +2605,14 @@ export class TheRisingRenderer {
   }
 
   private onCardTooltipPointerDown(pointer: Phaser.Input.Pointer): void {
+    // A secondary (right) press opens the context menu, which owns the card's
+    // presentation: it must never arm a hover dwell underneath the menu
+    // (RISE-0MWO84GB3005W79O AC4). The menu's own `show` dismisses any tooltip
+    // that was already up.
+    if (pointer?.button === 2) {
+      this.dismissCardTooltip();
+      return;
+    }
     // A finger on a card is a press-and-hold, so it earns the short touch
     // dwell; a mouse press keeps the hover dwell (a click is not a hold, and
     // the pointer is already resting on the face by then).
@@ -2872,11 +2983,17 @@ export class TheRisingRenderer {
       settingsPanel?: { isOpen?: boolean };
       helpPanel?: { isOpen?: boolean };
       gameOverOverlay?: unknown;
+      contextMenuView?: { isOpen?: boolean };
     };
     return Boolean(
       scene.settingsPanel?.isOpen ||
         scene.helpPanel?.isOpen ||
-        scene.gameOverOverlay,
+        scene.gameOverOverlay ||
+        // The right-click menu is a DOM overlay the geometric hover test cannot
+        // see; while it is open the board behind it is not hoverable, so a dwell
+        // started before it opened can never surface a tooltip on top of it
+        // (RISE-0MWO84GB3005W79O AC4).
+        scene.contextMenuView?.isOpen,
     );
   }
 
@@ -2961,6 +3078,20 @@ export class TheRisingRenderer {
     this.restoreRaisedCard();
     this.cardTooltipDwell.reset();
     this.tooltipManager()?.hide();
+  }
+
+  /**
+   * Hide the shared card tooltip and clear its bookkeeping.
+   *
+   * Public because the right-click menu supersedes the hover overlay: opening
+   * the menu hides any tooltip for the pressed card, and closing it must leave
+   * no pending dwell that could resurrect a stale overlay
+   * (RISE-0MWO84GB3005W79O AC4/AC5). It funnels into {@link hideCardTooltip}, so
+   * the menu, the pointer router and teardown can never disagree about what
+   * "dismissed" means.
+   */
+  dismissCardTooltip(): void {
+    this.hideCardTooltip();
   }
 
   /**
@@ -3161,8 +3292,28 @@ export class TheRisingRenderer {
 
   // ── Refresh ─────────────────────────────────────────────
 
+  /**
+   * Close an open right-click menu because the board is being repainted.
+   *
+   * The menu is built at event time from the live renderer model, but a repaint
+   * destroys the faces it describes — so it must be dismissed with them rather
+   * than left pointing at a card that no longer exists
+   * (RISE-0MWO84GB3005W79O AC6/AC7). The scene owns the menu; this is the one
+   * direction the renderer takes, and it tolerates a scene without one.
+   */
+  private dismissContextMenuOnRepaint(): void {
+    const scene = this.scene as unknown as {
+      contextMenuView?: { dismiss?: () => void };
+    };
+    scene.contextMenuView?.dismiss?.();
+  }
+
   /** Repaint every band and the HUD from the current state. */
   refreshAll(): void {
+    // A repaint invalidates the card any open context menu was built for, so
+    // close it before the fresh faces replace the old ones (RISE-0MWO84GB3005W79O
+    // AC6/AC7). The scene owns the menu; the renderer only asks it to dismiss.
+    this.dismissContextMenuOnRepaint();
     this.drawDeckModel.setSpirits(this.state.drawDeck);
     this.drawDeckPile.update();
     this.adversaryDeckModel.setSpirits(this.state.adversaryDeck);
@@ -3457,16 +3608,23 @@ export class TheRisingRenderer {
    *
    * A disposed card that is already painted on the board is captured by
    * {@link detachBoardCardById}, so it keeps its own sprite, fan position and
-   * face. The card a side has **just played** is different: under an immediate
-   * cascade the placement's own flight is skipped (the cascade owns the
-   * motion), so the played card is never painted at the slot the settled
-   * repaint then clears. This builds the disposable copy its disposal flight
-   * animates instead — the same face the board would have shown, placed at the
-   * slot cell the card fought on, untracked in {@link boardSprites} (so a board
-   * rebuild cannot destroy it — it is tracked only as a transient duel sprite
-   * for the mid-duel repaint), non-interactive (it must never swallow a
-   * pointer) and named `disposal-flight-ghost-<cardId>` for tests and debugging.
-   * The caller destroys it on landing (`destroyAfter`).
+   * face. The card a side has **just played** is different: the disposal capture
+   * runs before the shared sequencer paints the interim pairing, so the played
+   * card has no tracked board sprite yet — its own contested flight starts from
+   * the hand and it is only painted on the contested slot at that flight's
+   * landing. This builds the disposable copy its disposal flight animates
+   * instead — the same face the board would have shown, placed at the slot cell
+   * the card fought on, untracked in {@link boardSprites} (so a board rebuild
+   * cannot destroy it — it is tracked only as a transient duel sprite for the
+   * mid-duel repaint), non-interactive (it must never swallow a pointer) and
+   * named `disposal-flight-ghost-<cardId>` for tests and debugging. The caller
+   * destroys it on landing (`destroyAfter`).
+   *
+   * The placement motion itself is never skipped for either side: the played
+   * card flies from the hand, then the settled repaint (after
+   * `RISING_CASCADE_HOLD`) clears a disposed card, so this ghost exists only so
+   * the disposal flight can start where the card fought rather than at the
+   * pile (RISE-0MWMCVM1E005MS54).
    *
    * **Truthful strength (RISE-0MWJNHO9O000C8C1 AC1/AC3).** A duel defender
    * ghost or a disposal-flight ghost must never advertise the card's authored
@@ -4952,10 +5110,11 @@ export function risingEndStateTitle(state: RisingState): 'Victory' | 'Defeat' {
 /**
  * The end-state detail copy for the game-over modal (RISE-0MVM8CS9S004ADDS AC1).
  *
- * Both shipped mechanics — `progressiveFaceOff` and `instantFaceOff` — end the
- * match the same way (RISE-0MW7V58ZP0058NMI): a side can make **no legal action
- * at all** (no card to place, draw or discard), i.e. an empty hand and an empty
- * deck, or a single side completes the **whole-timeline wall** (a character in
+ * `progressiveFaceOff` and the retained measurement-only `instantFaceOff` both
+ * end the match the same way (RISE-0MW7V58ZP0058NMI): a side can make **no
+ * legal action at all** (no card to place, draw or discard), i.e. an empty hand
+ * and an empty deck, or a single side completes the **whole-timeline wall** (a
+ * character in
  * every slot — Q2=A, the wall ends the match immediately). Last-slot occupancy
  * is no longer an end trigger, so the copy never words a last-slot race. The
  * retired death-date clock wording ("The Rising reaches <year>.") was deleted

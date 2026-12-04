@@ -1,5 +1,17 @@
 # Reference-player calibration: decision record and re-baselined VP-spread ceiling
 
+> **Superseded verdict — the spread numbers here are pre-exchange history.**
+> Under the symmetric damage-exchange ruleset (RISE-0MWKP0SOS003607R) the
+> `progressiveFaceOff` strategic configuration measures **0.524 win rate / 1.40
+> VP spread**, now **inside** the accepted envelope (≥ 0.38 / ≤ 1.9;
+> RISE-0MWT9SM3M0003GC3 AC7). The residual `instantFaceOff` breach
+> (**0.908 / 13.44**) is **resolved by retirement** (RISE-0MWZC2GPP0092ANH): the
+> mechanic is no longer selectable, so the breach is closed rather than retuned
+> — see [`instantFaceOff-retirement-decision.md`](./instantFaceOff-retirement-decision.md).
+> The figures below
+> (0.744 / 7.12 and 0.948 / 22.40) are the retired-arithmetic record and are
+> annotated, not rewritten — see [`face-off-damage-exchange-decision.md`](./face-off-damage-exchange-decision.md).
+
 Work items: **RISE-0MW3GUBZA009EKRE** (*Balance: close the progressiveFaceOff
 envelope via reference-player calibration and adversary appetite*), producer
 decision **path B**; the residual spread is tracked by
@@ -104,10 +116,23 @@ guard (the per-epoch deck-parity guard is separate and unaffected).
 
 ## Current-configuration verdict: the shipped game breaches and needs a retune
 
+> **Superseded by the symmetric damage-exchange re-record (2026-11-27).** The
+> verdict below is the 2026-11-14 decision, taken on the pre-exchange
+> arithmetic. The shipped symmetric damage-exchange ruleset
+> (RISE-0MWKP0SOS003607R) re-recorded the strategic cadence at base `f243089`:
+> **0.524** win rate / **1.40** VP spread — **inside** the accepted envelope
+> (win rate ≥ 0.38, VP spread ≤ 1.9). The `instantFaceOff` residual breach
+> (**0.908 / 13.44**) is **resolved by retirement** (RISE-0MWZC2GPP0092ANH); the
+> superseded retune follow-up RISE-0MWXFK94X0035KEA never landed, so this figure
+> is that mechanic's era history, not a current baseline. See
+> [`README.md`](./README.md#reference-player-calibration-the-calibration-ruleset-and-the-shipped-configuration-verdict-rise-0mw3gubza009ekre--rise-0mwavdpyp009o77v)
+> and [`face-off-damage-exchange-decision.md`](./face-off-damage-exchange-decision.md)
+> for the current record (RISE-0MWT9SM3M0003GC3 AC7/AC8).
+
 The producer's directive is that balance is judged on the **current feature-flag
-configuration**. On the default flags (including the immobility end and the
-wall end, Q2=A, plus the face-off loser attenuation) the
-committed 250-seed `rising-sweep` payloads record:
+configuration**. On the flags of the day (including the immobility end and the
+wall end, Q2=A, plus the then-current face-off loser attenuation) the
+committed 250-seed `rising-sweep` payloads recorded:
 
 | Player | Win rate | Player / adversary VP | VP spread | Verdict vs current 1.9 ceiling |
 | --- | --- | --- | --- | --- |

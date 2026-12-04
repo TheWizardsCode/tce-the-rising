@@ -1,0 +1,204 @@
+# Unit-suite per-file timings and the fast-profile exclude list
+
+Measured evidence behind the **fast** test profile (RISE-0MX1XWSN8006SR3A,
+parent RISE-0MX1X62320018RM8). The numbers below are measured on this tree, not
+assumed: every unit test file was timed with vitest's JSON reporter through
+`run_tests.py`, and the exclude list is derived from those timings.
+
+Machine-readable copy of the same data: [`unit-test-timings.json`](./unit-test-timings.json)
+(per-file seconds, test counts, suite totals, the exclude list).
+
+## Why this exists
+
+The unit project's `testTimeout: 2_400_000` and its comments describe seeded
+sweep suites that take tens of seconds each — one adversary batch was recorded
+at ~932 s (RISE-0MW7V58ZP0058NMI). Those sweeps are release evidence and must
+keep running at 250 seeds; what has to change is **where and when** they run.
+They must not run in the fast feedback profile an agent uses between edits.
+
+Which files are heavy is a measurement, not an intuition: this document records
+the measurement, the threshold it justifies, and the exclude list the fast
+profile consumes.
+
+## Method (reproducible)
+
+1. Add a temporary `measure` type to
+   `.pi/skills_extensions/test/extension.json` (the typed-run mechanism from
+   `/skill:test`); the vitest JSON reporter writes machine-readable per-file
+   timings:
+
+   ```json
+   {
+     "types": {
+       "unit": ["npm --silent test"],
+       "smoke": [
+         "npx vitest run --project browser tests/the-rising/the-rising-interaction.browser.test.ts tests/the-rising/the-rising-smoke.browser.test.ts"
+       ],
+       "measure": [
+         "node_modules/.bin/vitest run --project unit --reporter=json --outputFile=/tmp/rise-unit-timings.json"
+       ]
+     }
+   }
+   ```
+
+   A present extension must define the minimum types (`unit`, `smoke`) as well,
+   otherwise `--type unit` fails loudly while the extension is in place.
+
+2. Run it through the runner (test execution policy — never vitest directly):
+
+   ```bash
+   python3 ~/.pi/agent/skills/test/scripts/run_tests.py --type measure --json --no-cache
+   ```
+
+3. Rank the report's per-file durations. A file's duration is the JSON
+   reporter's `endTime - startTime` (wall clock inside the run, i.e. **under the
+   same 4-fork parallelism the suite actually uses**), which is what a suite run
+   pays; summing `assertionResults[].duration` would understate a file that
+   waits on a worker slot.
+
+4. Measure the candidate fast subset the same way, selecting the remaining files
+   by name (vitest filters are inclusive positional substrings — see the
+   `--exclude` caveat below).
+
+5. Delete the temporary extension type; the permanent `fast` type and the
+   `fast` vitest project belong to RISE-0MX1XYZ2W0095J91.
+
+**Environment for the recorded run:** 16 vCPU / 29 GiB host, load average 3.9
+at the full-suite run, `VITEST_MAX_WORKERS=4` (the runner's per-suite worker
+cap) and the unit project's own `maxWorkers: 4`, file parallelism on, 2026-11-29.
+Absolute durations move with host load (they rise with other sessions'
+concurrent suites); the ranking is stable because the heavy files are an order
+of magnitude above the rest.
+
+## Results — full unit project
+
+| Metric | Value |
+| --- | --- |
+| Files | 91 (the two `*.browser.test.ts` files are the `browser` project) |
+| Tests | 2072 — all passed |
+| Suite wall clock | **501.9 s** (8 min 22 s) |
+| Summed per-file duration | 1926.7 s (files run 4 at a time) |
+
+Top of the ranked table (`the-rising/` prefix omitted):
+
+| Per-file seconds | Tests | File |
+| ---: | ---: | --- |
+| 470.2 | 4 | `TheRisingMechanicCadence.test.ts` |
+| 420.8 | 7 | `TheRisingLegacyPlayer.test.ts` |
+| 394.4 | 6 | `TheRisingDeepStackTrigger.test.ts` |
+| 220.8 | 9 | `TheRisingCadenceBands.test.ts` |
+| 189.7 | 2 | `TheRisingInstantFaceOffReentry.test.ts` |
+| 94.5 | 17 | `rising-weight-sensitivity-evidence.test.ts` |
+| 51.5 | 32 | `rising-cadence-report-cli.test.ts` |
+| 36.2 | 16 | `rising-weight-sensitivity.test.ts` |
+| 12.7 | 38 | `rising-cadence-evidence.test.ts` |
+| 7.7 | 9 | `rising-strength-balance-cli.test.ts` |
+| 5.5 | 10 | `rising-key-moments-sweep-evidence.test.ts` |
+| 4.0 | 25 | `TheRisingAdversaryTimeline.test.ts` |
+
+The remaining 79 files are all below 3.5 s; 72 of them are below 1 s.
+
+## Threshold — 30 s per file
+
+The measured distribution has an unambiguous gap between **36.2 s** and
+**12.7 s**. The documented threshold is therefore:
+
+> A file belongs in the fast-profile exclude list when its measured per-file
+> duration is **≥ 30 s** — i.e. when a single file costs more than ~6 % of the
+> whole suite's wall clock.
+
+Eight files clear it. They account for **1878.1 s of the 1926.7 s** summed
+per-file time (**97.5 %**), while the other 83 files sum to 48.6 s.
+
+## Exclude list (the `fast` project in `vite.config.ts`)
+
+The canonical copy of this list is the `fast` project's `exclude` array in
+`vite.config.ts` — one reviewed place, beside its measurement comment. This
+table is the measured evidence behind it.
+
+Paths are relative to `tests/`; the JSON twin records them under `the-rising/`.
+
+| File | Measured | Why it is heavy |
+| --- | ---: | --- |
+| `the-rising/TheRisingMechanicCadence.test.ts` | 470.2 s | 250-seed whole-match sweep per surviving mechanic (`progressiveFaceOff` and the retired instant face-off mechanic, measurement-only) — the ~932 s adversary batch from RISE-0MW7V58ZP0058NMI now measures ~470 s for 4 tests |
+| `the-rising/TheRisingLegacyPlayer.test.ts` | 420.8 s | 250-seed legacy-constructive baseline, two whole-match batches plus named-seed replays |
+| `the-rising/TheRisingDeepStackTrigger.test.ts` | 394.4 s | 250-seed strategic deep-stack trigger evidence |
+| `the-rising/TheRisingCadenceBands.test.ts` | 220.8 s | re-drives `rising-sweep-0` … `rising-sweep-249` to assert the pinned cadence bands |
+| `the-rising/TheRisingInstantFaceOffReentry.test.ts` | 189.7 s | 250-seed winner-re-entry proof, measurement-only coverage of the retired instant face-off mechanic |
+| `the-rising/rising-weight-sensitivity-evidence.test.ts` | 94.5 s | re-runs every weight-sensitivity cell's named sub-batch (grid × sub-batch) to prove the committed 250-seed reports reproduce |
+| `the-rising/rising-cadence-report-cli.test.ts` | 51.5 s | sweep-driven report/CLI contract: several in-process sweeps of a handful of seeds (not 250-seed, but sweep-bound) |
+| `the-rising/rising-weight-sensitivity.test.ts` | 36.2 s | sweep-driven sensitivity grid of 2-seed runs (not 250-seed, but a whole grid) |
+
+Five of the eight are 250-seed evidence files; the last three are sweep-driven
+report/sensitivity contracts that cost the same order of magnitude. They stay
+in the **full** profile — the dev-push gate is unchanged — and are dropped only
+from the fast feedback profile.
+
+## Results — fast subset (measured)
+
+| Metric | Full unit project | Fast subset | Saving |
+| --- | ---: | ---: | --- |
+| Files | 91 | 83 | |
+| Tests | 2072 | 1979 (all passed) | |
+| Wall clock | 501.9 s | **23.2 s** | **~21.6× faster** |
+
+The fast-subset run was taken on the same day at a **higher** load average
+(8.2, other sessions' suites running) and still finished in 23.2 s, so the
+saving is not an artefact of a quiet host. Its slowest files are
+`rising-cadence-evidence.test.ts` (13.7 s), `rising-strength-balance-cli.test.ts`
+(8.4 s) and `rising-key-moments-sweep-evidence.test.ts` (6.2 s); everything else
+is below 4.5 s.
+
+## Entry points and release evidence
+
+- `npm run test:dev` — the package script, `vitest run --project fast`.
+- `run_tests.py --type fast` — the typed-run route (`/skill:test`); the
+  `fast` type in `.pi/skills_extensions/test/extension.json` maps to the same
+  command.
+
+Neither is release evidence. Only `--scope full --type full` — the command
+list the dev-push gate runs from `.pi/test-config.json`'s `suiteCommands` —
+is release evidence, and only that run populates the full-suite cache.
+Non-`full` types (`unit`, `smoke`, `fast`) **never populate the full-suite
+cache**, so `--summary` and the audit skill cannot mistake a fast run for a
+green gate verdict.
+
+## Scaffold relationship (accepted drift)
+
+`vite.config.ts` is auto-generated by `core/scripts/game-repo-scaffold.ts`
+(`renderViteConfig`, a cross-repo engine script). The template emits only a
+bare `unit` project, so the `fast` project is **accepted local drift** — like
+the `unit` project's raised `testTimeout` and the whole `browser` project. The
+scaffold classifies a diverged generated file as `skip-local`, so a
+re-scaffold leaves the local `fast` project in place rather than clobbering
+it. The drift is deliberate and documented in the config comment and in
+[docs/dev/pre-push-hook.md](pre-push-hook.md); if the template ever gains a
+`fast` project, mirror it there instead of keeping a silent fork (parent risk
+R3).
+
+## Caveats and re-measurement
+
+- **Concurrent, not isolated, timings.** A per-file duration is the wall time
+  the file took while sharing the pool with up to three other files. A file
+  measured alone is faster; the numbers here are what a suite run pays, which is
+  what the fast profile is optimising. Do not compare them with a single-file
+  run's duration.
+- **Noise.** Host load moves absolute numbers (the same full suite measured
+  501.9 s at load 3.9 and 641.8 s at load 10.8). The ≥ 30 s threshold sits in a
+  23 s-wide gap, so normal load variation cannot silently reclassify a file.
+  Re-measure before moving the threshold.
+- **CLI `--exclude` does not work in projects mode.** Verified on vitest 4.1.11:
+  `--exclude <glob>` is ignored when the config declares `test.projects`
+  (a probe running one selected file with `--exclude` of that same file still
+  executed it). The fast profile must therefore express the list as the `fast`
+  project's **config-level `exclude`** — which is also the parent item's
+  preferred shape, because the list then lives in reviewed config beside this
+  measurement.
+- **Re-measure when heavy tests land.** A new 250-seed sweep added to the unit
+  project will not be in this list. Re-run the method above and add any file
+  that measures ≥ 30 s; keep the list in one reviewed place (the `fast`
+  project's `exclude` in `vite.config.ts`) with a pointer to this document.
+- **`rising-*` evidence files that are cheap stay in.** `rising-cadence-evidence.test.ts`
+  (12.7 s) and `rising-key-moments-sweep-evidence.test.ts` (5.5 s) are evidence
+  files but far cheaper than the excluded eight, so the fast profile keeps them:
+  the threshold, not the filename, decides.

@@ -31,9 +31,9 @@ import {
 } from '../../src/scenes/TheRisingDeckAssets';
 import {
   RISING_ARENA_BACKDROP_KEY,
-  RISING_ARENA_REVEAL_FADE_DURATION,
   RISING_ARENA_ROW_DEPTH,
 } from '../../src/scenes/TheRisingConstants';
+import { waitForBounded } from '../helpers/waitForBounded';
 import { resetRevealAdversaryHandToolState } from '../../src/scenes/debug/revealAdversaryTool';
 import { BOARD_SLOT_COUNT, HAND_CAP, createInitialState, type RisingState } from '../../src/TheRisingState';
 import { resolveZoneBounds } from '../../src/scenes/TheRisingLayoutAdapter';
@@ -41,6 +41,17 @@ import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
 import { portraitTextureKey } from '../../src/TheRisingPortraits';
 import { ensurePortraitTextureFallbacks } from '../../src/scenes/TheRisingPortraitAssets';
 import { waitForScene } from '@core-tests/helpers/waitForScene';
+
+/**
+ * Ceiling for the arena-backdrop fade to report completion.
+ *
+ * The fade's nominal duration is 500 ms; this is 40x that, so a host whose
+ * render loop is starved by several concurrent suites still passes, while a
+ * genuinely stuck tween fails here, below the browser project's 60 s
+ * `testTimeout` (`vite.config.ts`), so it surfaces as this diagnostic rather
+ * than an opaque timeout (RISE-0MX61YAUI0054N7M).
+ */
+const REVEAL_COMPLETION_DEADLINE_MS = 20_000;
 
 describe('TheRisingScene smoke', () => {
   let game: Phaser.Game | null = null;
@@ -119,15 +130,24 @@ describe('TheRisingScene smoke', () => {
     const backdrop = renderer.arenaBackdrop;
 
     expect(backdrop.visible).toBe(false);
-    renderer.revealArenaBackdrop();
+    const revealCompleted = new Promise<void>((resolve) => {
+      renderer.revealArenaBackdrop(() => resolve());
+    });
 
     // The reveal makes the stage visible and starts it at full transparency.
     expect(backdrop.visible).toBe(true);
     expect(backdrop.alpha).toBeLessThanOrEqual(0.51);
 
-    // The fade completes once the reveal duration has elapsed (the loop has
-    // already been running, so give the tween a beat beyond the duration).
-    await new Promise((resolve) => setTimeout(resolve, RISING_ARENA_REVEAL_FADE_DURATION + 300));
+    // The fade is complete when the tween says so, never when a fixed sleep has
+    // elapsed: a starved render loop advances the tween late, and timing it by
+    // wall clock used to turn a healthy tree into a red suite (and a blocking
+    // triage item). The bounded wait still fails a stuck tween, naming how far
+    // the fade got (RISE-0MX61YAUI0054N7M).
+    await waitForBounded(revealCompleted, {
+      timeoutMs: REVEAL_COMPLETION_DEADLINE_MS,
+      label: 'arena backdrop reveal fade',
+      describeState: () => `backdrop.alpha=${backdrop.alpha.toFixed(4)}`,
+    });
     expect(backdrop.alpha).toBeGreaterThanOrEqual(0.99);
   });
 

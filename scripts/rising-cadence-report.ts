@@ -32,9 +32,11 @@
  *   npx vite-node scripts/rising-cadence-report.ts --seeds 250 --json
  *   npx vite-node scripts/rising-cadence-report.ts --seeds 250 \
  *     --player-policy legacy-single --json
- *   VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
- *     npx vite-node scripts/rising-cadence-report.ts --seeds 250 \
- *     --compare --write docs/balance/rising-sweep-250-instantFaceOff
+ *   npx vite-node scripts/rising-cadence-report.ts --seeds 250 \
+ *     --compare --write docs/balance/rising-sweep-250
+ *
+ * The retired `instantFaceOff` is not selectable and is never swept: its
+ * committed payloads are history.
  *
  * **The reference opponent is a flag** (RISE-0MW3N3K65002K7EB).
  * `--player-policy <strategic|legacy-single|stack-max>` selects the harness's
@@ -77,10 +79,14 @@
  *     --player-policy strategic --weight-sensitivity \
  *     --write docs/balance/rising-sweep-250-strategic-player-sensitivity
  *
- * The default seed prefix and count match the committed sweep test
- * (`tests/the-rising/the-rising-match.test.ts` uses 250 seeds; the F12
+ * The default seed prefix and count match the committed sweep batch (250
+ * seeds; the F12
  * discovery sweep, RISE-0MV9MDU8N006HC93, measured 1,000). A 1,000-seed run is
  * the reproducible dead-end baseline required by RISE-0MVLJDRFV009EQO7 (AC3).
+ * The 250-seed batch is also the one the unit suite re-drives to pin the
+ * accepted cadence bands (`tests/the-rising/TheRisingCadenceBands.test.ts`,
+ * RISE-0MWX1XQJH001NUUY), so a change to the default batch moves a test, not
+ * just a report.
  *
  * **Mechanic selection (RISE-0MVRZKK34008WTXJ).** The sweep measures the
  * **build-resolved** mechanic ({@link getProgressionMechanic}), selected with
@@ -89,7 +95,8 @@
  * flag: it was removed with the retired clock mechanic, and passing it is a
  * usage error naming its replacement. The meaningful cadence is
  * `averageImmediateFaceOffs`, `averageTimelineShifts`, the resolved face-off
- * count, `turns` and the `last-slot` end-reason split. `instantFaceOff`
+ * count, `turns` and the end-reason split (the retired `last-slot` field is
+ * kept at `0` so committed JSON stays readable, RISE-0MW7V58ZP0058NMI). `instantFaceOff`
  * additionally reports the disposal recycling: how many resolved face-offs
  * were replayed by a winner that had returned from the bottom of its owner's
  * deck (RISE-0MVPXOHUW0084KDL AC1/AC2).
@@ -121,6 +128,8 @@ import {
   TIMELINE_COVERAGE_WEIGHT,
 } from '../src/TheRisingAdversary';
 import { ROSTER, type Seed } from '../src/TheRisingContent';
+import { FACE_OFF_VP_PER_STRENGTH } from '../src/TheRisingRules';
+import type { FaceOffDisposalPolicy } from '../src/TheRisingRules';
 import { getFaceOffSupportSweep } from '../src/TheRisingSupportSweep';
 import { getTimelineVictory } from '../src/TheRisingTimelineVictory';
 import {
@@ -311,6 +320,19 @@ export interface ReportOptions {
    */
   readonly slotZeroWeightCandidates: readonly number[];
   /**
+   * A measurement-only override for the VP the winner scores per point of
+   * opposing base strength (RISE-0MWXFK94X0035KEA child 2). Defaults to the
+   * shipped {@link FACE_OFF_VP_PER_STRENGTH}, so a plain run measures exactly
+   * what the build plays.
+   */
+  readonly faceOffVpPerStrength?: number;
+  /**
+   * A measurement-only override for the mechanic's disposal policy
+   * (RISE-0MWXFK94X0035KEA child 2). `null`/omitted means the mechanic's
+   * shipped policy is used; a value probes a candidate rule.
+   */
+  readonly disposalPolicy?: FaceOffDisposalPolicy | null;
+  /**
    * The reference player's placement policy (RISE-0MW3N3K65002K7EB AC1).
    *
    * Defaults to `'strategic'`, the harness's shipped opponent;
@@ -421,6 +443,8 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
   let compare = false;
   let slotZeroWeight = SLOT_ZERO_CONTEST_WEIGHT;
   let slotZeroWeightCandidates: readonly number[] = [];
+  let faceOffVpPerStrength = FACE_OFF_VP_PER_STRENGTH;
+  let disposalPolicy: FaceOffDisposalPolicy | null = null;
   let playerPolicy: PlayerPolicy = 'strategic';
   let deepStackThreshold = DEEP_STACK_THRESHOLD;
   let denialThreshold = DENIAL_NET_THRESHOLD;
@@ -458,6 +482,12 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
         argv[index + 1],
         '--slot-zero-weights',
       );
+      index += 1;
+    } else if (arg === '--face-off-vp-per-strength') {
+      faceOffVpPerStrength = parseFaceOffVpPerStrength(argv[index + 1]);
+      index += 1;
+    } else if (arg === '--disposal-policy') {
+      disposalPolicy = parseDisposalPolicy(argv[index + 1]);
       index += 1;
     } else if (arg === '--player-policy') {
       playerPolicy = parsePlayerPolicy(argv[index + 1]);
@@ -528,6 +558,8 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
     compare,
     slotZeroWeight,
     slotZeroWeightCandidates,
+    faceOffVpPerStrength,
+    disposalPolicy,
     playerPolicy,
     deepStackThreshold,
     denialThreshold,
@@ -581,6 +613,30 @@ function parseWeightList(raw: string | undefined, flag: string): readonly number
   return raw
     .split(',')
     .map((entry) => parseWeight(entry.trim(), flag));
+}
+
+/**
+ * Parse the `--face-off-vp-per-strength` override: a finite, non-negative
+ * number, so a sweep can never be measured with a negative VP rate
+ * (RISE-0MWXFK94X0035KEA child 2).
+ */
+function parseFaceOffVpPerStrength(raw: string | undefined): number {
+  return parseWeight(raw, '--face-off-vp-per-strength');
+}
+
+/**
+ * Parse the `--disposal-policy` override: one of the three declared policies,
+ * so a typo fails loudly naming the flag and the accepted values
+ * (RISE-0MWXFK94X0035KEA child 2).
+ */
+function parseDisposalPolicy(raw: string | undefined): FaceOffDisposalPolicy {
+  if (raw === 'winner-deck' || raw === 'winner-stays' || raw === 'both-discard') {
+    return raw;
+  }
+  throw new Error(
+    '--disposal-policy expects one of "winner-deck", "winner-stays" or "both-discard", ' +
+      `got "${raw}"`,
+  );
 }
 
 /** The base commit the measurement ran against (best effort, `-dirty` when the tree is dirty). */
@@ -808,6 +864,15 @@ export function reproduceCommand(
   if (options.slotZeroWeight !== SLOT_ZERO_CONTEST_WEIGHT) {
     parts.push(`--slot-zero-weight ${options.slotZeroWeight}`);
   }
+  if (
+    options.faceOffVpPerStrength !== undefined
+    && options.faceOffVpPerStrength !== FACE_OFF_VP_PER_STRENGTH
+  ) {
+    parts.push(`--face-off-vp-per-strength ${options.faceOffVpPerStrength}`);
+  }
+  if (options.disposalPolicy != null) {
+    parts.push(`--disposal-policy ${options.disposalPolicy}`);
+  }
   if (options.denialThreshold !== DENIAL_NET_THRESHOLD) {
     parts.push(`--denial-threshold ${options.denialThreshold}`);
   }
@@ -866,6 +931,27 @@ function weightsOf(options: ReportOptions) {
       denialNetThreshold: options.denialThreshold,
       followUpHeldCertainty: options.followUpCertainty,
     },
+  };
+}
+
+/**
+ * Measurement-only retune overrides forwarded to every harness match
+ * (RISE-0MWXFK94X0035KEA child 2).
+ *
+ * Only fields that differ from the shipped behaviour are included, so a plain
+ * run's payload and match behaviour are byte-identical to before. The overrides
+ * reach the resolver through the harness; the shipped constants never move.
+ */
+function retuneHarnessOptions(options: ReportOptions): {
+  readonly faceOffVpPerStrength?: number;
+  readonly disposalPolicy?: FaceOffDisposalPolicy;
+} {
+  return {
+    ...(options.faceOffVpPerStrength !== undefined
+      && options.faceOffVpPerStrength !== FACE_OFF_VP_PER_STRENGTH
+      ? { faceOffVpPerStrength: options.faceOffVpPerStrength }
+      : {}),
+    ...(options.disposalPolicy != null ? { disposalPolicy: options.disposalPolicy } : {}),
   };
 }
 
@@ -958,6 +1044,13 @@ export function buildReport(
         progressionMechanic: measuredMechanic,
         supportSweep: getFaceOffSupportSweep(),
         timelineVictory: getTimelineVictory(),
+        ...(options.faceOffVpPerStrength !== undefined
+          && options.faceOffVpPerStrength !== FACE_OFF_VP_PER_STRENGTH
+          ? { faceOffVpPerStrength: options.faceOffVpPerStrength }
+          : {}),
+        ...(options.disposalPolicy != null
+          ? { disposalPolicy: options.disposalPolicy }
+          : {}),
       },
     },
     /**
@@ -1156,8 +1249,8 @@ export function buildReport(
       ).length,
     },
     /**
-     * The `instantFaceOff` disposal records (zero under the shipped
-     * mechanics): how many face-off winners were returned to the bottom of
+     * The `instantFaceOff` disposal records (zero for the shipped mechanic):
+     * how many face-off winners were returned to the bottom of
      * their owner's deck and later drawn again and replayed
      * ({@link HeadlessMatchSummary.winnerReentries}), and how many deliberate
      * adversary sacrifices were chosen (parent AC7/AC8).
@@ -1220,6 +1313,65 @@ export function buildReport(
       endReasons: cadence.endReasons,
     },
   };
+}
+
+/**
+ * The live re-entry proof the disposal section cites: the shallow-deck seeded
+ * fixture restored with RISE-0MWXFYXX90099RYM (the spec the RISE-0MWKP0SOS003607R
+ * purge deleted is gone and must never be named again).
+ */
+const REENTRY_PROOF_SPEC = 'tests/the-rising/TheRisingInstantFaceOffReentry.test.ts';
+const REENTRY_PROOF_ITEM = 'RISE-0MWXFYXX90099RYM';
+
+/**
+ * The re-entry finding of the `instantFaceOff` disposal section.
+ *
+ * The narrative is **derived from the measured `disposal.replayedWinners`**
+ * (RISE-0MWXH4Q4E007L59K): a batch that reclaims winners can never be reported
+ * as one that does not, and a batch that reclaims none says so. Both readings
+ * name the live proof (`tests/the-rising/TheRisingInstantFaceOffReentry.test.ts`,
+ * RISE-0MWXFYXX90099RYM) rather than the spec the RISE-0MWKP0SOS003607R test
+ * purge deleted, so the section's evidence reference tracks the item that
+ * actually restores it.
+ */
+function renderReentryFinding(report: ReturnType<typeof buildReport>): readonly string[] {
+  const reclaimed = report.disposal.replayedWinners;
+  const reclaimedSeeds = report.disposal.replayedWinnerSeeds;
+  const reclaimRate = report.faceOffs === 0 ? 0 : reclaimed / report.faceOffs;
+  const finding =
+    reclaimed === 0
+      ? [
+          '**Finding — this batch replays no returned winner.**',
+          'A winner appended to the **bottom** of a deck sits under every un-drawn card,',
+          'and a full-roster match usually ends on a completed whole-timeline wall before',
+          'the deck is exhausted, so **none** of the',
+          `${report.seeds} committed seeds replays a`,
+          'winner that returned to the deck bottom.',
+        ]
+      : [
+          '**Finding — this batch does replay returned winners.**',
+          `**${reclaimed}** face-off winners were returned to the bottom of their owner's`,
+          `deck and drawn again (${(reclaimRate * 100).toFixed(1)}% of resolved face-offs, across`,
+          `**${reclaimedSeeds} of ${report.seeds} seeds**), so the re-entry is **observable**`,
+          '— not invisible — wherever a seed draws deep enough to reach the appended',
+          'winner.',
+        ];
+  const producerQuestion =
+    reclaimed === 0
+      ? 'the current draw-last position makes it unobservable on this batch'
+      : 'its current draw-last position keeps it rare';
+  return [
+    ...finding,
+    'This is not a stall or a dead-end (every match terminates on a completed',
+    'whole-timeline wall or on deck exhaustion — full immobility, RISE-0MW7V58ZP0058NMI),',
+    'and the mechanism is recorded end to end where a re-entry happens:',
+    '`HeadlessMatchSummary.winnerReentries` captures the replay, and the',
+    '**shallow-deck seeded fixture** proves it deterministically',
+    `(\`${REENTRY_PROOF_SPEC}\`, ${REENTRY_PROOF_ITEM}).`,
+    '**Producer question:** if the deck-bottom recycling is meant to be a *felt*',
+    `mechanic, ${producerQuestion}; no rule was tuned here.`,
+    '',
+  ];
 }
 
 /** Render the report payload as Markdown. */
@@ -1450,8 +1602,10 @@ function renderWeightSweep(
  * Render the per-mechanic comparison section (RISE-0MVPXOHUW0084KDL AC2).
  *
  * The columns are every mechanic swept **in this run** over the same seeded
- * batch: the report's own mechanic plus, when `--compare` was given, the other
- * two. The shipped mechanics' committed reports are never regenerated — the
+ * batch: the report's own mechanic plus, when `--compare` was given, every
+ * other mechanic the selector lists. The selectable list holds one value after
+ * the `instantFaceOff` retirement, so a `--compare` run reports a single
+ * mechanic; the shipped mechanics' committed reports are never regenerated — the
  * comparison is measured fresh so the figures are like-for-like on one tree.
  */
 function renderComparisonSections(
@@ -1529,17 +1683,7 @@ function renderComparisonSections(
       `- Face-off winners replayed after returning from the deck bottom: **${report.disposal.replayedWinners}** (${pct(reclaimRate)} of resolved face-offs; ${report.disposal.replayedWinnerSeeds} of ${report.seeds} seeds)`,
       `- Deliberate adversary sacrifices chosen (a losing, coexisting contest whose removal is worth more than the card given up): **${report.disposal.sacrifices}** across ${report.disposal.sacrificeSeeds} of ${report.seeds} seeds`,
       '',
-      '**Finding — re-entry is effectively invisible on the shipped 66-card roster.**',
-      'A winner appended to the **bottom** of a deck sits under every un-drawn card,',
-      'and a full-roster match ends before the deck is exhausted, so no committed',
-      'seed of the 250-seed batch replays a returned winner. This is not a stall or',
-      'a dead-end (every match terminates via the last-slot rule), and the mechanism',
-      'itself is proven end to end by the **shallow-deck seeded fixture** in',
-      '`tests/the-rising/the-rising-match.test.ts` (the winner returns within the',
-      'match and is replayed). **Producer question:** if the deck-bottom recycling is',
-      'meant to be a *felt* mechanic, the current draw-last position makes it',
-      'near-unobservable on the shipped roster; no rule was tuned here.',
-      '',
+      ...renderReentryFinding(report),
       '**Finding — the disposal favours the player materially.** The disposal board is',
       `sparser, and the player win rate (${pct(report.outcomes.winRate)}, ties counted as wins) matches the retired`,
       "clock mechanic's figure and is materially above the shipped winner-stays",
@@ -1659,6 +1803,10 @@ export interface WeightSensitivityReport {
       readonly progressionMechanic: ProgressionMechanic;
       readonly supportSweep: boolean;
       readonly timelineVictory: boolean;
+      /** Present only when a measurement-only retune override ran. */
+      readonly faceOffVpPerStrength?: number;
+      /** Present only when a measurement-only disposal override ran. */
+      readonly disposalPolicy?: FaceOffDisposalPolicy;
     };
   };
   readonly seeds: number;
@@ -1854,6 +2002,13 @@ export function buildWeightSensitivityReport(
         progressionMechanic: mechanic,
         supportSweep: getFaceOffSupportSweep(),
         timelineVictory: getTimelineVictory(),
+        ...(options.faceOffVpPerStrength !== undefined
+          && options.faceOffVpPerStrength !== FACE_OFF_VP_PER_STRENGTH
+          ? { faceOffVpPerStrength: options.faceOffVpPerStrength }
+          : {}),
+        ...(options.disposalPolicy != null
+          ? { disposalPolicy: options.disposalPolicy }
+          : {}),
       },
     },
     seeds: options.seeds,
@@ -1911,6 +2066,15 @@ export function weightSensitivityReproduceCommand(
   if (options.slotZeroWeight !== SLOT_ZERO_CONTEST_WEIGHT) {
     parts.push(`--slot-zero-weight ${options.slotZeroWeight}`);
   }
+  if (
+    options.faceOffVpPerStrength !== undefined
+    && options.faceOffVpPerStrength !== FACE_OFF_VP_PER_STRENGTH
+  ) {
+    parts.push(`--face-off-vp-per-strength ${options.faceOffVpPerStrength}`);
+  }
+  if (options.disposalPolicy != null) {
+    parts.push(`--disposal-policy ${options.disposalPolicy}`);
+  }
   if (options.writeDir !== null) {
     parts.push(`--write ${options.writeDir}`);
   }
@@ -1958,6 +2122,7 @@ export function runWeightSensitivity(options: ReportOptions): WeightSensitivityR
       playerPolicy: 'strategic',
       playerWeights: cellWeightOverride(cell),
       adversaryOptions,
+      ...retuneHarnessOptions(options),
     }),
   }));
   const mechanics = new Set(results.map((result) => result.sweep.cadence.mechanic));
@@ -2115,6 +2280,7 @@ export function main(): void {
     playerPolicy: options.playerPolicy,
     playerWeights: options.playerWeightOverrides,
     adversaryOptions,
+    ...retuneHarnessOptions(options),
   });
   // The armed/disarmed comparison runs the **same** seeds with the trigger
   // disarmed, at a threshold above every player stack the armed batch left
@@ -2131,11 +2297,13 @@ export function main(): void {
           // armed one, and the trigger must be provably unable to fire there.
           deepStackThreshold: MAX_REACHABLE_PLAYER_STACK_DEPTH + 1,
         },
+        ...retuneHarnessOptions(options),
       })
     : null;
-  // `--compare` sweeps every shipped mechanic on the same batch so the report
-  // carries the like-for-like per-mechanic comparison (AC2). The shipped
-  // mechanics' committed reports are never regenerated.
+  // `--compare` sweeps every selectable mechanic on the same batch so the report
+  // carries the like-for-like per-mechanic comparison (AC2). The selectable list
+  // holds one value after the `instantFaceOff` retirement, and the retired
+  // mechanic's committed reports are never regenerated.
   const companionSweeps = options.compare
     ? [...PROGRESSION_MECHANICS]
         .filter((mechanic) => mechanic !== sweep.cadence.mechanic)
@@ -2145,6 +2313,7 @@ export function main(): void {
             playerPolicy: options.playerPolicy,
             playerWeights: options.playerWeightOverrides,
             adversaryOptions,
+            ...retuneHarnessOptions(options),
           }),
         )
     : [];
@@ -2159,6 +2328,7 @@ export function main(): void {
           playerPolicy: options.playerPolicy,
           playerWeights: options.playerWeightOverrides,
           adversaryOptions: { ...adversaryOptions, slotZeroContestWeight: weight },
+          ...retuneHarnessOptions(options),
         }),
   }));
   const report = buildReport(sweep, options, companionSweeps, weightSweeps, triggerCompanionSweep);

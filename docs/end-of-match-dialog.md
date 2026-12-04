@@ -15,9 +15,11 @@ beat of the gated end-of-round sequence releases (RISE-0MVCRIAP3004RQF8): the
 rules state settles immediately (`risingState.gameOver === true`,
 `phase === 'game-over'`), but the modal waits until the face-off reveal and VP
 flight complete, so the deciding presentation stays readable first. A match
-ends when the single shared end condition holds: **a side can make no legal
-action at all** — no card to place, no card to draw and no card to discard, so
-its hand and its deck are both empty (RISE-0MW7V58ZP0058NMI). The retired
+ends on either of the two shared ends: **a side can make no legal action at
+all** — no card to place, no card to draw and no card to discard, so its hand
+and its deck are both empty — or **a single side completing the whole-timeline
+wall**, which ends the match immediately when `VITE_RISING_TIMELINE_VICTORY` is
+on (decision Q2=A, RISE-0MW7V58ZP0058NMI). The retired
 last-slot trigger (one side on the rightmost slot, the opponent unable to draw
 or play) no longer ends a match, and the retired death-date clock (whose end of
 the match was "The Rising reaches <year>") was removed with the retired clock

@@ -17,7 +17,11 @@ interface ImportMetaEnv {
    * Which progression mechanic this build plays.
    *
    * `progressiveFaceOff` — immediate per-slot resolution with a slot-0 shift.
-   * `instantFaceOff` — immediate resolution with both cards leaving the board
+   * `instantFaceOff` — **retired** (RISE-0MWZC2BGA003NWKR): retained only for
+   *   internal measurement and disposal code. A build that sets this value
+   *   resolves to `progressiveFaceOff` with a retirement diagnostic; it is not
+   *   selectable from a shipped build. When injected through the measurement
+   *   override it plays immediate resolution with both cards leaving the board
    *   (the loser to its owner's discard pile, the winner to the bottom of its
    *   owner's draw deck).
    *
@@ -57,8 +61,8 @@ interface ImportMetaEnv {
    * diagnostic and parsing never throws.
    *
    * It is orthogonal to `VITE_RISING_PROGRESSION_MECHANIC` and
-   * `VITE_RISING_TIMELINE_VICTORY`, so it composes with both shipped mechanics
-   * and the other ruleset. There is no
+   * `VITE_RISING_TIMELINE_VICTORY`, so it composes with the shipped progression
+   * mechanic and the other ruleset. There is no
    * Settings entry and no runtime toggle (a build-time decision only). Read
    * through `src/TheRisingSupportSweep.ts` (via `getFaceOffSupportSweep`) —
    * never parse this variable anywhere else.
@@ -78,7 +82,8 @@ interface ImportMetaEnv {
    *
    * It is orthogonal to `VITE_RISING_PROGRESSION_MECHANIC`,
    * `VITE_RISING_TIMELINE_VICTORY` and `VITE_RISING_FACE_OFF_SUPPORT_SWEEP`, so
-   * it composes with both shipped mechanics and the other ruleset. There is no Settings entry and no
+   * it composes with the shipped progression mechanic and the other ruleset.
+   * There is no Settings entry and no
    * runtime toggle (a build-time decision only). Read through
    * `src/TheRisingSlot0Shift.ts` (via `getSlot0Shift`) — never parse this
    * variable anywhere else.

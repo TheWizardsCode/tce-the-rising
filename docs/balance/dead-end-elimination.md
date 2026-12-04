@@ -97,9 +97,11 @@ rule-driven ends, zero overshoot) continue to hold at both batch sizes.
   - `HeadlessMatchSummary.discards` records the final face-up discard piles (the
     escape count); `maskedStalls` remains as the instrumentation that proves the
     count is zero.
-- Committed sweep: `tests/the-rising/the-rising-match.test.ts` runs the same
-  250-seed batch and asserts zero masked stalls, zero `stuck`/`turn-cap` ends,
-  and that the former stall seeds (`rising-sweep-45`, `-211`) now discard.
+- Committed sweep: the 250-seed batch spec ran the same
+  250-seed batch and asserted zero masked stalls, zero `stuck`/`turn-cap` ends,
+  and that the former stall seeds (`rising-sweep-45`, `-211`) now discard. That
+  spec was retired with the RISE-0MWKP0SOS003607R test purge (re-pinning is
+  tracked by RISE-0MWX1XQJH001NUUY).
 - Unit proofs:
   - `tests/the-rising/TheRisingState.test.ts` — a grace turn with no
     ordered-legal placement resolves the round through the discard (AC2), and an

@@ -91,4 +91,9 @@ authored rather than a partitioned, non-overlapping timeline.
 
 - [`spirit-strength-design.md`](./spirit-strength-design.md) — the committed
   per-spirit strength values, grouped by the same era chapters.
+- [`key-moments-design.md`](./key-moments-design.md) — the moment card type
+  that carries a figure's history.
+- [`story-arc-design.md`](./story-arc-design.md) — the story-arc mechanic that
+  turns a story-bearing moment into a branching narrative and a second victory
+  point source.
 - [`balance/README.md`](./balance/README.md) — the balance evidence index.

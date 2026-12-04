@@ -1,22 +1,27 @@
 /**
  * 1916: The Rising — build-time progression-mechanic resolver (AC1).
  *
- * The game supports two progression mechanics and the producer chooses between
- * them **at build time only** (intake Q3/Q4): there is no Settings entry, no
+ * The game supports a single shipped progression mechanic. The producer chooses
+ * it **at build time only** (intake Q3/Q4): there is no Settings entry, no
  * runtime toggle and no persisted user preference, so two players of the same
  * build always play the same mechanic.
  *
  * | Mechanic             | Summary                                                     |
  * | -------------------- | ----------------------------------------------------------- |
  * | `progressiveFaceOff` | The default: contested slots resolve immediately. Slot 0 plays as an ordinary slot unless the build-time slot-0 shift flag (`src/TheRisingSlot0Shift.ts`, off by default) is on, in which case it scores both cards and shifts the timeline left. |
- * | `instantFaceOff`     | Immediate resolution as in `progressiveFaceOff`, but every resolved card leaves the board: the loser to its owner's discard pile, the winner to the bottom of its owner's draw deck. |
+ *
+ * ## Retired mechanics
+ *
+ * `instantFaceOff` was retired (RISE-0MWZC2BGA003NWKR). A build that sets
+ * `VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff` resolves to
+ * `progressiveFaceOff` with a diagnostic naming the retirement.
  *
  * ## Where the value comes from
  *
  * The value is read **once** from the Vite build configuration:
  *
  * ```bash
- * VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff npm run build
+ * VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff npm run build
  * ```
  *
  * It is a `VITE_`-prefixed variable (see `env.d.ts` for the type) so Vite bakes
@@ -28,14 +33,16 @@
  *
  * ## Contract
  *
- * - {@link parseProgressionMechanic} is pure and **never throws**: unset, blank
- *   and unparseable input resolve to {@link DEFAULT_PROGRESSION_MECHANIC} and
- *   carry a human-readable diagnostic instead.
+ * - {@link parseProgressionMechanic} is pure and **never throws**: unset, blank,
+ *   retired or unparseable input resolves to {@link DEFAULT_PROGRESSION_MECHANIC}
+ *   and carries a human-readable diagnostic instead.
  * - {@link getProgressionMechanic} is the single read point every runtime
  *   decision uses; it reads the build config once and reports a diagnostic at
  *   most once (via `console.warn`). No other module parses the raw value.
  * - {@link setProgressionMechanicOverride} / {@link resetProgressionMechanicOverride}
  *   let tests and tools inject a mechanic without touching `import.meta.env`.
+ *   The override still accepts retired members of the union for measurement-only
+ *   use (see the union member documentation).
  *
  * @module TheRisingProgression
  */
@@ -47,9 +54,13 @@
  *   the slot-0 both-card VP with a left shift plays only when the build-time
  *   slot-0 shift flag ({@link getSlot0Shift}, `src/TheRisingSlot0Shift.ts`) is
  *   on (off by default — slot 0 then resolves like any other slot).
- * - `instantFaceOff` — immediate resolution like `progressiveFaceOff`, but both
- *   resolved cards leave the board: the loser to its owner's discard pile, the
- *   winner to the bottom of its owner's draw deck.
+ * - `instantFaceOff` — **retired** (RISE-0MWZC2BGA003NWKR). This union member
+ *   is retained for internal disposal and measurement code only; it is no
+ *   longer selectable from a shipped build. A **build configuration** that sets
+ *   this value resolves to `progressiveFaceOff` with a retirement diagnostic
+ *   (the selector gate rejects it), while the **override hook** still injects it
+ *   directly for measurement-only use. The union keeps the member so the type
+ *   guard and override hooks stay type-safe.
  *
  * The retired legacy loop (side-fill trigger, grace turn, end-of-board
  * resolution, death-date clock) is gone (RISE-0MVRZKAKN002SFWM): a build that
@@ -60,10 +71,16 @@ export type ProgressionMechanic =
   | 'progressiveFaceOff'
   | 'instantFaceOff';
 
-/** The mechanics as a value list (documentation, tests and CLI tools). */
+/**
+ * The mechanics as a value list (documentation, tests and CLI tools).
+ *
+ * Only shipped-selectable mechanics appear here; retired values are excluded
+ * from the list so that the selector gate rejects them (see
+ * RISE-0MWZC2BGA003NWKR). The union type retains the retired member for
+ * internal measurement/disposal code.
+ */
 export const PROGRESSION_MECHANICS: readonly ProgressionMechanic[] = [
   'progressiveFaceOff',
-  'instantFaceOff',
 ];
 
 /** The mechanic a build plays when the value is unset, blank or unparseable. */
@@ -105,7 +122,15 @@ export interface ProgressionMechanicResolution {
   readonly diagnostic: string | null;
 }
 
-/** Whether a value is one of the two known progression mechanics. */
+/**
+ * Whether a value is a known progression mechanic (union member).
+ *
+ * This type guard covers **all** members of the union, including retired
+ * values, so that override hooks and internal tooling stay type-safe. The
+ * selector gate (value list membership + parser branch) is what rejects
+ * retired mechanics from a shipped build; the guard itself does not drive
+ * that gate.
+ */
 export function isProgressionMechanic(
   value: unknown,
 ): value is ProgressionMechanic {
@@ -116,19 +141,21 @@ export function isProgressionMechanic(
  * Whether a value is an **immediate** face-off mechanic
  * (RISE-0MVS96P6U005WXSM AC1).
  *
- * Both shipped mechanics — `progressiveFaceOff` and `instantFaceOff` —
- * resolve every contested slot the moment it forms and present their beats
- * through the same cascade, so every presentational gate that asks "does this
- * mechanic play the cascade?" reads this single predicate instead of a bare
- * `'progressiveFaceOff'` comparison. A future mechanic that does **not**
- * resolve immediately returns `false` here and the animator's gate falls
- * back to its no-op path (completion callbacks still fire), so a fourth
- * mechanic can never silently skip the cascade again.
+ * `progressiveFaceOff` resolves every contested slot the moment it forms and
+ * presents their beats through the same cascade, so every presentational gate
+ * that asks "does this mechanic play the cascade?" reads this single predicate
+ * instead of a bare `'progressiveFaceOff'` comparison. `instantFaceOff` is a
+ * union member but retired; this predicate returns `true` for it so internal
+ * measurement code stays type-safe even though the selector gate rejects it.
+ * A future mechanic that does **not** resolve immediately returns `false` here
+ * and the animator's gate falls back to its no-op path (completion callbacks
+ * still fire), so a fourth mechanic can never silently skip the cascade again.
  *
  * @param value The mechanic (or any raw value, mirroring
  *   {@link isProgressionMechanic}).
- * @returns `true` for `progressiveFaceOff` and `instantFaceOff`, `false` for
- *   everything else (including any retired clock-based mechanic).
+ * @returns `true` for `progressiveFaceOff` and the retired
+ *   `instantFaceOff` (for internal measurement use); `false` for everything
+ *   else (including any retired clock-based mechanic).
  */
 export function isImmediateFaceOffMechanic(value: unknown): boolean {
   return value === 'progressiveFaceOff' || value === 'instantFaceOff';
@@ -203,6 +230,20 @@ export function parseProgressionMechanic(
       diagnostic:
         `${PROGRESSION_MECHANIC_ENV_VAR} is blank; ` +
         `defaulting to "${DEFAULT_PROGRESSION_MECHANIC}".`,
+    };
+  }
+
+  // Retired but still a union member — reject via the selector gate with a
+  // retirement-specific diagnostic (names the retirement, not "unknown").
+  if (value === 'instantFaceOff') {
+    return {
+      mechanic: DEFAULT_PROGRESSION_MECHANIC,
+      source: 'invalid',
+      raw,
+      diagnostic:
+        `${PROGRESSION_MECHANIC_ENV_VAR} names "instantFaceOff", which is ` +
+        `retired; defaulting to "${DEFAULT_PROGRESSION_MECHANIC}". ` +
+        `The only selectable mechanic is ${PROGRESSION_MECHANICS.join(', ')}.`,
     };
   }
 

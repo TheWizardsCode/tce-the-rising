@@ -38,8 +38,21 @@ import type { RisingState } from '../TheRisingState';
 export interface RisingCommandHost {
   /** Apply a full state change (rebuilds the board and repaints). */
   applyState(state: RisingState): void;
-  /** Animate a just-placed spirit from its captured source position. */
-  animatePlacement(spiritId: string, source: { x: number; y: number } | undefined): void;
+  /**
+   * Animate a just-placed spirit from its captured source position.
+   *
+   * @param onLanding the landing hook threaded to `placeOnBoard`'s
+   *        `onComplete`; the player's contested commit opens its face-off hold
+   *        from it, exactly as the adversary's flight does.
+   * @returns whether a flight was started; `false` when the played card's
+   *          sprite is unavailable, so the caller degrades to the settled
+   *          repaint instead of waiting on a flight that never happens.
+   */
+  animatePlacement(
+    spiritId: string,
+    source: { x: number; y: number } | undefined,
+    onLanding?: () => void,
+  ): boolean;
 }
 
 /** One card of a play and the hand position it flew from. */
@@ -47,9 +60,10 @@ export interface PlayPlacementFlight {
   /** The card's stable id. */
   readonly spiritId: string;
   /**
-   * The card's resting hand position, captured before the play, so undo/redo
-   * replays the flight from the same spot. Absent when the cascade owns the
-   * motion (the placed card may itself be removed or shifted).
+   * The card's resting hand position, captured before the play, so the commit
+   * flight and a redo replay start from the same spot. Present on both the
+   * uncontested and contested paths: the contested flight is presented before
+   * the settled repaint, which is what keeps the card from teleporting.
    */
   readonly source?: { x: number; y: number } | undefined;
 }
@@ -62,22 +76,89 @@ export interface PlayPlacementFlight {
  * so both the original placement and a redo animate identically. The play is
  * **one** command however many cards it lays: one undo restores the previous
  * stack and the whole hand, including every card of a batch.
+ *
+ * A contested play is presented **interim paint → flight → hold → settled
+ * repaint**: the controller paints the pre-resolution pairing (`played.state`)
+ * and flies every card from its captured hand position on the commit tick, then
+ * folds the settled `cascade.next` into this same step and applies it at the
+ * flight's landing plus `RISING_CASCADE_HOLD` ({@link foldSettle}). The settled
+ * apply suppresses this command's flight replay — the cards already flew — so
+ * the settled repaint and the cascade beats never paint over a card still in the
+ * air. A redo reapplies the folded settled state and replays the flight from the
+ * captured sources. This is the player's half of the one shared placement beat,
+ * on the same `placeOnBoard` pace and audio as the adversary's
+ * (RISE-0MWMCVM1E005MS54).
  */
 export class PlaceSpiritCommand implements Command {
   readonly description: string;
 
+  /**
+   * The state `execute()` applies.
+   *
+   * Starts as the interim placement (the contested pre-resolution pairing) and
+   * is replaced by the settled state once the flight lands
+   * ({@link foldSettle}).
+   */
+  private after: RisingState;
+
+  /**
+   * When true the next `execute()` applies the folded state but does **not**
+   * replay the flights.
+   *
+   * The contested landing uses this: the cards already flew on the commit tick,
+   * so repainting the settled board must not start a second flight from the
+   * hand. Consumed by that one execution, so a later redo replays the flight.
+   */
+  private skipFlightsOnce = false;
+
   constructor(
     private readonly host: RisingCommandHost,
     private readonly before: RisingState,
-    private readonly after: RisingState,
+    after: RisingState,
     private readonly placements: readonly PlayPlacementFlight[],
   ) {
+    this.after = after;
     const ids = placements.map((placement) => placement.spiritId);
     this.description = `Place ${ids.join(' + ')} on the board`;
   }
 
+  /**
+   * Fold the post-flight settle into this undo step.
+   *
+   * Called once the contested flight has landed, the `RISING_CASCADE_HOLD` has
+   * played and the settled `cascade.next` is about to be applied: `execute()`
+   * (a redo) then reapplies the settled state, so redo leaves the game in the
+   * state the player saw — never the interim pre-resolution pairing.
+   */
+  foldSettle(settled: RisingState): void {
+    this.after = settled;
+  }
+
+  /**
+   * Suppress this command's flight replay on its next `execute()`.
+   *
+   * The contested landing applies the settled state through this command as
+   * the one undo step, but the cards already flew on the commit tick; without
+   * this the settled repaint would start a second flight from the hand. The
+   * suppression is one-shot, so a later redo replays the flight normally.
+   */
+  skipFlightReplayOnce(): void {
+    this.skipFlightsOnce = true;
+  }
+
   execute(): void {
+    // Apply the state this command currently represents — the settled state on
+    // a redo, or the interim pre-resolution pairing on the contested commit
+    // (folded to the settled state at the landing) — then replay each card's
+    // placement flight through the one entry point. The contested landing
+    // suppresses that replay because the cards already flew on the commit tick,
+    // preserving interim paint → flight → hold → settled repaint on both sides
+    // (RISE-0MWMCVM1E005MS54).
     this.host.applyState(this.after);
+    if (this.skipFlightsOnce) {
+      this.skipFlightsOnce = false;
+      return;
+    }
     for (const placement of this.placements) {
       this.host.animatePlacement(placement.spiritId, placement.source);
     }

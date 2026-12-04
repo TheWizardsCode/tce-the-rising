@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-21T01:12:24.758Z",
-  "baseCommit": "10dae8d",
+  "generatedAt": "2026-11-26T11:08:08.546Z",
+  "baseCommit": "1582b55d",
   "mechanic": "progressiveFaceOff",
   "seeds": 250,
   "seedPrefix": "rising-moment-adversary",
@@ -22,21 +22,21 @@
     }
   },
   "outcomes": {
-    "playerWins": 212,
-    "adversaryWins": 38,
-    "ties": 11,
-    "playerWinRate": 0.848,
-    "adversaryWinRate": 0.152,
-    "averagePlayerVp": 18.876,
-    "averageAdversaryVp": 8.768,
-    "vpSpread": 10.108
+    "playerWins": 218,
+    "adversaryWins": 32,
+    "ties": 10,
+    "playerWinRate": 0.872,
+    "adversaryWinRate": 0.128,
+    "averagePlayerVp": 17.448,
+    "averageAdversaryVp": 8.38,
+    "vpSpread": 9.068
   },
   "moment": {
     "rungFires": 84,
-    "rungFireSeeds": 70,
+    "rungFireSeeds": 63,
     "byPolarity": {
-      "single": 63,
-      "twoPerson": 21
+      "single": 60,
+      "twoPerson": 24
     }
   },
   "reproduction": {
@@ -49,23 +49,9 @@
     "matches": [
       {
         "seed": "rising-moment-adversary-0",
-        "turns": 103,
+        "turns": 101,
         "endReason": "timeline-control",
-        "playerVp": 16,
-        "adversaryVp": 10,
-        "winner": "player",
-        "tie": false,
-        "momentRungFires": 1,
-        "singleFires": 1,
-        "twoPersonFires": 0,
-        "maskedStalls": 0,
-        "illegalTransitions": 0
-      },
-      {
-        "seed": "rising-moment-adversary-1",
-        "turns": 152,
-        "endReason": "timeline-control",
-        "playerVp": 27,
+        "playerVp": 14,
         "adversaryVp": 12,
         "winner": "player",
         "tie": false,
@@ -76,11 +62,25 @@
         "illegalTransitions": 0
       },
       {
-        "seed": "rising-moment-adversary-2",
-        "turns": 127,
+        "seed": "rising-moment-adversary-1",
+        "turns": 152,
         "endReason": "timeline-control",
-        "playerVp": 13,
-        "adversaryVp": 7,
+        "playerVp": 26,
+        "adversaryVp": 10,
+        "winner": "player",
+        "tie": false,
+        "momentRungFires": 0,
+        "singleFires": 0,
+        "twoPersonFires": 0,
+        "maskedStalls": 0,
+        "illegalTransitions": 0
+      },
+      {
+        "seed": "rising-moment-adversary-2",
+        "turns": 100,
+        "endReason": "timeline-control",
+        "playerVp": 8,
+        "adversaryVp": 3,
         "winner": "player",
         "tie": false,
         "momentRungFires": 0,

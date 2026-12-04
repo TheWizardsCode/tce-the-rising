@@ -46,6 +46,12 @@ import {
   summariseStacking,
   sweepSeeds,
 } from './risingMatchHarness';
+import {
+  FACE_OFF_VP_PER_STRENGTH,
+  resolveImmediateFaceOffs,
+  type BoardCard,
+  type LoopBoard,
+} from '../../src/TheRisingRules';
 
 describe('rising-cadence-report CLI contract (RISE-0MVRZKK34008WTXJ)', () => {
   it('rejects the removed --mechanic flag and names the build variable that replaces it', () => {
@@ -79,6 +85,8 @@ describe('rising-cadence-report CLI contract (RISE-0MVRZKK34008WTXJ)', () => {
       compare: true,
       slotZeroWeight: SLOT_ZERO_CONTEST_WEIGHT,
       slotZeroWeightCandidates: [],
+      faceOffVpPerStrength: FACE_OFF_VP_PER_STRENGTH,
+      disposalPolicy: null,
       playerPolicy: 'strategic',
       deepStackThreshold: DEEP_STACK_THRESHOLD,
       triggerCompanion: false,
@@ -618,5 +626,183 @@ describe('rising-cadence-report CLI contract (RISE-0MVRZKK34008WTXJ)', () => {
       overridden: false,
     });
     expect(report.player.deepStackThresholdOverridden).toBe(false);
+  });
+});
+
+// ── Mechanic-scoped retune overrides (RISE-0MWXFK94X0035KEA child 2) ──
+//
+// The retune search needs to probe the authorised mechanic levers — VP rate and
+// disposal policy — without editing a shipped constant or shipping a candidate
+// rule. These tests pin the CLI contract, that a default run is byte-identical
+// to before (no new metadata keys, no new command flags), and that an override
+// reaches the rules resolver through the harness rather than stopping at the
+// flag parser.
+
+function overrideBoardCard(
+  cardId: string,
+  side: 'player' | 'adversary',
+  slotIndex: number,
+  strength: number,
+  deathYear: number,
+): BoardCard {
+  return { cardId, side, slotIndex, stackIndex: 0, strength, deathYear };
+}
+
+function overrideBoard(cards: readonly BoardCard[]): LoopBoard {
+  return { cards };
+}
+
+describe('mechanic-scoped retune overrides (RISE-0MWXFK94X0035KEA child 2)', () => {
+  it('defaults to the shipped VP rate and the mechanic default disposal policy', () => {
+    const options = parseArgs([]);
+    expect(options.faceOffVpPerStrength).toBe(FACE_OFF_VP_PER_STRENGTH);
+    expect(options.disposalPolicy).toBeNull();
+  });
+
+  it('parses the VP rate and every declared disposal policy', () => {
+    expect(parseArgs(['--face-off-vp-per-strength', '2']).faceOffVpPerStrength).toBe(2);
+    expect(parseArgs(['--face-off-vp-per-strength', '0']).faceOffVpPerStrength).toBe(0);
+    for (const policy of ['winner-deck', 'winner-stays', 'both-discard'] as const) {
+      expect(parseArgs(['--disposal-policy', policy]).disposalPolicy, policy).toBe(policy);
+    }
+  });
+
+  it('rejects an invalid VP rate or disposal policy, naming the flag and the accepted values', () => {
+    for (const raw of ['nope', '-1']) {
+      expect(() => parseArgs(['--face-off-vp-per-strength', raw]), raw).toThrow(
+        /--face-off-vp-per-strength expects a non-negative number/,
+      );
+    }
+    expect(() => parseArgs(['--face-off-vp-per-strength'])).toThrow(
+      /--face-off-vp-per-strength expects a non-negative number/,
+    );
+    expect(() => parseArgs(['--disposal-policy', 'winner-deck-and-more'])).toThrow(
+      /--disposal-policy expects one of "winner-deck", "winner-stays" or "both-discard"/,
+    );
+    expect(() => parseArgs(['--disposal-policy'])).toThrow(
+      /--disposal-policy expects one of "winner-deck", "winner-stays" or "both-discard"/,
+    );
+  });
+
+  it('reaches the rules resolver through the harness: VP rate scales the award', () => {
+    const board = overrideBoard([
+      overrideBoardCard('p1', 'player', 1, 3, 1100),
+      overrideBoardCard('a1', 'adversary', 1, 1, 1200),
+    ]);
+    const shipped = resolveImmediateFaceOffs(
+      board,
+      { side: 'player', slotIndex: 1 },
+      { mechanic: 'instantFaceOff' },
+    ).steps[0]!;
+    const doubled = resolveImmediateFaceOffs(
+      board,
+      { side: 'player', slotIndex: 1 },
+      { mechanic: 'instantFaceOff', faceOffVpPerStrength: 2 },
+    ).steps[0]!;
+    const zeroed = resolveImmediateFaceOffs(
+      board,
+      { side: 'player', slotIndex: 1 },
+      { mechanic: 'instantFaceOff', faceOffVpPerStrength: 0 },
+    ).steps[0]!;
+
+    expect(shipped.playerVp).toBeGreaterThan(0);
+    expect(doubled.playerVp).toBe(shipped.playerVp * 2);
+    expect(zeroed.playerVp).toBe(0);
+    // The exchange — and therefore the winner — is unchanged by the VP lever.
+    expect(doubled.winner).toBe(shipped.winner);
+  });
+
+  it('reaches the rules resolver through the harness: disposal policy selects the destinations', () => {
+    const board = overrideBoard([
+      overrideBoardCard('p1', 'player', 1, 3, 1100),
+      overrideBoardCard('a1', 'adversary', 1, 1, 1200),
+    ]);
+    const destinations = (policy: 'winner-deck' | 'winner-stays' | 'both-discard') =>
+      resolveImmediateFaceOffs(
+        board,
+        { side: 'player', slotIndex: 1 },
+        { mechanic: 'instantFaceOff', disposalPolicy: policy },
+      ).steps[0]!.disposals;
+
+    // The resolver records the contested members player-side first, then the
+    // adversary's, so the destination order is stable.
+    expect(destinations('winner-deck')).toEqual([
+      { cardId: 'p1', side: 'player', destination: 'deck' },
+      { cardId: 'a1', side: 'adversary', destination: 'discard' },
+    ]);
+    expect(destinations('both-discard')).toEqual([
+      { cardId: 'p1', side: 'player', destination: 'discard' },
+      { cardId: 'a1', side: 'adversary', destination: 'discard' },
+    ]);
+    // The shipped progressive policy disposes nothing.
+    expect(destinations('winner-stays')).toEqual([]);
+  });
+
+  it('forwards the disposal override into a headless sweep (no winner can return)', () => {
+    const seeds = sweepSeeds(3, 'rising-sweep');
+    const shipped = runHeadlessSweep(seeds, { mechanic: 'instantFaceOff' });
+    const bothDiscard = runHeadlessSweep(seeds, {
+      mechanic: 'instantFaceOff',
+      disposalPolicy: 'both-discard',
+    });
+
+    // The shipped `winner-deck` policy can return a winner from the deck bottom;
+    // `both-discard` sends the winner to discard, so re-entry is impossible.
+    expect(
+      bothDiscard.summaries.every((summary) => summary.winnerReentries.length === 0),
+    ).toBe(true);
+    // The sweep is still a valid match set (the override changes the rule, not
+    // whether the loop runs).
+    expect(bothDiscard.summaries).toHaveLength(seeds.length);
+    expect(bothDiscard.cadence.matches).toBe(seeds.length);
+    expect(shipped.summaries).toHaveLength(seeds.length);
+  });
+
+  it('forwards the VP override into a headless sweep (a zero rate awards no face-off VP)', () => {
+    const seeds = sweepSeeds(3, 'rising-sweep');
+    const zeroed = runHeadlessSweep(seeds, {
+      mechanic: 'instantFaceOff',
+      faceOffVpPerStrength: 0,
+    });
+    for (const summary of zeroed.summaries) {
+      expect(summary.playerVp).toBe(0);
+      expect(summary.adversaryVp).toBe(0);
+    }
+  });
+
+  it('records an override in the payload ruleset metadata and in the reproduce command', () => {
+    const options = parseArgs([
+      '--seeds',
+      '2',
+      '--face-off-vp-per-strength',
+      '2',
+      '--disposal-policy',
+      'winner-stays',
+    ]);
+    const seeds = sweepSeeds(options.seeds, options.seedPrefix);
+    const sweep = runHeadlessSweep(seeds, {
+      faceOffVpPerStrength: options.faceOffVpPerStrength,
+      disposalPolicy: options.disposalPolicy as 'winner-stays',
+    });
+    const report = buildReport(sweep, options, []);
+
+    expect(report.generation.ruleset.faceOffVpPerStrength).toBe(2);
+    expect(report.generation.ruleset.disposalPolicy).toBe('winner-stays');
+    expect(report.generation.command).toContain('--face-off-vp-per-strength 2');
+    expect(report.generation.command).toContain('--disposal-policy winner-stays');
+    // No envelope constant is carried by this metadata; the retune lever is a
+    // measurement input, not a shipped rule.
+    expect(report.generation.ruleset.progressionMechanic).toBe(sweep.cadence.mechanic);
+  });
+
+  it('leaves a default run byte-identical: no new metadata keys or command flags', () => {
+    const options = parseArgs(['--seeds', '2']);
+    const sweep = runHeadlessSweep(sweepSeeds(options.seeds, options.seedPrefix));
+    const report = buildReport(sweep, options, []);
+
+    expect('faceOffVpPerStrength' in report.generation.ruleset).toBe(false);
+    expect('disposalPolicy' in report.generation.ruleset).toBe(false);
+    expect(report.generation.command).not.toContain('--face-off-vp-per-strength');
+    expect(report.generation.command).not.toContain('--disposal-policy');
   });
 });

@@ -20,6 +20,10 @@
  * report that records `player.policy` is labelled with exactly that policy, and
  * a pre-seam report — which records none — is labelled `'legacy-single'`.
  *
+ * The corpus is the set of committed sweep directories — defined by the
+ * generated payload each one carries, so a second family
+ * (`rising-moment-adversary-*`) is annotated without a code change.
+ *
  * Re-runnable and idempotent: a second run changes nothing.
  *
  * Usage: `npx tsx scripts/label-historical-sweeps.ts`
@@ -32,6 +36,9 @@ const BALANCE_DIR = resolve('docs/balance');
 
 /** The constructive opponent the pre-seam corpus was measured with. */
 const LEGACY_OPPONENT = 'legacy-single';
+
+/** The generator that writes a cadence report (the default reproduce script). */
+const CADENCE_REPORT_SCRIPT = 'scripts/rising-cadence-report.ts';
 
 /** One prose description per reference player the corpus can be labelled with. */
 const OPPONENT_PROSE: Readonly<Record<string, string>> = {
@@ -74,9 +81,7 @@ function payloadIn(dir: string): string | null {
 
 /** Enumerate every committed sweep artefact under `docs/balance/`. */
 function sweepArtefacts(): SweepArtefact[] {
-  const entries = readdirSync(BALANCE_DIR)
-    .filter((name) => name.startsWith('rising-sweep-'))
-    .sort();
+  const entries = readdirSync(BALANCE_DIR).sort();
   const artefacts: SweepArtefact[] = [];
 
   for (const name of entries) {
@@ -84,10 +89,18 @@ function sweepArtefacts(): SweepArtefact[] {
     if (!statSync(fullPath).isDirectory()) {
       continue;
     }
+    // A sweep directory is defined by the generated payload it carries, not by
+    // its name. The corpus has more than one family (`rising-sweep-*` and
+    // `rising-moment-adversary-*`), and a name-prefix filter left the second
+    // family unannotated (RISE-0MWT9SM3M0003GC3 AC4).
+    const payloadPath = payloadIn(fullPath);
+    if (payloadPath === null) {
+      continue;
+    }
     artefacts.push({
       name,
       labelPath: join(fullPath, 'opponent.json'),
-      payloadPath: payloadIn(fullPath),
+      payloadPath,
       markdownPaths: readdirSync(fullPath)
         .filter((file) => file.endsWith('.md'))
         .sort()
@@ -97,6 +110,13 @@ function sweepArtefacts(): SweepArtefact[] {
 
   for (const name of entries) {
     if (!name.endsWith('.md') || statSync(join(BALANCE_DIR, name)).isDirectory()) {
+      continue;
+    }
+    // Loose report pairs keep the historical `rising-sweep-` convention: every
+    // other markdown file directly under `docs/balance/` is prose (the README
+    // and the decision records), so accepting any `.md`/`.json` pair would
+    // annotate the documentation itself.
+    if (!name.startsWith('rising-sweep-')) {
       continue;
     }
     // Decision records are not sweep twins (RISE-0MW3GUBZA009EKRE).
@@ -154,6 +174,25 @@ function isWeightSensitivityPayload(payloadPath: string | null): boolean {
   return payloadPath !== null && basename(payloadPath) === 'weight-sensitivity.json';
 }
 
+/**
+ * The generator script a payload records, when it records one.
+ *
+ * A moments or moment-adversary sweep is not reproduced by the cadence report:
+ * citing it would name a command that writes a different artefact than the
+ * figures the prose sits beside (RISE-0MWT9SM3M0003GC3 AC4). Payloads that
+ * record no generator (the pre-seam corpus) keep the cadence default.
+ */
+function recordedScript(payloadPath: string | null): string {
+  if (payloadPath === null) {
+    return CADENCE_REPORT_SCRIPT;
+  }
+  const payload = JSON.parse(readFileSync(payloadPath, 'utf8')) as {
+    readonly generation?: { readonly script?: string };
+  };
+  const script = payload.generation?.script;
+  return typeof script === 'string' && script.length > 0 ? script : CADENCE_REPORT_SCRIPT;
+}
+
 /** The prose line the annotation writes into a markdown twin. */
 function proseFor(opponent: string, payloadPath: string | null): string {
   const description =
@@ -161,7 +200,7 @@ function proseFor(opponent: string, payloadPath: string | null): string {
   const mode = isWeightSensitivityPayload(payloadPath) ? ' --weight-sensitivity' : '';
   return (
     `> This sweep was measured with the **${opponent}** reference player — ${description}. ` +
-    'Reproduce: `npx vite-node --script scripts/rising-cadence-report.ts ' +
+    `Reproduce: \`npx vite-node --script ${recordedScript(payloadPath)} ` +
     `--player-policy ${opponent} --seeds <count>${mode} --write docs/balance/<directory>\`.`
   );
 }

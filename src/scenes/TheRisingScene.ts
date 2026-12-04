@@ -81,6 +81,8 @@ import {
   type RisingState,
 } from '../TheRisingState';
 import { TheRisingTurnController } from './TheRisingTurnController';
+import { ContextMenuSceneController } from './TheRisingContextMenuView';
+import type { ContextMenuDispatchCommand } from '../TheRisingContextMenu';
 import { TheRisingTranscriptRecorder } from '../TheRisingTranscript';
 import {
   checkAndResumeRisingSession,
@@ -141,6 +143,17 @@ export class TheRisingScene extends CardGameScene {
    * exact name.
    */
   public tooltipManager?: TooltipManager;
+  /**
+   * The right-click menu's scene-lifecycle owner
+   * (RISE-0MWO84GB3005W79O).
+   *
+   * Created alongside {@link tooltipManager} and destroyed with it on
+   * shutdown, it owns the DOM overlay, the canvas-scoped native-menu
+   * suppression and the event-time menu request a chosen action dispatches
+   * against. The renderer reads its `isOpen` flag to keep the hover tooltip
+   * from surfacing over it and calls `dismiss()` on a repaint.
+   */
+  public contextMenuView?: ContextMenuSceneController;
   /** The transcript recorder for this session. */
   public transcriptRecorder!: TheRisingTranscriptRecorder;
   /** The transcript persistence store. */
@@ -314,6 +327,22 @@ export class TheRisingScene extends CardGameScene {
       touchDelayMs: RISING_CARD_TOOLTIP_TOUCH_DELAY_MS,
     });
 
+    // The right-click menu (RISE-0MWO84GB3005W79O): its DOM overlay, its
+    // event-time request and the native-menu suppression all live beside the
+    // tooltip, so the menu and the hover overlay are created and destroyed as
+    // one presentation pair (AC1/AC4/AC5). The `dismissTooltip` seam is the
+    // renderer's single tooltip-dismissal path, so opening the menu supersedes
+    // the hover overlay and closing it clears the dwell bookkeeping.
+    this.contextMenuView = new ContextMenuSceneController({
+      dismissTooltip: () => this.boardRenderer?.dismissCardTooltip(),
+      dispatch: (command) => this.dispatchContextMenuCommand(command),
+    });
+    // Scope the native-context-menu suppression to the game canvas only (AC2);
+    // `attach` releases any previous listener first, and `shutdown` releases
+    // this one so no handler survives a scene switch (AC3). A headless host
+    // without a canvas is a no-op.
+    this.contextMenuView.attach((this as unknown as { game?: Phaser.Game }).game?.canvas);
+
     // Start a fresh session synchronously so the no-checkpoint path reaches
     // the board immediately (unchanged from before the resume work).
     this.startSession(this.createFreshState());
@@ -412,6 +441,11 @@ export class TheRisingScene extends CardGameScene {
         // resolution, so the modal appears only after the final beat.
         this.handleGameOver(state);
       },
+      // The card pointer wiring resolves a secondary-button press to a live
+      // target and builds the menu model at event time; this sink paints it.
+      // A repaint or a shifted card therefore cannot leave a stale menu behind
+      // (RISE-0MWO84GB3005W79O AC4/AC6).
+      onContextMenu: (request) => this.contextMenuView?.show(request),
     });
     this.turnController.attach();
 
@@ -469,6 +503,10 @@ export class TheRisingScene extends CardGameScene {
    */
   private teardownSession(): void {
     if (!this.sessionStarted) return;
+    // A live menu points at the previous session's cards, so close it before
+    // those faces are destroyed (RISE-0MWO84GB3005W79O AC6/AC7). Dismissal (not
+    // destroy) leaves the overlay and its listeners for the next session.
+    this.contextMenuView?.dismiss();
     try {
       this.turnController.destroy();
     } catch {
@@ -492,6 +530,17 @@ export class TheRisingScene extends CardGameScene {
         // The manager may be partially constructed if create() failed.
       }
       this.tooltipManager = undefined;
+    }
+    // The menu goes with the tooltip it sits beside (AC1), and its `destroy`
+    // also removes the canvas `contextmenu` listener so none survives a scene
+    // switch (AC3).
+    if (this.contextMenuView) {
+      try {
+        this.contextMenuView.destroy();
+      } catch {
+        // The controller may be partially constructed if create() failed.
+      }
+      this.contextMenuView = undefined;
     }
     if (this.turnController) {
       try {
@@ -642,6 +691,37 @@ export class TheRisingScene extends CardGameScene {
   private clearFinishedCheckpoint(): void {
     if (this.replayMode) return;
     requestRisingClear(this.saveStore);
+  }
+
+  /**
+   * Forward a resolved right-click-menu action to the turn controller's
+   * dispatch seam (parent AC3).
+   *
+   * The controller's four thin wrappers call the same legality seams the
+   * click/drag gestures use, so a menu action applies exactly the same
+   * transition, undo step, transcript entry, animation and settle — and a
+   * refusal surfaces the same rules reason as a toast, with no state change.
+   * Routing lives here (not in the DOM view) so the view never touches game
+   * state and every menu action has one dispatch choke point
+   * (RISE-0MWO84GB3005W79O).
+   */
+  private dispatchContextMenuCommand(command: ContextMenuDispatchCommand): void {
+    const controller = this.turnController;
+    if (!controller) return;
+    switch (command.kind) {
+      case 'hand-play':
+        controller.dispatchHandPlay(command.handIndex, command.slotIndex);
+        break;
+      case 'hand-discard':
+        controller.dispatchHandDiscard(command.handIndex);
+        break;
+      case 'stack-move':
+        controller.dispatchStackMove(command.side, command.slotIndex, command.direction);
+        break;
+      case 'stack-retire':
+        controller.dispatchStackRetire(command.side, command.slotIndex);
+        break;
+    }
   }
 
   private resolveReducedMotion(): boolean {

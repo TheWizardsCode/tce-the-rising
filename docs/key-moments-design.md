@@ -18,6 +18,10 @@
 > (see the [Key moments](#relationship-to-the-shipped-rules) section below);
 > this page records the shipped decision rule an implementing work item
 > promoted from design intent.
+>
+> **Story arcs build on moments.** A moment that carries a `storylineId` opens
+> an authored story arc when it is played; the mechanic is designed in
+> [`story-arc-design.md`](./story-arc-design.md).
 
 A **moment** is a second, narrative card type that records *something a person
 did*: a point in time at which a figure acted. It is played onto a figure
@@ -165,6 +169,12 @@ same `discard-spirit` transition as a figure, as one undoable step, and its
 flight paints the moment face. A moment is unplayable until a figure stands on
 the board, so this is what keeps a moment-heavy hand from having no legal action.
 
+**Multiple discards per turn — shipped (RISE-0MX0HTUAO0023VIJ).** A discard
+action leaves the phase in `discard`, which allows further discard actions
+(spirits and moments) in the same turn without ending it. Only `end-turn`
+transitions back to `idle`. This turns the discard escape hatch from a
+single-swap option into a true hand-clearing tool for unwieldy hands.
+
 **Test coverage — shipped (RISE-0MWSD365I008AC70).** Every moment surface is
 pinned by a test, so a regression that paints a moment as a figure fails the
 suite: the hand face, the hidden adversary hand, the board attachment chip and
@@ -245,16 +255,27 @@ exchange's reductions do.
 
 **3. Interaction with full-strength support, and a boost-then-loss VP award.** A
 strength-2 spirit champion with a strength-3 helper adjacent lends the helper's
-**full 3** support (there is no cap and no halving). A `+1` moment on the
-champion raises its base strength to 3, so the champion totals `3 + 3 = 6`
-against a strength-3 adversary champion and **wins**, scoring the adversary's
-base strength **3 VP**. If instead the adversary champion is strength 4 backed
-by a strength-3 helper — totalling `4 + 3 = 7` — the moment-boosted champion
-**loses** and concedes its **moment-boosted** base strength: the player's
-summed base strength is now 3 (after the moment), so the adversary scores
-**3 VP**, not the authored 2. The moment's added strength is consumed by a loss
-exactly like authored base strength: it raises the VP a losing card concedes
-and is attackable by the damage exchange on the same terms.
+**full 3** support (the shipped support rules are full-strength, with no cap and
+no halving, RISE-0MWKP0SOS003607R). A `+1` moment on the champion raises its
+**base strength** to 3, so the champion totals `3 + 3 = 6` against a strength-3
+adversary champion: the moment sits in the base-strength column and never in the
+support one (the bonus stays 3, not 4). The champion **wins** the comparison,
+but the shipped symmetric damage exchange deals the adversary's 3 back onto the
+boosted base of 3, so both contested stacks leave play: a **mutual wipe** scores
+nothing (RISE-0MWKP0U1U008KN6T), and the `+1` decides the contest without paying
+out.
+
+If instead the adversary champion is strength 4 backed by a strength-3 helper —
+totalling `4 + 3 = 7` — the moment-boosted champion **loses** and concedes its
+**moment-boosted** base strength: the player's summed base strength is now 3
+(after the moment), so the adversary survives the returning 3 damage (4 − 3 = 1)
+and scores **3 VP**, not the authored 2. (No shipped adversary exceeds base
+strength 3, so the 4 is a hypothetical that keeps the adversary above the
+player's returned damage; against a 3-strength adversary the exchange wipes both
+stacks and scores nothing, exactly as in the first half of this example.) The
+moment's added strength is consumed by a loss exactly like authored base
+strength: it raises the VP a losing card concedes and is attackable by the
+damage exchange on the same terms.
 
 ## Balance considerations
 

@@ -22,7 +22,8 @@
  * @module tests/the-rising/rising-face-off-docs.test
  */
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
@@ -34,11 +35,21 @@ import {
   type AttritionStack,
 } from './attritionFixtures';
 
+const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
+
 function readRepoFile(relativePath: string): string {
-  return readFileSync(
-    fileURLToPath(new URL(`../../${relativePath}`, import.meta.url)),
-    'utf8',
-  );
+  return readFileSync(join(REPO_ROOT, relativePath), 'utf8');
+}
+
+/** Every `.ts` source file under `src/`, for the retired-surface guard. */
+function srcFiles(dir = join(REPO_ROOT, 'src')): string[] {
+  return readdirSync(dir).flatMap((entry) => {
+    const path = join(dir, entry);
+    if (statSync(path).isDirectory()) {
+      return entry === 'node_modules' || entry.startsWith('.') ? [] : srcFiles(path);
+    }
+    return entry.endsWith('.ts') ? [path] : [];
+  });
 }
 
 const README = readRepoFile('README.md');
@@ -179,5 +190,66 @@ describe('rules documentation — retired rules are not advertised (AC1/AC2/AC4)
     expect(DECISION).toMatch(/What replaced what/i);
     expect(DECISION).toMatch(/no longer exist in the code/i);
     expect(BALANCE_README).toContain('face-off-damage-exchange-decision.md');
+  });
+});
+
+describe('face-off entry-badge contract is documented (RISE-0MWNE4ZH3008AACX AC5)', () => {
+  it('the card-stacking design note states the entry → exchange badge order', () => {
+    // The reveal now paints each staged badge to the strength the card holds
+    // **going in** and lets the exchange repaint carry it to the recorded final
+    // value. Pin that contract so a future repaint-order change must update the
+    // live design note rather than silently regress the badge.
+    expect(CARD_STACKING).toMatch(/Entry badge, then the exchange/);
+    expect(CARD_STACKING).toMatch(/pre-resolution/i);
+    expect(CARD_STACKING).toMatch(/going in/);
+    expect(CARD_STACKING).toMatch(/per-exchange repaint/i);
+    expect(CARD_STACKING).toMatch(/reduced motion/i);
+    expect(CARD_STACKING).toContain('RISE-0MWNE4ZH3008AACX');
+  });
+});
+
+describe('the retired in-place stand-off presentation is gone from src and the docs (RISE-0MWR0QDZU0034ZSI AC5)', () => {
+  // Every stand-off now presents through the arena (or settles statically when
+  // the renderer has no stage). The retired in-place choreography was deleted,
+  // so neither the code nor the notes may name it again — dead choreography
+  // left behind is how the original defect survived.
+
+  /** The deleted surface. Built from fragments so this guard cannot flag itself. */
+  const RETIRED_IDENTIFIERS = [
+    'playCascade' + 'Step',
+    'presentCascade' + 'Step',
+    'CascadeStep' + 'Options',
+    'tuck' + 'Helpers',
+    'tuckAnd' + 'Return',
+    'tuckInAndDefer' + 'Return',
+    'HelperTuck' + 'Options',
+    'HelperTuck' + 'Move',
+    'collectHelperTuck' + 'Moves',
+    'finishStep' + 'Presentation',
+    'presentStep' + 'Duel',
+  ] as const;
+
+  it('no source file names the retired surface', () => {
+    const offenders = srcFiles().flatMap((path) => {
+      const text = readFileSync(path, 'utf8');
+      return RETIRED_IDENTIFIERS.filter((identifier) => text.includes(identifier))
+        .map((identifier) => `${path.replace(`${REPO_ROOT}/`, '')}: ${identifier}`);
+    });
+    expect(offenders).toEqual([]);
+  });
+
+  it('the constants file carries no retired helper-tuck beat block', () => {
+    // `RISING_HELPER_TUCK_DEPTH` is retained only as the depth anchor the
+    // legal-target glow derives from; the beat's own comment block goes with
+    // the beat.
+    expect(readRepoFile('src/scenes/TheRisingConstants.ts')).not.toMatch(/Helper tuck beat/);
+  });
+
+  it('the card-stacking design note names one presentation path, never an in-place fallback', () => {
+    expect(CARD_STACKING).not.toMatch(/in-place duel fallback/i);
+    expect(CARD_STACKING).not.toMatch(/both presentation paths/i);
+    // The rule the note states must describe the shipped path: the arena (and
+    // the static settlement when it cannot be staged).
+    expect(CARD_STACKING).toMatch(/single face-off path/i);
   });
 });

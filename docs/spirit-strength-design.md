@@ -326,6 +326,15 @@ What the dwell does **not** change:
   completes, not where the pointer entered the face, and it keeps that live
   anchor for as long as the pointer stays on the face.
 
+**Right-click bypasses the dwell (RISE-0MWO84H4V000ESXO).** A right-click on a
+player card opens the right-click menu **immediately** rather than waiting out
+the hover-intent dwell: the menu reuses this composition (including the stack
+summary block) but paints at the cursor straight away, and while it is open it
+supersedes that card's tooltip. Closing the menu clears the tooltip bookkeeping
+as well, so no stale overlay reappears. The menu's own dismissal keys, viewport
+clamp and action set are documented in `docs/card-stacking-design.md` and the
+help panel's *Right-click Menu* section.
+
 **Maintainer note — why the trigger is geometric, and what to keep.** The
 region is `risingCardFaceRect()` in `src/scenes/TheRisingRenderer.ts`: a
 rectangle of `RISING_CARD_W × RISING_CARD_H` in card-local (centre-relative)
@@ -408,8 +417,8 @@ strength-3 helper totals **6**, not the retired `ceil(3 / 2) = 2`.
 
 **How the read-out names a helper.** The face-off panel's support line and the
 events log name a stacked helper card by card — `+5 (3+1+1)` for a 3/1/1
-helper — matching the single **representative card** the helper-tuck beat
-animates in, while the contribution still reads the stack's summed base strength
+helper — matching the single **representative card** the arena stages for it,
+while the contribution still reads the stack's summed base strength
 once and a one-member helper still reads exactly its own figure. The read-out is
 presentation only: the totals, the VP basis and the removal rules are unchanged
 (RISE-0MWJPCUQY001WV1G, documented RISE-0MWJP9I3F002SR5B).
