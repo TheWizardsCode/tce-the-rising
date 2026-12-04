@@ -118,10 +118,15 @@ function resolveTestRunner(repoRoot: string): string | null {
  * Ask the real `changed_scope_selection` for the changed-scope commands of a
  * synthetic changed-file set. Returns the selection verdict or null when the
  * runner (or python3) is unavailable.
+ *
+ * The selector is **union-aware** (framework SA-0MWGB41O9003B3ZH): `group` is a
+ * `frozenset` of every group covering the changed set, not a single name. The
+ * probe serialises it as a **sorted list** (or null) so the union survives the
+ * JSON boundary and `frozenset` never reaches the encoder.
  */
 function selectorFor(changedFiles: string[]): {
   commands: string[] | null;
-  group: string | null;
+  group: string[] | null;
   reason: string;
 } | null {
   const runner = resolveTestRunner(REPO_ROOT);
@@ -138,7 +143,8 @@ function selectorFor(changedFiles: string[]): {
     'root = sys.argv[2]',
     'changed = set(json.loads(sys.argv[3]))',
     'sel = changed_scope_selection(root, base_ref="origin/dev", changed_files=changed)',
-    'print(json.dumps({"commands": sel.commands, "group": sel.group, "reason": sel.reason}))',
+    'group = sorted(sel.group) if sel.group else None',
+    'print(json.dumps({"commands": sel.commands, "group": group, "reason": sel.reason}))',
   ].join('\n');
 
   const result = spawnSync(
@@ -243,8 +249,9 @@ describe.skipIf(runnerMissing)(
       if (selection!.commands !== null) {
         // Neither changed file may be swallowed: the browser group covers the
         // browser test and the unit test file is selected by convention, so
-        // the changed scope is the union of both commands (R2).
-        expect(selection!.group).toBe('browser');
+        // the changed scope is the union of both commands (R2). The selector is
+        // union-aware, so `group` is the sorted **set** of matching groups.
+        expect(selection!.group).toEqual(['browser']);
         expect(selection!.commands).toEqual([
           BROWSER_GROUP_COMMAND,
           `node_modules/.bin/vitest run ${unit}`,
@@ -261,7 +268,7 @@ describe.skipIf(runnerMissing)(
       const selection = selectorFor([files[0]!, source]);
       expect(selection).not.toBeNull();
       if (selection!.commands !== null) {
-        expect(selection!.group).toBe('browser');
+        expect(selection!.group).toEqual(['browser']);
         // The browser group stays; the changed source's direct unit-test
         // importer (`TheRisingRules.test.ts`) is additionally selected by the
         // AST import-graph expansion — the unchanged C2 residual.

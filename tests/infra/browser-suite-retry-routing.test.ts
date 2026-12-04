@@ -137,7 +137,13 @@ function runPython(snippet: string, argv: string[], stdin = ''): unknown {
   return JSON.parse(result.stdout.trim());
 }
 
-/** Ask the real skill how it resolves the repository's commands. */
+/**
+ * Ask the real skill how it resolves the repository's commands.
+ *
+ * `changed_scope_selection` is **union-aware** (framework SA-0MWGB41O9003B3ZH),
+ * so `group` is a `frozenset` of matching group names; the probe serialises it
+ * as a sorted list (or null) so the union survives the JSON boundary.
+ */
 const RESOLVE_SNIPPET = [
   'import json, sys',
   'sys.path.insert(0, sys.argv[1])',
@@ -148,7 +154,8 @@ const RESOLVE_SNIPPET = [
   'print(json.dumps({',
   '  "smoke": resolve_type_commands(root, test_type="smoke"),',
   '  "full": resolve_type_commands(root, test_type="full"),',
-  '  "browser_group": {"commands": selection.commands, "group": selection.group,',
+  '  "browser_group": {"commands": selection.commands,',
+  '                    "group": sorted(selection.group) if selection.group else None,',
   '                    "reason": selection.reason},',
   '}))',
 ].join('\n');
@@ -158,7 +165,7 @@ interface ResolvedCommands {
   full: string[];
   browser_group: {
     commands: string[] | null;
-    group: string | null;
+    group: string[] | null;
     reason: string;
   };
 }
@@ -306,7 +313,7 @@ describe.skipIf(RUNNER === null)(
         expect(group.reason).not.toBe('');
         return;
       }
-      expect(group.group).toBe('browser');
+      expect(group.group).toEqual(['browser']);
       expect(group.commands[0]).toContain(RUNNER_INVOCATION);
       expect(group.commands[0]).toContain('--project browser');
     });
