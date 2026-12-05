@@ -826,6 +826,18 @@ export class TheRisingTurnController {
   private pendingDisposalLandings = new Map<BoardSide, number>();
 
   /**
+   * A gate release deferred until the last cascade step's disposal flights
+   * land (RISE-0MXAV59A5008X14P).
+   *
+   * The arena tail starts a step's disposal flights on its final beat, so when
+   * the last step's stage clear settles the gate release waits for those
+   * flights rather than releasing their held piles early through the safety net.
+   * The release still runs once the final landing settles (and an interrupted
+   * flight is covered by the safety net when it does). Consumed exactly once.
+   */
+  private pendingGateRelease: (() => void) | null = null;
+
+  /**
    * True while a discard's commit application is on the board but the round has
    * not settled yet (see {@link applyState}).
    *
@@ -3001,7 +3013,7 @@ export class TheRisingTurnController {
    * beat per resolved step on the existing per-slot cadence
    * ({@link cascadeStepOffset}) with the slot-0 both-card indication and VP
    * pop. Under reduced motion every beat lands on the same tick and the slide
-   * snaps (AC5); the gate releases on the derived final beat.
+   * snaps (AC5); the gate releases on the last step's synchronous stage clear.
    *
    * The placement motion is already over by the time these beats play: the
    * shared sequencer applies the settled state at the flight's landing plus
@@ -3015,10 +3027,10 @@ export class TheRisingTurnController {
    * that repaint (and the positions they stood on); a step with no capture — a
    * tie's mutual destruction, a `deck`-destination winner, or a sprite that was
    * already gone — simply presents the settled repaint, as before (AC5/AC7).
-   * The flight runs inside the step's existing beat window, so the cascade
-   * cadence and its gate release are untouched (AC3/AC10). The
-   * `card-disposal` transcript events remain the assertable record of where
-   * each card went.
+   * The flight runs inside the step's existing beat window; the gate release
+   * waits for the **last** step's disposal flights to land before it opens, so
+   * the hold is never cut short. The `card-disposal` transcript events remain
+   * the assertable record of where each card went.
    */
   private presentProgressiveCascade(
     beforeCascade: RisingState,
@@ -3034,6 +3046,7 @@ export class TheRisingTurnController {
     }
 
     this.resolutionSequenceActive = true;
+    this.pendingGateRelease = null;
     this.deferResolutionContinuation(onContinue);
 
     if (steps.some((step) => step.shifted)) {
@@ -3041,14 +3054,17 @@ export class TheRisingTurnController {
       this.slideTimelineShift(beforeCascade, cascade.next);
     }
 
-    steps.forEach((step, index) => {
-      const flights = disposalFlights.get(index) ?? [];
-      this.scheduleResolutionBeat(cascadeStepOffset(index), () => {
-        this.paintCascadeStep(step, cascade.next, flights);
-      });
-    });
-
-    this.scheduleResolutionBeat(cascadeReleaseOffset(steps.length), () => {
+    // The gate release is driven by the **last step's arena tail** (the finale
+    // of its stage clear), not the fixed cascade offset: a long duel exit plus
+    // the stage clear can outlast {@link cascadeReleaseOffset}, and releasing
+    // early would let the adversary act over a still-animating arena
+    // (RISE-0MXAQY9PE0073DDA AC1/AC2). Reduced motion fires the stage clear
+    // synchronously, so the same hook releases on that tick (AC4).
+    let released = false;
+    const release = (): void => {
+      if (released) return;
+      released = true;
+      this.pendingGateRelease = null;
       this.renderer.clearFaceOffIndications();
       // Safety net: a pile held for a disposal flight is released at the latest
       // by the gate release, so an interrupted flight can never strand a
@@ -3062,6 +3078,42 @@ export class TheRisingTurnController {
       this.pendingResolutionContinuation = null;
       continuation?.();
       this.onResolutionSequenceReleased?.();
+    };
+    // The last step's arena tail starts its disposal flights on its final beat;
+    // hold the gate release until they land, so the safety net above never cuts
+    // a live flight short (the release runs when the last landing settles, and
+    // an interrupted flight is covered by the safety net when it does).
+    const requestRelease = (): void => {
+      if (this.pendingDisposalLandings.size > 0) {
+        this.pendingGateRelease = release;
+        return;
+      }
+      release();
+    };
+
+    const lastIndex = steps.length - 1;
+    let arenaTailPending = false;
+    steps.forEach((step, index) => {
+      const flights = disposalFlights.get(index) ?? [];
+      const isLast = index === lastIndex;
+      this.scheduleResolutionBeat(cascadeStepOffset(index), () => {
+        const staged = this.paintCascadeStep(
+          step,
+          cascade.next,
+          flights,
+          isLast ? requestRelease : undefined,
+        );
+        if (isLast && staged) arenaTailPending = true;
+      });
+    });
+
+    // Static settlement: a renderer with no arena stages no tail, so the gate
+    // still releases on the derived offset (AC2). When the last step did stage
+    // the arena, its stage clear owns the release — the flag is set when that
+    // step's beat starts, always before this offset fires.
+    this.scheduleResolutionBeat(cascadeReleaseOffset(steps.length), () => {
+      if (arenaTailPending) return;
+      requestRelease();
     });
   }
 
@@ -3106,7 +3158,8 @@ export class TheRisingTurnController {
     step: ImmediateFaceOffStep,
     settled: RisingState,
     disposalFlights: readonly CapturedDisposal[] = [],
-  ): void {
+    onArenaSettled?: () => void,
+  ): boolean {
     const battle: SlotFaceOff = {
       slotIndex: step.slotIndex,
       playerId: step.playerId,
@@ -3217,7 +3270,9 @@ export class TheRisingTurnController {
     // Under reduced motion the arena is still shown — statically (parent AC5,
     // producer Q3: B): no fade, no lift, no strokes, no flights, and it
     // settles on this same tick.
-    if (this.presentArenaStep(step, slotCentre, disposalFlights)) return;
+    if (this.presentArenaStep(step, slotCentre, disposalFlights, onArenaSettled)) {
+      return true;
+    }
 
     // **Static settlement** when the renderer cannot stage the arena. The
     // settled repaint already paints the resolved board, so the step adds no
@@ -3229,6 +3284,7 @@ export class TheRisingTurnController {
     for (const side of new Set(disposalFlights.map((flight) => flight.side))) {
       this.renderer.releaseDiscardPile(side);
     }
+    return false;
   }
 
   /**
@@ -3403,6 +3459,7 @@ export class TheRisingTurnController {
     step: ImmediateFaceOffStep,
     slotCentre: { readonly x: number; readonly y: number } | undefined,
     disposalFlights: readonly CapturedDisposal[],
+    onArenaSettled?: () => void,
   ): boolean {
     const layout = this.renderer.getLayout();
     const arenaBands = layout?.arena;
@@ -3606,6 +3663,9 @@ export class TheRisingTurnController {
                   stagedCards.map((stagedCard) => stagedCard.card.cardId),
                 );
                 for (const ghost of ghosts) ghost.destroy?.();
+                // The arena tail has fully settled: hand the last step's gate
+                // release to the sequencer (RISE-0MXAV59A5008X14P).
+                onArenaSettled?.();
               },
             });
           },
@@ -3876,6 +3936,19 @@ export class TheRisingTurnController {
     }
     this.pendingDisposalLandings.delete(side);
     this.renderer.releaseDiscardPile(side);
+    this.flushPendingGateRelease();
+  }
+
+  /**
+   * Run a gate release that was deferred until the last disposal flight landed
+   * (RISE-0MXAV59A5008X14P). Idempotent: the pending release is consumed once,
+   * and only once every held pile has settled.
+   */
+  private flushPendingGateRelease(): void {
+    if (this.pendingDisposalLandings.size > 0) return;
+    const release = this.pendingGateRelease;
+    this.pendingGateRelease = null;
+    release?.();
   }
 
   /**

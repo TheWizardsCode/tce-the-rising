@@ -345,12 +345,16 @@ export function cascadeShiftOffset(stepCount: number): number {
 }
 
 /**
- * Total (ms) of a cascade presentation — the controller's gate-release offset.
+ * Total (ms) of a cascade presentation — the **static-settlement** gate-release
+ * offset.
  *
- * Measured from the settled repaint, so together with the placement flight
- * (`RISING_ANIM_DURATION`) and the pre-repaint hold (`RISING_CASCADE_HOLD`) it
- * is the derived whole-beat offset the presentation tests await, never a
- * hardcoded window (RISE-0MWMCVM1E005MS54).
+ * An arena renderer releases the gate on the last step's stage clear instead
+ * (RISE-0MXAV59A5008X14P); a renderer that cannot stage the arena has no tail
+ * to wait for, so it releases on this derived offset. Measured from the settled
+ * repaint, so together with the placement flight (`RISING_ANIM_DURATION`) and
+ * the pre-repaint hold (`RISING_CASCADE_HOLD`) it is the derived whole-beat
+ * offset the presentation tests await, never a hardcoded window
+ * (RISE-0MWMCVM1E005MS54).
  */
 export function cascadeReleaseOffset(stepCount: number): number {
   return (
