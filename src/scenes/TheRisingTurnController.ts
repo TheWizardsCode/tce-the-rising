@@ -207,12 +207,13 @@ export const TIMELINE_STACK_DESTINATION_REASON =
  * The direction a context menu's *Move up* / *Move down* action moves a stack
  * (RISE-0MWO84FJP0019WPR).
  *
- * `up` is the **later** adjacent timeline slot (a higher index — moving a stack
- * from slot 3 into slot 4) and `down` the **earlier** one, matching the menu
- * model's labels and the producer's correction recorded on the parent item
- * (RISE-0MWJNMYZ4002CK5V). The menu never offers a direction with no legal
- * adjacent slot, but the dispatch still validates the single step so a stale
- * menu can never move a stack two slots.
+ * `up` is the **later** adjacent timeline slot — a higher index, which is
+ * drawn to the **right** (moving a stack from slot 3 into slot 4, a later time
+ * period) — and `down` the **earlier** one, drawn to the **left** (an earlier
+ * time period), matching the menu model's labels and the producer's correction
+ * recorded on the parent item (RISE-0MWJNMYZ4002CK5V). The menu never offers a
+ * direction with no legal adjacent slot, but the dispatch still validates the
+ * single step so a stale menu can never move a stack two slots.
  */
 export type StackMoveDirection = 'up' | 'down';
 
@@ -4365,8 +4366,9 @@ export class TheRisingTurnController {
    *
    * @param side The stack's side (only `'player'` is actionable).
    * @param slotIndex The 0-based timeline slot holding the whole stack.
-   * @param direction `up` for the later (higher-numbered) adjacent slot, `down`
-   *   for the earlier one.
+   * @param direction `up` for the later (higher-numbered, drawn to the right)
+   *   adjacent slot, `down` for the earlier (lower-numbered, drawn to the left)
+   *   one.
    * @returns The seam's {@link LegalityResult}.
    */
   dispatchStackMove(

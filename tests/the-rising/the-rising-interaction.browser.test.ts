@@ -13477,7 +13477,8 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
     const layout = scene.boardRenderer.getLayout();
 
     // ── Move: click the stack, then the later adjacent slot vs the menu's
-    // *Move up* (up is the next higher-numbered slot).
+    // *Move up* (up is the next higher-numbered slot, drawn to the right / a
+    // later time period).
     setState(scene, initial);
     await settlePointer();
     let undoBefore = scene.turnController.undoRedo.undoSize;

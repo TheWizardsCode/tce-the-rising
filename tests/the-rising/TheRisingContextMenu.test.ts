@@ -48,6 +48,12 @@ import {
   buildHandCardMenu,
   type ContextMenuRendererFacts,
 } from '../../src/TheRisingContextMenu';
+import {
+  THE_RISING_LAYOUT,
+  THE_RISING_VIEWPORT,
+  boardSlotCentres,
+  createTheRisingLayout,
+} from '../../src/scenes/TheRisingLayoutAdapter';
 
 /** Anna Parnell (1852–1911, adult window 1872–1911), dies 1911. */
 const ANNA = 'anna-parnell';
@@ -415,16 +421,44 @@ describe('TheRisingContextMenu — stack action descriptors (AC2)', () => {
     const state = stateWith({ cards: { 2: { player: [DAVITT, ANNA] } } });
     const menu = buildBoardStackMenu({ side: 'player', slotIndex: 2 }, state, RENDERER)!;
 
-    // The producer's correction on RISE-0MWJNMYZ4002CK5V: *Move up* steps a
-    // stack to the **next higher-numbered** slot (index 2 → 3) and *Move down*
-    // to the next lower one (index 2 → 1), whatever the row's left-to-right
-    // drawing order. The listing order stays up-above-down.
+    // The producer's rule on RISE-0MWJNMYZ4002CK5V: *Move up* steps a stack
+    // to the **next higher-numbered** slot (index 2 → 3) and *Move down* to the
+    // next lower one (index 2 → 1). The row is drawn left → right = earlier →
+    // later (see the geometry regression below), so *up* is to the right. The
+    // listing order stays up-above-down.
     expect(menu.actions.map((action) => [action.id, action.label, action.kind, action.slotIndex])).toEqual([
       ['move-up', 'Move up', 'move-stack-up', 3],
       ['move-down', 'Move down', 'move-stack-down', 1],
       ['retire', 'Discard', 'retire', undefined],
     ]);
     expect(menu.actions.every((action) => action.enabled)).toBe(true);
+  });
+
+  it('moves up to the right (later) and down to the left (earlier) on the drawn timeline', () => {
+    // The producer's rejection on RISE-0MWJNMYZ4002CK5V is about the
+    // **on-screen** direction, not the slot number: *Move up* must move the
+    // stack to the **right**, to a later time period, and *Move down* to the
+    // **left**, to an earlier one. Tie the menu model to the shipped board row
+    // geometry (slot 0 at the left edge, slot 4 at the right) so a relabelling
+    // or a mirrored row can never invert the move again.
+    const layout = createTheRisingLayout(THE_RISING_LAYOUT, THE_RISING_VIEWPORT);
+    const centres = boardSlotCentres(layout.board, BOARD_SLOT_COUNT);
+    const state = stateWith({ cards: { 2: { player: [DAVITT, ANNA] } } });
+    const menu = buildBoardStackMenu({ side: 'player', slotIndex: 2 }, state, RENDERER)!;
+
+    const up = menu.actions.find((action) => action.id === 'move-up')!;
+    const down = menu.actions.find((action) => action.id === 'move-down')!;
+
+    // The row is drawn earlier → later, left → right.
+    expect(centres[2]!.x).toBeLessThan(centres[3]!.x);
+    expect(centres[2]!.x).toBeGreaterThan(centres[1]!.x);
+
+    // *Move up* lands to the **right** of the source slot…
+    expect(up.slotIndex).toBe(3);
+    expect(centres[up.slotIndex!]!.x).toBeGreaterThan(centres[2]!.x);
+    // …and *Move down* to the **left** of it.
+    expect(down.slotIndex).toBe(1);
+    expect(centres[down.slotIndex!]!.x).toBeLessThan(centres[2]!.x);
   });
 
   it('offers only Move up at slot 0 and only Move down at the last slot', () => {

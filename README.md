@@ -394,10 +394,11 @@ rule.
   summary (every member's strength, the summed total and the representative
   year) and lists **Move up** and/or **Move down** when the adjacent slot is a
   legal destination, plus **Discard** (retire) when the uncontested stack may
-  retire. **Move up** steps the stack to the next **higher-numbered** slot (a
-  stack in Slot 3 moves up into Slot 4) and **Move down** to the next
-  lower-numbered one; the whole stack is the unit, whichever member is
-  right-clicked.
+  retire. **Move up** moves the stack one slot to the **right** on the
+  timeline — the next **higher-numbered** slot, a later time period (a stack in
+  Slot 3 moves up into Slot 4) — and **Move down** moves it one slot to the
+  **left**, the next lower-numbered one (an earlier time period); the whole
+  stack is the unit, whichever member is right-clicked.
 
 Choosing an entry applies exactly the same state transition, undo step,
 transcript entry, animation and settle as the equivalent click or drag, then

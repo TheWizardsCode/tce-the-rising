@@ -329,10 +329,14 @@ retire actions are offered by the right-click menu
 stack resolves the whole stack and lists **Move up** / **Move down** only when
 the respective adjacent slot is a legal destination
 (`canMoveStackOnTimeline`) and **Discard** (retire) only when the
-`retire-spirit` transition accepts the uncontested slot. **Move up** is the
-next **higher-numbered** slot (a stack in slot 3 moves up into slot 4) and
-**Move down** the next lower-numbered one, matching the producer's correction
-on RISE-0MWJNMYZ4002CK5V. The entries dispatch
+`retire-spirit` transition accepts the uncontested slot. **Move up** moves the
+stack one slot to the **right** on the drawn timeline (the row reads earlier →
+later, left → right) — the next **higher-numbered** slot, a later time period,
+so a stack in slot 3 moves up into slot 4 — and **Move down** moves it one slot
+to the **left**, the next lower-numbered one (an earlier time period). This
+matches the producer's correction on RISE-0MWJNMYZ4002CK5V, and the copy names
+the on-screen direction so the labels cannot be read as the slot numbers being
+reordered. The entries dispatch
 through the same turn-controller seams as the tap and drag gestures, so the
 menu, the highlights and the click/drag paths cannot disagree, and the whole
 stack is the unit whichever member was right-clicked. The menu model is

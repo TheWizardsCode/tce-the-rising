@@ -114,11 +114,14 @@ describe('help content — the right-click menu copy is shipped (AC1/AC3)', () =
   it('names which slot each move direction targets', () => {
     const body = sectionBody('Right-click Menu');
 
-    // RISE-0MWJNMYZ4002CK5V: *Move up* is the next higher-numbered slot and
-    // *Move down* the next lower-numbered one, so the copy can never invert.
-    expect(body).toMatch(/\*\*Move up\*\* is the next higher-numbered slot/);
+    // RISE-0MWJNMYZ4002CK5V: *Move up* is the next higher-numbered slot, drawn
+    // to the right (a later time period), and *Move down* the next lower one,
+    // drawn to the left (an earlier time period), so the copy can never invert.
+    expect(body).toMatch(/\*\*Move up\*\* moves the stack one slot to the \*\*right\*\* on the timeline/);
     expect(body).toMatch(/Slot 3 moves up into Slot 4/);
-    expect(body).toMatch(/\*\*Move down\*\* is the next lower-numbered one/);
+    expect(body).toMatch(/a later time period/);
+    expect(body).toMatch(/\*\*Move down\*\* moves it one slot to the \*\*left\*\*/);
+    expect(body).toMatch(/an earlier time period/);
   });
 
   it('uses the shipped 1-based slot labels (Slot 1 is timeline index 0) (AC3)', () => {
@@ -158,7 +161,9 @@ describe('docs — the right-click path is documented with the gestures it reuse
     expect(README).toMatch(/Play to Slot N/);
     expect(README).toMatch(/Move up/);
     expect(README).toMatch(/Move down/);
-    expect(README).toMatch(/\*\*Move up\*\* steps the stack to the next \*\*higher-numbered\*\* slot/);
+    expect(README).toMatch(/\*\*Move up\*\* moves the stack one slot to the \*\*right\*\* on the/);
+    expect(README).toMatch(/\*\*higher-numbered\*\* slot, a later time period/);
+    expect(README).toMatch(/\*\*Move down\*\* moves it one slot to the/);
     expect(README).toMatch(/Escape/);
     expect(README).toMatch(/never starts a drag/i);
     expect(README).toContain('src/TheRisingContextMenu.ts');
