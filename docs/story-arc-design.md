@@ -32,7 +32,7 @@ had before.
 |---|---|
 | **Story moment** | A moment card that carries a story. Playing it applies its strength exactly as today **and** opens its arc. |
 | **Arc** | An authored, ordered set of **story cards** (beats) belonging to one `storylineId`, anchored on the figures its opening moment names. |
-| **Story card** | A third card kind in the composed draw stream. It has prose, an authored reference, options and VP, but **no strength and no slot** — it is never placed on the timeline. |
+| **Story card** | A third card kind in the game's card model, alongside figures and moments. It has prose, an authored reference, options and VP, but **no strength and no slot** — it is never placed on the timeline, and it never enters the draw deck. |
 | **Beat** | One story card. Its `act` field puts it in order; the highest `act` is the **epilogue**. |
 | **Anchor figure** | A figure the arc names (the figures on its opening moment). The arc is *about* these characters. |
 | **Story VP** | VP credited by a resolved beat straight into the side's existing `playerVp` / `adversaryVp` total. |
@@ -44,12 +44,15 @@ had before.
   rule (RISE-0MWJH85S0002N6J3). Its strength is applied exactly as today — base
   strength, never a face-off modifier, never part of the support bonus — and in
   addition its arc **opens** for the playing side.
-- **R2 — Opening deals the first beat.** On the moment's resolution the arc's
-  **first beat card** (lowest `act`) is put into the playing side's hand. If
-  that hand is already at `HAND_CAP` (5), the beat goes to the **top of that
-  side's draw deck** instead, so the hand cap is never exceeded and the beat is
-  still reachable on the next draw. This is the only hand-cap routing rule, and
-  it is stated once here.
+- **R2 — Opening deals the first beat, always into the hand.** On the moment's
+  resolution the arc's **first beat card** (lowest `act`) is put into the
+  playing side's hand. A story card **never** goes to the draw deck (the draw
+  pile) or the discard pile. If that hand already holds `HAND_CAP` (5) cards,
+  the playing side must discard exactly one card from that hand to its existing
+  face-up discard pile **in the same transition**, and the beat then enters the
+  hand; the player is prompted to choose the discard, and the adversary's
+  chooser picks it deterministically. This is the only hand-full routing rule,
+  and it is stated once here.
 - **R3 — Playing a story card is a new single action.** Playing a story card
   from hand is the turn's single action, exactly like a placement, a moment or
   a discard. It is **legal only when** (a) the arc is open for that side, (b)
@@ -65,9 +68,9 @@ had before.
   1. pays the option's `#cost`,
   2. applies the option's `#extra`,
   3. writes the **journal line** — the authored `#says` prose where present,
-  4. puts the option's declared **successor** into that side's hand (or the
-     top of that side's draw deck at `HAND_CAP`), exactly as R2 routes an
-     opening beat,
+  4. puts the option's declared **successor** into that side's hand, making
+     room by the same mandatory discard at `HAND_CAP` that R2 defines for an
+     opening beat — never onto the draw deck,
   5. records the resolved beat on that side's story journal (R5).
   A terminal option (empty successor) **completes** the arc.
 - **R5 — Story VP is journal-derived.** A non-epilogue beat credits **the VP
@@ -102,7 +105,7 @@ had before.
 | # | Rule | Deciding work item |
 |---|---|---|
 | R1 | Story moment = existing moment + arc opens | RISE-0MWJH85S0002N6J3 (moment play) + this design |
-| R2 | First beat into hand; deck top at hand cap | this design |
+| R2 | First beat into hand always; discard one to make room at the hand cap | this design |
 | R3 | Story card = new single action; never in a slot | this design |
 | R4 | Choice resolves cost, extra, prose, successor | `core/docs/core-engine/story-line.md` |
 | R5 | Story VP journal-derived; epilogue gated | this design; precedent `storyline-game-gdd.md` §2.10.5 |
@@ -250,16 +253,16 @@ not a silently invented resource.
 
 ## Play flow
 
-### Drawing a story card
+### A story card never enters the draw stream
 
 Story cards share the **composed draw stream**'s card model
-(`composeDrawStream`, RISE-0MWR1A414003RSF3). A story card is inserted into a
-side's draw stream only when its arc opens — onto the deck top at the hand cap
-(R2/R4) — so it is not in the stream before then. The stream's figure order is
-unchanged and filtering story cards out restores it. Composition remains seeded
-and reproducible; a story card is never dealt at composition time, only
-inserted when its arc opens. This is what stops story cards starving the draw
-stream (the risk recorded in the work item).
+(`composeDrawStream`, RISE-0MWR1A414003RSF3). A story card is never dealt at
+composition time and never enters the draw deck: it moves straight from its
+opening moment or its resolved predecessor into the side's hand (R2/R4). The
+stream's figure order is therefore untouched and filtering story cards out
+restores it. Composition remains seeded and reproducible. Because a story card
+can never sit in the deck, it cannot starve the draw stream (the risk recorded
+in the work item is closed by construction).
 
 ### Transition shapes
 
@@ -280,12 +283,20 @@ new transitions and extends one existing one:
   readonly beatId: string;
   /** The chosen option's index in the card's compiled option list. */
   readonly optionIndex: number;
+  /**
+   * The hand card discarded to make room for the successor when the hand is at
+   * HAND_CAP. Required only then; omitting it is rejected, naming a card not in
+   * hand is rejected. Never a story card.
+   */
+  readonly roomDiscardCardId?: string;
 }
 ```
 
-`play-moment` keeps its shape and arithmetic; when the moment carries
-`storylineId`, the fold additionally opens the arc and routes the first beat
-(R2). `adversary-play-moment` does the same for the adversary. The
+`play-moment` keeps its arithmetic and gains one optional field,
+`storyRoomDiscardCardId` (the card discarded when the first beat would fill a
+full hand); when the moment carries `storylineId`, the fold additionally opens
+the arc and routes the first beat (R2). `adversary-play-moment` does the same
+for the adversary, choosing its room discard deterministically. The
 `resolve-story-choice` step is the only place a beat's cost, extra and
 successor are applied; it is deterministic from the option index, so the
 adversary and the player share it.
@@ -297,23 +308,45 @@ adversary and the player share it.
 | Play a story moment | Existing `play-moment` gates | existing reasons |
 | Play a story card | arc open; card is the next unresolved beat for that side; ≥1 anchor figure on the board on that side; card in hand | `Story card is not the next beat of an open arc.` / `No figure named by this story is on the board.` |
 | Resolve a story choice | a pending choice exists for that beat; option is offered (affordable + `#when` passes) | `That story option is not available.` |
+| Route a beat into a full hand | the transition names one card in that side's hand to discard | `Your hand is full; discard a card to make room for the story.` |
 | Re-open a told arc | never (R7, default) | `This story has already been told.` |
 
 The gates are the same for both sides. The anchor-figure gate is the **only**
 new board condition; it never reads the opponent's board, so a story can never
 be blocked by the adversary's placement.
 
-### Hand-cap routing (stated once)
+### Hand-full routing (stated once)
 
-R2 and R4 share one helper, `routeStoryCardToHand(state, side, cardId)`:
+R2 and R4 share one helper,
+`routeStoryCardToHand(state, side, cardId, roomDiscardCardId?)`:
 
-1. if the side's hand is below `HAND_CAP` (5), push the card into the hand;
-2. otherwise, unshift it onto the **top** of that side's composed draw deck.
+1. if the side's hand is below `HAND_CAP` (5), push the card straight into the
+   hand;
+2. otherwise, discard exactly one card named by `roomDiscardCardId` from that
+   hand to the side's existing face-up discard pile (`playerDiscard` /
+   `adversaryDiscard`), then push the story card into the hand.
 
-The hand cap is therefore never exceeded and the card is never lost. Because
-the deck top is the next draw, a capped side sees the beat on its next turn.
-The rule is stated once here and referenced by R2/R4; the help copy and README
-say "into the hand, or on top of the deck when the hand is full".
+A story card is **never** put on the draw deck and is **never** itself
+discarded. The hand cap is never exceeded. The discard is a **mandatory
+sub-step of the turn's single action**, not a second action: `play-moment`
+carries `storyRoomDiscardCardId` and `resolve-story-choice` carries
+`roomDiscardCardId`. Omitting it when the hand is full is rejected with
+`Your hand is full; discard a card to make room for the story.`; naming a card
+that is not in the hand is rejected with the existing discard error.
+
+- **The player** is prompted with a modal listing the hand's cards; exactly one
+  must be chosen before the beat lands.
+- **The adversary** picks deterministically through its existing
+  `adversaryChooseDiscard` ranking (open producer decision #6): an unplayable
+  card first, then lowest strength, then hand order. No RNG.
+
+Because playing a moment or a beat removes its own card from the hand first,
+the normal path already has a free slot; the discard prompt is the boundary
+rule that keeps the guarantee "a story card always lands in the hand" true even
+when an effect leaves the hand full. The rule is stated once here and
+referenced by R2/R4; the help copy and README say "straight into the hand; if
+it is already full, discard one card to make room — a story card never goes to
+the deck".
 
 ### The pending choice
 
@@ -459,7 +492,7 @@ fairness; it does not gate the ship.
 
 The arc **stalls** — it is not lost.
 
-- The next beat's successor stays where it is (in hand, or on the deck top).
+- The next beat's successor stays where it is (in the hand).
 - The beat is **illegal to play** while no anchor figure is on the board on the
   playing side (R3(c)), rejected with
   `No figure named by this story is on the board.`
@@ -541,8 +574,9 @@ pins it):
 
 > **A story is what a moment becomes.** Some moments carry a story with them:
 > playing one applies its strength exactly as any moment does, and it also
-> opens a **story arc** for you. The arc's first **story card** goes into your
-> hand — or onto the top of your deck when your hand is full.
+> opens a **story arc** for you. The arc's first **story card** goes straight
+> into your hand. If your hand is already full, you will be asked to discard
+> one card to make room — a story card never goes to the deck.
 >
 > **A story card is a third card kind.** It has no strength and no slot; it is
 > never placed on the timeline. Playing one is your turn's single action, and
@@ -602,8 +636,9 @@ section states the rule in one place for the rulebook, mirroring the help copy:
 
 > Victory points come from won face-offs **and from told stories**. Some
 > moments carry a story: playing one applies its strength as any moment does
-> and opens its **arc**, dealing the first **story card** into your hand (or
-> onto the top of your deck when the hand is full). A story card has no
+> and opens its **arc**, dealing the first **story card** straight into your
+> hand (if the hand is already full, discard one card to make room — a story
+> card never goes to the deck). A story card has no
 > strength and no slot — it is never placed on the timeline — and playing one
 > is your turn's single action. It is legal only when the arc is open, the card
 > is the arc's next beat, and at least one of the story's figures is on your
@@ -716,7 +751,7 @@ ids are given where a deciding item already exists.
 | `src/data/story-arcs.json` | **New** authored arc deck (`StoryCard[]`, one worked arc minimum). | this design |
 | `src/TheRisingContent.ts` | `MomentCard` gains `storylineId?` / `storylineTitle?`; new `StoryCard` type, `STORY_CARDS`, `isStoryId`, `findStoryById`, `validateStoryArcs`, `storyAnchorFigureIds`. | RISE-0MWJ74D7Z001TDJ3 (moment validation precedent) |
 | `src/TheRisingStory.ts` | **New** — core `@story-line` engine + UI adapter wiring; declares `['playerVp', 'adversaryVp']`; `createStorylineSystem`; option compilation; `routeStoryCardToHand`; `storyVpFromJournal`. | this design |
-| `src/TheRisingState.ts` | New state fields (`storyArcs: Record<BoardSide, OpenStoryArc>`, `storyJournal: Record<BoardSide, StoryArcJournalEntry[]>`, pending choice), story cards in the composed draw stream, `RISING_STATE_VERSION` **7 → 8** (new card kind and new save fields). | RISE-0MWJ74HWP002J54C (v6→v7 precedent) |
+| `src/TheRisingState.ts` | New state fields (`storyArcs: Record<BoardSide, OpenStoryArc>`, `storyJournal: Record<BoardSide, StoryArcJournalEntry[]>`, pending choice), hand-full room-discard routing for story cards (never in the draw stream), `RISING_STATE_VERSION` **7 → 8** (new card kind and new save fields). | RISE-0MWJ74HWP002J54C (v6→v7 precedent) |
 | `src/TheRisingRules.ts` | `play-story-card` and `resolve-story-choice` transitions; `play-moment` extension to open the arc; journal-derived VP credit; epilogue gate. | this design |
 | `src/TheRisingAdversary.ts` | Story rung beside the moment rung in `adversaryChooseMoment`; deterministic highest-immediate-VP choice; authored-order tie-break; epilogue constant potential. | RISE-0MWJHR4IQ000MHPU (moment rung) |
 | `src/TheRisingEvents.ts` | `story-resolved` event and payload (RisingStoryResolvedEvent). | this design |
@@ -738,16 +773,18 @@ ids are given where a deciding item already exists.
 
 ## Producer decisions
 
-No rule number is silently locked. Each open decision is listed with its
-current default and the evidence that would settle it.
+No rule number is silently locked. Each **open** decision is listed with its
+current default and the evidence that would settle it; a decision the producer
+has already settled records the ruling and its source instead.
 
 | # | Decision | Current default | Evidence that would settle it |
 |---|---|---|---|
 | 1 | How many story-bearing moments ship initially | **2 per side** (≤ 2 in the sizing rule) | The story-arm cadence sweep: if the VP-spread ceiling (≤ 1.9) or the win-rate floor (0.38) breaches, drop to 1 per side and re-measure. |
-| 2 | Whether Act I is dealt into the hand on the moment play, or drawn later | **Into the hand**, and onto the deck top at `HAND_CAP` | The story-arm sweep's pacing (turns per match, story cards played per match) and a playtest of whether the beat arrives too late under a draw-later rule. |
+| 2 | Whether Act I is dealt into the hand on the moment play, or drawn later | **Into the hand, always** — settled by producer review (audit 2026-12-03); a full hand discards one to make room and a story card never goes to the deck | Closed by the producer; the story-arm sweep still measures pacing (turns per match, story cards played per match). |
 | 3 | Whether an epilogue credit requires the anchor figure to still be on the board | **Yes** — it is what makes stories *about characters* | The stall/resume rate in the sweep (how often an anchor figure leaves before the epilogue) and whether the "no figure = no epilogue VP" rule reads as a fair loss or a punishment. |
 | 4 | Whether arcs may be re-told in a match | **No** — one telling per arc per side, recorded in the journal | The story-arm sweep's VP-per-action and a playtest of whether a second telling is a dominant or a dead strategy; re-telling must not raise an arc above the 3 VP ceiling. |
 | 5 | Whether the story rung sits above or beside the moment rung in the adversary chooser | **Beside** — the higher-priced admissible play wins, never over a winning placement | Adversary fairness in the story-arm sweep (adversary VP share and win rate) and a determinism test of the chooser. |
+| 6 | Which card the adversary discards to make room for a story card in a full hand | **`adversaryChooseDiscard`'s ranking** — an unplayable card first, then lowest strength, then hand order | The story-arm sweep's adversary VP share and a playtest of whether the automatic discard ever throws a needed card; a different rule only if the sweep shows the discard costing the adversary competitive games. |
 
 ## Testing plan
 
@@ -763,12 +800,13 @@ the plan is the contract.
    `story-arcs.json` validates clean against the shipped moments.
 2. **Rule tests — opening.** Playing a story moment applies its strength as
    today **and** opens the arc; the first beat lands in the hand below the cap
-   and on the deck top at the cap. A moment without `storylineId` opens nothing
-   and is unchanged.
+   and, at the cap, only after a named hand card is discarded — it never enters
+   the draw deck. A moment without `storylineId` opens nothing and is unchanged.
 3. **Rule tests — advancing.** A story card is legal only for the next beat of
    an open arc; it is a single action; it is never placed in a slot; an
    unaffordable option is omitted; a `#when` rule removes an option; the
-   successor lands in the hand or on the deck top at the cap.
+   successor lands in the hand (making room by a named discard if the hand is
+   still full) and never on the draw deck.
 4. **Rule tests — stalling and resuming.** With no anchor figure on the board
    the next beat is illegal; when an anchor figure returns the beat is legal
    again; VP already credited is unchanged; a stalled arc is still open.
