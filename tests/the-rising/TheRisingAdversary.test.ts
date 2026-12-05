@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { ADVERSARIES } from '../../src/TheRisingContent';
+import { ADVERSARIES, SPIRITS, deathYear } from '../../src/TheRisingContent';
 import { evaluateConfirmedMatchOutcome } from '../../src/TheRisingRules';
+import {
+  STUCK_WALL_CARDS,
+  STUCK_WALL_DECK,
+  buildIntactWallState,
+  buildLaterTurnWallState,
+} from './adversaryRetireFixtures';
 import {
   HAND_CAP,
   STARTING_HAND_SIZE,
@@ -15,6 +21,7 @@ import {
   adversaryChooseRetire,
   evaluateAdversaryPlacement,
   evaluateAdversaryPlay,
+  hasLegalOrderedAdversaryPlacement,
   playAdversaryRound,
   orderAdversaryPlay,
   type AdversaryRoundResult,
@@ -550,5 +557,69 @@ describe('The Rising — the adversary plays batches only when they change the o
     expect(
       round.state.board[4]?.adversary.map((member) => member.adversaryId),
     ).toEqual(['strongbow', 'william-marshal']);
+  });
+});
+
+// ── A stuck adversary stops dismantling its own wall ────────
+//
+// RISE-0MX0NW0610026A4Q (parent AC1, RISE-0MX0IGODG009WP74). The producer saw
+// the adversary retire its card from slot 3 and then, with slot 3 still empty,
+// retire slot 4 — dismantling its own timeline wall one stuck turn at a time.
+// The handed fixture (`adversaryRetireFixtures`) pins that board, hand and deck
+// composition exactly; these specs assert the **corrected** policy, so the
+// slot-4 refusal is red against the shipped chooser until the advantage gate
+// (RISE-0MX0NW2GL000PRW1) lands. Following the repo’s test-first convention
+// (RISE-0MV5QQZDD00112QN) the red spec is marked `it.fails`; the gate slice
+// flips it to `it`.
+
+describe('The Rising — a stuck adversary stops dismantling its own wall (RISE-0MX0NW0610026A4Q)', () => {
+  it('retires slot 3 on the first turn, because a hand card can retake it (the legitimate retire)', () => {
+    const intact = buildIntactWallState();
+    // The refill card (d. 1878) fits the freed slot-3 window [1803, 1878], so
+    // this retire has a clear advantage: the freed slot can be refilled from
+    // the hand. The corrected policy keeps it (the estimate reports 1), which is
+    // the “where the fixture reaches it” caveat in the parent AC1.
+    expect(adversaryChooseRetire(intact)).toEqual({ slotIndex: 3 });
+  });
+
+  it('builds the later turn with slot 3 empty, slot 4 held and no gate-legal placement', () => {
+    const later = buildLaterTurnWallState();
+    expect(later.board[3]?.adversary).toEqual([]);
+    expect(later.board[4]?.adversary.map((member) => member.adversaryId)).toEqual([
+      STUCK_WALL_CARDS.slot4Wall,
+    ]);
+    // The shipped chooser’s reachability guard: with no useful play the retire
+    // rung owns the turn, so the choice below is genuinely the retire decision.
+    expect(hasLegalOrderedAdversaryPlacement(later)).toBe(false);
+  });
+
+  it('closes the freed windows to the remaining deck composition', () => {
+    // The left neighbour (robert-emmet, d. 1803) sets the lower bound of every
+    // freed-slot window; every remaining deck card died before it, so no draw
+    // can ever refill slot 3 or slot 4. This is the “no clear advantage” premise
+    // the estimate slice (RISE-0MX0NW1EV003E0L7) reports as 0.
+    const leftNeighbour = SPIRITS.find(
+      (spirit) => spirit.id === STUCK_WALL_CARDS.leftNeighbour,
+    );
+    expect(leftNeighbour).toBeDefined();
+    const leftYear = deathYear(leftNeighbour!);
+    expect(leftYear).toBe(1803);
+    expect(STUCK_WALL_DECK.length).toBeGreaterThan(0);
+    for (const adversaryId of STUCK_WALL_DECK) {
+      const card = ADVERSARIES.find((adversary) => adversary.id === adversaryId);
+      expect(card, `${adversaryId} must be a shipped adversary`).toBeDefined();
+      expect(deathYear(card!)).toBeLessThan(leftYear);
+    }
+  });
+
+  // Expected-failure while the shipped chooser still retires slot 4 (repo
+  // test-first convention, RISE-0MV5QQZDD00112QN). The assertion is exact; the
+  // advantage-gate slice (RISE-0MX0NW2GL000PRW1) flips this back to `it`.
+  it.fails('refuses the slot-4 retire while slot 3 is still empty (parent AC1)', () => {
+    const later = buildLaterTurnWallState();
+    // Shipped chooser: `{ slotIndex: 4 }` — the second self-defeating retire.
+    // Corrected policy: `null`, falling through to the discard rung instead of
+    // giving up a wall card that cannot be replaced.
+    expect(adversaryChooseRetire(later)).toBeNull();
   });
 });
