@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ADVERSARIES, SPIRITS, deathYear } from '../../src/TheRisingContent';
-import { evaluateConfirmedMatchOutcome } from '../../src/TheRisingRules';
+import { canPlaceInOrder, evaluateConfirmedMatchOutcome, stateBoardToLoopBoard } from '../../src/TheRisingRules';
 import {
   STUCK_WALL_CARDS,
   STUCK_WALL_DECK,
@@ -12,15 +12,18 @@ import {
   STARTING_HAND_SIZE,
   createInitialState,
   transition,
+  type BoardSlot,
   type RisingState,
 } from '../../src/TheRisingState';
 import {
+  RETAKE_HORIZON_DRAWS,
   adversaryDecision,
   adversaryDraw,
   adversaryChoosePlacement,
   adversaryChooseRetire,
   evaluateAdversaryPlacement,
   evaluateAdversaryPlay,
+  evaluateSlotRetakeExpectation,
   hasLegalOrderedAdversaryPlacement,
   playAdversaryRound,
   orderAdversaryPlay,
@@ -621,5 +624,178 @@ describe('The Rising — a stuck adversary stops dismantling its own wall (RISE-
     // Corrected policy: `null`, falling through to the discard rung instead of
     // giving up a wall card that cannot be replaced.
     expect(adversaryChooseRetire(later)).toBeNull();
+  });
+});
+
+// ── The deterministic retake estimate for a freed slot ──────
+//
+// RISE-0MX0NW1EV003E0L7 (parent AC2, RISE-0MX0IGODG009WP74). A retire is only
+// worth taking when the freed slot is likely to be refilled, so this pure
+// estimate answers "would a card I can still play fit there?". Everything is
+// read from the shared ordering gate and the shared deck model, so the estimate
+// cannot drift from the rules; the gate that consumes it lands in
+// RISE-0MX0NW2GL000PRW1.
+
+describe('The Rising — the deterministic retake estimate for a freed slot (RISE-0MX0NW1EV003E0L7)', () => {
+  const emptyBoard = (): BoardSlot[] =>
+    Array.from({ length: 5 }, () => ({ player: [], adversary: [] }));
+
+  function ownAt(board: BoardSlot[], slot: number, adversaryId: string): void {
+    board[slot] = { player: [], adversary: [{ adversaryId, eraId: 'fixture-era' }] };
+  }
+
+  function playerAt(board: BoardSlot[], slot: number, spiritId: string): void {
+    board[slot] = {
+      player: [{ spiritId, eraId: 'fixture-era', year: 0 }],
+      adversary: [],
+    };
+  }
+
+  function retakeState(input: {
+    board?: BoardSlot[];
+    deck: readonly string[];
+    hand?: readonly string[];
+  }): RisingState {
+    const base = createInitialState({
+      seed: 'retake-estimate',
+      drawDeck: [],
+      startingHand: [],
+      adversaryDeck: input.deck,
+      adversaryHand: input.hand ?? [],
+    });
+    // `createInitialState` slices the hand off the deck's front, so pin the
+    // remaining deck explicitly: the fixture's composition is the estimate's
+    // input, never the state builder's guess.
+    return {
+      ...base,
+      adversaryDeck: [...input.deck],
+      ...(input.board ? { board: input.board } : {}),
+    };
+  }
+
+  it('reports 0 for a permanently closed window (no draw can ever fit)', () => {
+    // Own lord-john-russell (d. 1878) left of slot 2 and the player's
+    // robert-emmet (d. 1803) right of it force the window [1878, 1803]: no card
+    // satisfies both neighbours, so no draw can ever retake the slot.
+    const board = emptyBoard();
+    ownAt(board, 1, 'lord-john-russell');
+    playerAt(board, 3, 'robert-emmet');
+    const state = retakeState({ board, deck: ['henry-ii', 'king-john'] });
+
+    const expectation = evaluateSlotRetakeExpectation(state, 2);
+
+    expect(expectation.windowStartYear).toBe(1878);
+    expect(expectation.windowEndYear).toBe(1803);
+    expect(expectation.fittingDeckCards).toBe(0);
+    expect(expectation.estimate).toBe(0);
+  });
+
+  it('reports 1 for a wide-open window holding the whole remaining deck', () => {
+    // The player's robert-emmet (d. 1803) left and own matthew-nathan (d. 1916)
+    // right: every remaining deck card sits inside [1803, 1916].
+    const board = emptyBoard();
+    playerAt(board, 1, 'robert-emmet');
+    ownAt(board, 4, 'matthew-nathan');
+    const deck = ['earl-clarendon-4th', 'lord-john-russell', 'archbishop-cullen'];
+    const state = retakeState({ board, deck });
+
+    const expectation = evaluateSlotRetakeExpectation(state, 2);
+
+    expect(expectation.windowStartYear).toBe(1803);
+    expect(expectation.windowEndYear).toBe(1916);
+    expect(expectation.fittingDeckCards).toBe(deck.length);
+    expect(expectation.remainingDeck).toBe(deck.length);
+    expect(expectation.drawsConsidered).toBe(Math.min(RETAKE_HORIZON_DRAWS, deck.length));
+    expect(expectation.estimate).toBe(1);
+  });
+
+  it('reports 0 when the remaining deck is empty', () => {
+    const board = emptyBoard();
+    ownAt(board, 1, 'lord-john-russell');
+    const state = retakeState({ board, deck: [] });
+
+    const expectation = evaluateSlotRetakeExpectation(state, 2);
+
+    expect(expectation.remainingDeck).toBe(0);
+    expect(expectation.drawsConsidered).toBe(0);
+    expect(expectation.fittingDeckCards).toBe(0);
+    expect(expectation.estimate).toBe(0);
+  });
+
+  it('reports 1 when the hand already holds a card placeable into the slot as it stands', () => {
+    // The intact stuck-wall fixture: the hand's archbishop-cullen (adult window
+    // 1823–1878) coexists with the slot-3 stack (earl-clarendon-4th, adult
+    // window 1820–1870), so the refill is certain and no luck is needed.
+    const expectation = evaluateSlotRetakeExpectation(buildIntactWallState(), 3);
+
+    expect(expectation.heldFitting).toBe(true);
+    expect(expectation.estimate).toBe(1);
+  });
+
+  it('reports 0 when the only fitting hand card becomes placeable only because the wall is retired', () => {
+    // The later-turn fixture: matthew-nathan (adult window 1882–1916) does not
+    // coexist with lord-john-russell (adult window 1812–1878), so the hand
+    // cannot retake slot 4 as it stands; the deck holds nothing in the freed
+    // window either.
+    const expectation = evaluateSlotRetakeExpectation(buildLaterTurnWallState(), 4);
+
+    expect(expectation.heldFitting).toBe(false);
+    expect(expectation.fittingDeckCards).toBe(0);
+    expect(expectation.estimate).toBe(0);
+  });
+
+  it('is invariant to the remaining deck order (reads the multiset only)', () => {
+    const board = emptyBoard();
+    playerAt(board, 1, 'robert-emmet');
+    ownAt(board, 4, 'matthew-nathan');
+    const deck = [
+      'earl-clarendon-4th',
+      'lord-john-russell',
+      'archbishop-cullen',
+      'henry-ii',
+    ];
+
+    const forward = evaluateSlotRetakeExpectation(retakeState({ board, deck }), 2);
+    const reversed = evaluateSlotRetakeExpectation(
+      retakeState({ board, deck: [...deck].reverse() }),
+      2,
+    );
+
+    expect(reversed).toEqual(forward);
+  });
+
+  it('agrees with the shared ordering gate card by card', () => {
+    // Own archbishop-cullen (d. 1878) left and own matthew-nathan (d. 1916)
+    // right give the window [1878, 1916]; the deck mixes fitting and un-fitting
+    // cards so the agreement is not the trivial all-zero case.
+    const board = emptyBoard();
+    ownAt(board, 1, 'archbishop-cullen');
+    ownAt(board, 4, 'matthew-nathan');
+    const deck = [
+      'henry-ii',
+      'king-john',
+      'earl-clarendon-4th',
+      'lord-john-russell',
+      'matthew-nathan',
+      'archbishop-cullen',
+    ];
+    const state = retakeState({ board, deck });
+
+    const freedBoard = stateBoardToLoopBoard({
+      ...state,
+      board: state.board.map((slot, index) =>
+        index === 2 ? { ...slot, adversary: [] } : slot,
+      ),
+    });
+    const gateFitting = deck.filter((adversaryId) => {
+      const card = ADVERSARIES.find((candidate) => candidate.id === adversaryId);
+      return card ? canPlaceInOrder(freedBoard, 2, deathYear(card)) : false;
+    }).length;
+
+    const expectation = evaluateSlotRetakeExpectation(state, 2);
+
+    expect(expectation.fittingDeckCards).toBe(gateFitting);
+    expect(expectation.fittingDeckCards).toBeGreaterThan(0);
+    expect(expectation.fittingDeckCards).toBeLessThan(deck.length);
   });
 });

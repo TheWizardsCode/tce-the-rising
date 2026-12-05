@@ -323,6 +323,7 @@ import {
   boardCardAt,
   boardCardsAt,
   boardCardsCoexist,
+  canPlaceInOrder,
   evaluatePlacementGate,
   evaluateSupportBonus,
   evaluateTimelineControl,
@@ -719,6 +720,27 @@ export const TIMELINE_COVERAGE_WEIGHT = 1;
  * Units: player cards in one slot (an integer depth, never a score point).
  */
 export const DEEP_STACK_THRESHOLD = 2;
+
+/**
+ * How many future draws the retire rung’s refill estimate looks ahead
+ * (RISE-0MX0IGODG009WP74, parent AC2).
+ *
+ * The adversary retires an own timeline stack only for the **chance** of
+ * refilling the freed slot later, so the retire is only worth taking when a
+ * fitting card is likely to arrive within a short horizon. This constant is
+ * that horizon: the at least-one-fits probability ({@link
+ * evaluateSlotRetakeExpectation}) resolves over the next `h = min(horizon, N)`
+ * draws from the remaining deck, `1 − C(N−K, h) / C(N, h)`.
+ *
+ * Bounded and documented by design: a small constant keeps the estimate a
+ * composition count over the deck instead of an unbounded search, so the same
+ * state always reports the same number and the balance sweep can replay it
+ * (no `Math.random()`). The shipped value is tuned through the AC4 250-seed
+ * sweep and recorded in `docs/balance/retire-advantage-decision.md`.
+ *
+ * Units: draws (an integer count of future turns’ worth of deck cards).
+ */
+export const RETAKE_HORIZON_DRAWS = 3;
 
 /**
  * Value of one point of an enemy stack's **base strength** in the denial price
@@ -3535,6 +3557,204 @@ export interface AdversaryChoice {
    * one-card play returns exactly `{adversaryId, slotIndex}`.
    */
   readonly adversaryIds?: readonly string[];
+}
+
+/**
+ * The result of {@link evaluateSlotRetakeExpectation} — an inspectable record
+ * of *why* a freed slot is (or is not) worth retiring for.
+ *
+ * Shaped like {@link DeckBandExpectation} so a caller reads the same fields:
+ * the slot, the admissible window the empty-slot ordering rule imposes (its
+ * years and the bands they fall in), the deck composition that matters and the
+ * resulting probability-like estimate.
+ */
+export interface SlotRetakeExpectation {
+  /** The freed slot the estimate was computed for. */
+  readonly slotIndex: number;
+  /**
+   * The earliest death year the freed slot’s left neighbours admit, or `null`
+   * when nothing sits to the left (the window has no lower bound).
+   */
+  readonly windowStartYear: number | null;
+  /**
+   * The latest death year the freed slot’s right neighbours admit, or `null`
+   * when nothing sits to the right (the window has no upper bound).
+   */
+  readonly windowEndYear: number | null;
+  /** The timeline band of {@link windowStartYear} ({@link timelineBandIndex}), or `null`. */
+  readonly windowStartBand: number | null;
+  /** The timeline band of {@link windowEndYear} ({@link timelineBandIndex}), or `null`. */
+  readonly windowEndBand: number | null;
+  /** The freed slot’s own timeline band ({@link slotTimelineBand}). */
+  readonly slotBandIndex: number;
+  /** Remaining-deck cards the shared ordering gate admits into the freed slot. */
+  readonly fittingDeckCards: number;
+  /** Cards left in the adversary deck (the estimate’s `N`). */
+  readonly remainingDeck: number;
+  /** Draws the estimate looked ahead over (`min(RETAKE_HORIZON_DRAWS, N)`). */
+  readonly drawsConsidered: number;
+  /** Whether the hand already holds a card placeable into the slot as it stands. */
+  readonly heldFitting: boolean;
+  /** `[0, 1]` — the chance a fitting card arrives within the horizon. */
+  readonly estimate: number;
+}
+
+/**
+ * `C(n, k)` as a float — small enough here (a deck of a few dozen cards) that
+ * the running-product form is exact for the integers it is given and cannot
+ * overflow. `k` outside `[0, n]` is the empty selection, `0`.
+ */
+function binomialCoefficient(n: number, k: number): number {
+  if (k < 0 || k > n) {
+    return 0;
+  }
+  const take = Math.min(k, n - k);
+  let result = 1;
+  for (let i = 0; i < take; i += 1) {
+    result = (result * (n - i)) / (i + 1);
+  }
+  return result;
+}
+
+/**
+ * The death-year window an **empty** slot admits, read from the shared
+ * empty-slot ordering rule: every card left of the slot must have died no
+ * later than the candidate, and every card right of it no earlier, so the
+ * admissible window is `[max(left representatives), min(right representatives)]`.
+ *
+ * The representatives are {@link boardCardAt} (a stack binds by its latest-dying
+ * member), exactly the cards {@link findOrderingViolations} compares, so this is
+ * the same window the shared gate imposes rather than a second ordering model.
+ * A closed window (`start > end`) admits no card at all.
+ */
+function emptySlotOrderingWindow(
+  board: LoopBoard,
+  slotIndex: number,
+): { startYear: number | null; endYear: number | null } {
+  let startYear: number | null = null;
+  let endYear: number | null = null;
+  for (const side of ['player', 'adversary'] as const) {
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      if (slot === slotIndex) {
+        continue;
+      }
+      const representative = boardCardAt(board, side, slot);
+      if (!representative) {
+        continue;
+      }
+      if (slot < slotIndex) {
+        startYear =
+          startYear === null
+            ? representative.deathYear
+            : Math.max(startYear, representative.deathYear);
+      } else {
+        endYear =
+          endYear === null
+            ? representative.deathYear
+            : Math.min(endYear, representative.deathYear);
+      }
+    }
+  }
+  return { startYear, endYear };
+}
+
+/**
+ * The deterministic estimate that a **freed slot** can be retaken within a
+ * bounded horizon — the advantage test the retire rung is gated on
+ * (RISE-0MX0IGODG009WP74, parent AC2; reused by RISE-0MX0NW2GL000PRW1).
+ *
+ * The producer’s report was the adversary retiring slot 3, never refilling it,
+ * then retiring slot 4 — dismantling its own wall one stuck turn at a time. A
+ * retire is worth it only if the freed slot is likely to be refilled, so this
+ * helper answers “would a card I can still play fit there?”:
+ *
+ * - **Window.** Simulate the retire (the whole own stack at `slotIndex`
+ *   removed), then read the empty-slot admissible death-year window the
+ *   neighbours impose through the shared ordering gate
+ *   ({@link emptySlotOrderingWindow} / {@link canPlaceInOrder} — never a second
+ *   ordering rule). A permanently closed window admits no card and reports `0`.
+ * - **Composition.** Count the remaining deck’s cards the same gate admits into
+ *   the freed slot. `state.adversaryDeck` is read as a **multiset** only — its
+ *   order is never inspected (permutation invariance) and `Math.random()` is
+ *   never called; the dates are the shared band model’s ({@link deathYear} /
+ *   {@link timelineBandIndex}, exactly as {@link evaluateDeckExpectation} reads
+ *   them).
+ * - **Horizon.** “At least one fitting card among the next `RETAKE_HORIZON_DRAWS`
+ *   draws” is `1 − C(N−K, h) / C(N, h)` with `h = min(horizon, N)`; an empty
+ *   deck reports `0`.
+ * - **Held card.** A hand card placeable into the slot **as it stands** (an
+ *   own-stack extension while the slot still holds the stack) makes the refill
+ *   certain — report `1` with no luck from the deck. This is what separates the
+ *   legitimate first retire (a hand card fits now) from the self-defeating one
+ *   (the only card that fits is the dead card the retire itself unblocks).
+ *
+ * Pure, deterministic and total: neither `state` nor `options` is mutated, and
+ * the same state always reports the same record.
+ *
+ * @param state     The pre-retire state to read (never mutated).
+ * @param slotIndex The slot whose **freed** refill prospects are estimated.
+ * @param options   Turn options (the deck the death years are resolved from).
+ */
+export function evaluateSlotRetakeExpectation(
+  state: RisingState,
+  slotIndex: number,
+  options: AdversaryTurnOptions = {},
+): SlotRetakeExpectation {
+  const deck = options.deck ?? ADVERSARIES;
+  const roster = options.roster ?? ROSTER;
+  const slotBand = slotTimelineBand(RISING_START_YEAR, slotIndex);
+
+  // The freed-slot board: the retire transition empties the whole own stack, so
+  // ordering alone then decides whether a drawn card fits — the window the
+  // shared empty-slot rule imposes on that board.
+  const board = state.board.map((slot, index) =>
+    index === slotIndex ? { ...slot, adversary: [] } : slot,
+  );
+  const loopBoard = stateBoardToLoopBoard({ ...state, board }, roster, deck);
+  const { startYear, endYear } = emptySlotOrderingWindow(loopBoard, slotIndex);
+
+  // A hand card that is already gate-legal in the slot **as it stands** (an
+  // own-stack extension while it is held) makes the refill certain: the hand
+  // can retake the slot without waiting for a draw.
+  const heldFitting = state.adversaryHand.some((adversaryId) =>
+    isPlayGateLegal(state, slotIndex, [adversaryId], options),
+  );
+
+  // Deck composition: count the remaining cards the shared ordering gate admits
+  // into the freed slot. Multiset only — the deck's order is never read.
+  const fittingDeckCards = state.adversaryDeck.filter((adversaryId) => {
+    const card = deck.find((candidate) => candidate.id === adversaryId);
+    if (!card) {
+      return false; // unknown to the deck: no resolvable date, so unbandable
+    }
+    return canPlaceInOrder(loopBoard, slotIndex, deathYear(card));
+  }).length;
+
+  const remainingDeck = state.adversaryDeck.length;
+  const drawsConsidered = Math.min(RETAKE_HORIZON_DRAWS, remainingDeck);
+  const estimate = heldFitting
+    ? 1
+    : remainingDeck === 0 || fittingDeckCards === 0
+      ? 0
+      : 1
+        - binomialCoefficient(remainingDeck - fittingDeckCards, drawsConsidered)
+          / binomialCoefficient(remainingDeck, drawsConsidered);
+
+  return {
+    slotIndex,
+    windowStartYear: startYear,
+    windowEndYear: endYear,
+    windowStartBand:
+      startYear === null ? null : timelineBandIndex(RISING_START_YEAR, startYear),
+    windowEndBand:
+      endYear === null ? null : timelineBandIndex(RISING_START_YEAR, endYear),
+    slotBandIndex: slotBand.index,
+    fittingDeckCards,
+    remainingDeck,
+    drawsConsidered,
+    heldFitting,
+    estimate,
+  };
 }
 
 /**
