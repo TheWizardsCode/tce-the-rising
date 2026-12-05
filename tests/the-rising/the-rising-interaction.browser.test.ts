@@ -12705,6 +12705,10 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
   it('AC1/AC2/AC3 — the arena tail crumbles the swept supporter exactly once and never fades a survivor', async () => {
     setFaceOffSupportSweepOverride(true);
     const scene = await bootScene();
+    // Hold the auto adversary turn: this spec compares the record at the exit
+    // beat with the settled record, so a following round must not advance the
+    // state while the (now longer) defeat exit is still playing.
+    vi.spyOn(scene.turnController, 'startAdversaryTurn').mockImplementation(() => {});
     setState(scene, sweptSupporterLossState());
 
     // Prove the beat ran on the arena's own stage-clear tail (the path the

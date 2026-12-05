@@ -1487,9 +1487,13 @@ enough that each stage can be followed:
   and draws a slash across the loser, the loser counter-strikes, both cards'
   strength badges repaint to their **truthful** reduced values, a readable
   pause separates exchanges, and the exchange that takes a card to zero
-  **crumbles** it out (scales down and fades over `RISING_CRUMBLE_DURATION`,
-  500 ms) before the beat settles. The duel is **derived from the resolution
-  record** (`duelExchangePlan`): the loser falls one point per exchange to
+  **crumples** it out (scales down and fades over `RISING_CRUMBLE_DURATION`,
+  1,500 ms) before the beat settles. A defeated card's exit is the two-phase
+  defeat beat, `RISING_DEFEAT_EXIT_MS` (2,500 ms: the 1.5 s crumple plus a 1 s
+  throw of `RISING_THROW_DISTANCE` clear of the viewport), and the contested
+  step budget charges that whole exit for every card it removes. The duel is
+  **derived from the resolution record** (`duelExchangePlan`): the loser falls
+  one point per exchange to
   zero, the winner falls only by the damage it actually absorbed, and the
   exchange count is the loser's point swing — so the animation can never
   disagree with the rules. The cadence is a named, tested schedule, not
@@ -1498,9 +1502,13 @@ enough that each stage can be followed:
   floored at `RISING_EXCHANGE_DURATION_MIN` (200 ms) so a long duel
   accelerates without blurring, with `RISING_EXCHANGE_PAUSE` (150 ms) between
   exchanges; the step's total is asserted against `RISING_FACEOFF_STEP_BUDGET`
-  (3,500 ms) via `duelStepFitsBudget` **before** any tween runs, so a future
-  re-tune fails loudly instead of silently lengthening the face-off. Both
-  sides' support helpers are staged in the arena rows beside their champions
+  (7,000 ms) via `duelStepFitsBudget` **before** any tween runs, so a future
+  re-tune fails loudly instead of silently lengthening the face-off. The
+  recorded budget derives from the cadence itself: the four exchanges the
+  shrinking schedule produces (600 + 420 + 294 + 205.8 ms), their three 150 ms
+  pauses, and two full 2,500 ms defeat exits for a mutual wipe total 6,969.8 ms,
+  recorded as 7,000 ms. Both sides' support helpers are staged in the arena
+  rows beside their champions
   for the duel, so their base strength reads throughout, and the survivors
   return home with the clear. Presentation only: the settled board,
   the VP award, the transcript and the end-condition evaluation are exactly
@@ -1514,7 +1522,7 @@ enough that each stage can be followed:
   `fadeFlightlessRemovedCards` fades each removed card that has no disposal
   flight where it stood — notably a supporter the support-sweep ruleset takes
   with the lost contest — through the shipped `crumbleCards` /
-  `RISING_CRUMBLE_DURATION` (500 ms), matching a duelled defender exactly. It
+  `RISING_CRUMBLE_DURATION` (1,500 ms), matching a duelled defender exactly. It
   runs on the arena tail (`presentArenaStep`'s stage clear), which skips the
   cards the arena already staged so a swept supporter still leaves visibly. A
   `discard`-destined disposal flight keeps its own pile exit, a tie's own

@@ -72,6 +72,9 @@ import {
   RISING_EXCHANGE_DURATION_MIN,
   RISING_EXCHANGE_PAUSE,
   RISING_CRUMBLE_DURATION,
+  RISING_THROW_DURATION,
+  RISING_DEFEAT_EXIT_MS,
+  RISING_THROW_DISTANCE,
   RISING_FACEOFF_STEP_BUDGET,
   duelExchangeDuration,
   duelStepTotal,
@@ -1349,12 +1352,34 @@ describe('face-off duel cadence constants (AC4)', () => {
     expect(RISING_EXCHANGE_PAUSE).toBe(150);
   });
 
-  it('exports RISING_CRUMBLE_DURATION (AC5)', () => {
-    expect(RISING_CRUMBLE_DURATION).toBe(500);
+  it('exports RISING_CRUMBLE_DURATION as the 1.5-second crumple phase (AC5)', () => {
+    expect(RISING_CRUMBLE_DURATION).toBe(1500);
   });
 
-  it('exports RISING_FACEOFF_STEP_BUDGET as the contested-step budget (AC6)', () => {
-    expect(RISING_FACEOFF_STEP_BUDGET).toBe(3500);
+  it('exports RISING_THROW_DURATION as the 1-second throw phase (AC1)', () => {
+    expect(RISING_THROW_DURATION).toBe(1000);
+  });
+
+  it('derives RISING_DEFEAT_EXIT_MS as the two-phase defeat exit total (AC1)', () => {
+    expect(RISING_DEFEAT_EXIT_MS).toBe(
+      RISING_CRUMBLE_DURATION + RISING_THROW_DURATION,
+    );
+    expect(RISING_DEFEAT_EXIT_MS).toBe(2500);
+  });
+
+  it('derives RISING_THROW_DISTANCE from named values so it always clears the viewport (AC2)', () => {
+    // Derived from the canonical viewport height plus one card height — no
+    // magic pixel count.
+    expect(RISING_THROW_DISTANCE).toBe(THE_RISING_VIEWPORT.height + RISING_CARD_H);
+    // The farthest a seated card can be from the edge it is thrown towards is a
+    // row anchored at 0.7 × viewport height plus its own half-height, so the
+    // throw clears the viewport from every row on both sides.
+    const worstCaseTravel = 0.7 * THE_RISING_VIEWPORT.height + RISING_CARD_H / 2;
+    expect(RISING_THROW_DISTANCE).toBeGreaterThan(worstCaseTravel);
+  });
+
+  it('exports RISING_FACEOFF_STEP_BUDGET as the re-recorded contested-step budget (AC6)', () => {
+    expect(RISING_FACEOFF_STEP_BUDGET).toBe(7000);
   });
 
   describe('duelExchangeDuration', () => {
@@ -1398,26 +1423,32 @@ describe('face-off duel cadence constants (AC4)', () => {
   });
 
   describe('duelStepTotal', () => {
-    it('sums exchanges + pauses + crumble', () => {
+    it('sums exchanges + pauses + the full defeat exit per removed card', () => {
       // 2 exchanges: 600 + 420 = 1020
       // 1 pause: 150
-      // 1 crumble: 500
+      // 1 defeat exit: 2,500 (1,500 crumple + 1,000 throw)
       const total = duelStepTotal(2, 1);
-      expect(total).toBe(600 + 420 + 150 + 500);
+      expect(total).toBe(600 + 420 + 150 + RISING_DEFEAT_EXIT_MS);
+      expect(total).toBe(600 + 420 + 150 + 2500);
     });
 
-    it('single exchange with no crumble', () => {
+    it('single exchange with no defeat exit', () => {
       expect(duelStepTotal(1, 0)).toBe(600);
     });
 
-    it('single exchange with crumble', () => {
-      expect(duelStepTotal(1, 1)).toBe(600 + 500);
+    it('single exchange with one defeat exit', () => {
+      expect(duelStepTotal(1, 1)).toBe(600 + RISING_DEFEAT_EXIT_MS);
     });
 
-    it('three exchanges: 600 + 420 + 294 + 2×150 + 500', () => {
+    it('charges the full defeat exit for each removed card', () => {
+      expect(duelStepTotal(1, 2)).toBe(600 + 2 * RISING_DEFEAT_EXIT_MS);
+      expect(duelStepTotal(1, 2) - duelStepTotal(1, 1)).toBe(RISING_DEFEAT_EXIT_MS);
+    });
+
+    it('three exchanges: 600 + 420 + 294 + 2×150 + 2,500', () => {
       const total = duelStepTotal(3, 1);
-      // 600 + (600×0.7) + (600×0.49) + 300 + 500
-      expect(total).toBe(600 + 420 + 294 + 300 + 500);
+      // 600 + (600×0.7) + (600×0.49) + 300 + 2,500
+      expect(total).toBe(600 + 420 + 294 + 300 + 2500);
     });
 
     it('four exchanges: none hit the floor yet', () => {
@@ -1433,41 +1464,63 @@ describe('face-off duel cadence constants (AC4)', () => {
   });
 
   describe('duelStepFitsBudget (AC7)', () => {
-    it('accepts a 2-exchange duel with crumble', () => {
-      // 600 + 420 + 150 + 500 = 1670 ≤ 3500
+    it('accepts a 2-exchange duel with one defeat exit', () => {
+      // 600 + 420 + 150 + 2,500 = 3,670 ≤ 7,000
       expect(duelStepFitsBudget(2, 1)).toBe(true);
     });
 
-    it('accepts a 3-exchange duel with crumble', () => {
-      // 600 + 420 + 294 + 300 + 500 = 2114 ≤ 3500
+    it('accepts a 3-exchange duel with one defeat exit', () => {
+      // 600 + 420 + 294 + 300 + 2,500 = 4,114 ≤ 7,000
       expect(duelStepFitsBudget(3, 1)).toBe(true);
     });
 
-    it('accepts a 4-exchange duel with crumble', () => {
-      // 600 + 420 + 294 + 200 + 450 + 500 = 2464 ≤ 3500
+    it('accepts a 4-exchange duel with one defeat exit', () => {
+      // 600 + 420 + 294 + 205.8 + 450 + 2,500 = 4,469.8 ≤ 7,000
       expect(duelStepFitsBudget(4, 1)).toBe(true);
+    });
+
+    it('accepts the representative 1-exchange + 1-exit shape', () => {
+      // 600 + 2,500 = 3,100 ≤ 7,000
+      expect(duelStepTotal(1, 1)).toBe(600 + 2500);
+      expect(duelStepFitsBudget(1, 1)).toBe(true);
+    });
+
+    it('accepts the longest shrinking schedule with two defeat exits', () => {
+      // The shrinking segment of the cadence is four exchanges (600, 420, 294,
+      // 205.8); from the fifth every exchange sits at the 200 ms floor. Four
+      // exchanges + three pauses + two 2,500 ms exits = 6,969.8 ≤ 7,000.
+      expect(duelStepTotal(4, 2)).toBeCloseTo(6969.8);
+      expect(duelStepFitsBudget(4, 2)).toBe(true);
     });
 
     it('throws when the total exceeds the budget', () => {
       // A very large exchange count will exceed the budget.
       expect(() => duelStepFitsBudget(20, 5)).toThrow(
-        /Duel step exceeds budget: \d+(\.\d+)?ms > 3500ms/,
+        /Duel step exceeds budget: \d+(\.\d+)?ms > 7000ms/,
+      );
+    });
+
+    it('throws for an over-budget shape — one exchange past the shrinking segment with two exits', () => {
+      // Five exchanges + four pauses + two 2,500 ms exits = 7,319.8 > 7,000.
+      expect(duelStepTotal(5, 2)).toBeCloseTo(7319.8);
+      expect(() => duelStepFitsBudget(5, 2)).toThrow(
+        /Duel step exceeds budget: 7319\.\d+ms > 7000ms/,
       );
     });
 
     it('includes constant names in the error message', () => {
       expect(() => duelStepFitsBudget(20, 5)).toThrow(
-        /exchanges=20.*crumbleCount=5.*first=600.*shrink=0\.7.*min=200.*pause=150.*crumble=500/,
+        /exchanges=20.*crumbleCount=5.*first=600.*shrink=0\.7.*min=200.*pause=150.*crumble=1500.*throw=1000.*exit=2500/,
       );
     });
 
-    it('does not throw for a 5-exchange duel', () => {
-      // 600 + 420 + 294 + 205.8 + 200 + 4×150 + 500 = ~2249.8 ≤ 3500
+    it('does not throw for a 5-exchange duel with one exit', () => {
+      // 600 + 420 + 294 + 205.8 + 200 + 4×150 + 2,500 = ~4,819.8 ≤ 7,000
       expect(duelStepFitsBudget(5, 1)).toBe(true);
     });
 
-    it('does not throw for a 6-exchange duel', () => {
-      // All after index 3 are floored at 200: 600 + 420 + 294 + 205.8 + 200 + 200 + 5×150 + 500 = ~2599.8
+    it('does not throw for a 6-exchange duel with one exit', () => {
+      // All after index 3 are floored at 200: 600 + 420 + 294 + 205.8 + 200 + 200 + 5×150 + 2,500 = ~5,019.8
       expect(duelStepFitsBudget(6, 1)).toBe(true);
     });
 
@@ -1481,15 +1534,15 @@ describe('face-off duel cadence constants (AC4)', () => {
       expect(() => duelStepFitsBudget(20, 5)).toThrow();
     });
 
-    it('keeps the reused crumble duration inside the step budget (AC6)', () => {
-      // The removed-card exit beat reuses RISING_CRUMBLE_DURATION (500 ms)
-      // instead of adding a second named beat, so the whole crumble is a
-      // fraction of the single-step budget and a one-crumble step still fits.
-      expect(RISING_CRUMBLE_DURATION).toBeLessThan(RISING_FACEOFF_STEP_BUDGET);
+    it('charges the full two-phase defeat exit per removed card inside the step budget (AC3)', () => {
+      // The removed-card exit beat is the named two-phase defeat exit
+      // (1,500 ms crumple + 1,000 ms throw), charged in full per removed card.
+      expect(RISING_DEFEAT_EXIT_MS).toBeLessThan(RISING_FACEOFF_STEP_BUDGET);
       expect(duelStepTotal(1, 1)).toBeLessThanOrEqual(RISING_FACEOFF_STEP_BUDGET);
       expect(duelStepFitsBudget(1, 1)).toBe(true);
       // Even when both contestants crumble in the same step, the budget holds
-      // (600 + 420 + 294 + 2×150 + 2×500 = 2,614 ms).
+      // (600 + 420 + 294 + 2×150 + 2×2,500 = 6,614 ms).
+      expect(duelStepTotal(3, 2)).toBe(600 + 420 + 294 + 300 + 2 * 2500);
       expect(duelStepTotal(3, 2)).toBeLessThanOrEqual(RISING_FACEOFF_STEP_BUDGET);
       expect(duelStepFitsBudget(3, 2)).toBe(true);
     });

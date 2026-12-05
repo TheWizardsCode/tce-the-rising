@@ -47,7 +47,7 @@ import { risingSfxAssetKey } from './TheRisingSfx';
 import type { BoardSide } from '../TheRisingOrdering';
 import { getProgressionMechanic, isImmediateFaceOffMechanic } from '../TheRisingProgression';
 import type { DamageAbsorption, FaceOffStackMember, ImmediateFaceOffStep, SupportBonus } from '../TheRisingRules';
-import { arenaRowCentres } from './TheRisingLayoutAdapter';
+import { arenaRowCentres, THE_RISING_VIEWPORT } from './TheRisingLayoutAdapter';
 import type { RisingBandLayout } from './TheRisingLayoutAdapter';
 
 /** Duration (ms) of the deal/place animations. */
@@ -422,14 +422,56 @@ export const RISING_EXCHANGE_DURATION_MIN = 200;
 export const RISING_EXCHANGE_PAUSE = 150;
 
 /**
- * Duration (ms) of a card's crumble animation.
+ * Duration (ms) of a defeated card's crumple phase.
  *
- * When a card's displayed strength reaches zero, it crumbles — scales/shrinks
- * and fades — over this window, then exits the duel entirely. The crumble
- * plays after the exchange that took it to zero and before the next exchange
- * (if any) begins.
+ * When a card's displayed strength reaches zero it is defeated: it first
+ * crumples — scales/shrinks and fades — over this window, then is thrown clear
+ * of the viewport over {@link RISING_THROW_DURATION}. The two phases are the
+ * recorded two-phase defeat exit ({@link RISING_DEFEAT_EXIT_MS}), which the
+ * contested-step budget charges in full for every removed card.
+ *
+ * The crumple plays after the exchange that took the card to zero and before
+ * the next exchange (if any) begins.
  */
-export const RISING_CRUMBLE_DURATION = 500;
+export const RISING_CRUMBLE_DURATION = 1500;
+
+/**
+ * Duration (ms) of a defeated card's throw phase.
+ *
+ * After the crumple ({@link RISING_CRUMBLE_DURATION}) the defeated card travels
+ * {@link RISING_THROW_DISTANCE} off screen in its own side's direction, so the
+ * removal reads as a decisive exit rather than a fade in place.
+ */
+export const RISING_THROW_DURATION = 1000;
+
+/**
+ * Total (ms) of the two-phase defeat exit: crumple plus throw.
+ *
+ * The single named contract for how long a defeated card takes to leave the
+ * screen (2,500 ms), derived from its two phases so a re-tune of either keeps
+ * the total honest. The contested-step budget charges this whole exit per
+ * removed card, never the crumple phase alone.
+ */
+export const RISING_DEFEAT_EXIT_MS =
+  RISING_CRUMBLE_DURATION + RISING_THROW_DURATION;
+
+/**
+ * Distance (logical px) a defeated card is thrown — always clears the viewport.
+ *
+ * The throw phase ({@link RISING_THROW_DURATION}) carries the card this far
+ * away from its arena seat, in its own side's direction (player → down,
+ * adversary → up), so the card leaves the screen entirely.
+ *
+ * The distance is **derived from named values rather than a magic pixel
+ * count**: the canonical viewport height plus one card height
+ * ({@link THE_RISING_VIEWPORT} + {@link RISING_CARD_H}). An arena row is
+ * anchored at `0.3 × height` (adversary) or `0.7 × height` (player), so the
+ * farthest a seated card can be from the edge it is thrown towards is
+ * `0.7 × height` plus its own half-height — comfortably less than the viewport
+ * height alone. Adding a card height therefore guarantees the card always
+ * clears the viewport from every row on both sides, at any supported layout.
+ */
+export const RISING_THROW_DISTANCE = THE_RISING_VIEWPORT.height + RISING_CARD_H;
 
 /**
  * Computed duration of a duel exchange at index `i` (zero-based).
@@ -449,20 +491,21 @@ export function duelExchangeDuration(i: number): number {
 }
 
 /**
- * Total (ms) of a duel step: all exchanges, inter-exchange pauses, and crumble.
+ * Total (ms) of a duel step: all exchanges, inter-exchange pauses, and exits.
  *
  * The step comprises:
  * - N exchanges, each with its own {@link duelExchangeDuration},
  * - (N - 1) inter-exchange pauses of {@link RISING_EXCHANGE_PAUSE} ms,
- * - One crumble animation of {@link RISING_CRUMBLE_DURATION} ms (played after
- *   whichever exchange reduced a card to zero, if any).
+ * - The **full two-phase defeat exit** ({@link RISING_DEFEAT_EXIT_MS}) for
+ *   every card the step removes — never just its crumple phase.
  *
  * The budget assertion ({@link duelStepFitsBudget}) fires if the total exceeds
  * {@link RISING_FACEOFF_STEP_BUDGET}. This is the single named budget that
  * the scheduler checks before advancing to the next cascade step.
  *
  * @param exchangeCount - number of exchanges in the duel (≥ 1).
- * @param crumbleCount - number of cards that crumble during the step (≥ 0).
+ * @param crumbleCount - number of cards removed (and so crumpled and thrown)
+ *        during the step (≥ 0).
  */
 export function duelStepTotal(exchangeCount: number, crumbleCount: number): number {
   let total = 0;
@@ -473,8 +516,8 @@ export function duelStepTotal(exchangeCount: number, crumbleCount: number): numb
   if (exchangeCount > 1) {
     total += (exchangeCount - 1) * RISING_EXCHANGE_PAUSE;
   }
-  // Crumble: each card that reaches zero crumbles.
-  total += crumbleCount * RISING_CRUMBLE_DURATION;
+  // Each removed card plays the whole defeat exit: crumple, then throw.
+  total += crumbleCount * RISING_DEFEAT_EXIT_MS;
   return total;
 }
 
@@ -482,29 +525,43 @@ export function duelStepTotal(exchangeCount: number, crumbleCount: number): numb
  * Contested-step beat budget (ms) for a single face-off duel step.
  *
  * This is the maximum total time a single face-off duel step may consume
- * (exchanges + pauses + crumble) before the scheduler advances to the next
- * cascade step or the settled repaint. It is deliberately larger than
- * the old per-slot interval ({@link RISING_CASCADE_STEP_INTERVAL}) because a
- * multi-exchange duel must accommodate multiple blows with readable pacing.
+ * (exchanges + pauses + the full two-phase defeat exit per removed card)
+ * before the scheduler advances to the next cascade step or the settled
+ * repaint. It is deliberately larger than the old per-slot interval
+ * ({@link RISING_CASCADE_STEP_INTERVAL}) because a multi-exchange duel must
+ * accommodate multiple blows with readable pacing, and each removed card now
+ * leaves through a 2.5-second crumple-and-throw exit.
  *
  * The budget is asserted by {@link duelStepFitsBudget} — if a computed step
  * total exceeds this value, the assertion fires with a message naming the
  * constants involved, so a future re-tune cannot silently break the cadence.
  *
- * Default: 3,500 ms. A three-exchange duel with crumble totals
- * 600 + 420 + 294 + 150 + 150 + 500 = 2,114 ms, well within budget.
- * Even a four-exchange duel (600 + 420 + 294 + 200 + 150×3 + 500 = 2,664 ms)
- * fits comfortably.
+ * **Derivation.** The shrinking exchange cadence is 600 → 420 → 294 → 205.8 ms;
+ * from the fifth exchange onward every exchange sits at its
+ * {@link RISING_EXCHANGE_DURATION_MIN} floor, so four exchanges is the longest
+ * schedule the cadence actually shrinks over. The recorded worst-case reachable
+ * step is therefore that schedule with **two** cards removed (a mutual wipe):
+ *
+ * - 4 exchanges: 600 + 420 + 294 + 205.8 = 1,519.8 ms
+ * - 3 inter-exchange pauses: 3 × 150 = 450 ms
+ * - 2 defeat exits: 2 × 2,500 = 5,000 ms
+ * - total 6,969.8 ms, recorded as **7,000 ms** (rounded up for headroom).
+ *
+ * Every reachable duel shape fits: the shipped arena stages one absorbed damage
+ * point per pair, and a row card carries an authored strength of at most 3, so
+ * a staged pair runs at most three exchanges. A step that grows past the
+ * recorded shape (for example five exchanges with two exits, 7,319.8 ms) fails
+ * loudly rather than silently stretching the face-off.
  */
-export const RISING_FACEOFF_STEP_BUDGET = 3500;
+export const RISING_FACEOFF_STEP_BUDGET = 7000;
 
 /**
  * Whether a duel step's total fits within the step budget.
  *
  * `exchangeCount` is the number of exchanges; `crumbleCount` is the number of
- * cards that crumble during the step. If the computed total exceeds
- * {@link RISING_FACEOFF_STEP_BUDGET}, the assertion fires with a clear message
- * naming the constants and the offending total.
+ * cards removed (and so crumpled and thrown) during the step. If the computed
+ * total exceeds {@link RISING_FACEOFF_STEP_BUDGET}, the assertion fires with a
+ * clear message naming the constants and the offending total.
  *
  * Presentation only: this function reads constants and performs no animation.
  */
@@ -516,7 +573,8 @@ export function duelStepFitsBudget(exchangeCount: number, crumbleCount: number):
       `(exchanges=${exchangeCount}, crumbleCount=${crumbleCount}, ` +
       `first=${RISING_EXCHANGE_DURATION_FIRST}ms, ` +
       `shrink=${RISING_EXCHANGE_SHRINK_FACTOR}, min=${RISING_EXCHANGE_DURATION_MIN}ms, ` +
-      `pause=${RISING_EXCHANGE_PAUSE}ms, crumble=${RISING_CRUMBLE_DURATION}ms)`,
+      `pause=${RISING_EXCHANGE_PAUSE}ms, crumble=${RISING_CRUMBLE_DURATION}ms, ` +
+      `throw=${RISING_THROW_DURATION}ms, exit=${RISING_DEFEAT_EXIT_MS}ms)`,
     );
   }
   return total <= RISING_FACEOFF_STEP_BUDGET;
@@ -1549,7 +1607,7 @@ export interface DuelExchangeOptions {
    * their final strengths and crumbles **both** of them, instead of a
    * strength-long series that ends by crumbling only the defender. The one-clash
    * plan is what keeps a draw inside {@link RISING_FACEOFF_STEP_BUDGET}: a
-   * strength-driven series would break the budget (and throw) from strength 6.
+   * strength-driven series would break the budget (and throw) from strength 5.
    */
   readonly mutualDestruction?: boolean;
   /**
