@@ -4559,6 +4559,122 @@ describe('removed-card exit beat (parent AC1/AC2, test slice RISE-0MWOW4QR5005JG
   });
 });
 
+// ── Defeat SFX (RISE-0MX0NRLXB007DVJJ, parent AC3/AC4) ──
+//
+// A defeated card's crumple is audible: one committed `crumble-defeat.wav`,
+// registered as `CRUMBLE_DEFEAT` and played once at the crumple's start. The
+// sound rides the existing `playSfx` (`SoundManager`/`safePlaySound`) path, so
+// mute/failure handling is unchanged, and it is deliberately **silent** under
+// reduced motion even though the other beats keep their audio (parent AC4).
+
+describe('defeat SFX (RISE-0MX0NRLXB007DVJJ)', () => {
+  it('defines the CRUMBLE_DEFEAT SFX key and its audio file mapping (AC2)', () => {
+    const keys = THERISING_SFX_KEYS as unknown as Readonly<Record<string, string>>;
+    const files = THERISING_AUDIO_FILES as unknown as Readonly<Record<string, string>>;
+    expect(keys.CRUMBLE_DEFEAT).toBe('sfx-crumble-defeat');
+    expect(files.CRUMBLE_DEFEAT).toBe('crumble-defeat.wav');
+  });
+
+  it('commits the crumble-defeat audio file in the game audio directory (AC2/AC5)', () => {
+    const audioDir = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../../public/assets/audio/the-rising',
+    );
+    const files = THERISING_AUDIO_FILES as unknown as Readonly<Record<string, string>>;
+    expect(existsSync(path.join(audioDir, files.CRUMBLE_DEFEAT as string))).toBe(true);
+  });
+
+  it('plays the defeat SFX exactly once at the crumple start, before the throw (AC3)', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+    const card = makeExitCard(300, 600);
+
+    asCardExitAnimator(animator).crumbleAndThrowCard(
+      { target: card as never, side: 'player' },
+      vi.fn(),
+    );
+
+    // One play of the dedicated defeat key, synchronously on the crumple's
+    // start — before the crumple tween is even scheduled.
+    expect(soundManager.play).toHaveBeenCalledTimes(1);
+    expect(soundManager.play).toHaveBeenCalledWith(
+      THERISING_SFX_KEYS.CRUMBLE_DEFEAT,
+    );
+    const playOrder = (
+      soundManager.play as unknown as { mock: { invocationCallOrder: number[] } }
+    ).mock.invocationCallOrder[0];
+    const crumpleOrder = (
+      scene.tweens.add as unknown as { mock: { invocationCallOrder: number[] } }
+    ).mock.invocationCallOrder[0];
+    expect(playOrder).toBeLessThan(crumpleOrder as number);
+
+    // Only the crumple is scheduled so far; the throw landing never replays the
+    // sound, so a defeated card is audible once, at the crumple's start.
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    (exitTweenConfigs(scene)[0]!.onComplete as () => void)();
+    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
+    expect(soundManager.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('plays the defeat SFX once for every card a batch removal crumples (AC3)', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+
+    asCardExitAnimator(animator).crumbleCards(
+      [
+        { target: makeExitCard() as never, side: 'player' },
+        { target: makeExitCard() as never, side: 'adversary' },
+      ],
+      vi.fn(),
+    );
+
+    // Two defeated cards crumple together, so the exit is audible twice — never
+    // once for the batch and never a third time for a throw.
+    expect(soundManager.play).toHaveBeenCalledTimes(2);
+    for (const call of (
+      soundManager.play as unknown as { mock: { calls: unknown[][] } }
+    ).mock.calls) {
+      expect(call[0]).toBe(THERISING_SFX_KEYS.CRUMBLE_DEFEAT);
+    }
+  });
+
+  it('stays silent for the defeat exit under reduced motion while the slash still plays (AC4)', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+    animator.reducedMotion = true;
+
+    asCardExitAnimator(animator).crumbleCards(
+      [
+        { target: makeExitCard() as never, side: 'player' },
+        { target: makeExitCard() as never, side: 'adversary' },
+      ],
+      vi.fn(),
+    );
+    asCardExitAnimator(animator).crumbleAndThrowCard(
+      { target: makeExitCard() as never, side: 'player' },
+      vi.fn(),
+    );
+
+    // The exit is instantaneous under reduced motion, so its crumple sound is
+    // not played at all — the deliberate exception the README/animator docs
+    // record.
+    expect(soundManager.play).not.toHaveBeenCalledWith(
+      THERISING_SFX_KEYS.CRUMBLE_DEFEAT,
+    );
+
+    // Other beats keep their audio: the attack slash still fires so the outcome
+    // is never lost.
+    animator.attackCard({
+      attacker: { x: 200, y: 360 } as never,
+      target: { x: 200, y: 230 },
+    });
+    expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.ATTACK_SLASH);
+  });
+});
+
 // ── Face-off badge and hit-attribution regressions (RISE-0MX4JCQJO0000ZM6) ──
 //
 // Parent RISE-0MX4IEZQH000ZED2 AC3/AC4/AC5. The producer reported two

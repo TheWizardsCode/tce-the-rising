@@ -58,6 +58,22 @@ export const THERISING_SFX_KEYS = {
   FLOAT_IN_WHOOSH: 'sfx-float-in-whoosh',
   /** The flying card lands on the VP counter. */
   LAND_TICK: 'sfx-land-tick',
+  /**
+   * A defeated card crumples out of a face-off (the defeat exit's start).
+   *
+   * Played once per defeated card at the start of the crumple phase by
+   * {@link TheRisingAnimator.crumbleAndThrowCard}, through the animator's
+   * `playSfx` helper so the shared `SoundManager`/`safePlaySound` contract and
+   * mute/failure handling are honoured. It is deliberately silent under reduced
+   * motion (parent AC4): the exit is instantaneous there, so the crumple's sound
+   * is not played at all while the other beats keep their audio.
+   *
+   * `crumble-defeat.wav` is generated deterministically with ToneForge:
+   * `tf generate --recipe card-combo-break --seed 48` (a descending dissonant
+   * tone plus a noise burst, the recipe's `card-combo-break` signature for a
+   * card being destroyed).
+   */
+  CRUMBLE_DEFEAT: 'sfx-crumble-defeat',
 } as const;
 
 /** Width of a rendered spirit card, in logical pixels. */
@@ -691,4 +707,6 @@ export const THERISING_AUDIO_FILES: Readonly<Record<keyof typeof THERISING_SFX_K
   FACE_OFF_REVEAL: 'face-off-reveal.wav',
   FLOAT_IN_WHOOSH: 'float-in-whoosh.wav',
   LAND_TICK: 'land-tick.wav',
+  // Generated with `tf generate --recipe card-combo-break --seed 48` (ToneForge).
+  CRUMBLE_DEFEAT: 'crumble-defeat.wav',
 };

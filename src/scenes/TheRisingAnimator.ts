@@ -2547,6 +2547,15 @@ export class TheRisingAnimator {
    * through the board. The distance is derived from the viewport and card
    * heights, so the card ends fully off screen at any supported layout.
    *
+   * The defeat SFX ({@link THERISING_SFX_KEYS.CRUMBLE_DEFEAT}) plays **once per
+   * defeated card at the start of the crumple phase** — not on the throw —
+   * through {@link playSfx} (`SoundManager`/`safePlaySound`), so the shared
+   * mute/failure handling is honoured (AC3). Under reduced motion it does
+   * **not** play at all, even though the other beats keep their audio: the exit
+   * is instantaneous there, so a crumple sound would announce a motion that
+   * never happens (parent AC4). That deliberate exception is recorded with the
+   * animator docs and the README reduced-motion section.
+   *
    * The completion callback fires **exactly once**, after the throw lands. Under
    * reduced motion the card is hidden on the commit tick — no crumple tween, no
    * throw tween, no added delay — and the callback still fires (parent AC6): the
@@ -2561,6 +2570,9 @@ export class TheRisingAnimator {
       onComplete?.();
       return;
     }
+    // The crumple's start is the card's defeat moment: sound it once per card,
+    // before any tween runs (reduced motion returned above and stays silent).
+    this.playSfx(THERISING_SFX_KEYS.CRUMBLE_DEFEAT);
     const target = exit.target as unknown as {
       scale?: number;
       alpha?: number;

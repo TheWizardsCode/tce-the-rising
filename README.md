@@ -1251,7 +1251,11 @@ game-specific notes:
   indication panel lands instantly carrying every strength value and outcome
   (each side's base strength, support bonus and total, plus the result), the
   decided combats still play their slash and VP-pop audio beats, and the
-  settled repaint paints the removals, so nothing is lost.
+  settled repaint paints the removals, so nothing is lost. The crumple's
+  defeat sound is the one deliberate audio exception: because the crumple never
+  runs under reduced motion, its `sfx-crumble-defeat` sting is **not** played
+  at all (RISE-0MX0NRLXB007DVJJ, parent AC4) — a crumple sound would announce a
+  motion that never happens — while the other beats keep their audio.
 - **Discard flights** — a discard is **seen and heard**: the discarded card
   flies from where the player saw it — its hand position is captured **before**
   the repaint destroys the sprite — to its owner's discard pile centre, and the
@@ -1420,11 +1424,15 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   SFX (including `sfx-card-discard`'s `card-discard.wav`) are copies of the
   shared default set; the four face-off SFX
   (`sfx-slash-impact`, `sfx-face-off-reveal`, `sfx-float-in-whoosh`,
-  `sfx-land-tick`) are ToneForge-generated and committed as WAV assets. The
+  `sfx-land-tick`) and the defeat `sfx-crumble-defeat`
+  (`crumble-defeat.wav`, `tf generate --recipe card-combo-break --seed 48`)
+  are ToneForge-generated and committed as WAV assets. The
   immediate-resolution presentation schedules `sfx-slash-impact` (the attack
-  beat); the other three stay in the catalogue — loaded by the scene and
-  playable through `SoundManager` — but are no longer scheduled, because the
-  board-end sequence that played them is gone (RISE-0MVPY83CA00335W3).
+  beat) and `sfx-crumble-defeat` (the crumple's start, once per defeated card,
+  silent under reduced motion); the other three stay in the catalogue — loaded
+  by the scene and playable through `SoundManager` — but are no longer
+  scheduled, because the board-end sequence that played them is gone
+  (RISE-0MVPY83CA00335W3).
 
   A face-off plays the same **face-off key sequence** whichever side starts it
   (RISE-0MWMPAW9P002DGZF): `sfx-card-swap` on the placement,
@@ -1448,9 +1456,9 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
 
 ### Regenerating the face-off SFX
 
-The four face-off resolution sounds are generated deterministically with the
-ToneForge CLI (`tf generate`, pinned recipes and seeds) so the committed WAVs
-are reproducible:
+The face-off resolution sounds and the defeat sting are generated
+deterministically with the ToneForge CLI (`tf generate`, pinned recipes and
+seeds) so the committed WAVs are reproducible:
 
 ```bash
 # Slash/impact — played when the winning card's slash lands on the loser
@@ -1469,6 +1477,12 @@ tf generate --recipe whoosh-air-swish --seed 43 \
 # Card-landing tick (catalogue asset; not currently scheduled)
 tf generate --recipe card-timer-tick --seed 44 \
   --output public/assets/audio/the-rising/land-tick.wav
+
+# Defeat sting — played once at the start of a defeated card's crumple phase
+# (silent under reduced motion). A descending dissonant tone plus a noise
+# burst — the card-combo-break interruption signature for a card destroyed.
+tf generate --recipe card-combo-break --seed 48 \
+  --output public/assets/audio/the-rising/crumble-defeat.wav
 ```
 
 The keys live in `THERISING_SFX_KEYS` (`src/scenes/TheRisingConstants.ts`),
@@ -1576,7 +1590,11 @@ enough that each stage can be followed:
   own side into the batch, so two rows' cards are thrown in opposite
   directions. It
   runs on the arena tail (`presentArenaStep`'s stage clear), which skips the
-  cards the arena already staged so a swept supporter still leaves visibly. A
+  cards the arena already staged so a swept supporter still leaves visibly.
+  Its start is audible: `sfx-crumble-defeat` (a ToneForge `card-combo-break`
+  sting, recipe seed 48) plays once per card as its crumple begins, through the
+  animator's `playSfx` path so mute/failure handling is unchanged — and it is
+  silent under reduced motion, where there is no crumple. A
   `discard`-destined disposal flight keeps its own pile exit, a tie's own
   contesting cards keep the mutual-destruction beat (while a helper that same
   tie sweeps leaves through the exit beat), survivors are never faded, a card
@@ -1648,7 +1666,11 @@ enough that each stage can be followed:
   - **Reduced motion** — the arena is still shown, statically: reveal, outcome,
     every strength value and the audio beats all present, with **no** fade,
     lift, slash, crumple, throw or flight (`RISING_ARENA_REDUCED_MOTION_TRAVEL_MS` is 0
-    by contract), so the whole sequence lands on one tick.
+    by contract), so the whole sequence lands on one tick. The one audio
+    exception is the crumple's own defeat sting (`sfx-crumble-defeat`), which
+    does not play at all under reduced motion — there is no crumple to sound
+    (RISE-0MX0NRLXB007DVJJ, parent AC4); the slash/impact and VP-pop beats still
+    play.
   - **Presentation only** — the sequence is choreography derived from the
     resolution record; the settled board, VP, transcript and end-condition
     evaluation are byte-identical to the un-staged resolution, and undo/redo
