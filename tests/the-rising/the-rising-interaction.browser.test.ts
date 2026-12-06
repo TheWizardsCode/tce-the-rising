@@ -12890,6 +12890,232 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
     ).toHaveLength(0);
   });
 
+  // ── Decided exchange: the full visible defeat exit (RISE-0MX0NRQ19005FE1Z,
+  //    parent AC5) ──
+  //
+  // The end-to-end browser proof of the crumple-and-throw exit: a decided
+  // exchange's defeated card plays the crumple, the defeat sting fires at the
+  // crumple's start, the card is thrown clear of the viewport in its **own**
+  // side's direction, and it never returns with the survivors at the stage
+  // clear. The reduced-motion counterpart settles the outcome on one tick with
+  // no crumple/throw tween and no sting. These are the browser specs that
+  // validate the three sibling slices (exit beat, SFX and per-exchange
+  // attribution) together, from the player's seat rather than from a mock.
+
+  /**
+   * A decided exchange whose single removed card decides the throw direction:
+   * a won step removes the adversary card (thrown up) and a lost step removes
+   * the played player card (thrown down).
+   */
+  const DECIDED_DEFEAT_EXIT_CASES = [
+    {
+      label: 'the adversary loser is thrown up',
+      fixture: arenaWonState,
+      playedCardId: 'john-de-courcy',
+      loserId: 'strongbow',
+      loserSide: 'adversary' as const,
+    },
+    {
+      label: 'the player loser is thrown down',
+      fixture: arenaLostState,
+      playedCardId: 'aoife-mac-murrough',
+      loserId: 'aoife-mac-murrough',
+      loserSide: 'player' as const,
+    },
+  ] as const;
+
+  /**
+   * Capture every stand-in ghost the arena stages for a removed card.
+   *
+   * The settled repaint has already taken the loser off the board, so the arena
+   * lifts a disposable ghost where it fought — that ghost is the card the
+   * player watches crumple and leave.
+   */
+  function captureArenaGhosts(
+    scene: TheRisingScene,
+    cardId: string,
+  ): Phaser.GameObjects.Container[] {
+    const ghosts: Phaser.GameObjects.Container[] = [];
+    const real = scene.boardRenderer.createDisposalFlightGhost.bind(scene.boardRenderer);
+    vi.spyOn(scene.boardRenderer, 'createDisposalFlightGhost').mockImplementation((...args) => {
+      const ghost = real(...args);
+      if (ghost && ghost.getData('cardId') === cardId) ghosts.push(ghost);
+      return ghost;
+    });
+    return ghosts;
+  }
+
+  /** Spy on the animator's audio path so a spec can read the scheduled keys. */
+  function spyOnPlaySfx(scene: TheRisingScene) {
+    return vi.spyOn(
+      scene.animator as unknown as { playSfx: (key: string) => void },
+      'playSfx',
+    );
+  }
+
+  /** Every tween config the real tween manager received, in scheduling order. */
+  function tweenConfigsOf(
+    addSpy: { mock: { calls: ReadonlyArray<ReadonlyArray<unknown>> } },
+  ): Array<Record<string, unknown>> {
+    return addSpy.mock.calls.map(([config]) => config as Record<string, unknown>);
+  }
+
+  it.each(DECIDED_DEFEAT_EXIT_CASES)(
+    'AC2 — a decided exchange plays the full defeat exit where $label',
+    async ({ fixture, loserId, loserSide }) => {
+      const scene = await bootScene();
+      setState(scene, fixture());
+      const ghosts = captureArenaGhosts(scene, loserId);
+      const addSpy = vi.spyOn(scene.tweens, 'add');
+      const playSfx = spyOnPlaySfx(scene);
+      // The stage clear only flies the survivors home; a card the record removed
+      // never gets a return move.
+      const clearedReturns: unknown[] = [];
+      const realStageClear = scene.animator.stageClear.bind(scene.animator);
+      vi.spyOn(scene.animator, 'stageClear').mockImplementation((options) => {
+        options.returns.forEach((move) => clearedReturns.push(move.target));
+        realStageClear(options);
+      });
+
+      expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+      expect(scene.turnController.handleBoardSlotClick(ARENA_FIXTURE_SLOT).legal).toBe(true);
+
+      // The loser is staged as a disposable ghost where it fought; that is the
+      // card the player sees leave.
+      expect(
+        await waitForCondition(() => ghosts.length === 1, SCENE_WAIT_WALL_LIMIT_MS),
+      ).toBe(true);
+      const ghost = ghosts[0]!;
+
+      // Phase 1 — the crumple: scale and alpha fall to zero over the named
+      // duration on a `Sine.in` ease. The card does not move yet.
+      expect(
+        await waitForCondition(
+          () => crumbleTweenTargeting(addSpy, ghost) !== undefined,
+          SCENE_WAIT_WALL_LIMIT_MS,
+        ),
+      ).toBe(true);
+      const crumple = crumbleTweenTargeting(addSpy, ghost)!;
+      expect(crumple).toMatchObject({
+        scale: 0,
+        alpha: 0,
+        duration: risingAnimatorModule.RISING_CRUMBLE_DURATION,
+        ease: 'Sine.in',
+      });
+
+      // The defeat sting fires once, at the crumple's start — before the crumple
+      // tween is scheduled, never on the throw.
+      const defeatCall = playSfx.mock.calls.findIndex(
+        ([key]) => key === THERISING_SFX_KEYS.CRUMBLE_DEFEAT,
+      );
+      expect(defeatCall, 'the defeat exit is audible').toBeGreaterThanOrEqual(0);
+      const crumpleIndex = addSpy.mock.calls.findIndex(([config]) => config === crumple);
+      expect(playSfx.mock.invocationCallOrder[defeatCall]).toBeLessThan(
+        addSpy.mock.invocationCallOrder[crumpleIndex]!,
+      );
+
+      // Phase 2 — the throw: the card travels the named distance in its own
+      // side's direction, fully clear of the viewport.
+      expect(
+        await waitForCondition(
+          () => throwTweenTargeting(addSpy, ghost) !== undefined,
+          risingAnimatorModule.RISING_DEFEAT_EXIT_MS + 5_000,
+        ),
+      ).toBe(true);
+      const thrown = throwTweenTargeting(addSpy, ghost)!;
+      expect(thrown).toMatchObject({
+        duration: risingAnimatorModule.RISING_THROW_DURATION,
+      });
+      // The card is thrown in its **own** side's direction — the adversary up
+      // through the top edge, the player down through the bottom edge — and the
+      // travel is the named, viewport-derived distance, so it ends fully off
+      // screen either way (the exact per-side offset is pinned by the unit
+      // suite).
+      expect(
+        loserSide === 'adversary'
+          ? (thrown.y as number) < -RISING_CARD_H
+          : (thrown.y as number) > GAME_H + RISING_CARD_H,
+        'the card ends fully off screen in its own side\'s direction',
+      ).toBe(true);
+
+      // The beat settles only once the throw lands.
+      expect(
+        await waitForCondition(
+          () => !scene.turnController.isResolutionSequencePlaying,
+          SCENE_WAIT_WALL_LIMIT_MS,
+        ),
+      ).toBe(true);
+
+      // The card ended off screen and crumpled; the sting played exactly once
+      // (never replayed on the throw), and the ghost was destroyed with the
+      // stage rather than returned.
+      expect(ghost.scaleX).toBeCloseTo(0, 2);
+      expect(ghost.y).toBeCloseTo(thrown.y as number, 0);
+      expect(ghost.active).toBe(false);
+      expect(
+        playSfx.mock.calls.filter(([key]) => key === THERISING_SFX_KEYS.CRUMBLE_DEFEAT),
+      ).toHaveLength(1);
+
+      // The stage clear flies the survivor home and never the removed card.
+      expect(clearedReturns).not.toContain(ghost);
+      expect(clearedReturns.length).toBeGreaterThanOrEqual(1);
+      expect(
+        tweenConfigsOf(addSpy).filter(
+          (config) =>
+            config.targets === ghost
+            && config.duration === risingAnimatorModule.RISING_THROW_DURATION,
+        ),
+      ).toHaveLength(1);
+    },
+  );
+
+  it.each(DECIDED_DEFEAT_EXIT_CASES)(
+    'AC3 — under reduced motion a decided exchange settles on one tick with no exit motion or sting where $label',
+    async ({ fixture, playedCardId, loserId }) => {
+      localStorage.setItem('tce-ui-reduced-motion', 'true');
+      const scene = await bootScene();
+      expect((scene.animator as unknown as { reducedMotion: boolean }).reducedMotion).toBe(true);
+      setState(scene, fixture());
+      const ghosts = captureArenaGhosts(scene, loserId);
+      const addSpy = vi.spyOn(scene.tweens, 'add');
+      const playSfx = spyOnPlaySfx(scene);
+      const crumbleSpy = vi.spyOn(scene.animator, 'crumbleCards');
+
+      expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+      expect(scene.turnController.handleBoardSlotClick(ARENA_FIXTURE_SLOT).legal).toBe(true);
+
+      // The whole face-off lands on the commit tick: the settled record is
+      // present, the gate never holds, and the played card has left the hand.
+      expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
+      expect(scene.turnController.lastImmediateResolution?.steps.length).toBeGreaterThan(0);
+      expect(scene.risingState.hand).not.toContain(playedCardId);
+
+      // Nothing travels: the exit beat is never asked for, and neither phase of
+      // it — no crumple tween, no throw tween — is scheduled.
+      expect(crumbleSpy).not.toHaveBeenCalled();
+      expect(crumbleTweens(addSpy)).toHaveLength(0);
+      expect(
+        tweenConfigsOf(addSpy).filter(
+          (config) => config.duration === risingAnimatorModule.RISING_THROW_DURATION,
+        ),
+      ).toHaveLength(0);
+
+      // The crumple's sting is the deliberate audio exception: silent, because
+      // there is no crumple to sound.
+      expect(
+        playSfx.mock.calls.some(([key]) => key === THERISING_SFX_KEYS.CRUMBLE_DEFEAT),
+      ).toBe(false);
+
+      // The stand-in ghost is hidden on the commit tick, with no tween of its
+      // own — the settled repaint already paints the removal.
+      expect(ghosts).toHaveLength(1);
+      expect(ghosts[0]!.visible).toBe(false);
+      expect(
+        tweenConfigsOf(addSpy).some((config) => config.targets === ghosts[0]),
+      ).toBe(false);
+    },
+  );
+
   // ── Gate release waits for the arena tail (RISE-0MXAV7F4D002ULGE, parent AC3) ──
   //
   // The decided-step defeat exit is the longest arena tail (the loser's crumble
