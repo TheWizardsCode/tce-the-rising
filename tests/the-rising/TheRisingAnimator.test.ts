@@ -80,6 +80,7 @@ import {
   duelStepTotal,
   duelStepFitsBudget,
   duelExchangePlan,
+  throwOffsetForSide,
   composeArenaRows,
   arenaDuelSequence,
   arenaRowFinalStrength,
@@ -88,6 +89,7 @@ import type {
   ArenaDuelPairsOptions,
   ArenaDuelSequence,
   ArenaDuelStraggler,
+  CardExitTarget,
   RisingCardTarget,
 } from '../../src/scenes/TheRisingAnimator';
 // Namespace import so the Slice-1 discard tests can reach the timing constants
@@ -1378,6 +1380,13 @@ describe('face-off duel cadence constants (AC4)', () => {
     expect(RISING_THROW_DISTANCE).toBeGreaterThan(worstCaseTravel);
   });
 
+  it('throws each card away from its own row — player down, adversary up (AC4)', () => {
+    // The direction is a pure function of the card's side, so no caller can
+    // invent a throw through the board.
+    expect(throwOffsetForSide('player')).toBe(RISING_THROW_DISTANCE);
+    expect(throwOffsetForSide('adversary')).toBe(-RISING_THROW_DISTANCE);
+  });
+
   it('exports RISING_FACEOFF_STEP_BUDGET as the re-recorded contested-step budget (AC6)', () => {
     expect(RISING_FACEOFF_STEP_BUDGET).toBe(7000);
   });
@@ -1714,8 +1723,30 @@ describe('duelExchange (AC3/AC5/AC6)', () => {
       .filter((call) => call[0] === 'winner')
       .map((call) => call[3]);
     expect(attackerStrengths.every((value) => value === 3)).toBe(true);
-    // The defender crumbled (scale collapsed to zero).
+    // The defender (an adversary card) crumpled, then was thrown **up** clear
+    // of the viewport — never through the board — and only then did the beat
+    // settle (the completion mock was waited on above).
     expect(defender.sprite.setScale).toHaveBeenCalledWith(0);
+    const exitConfigs = scene.tweens.add.mock.calls.map(
+      (call) => call[0] as Record<string, unknown>,
+    );
+    const crumple = exitConfigs.find(
+      (config) => config.targets === defender.sprite
+        && config.scale === 0
+        && config.alpha === 0,
+    );
+    expect(crumple).toMatchObject({
+      duration: RISING_CRUMBLE_DURATION,
+      ease: 'Sine.in',
+    });
+    const throwPhase = exitConfigs.find(
+      (config) => config.targets === defender.sprite
+        && config.duration === RISING_THROW_DURATION,
+    );
+    expect(throwPhase).toMatchObject({
+      y: defender.sprite.y - RISING_THROW_DISTANCE,
+      ease: 'Sine.in',
+    });
   });
 
   it('crumbles both combatants when the exchange destroys them both (a draw)', () => {
@@ -1776,6 +1807,20 @@ describe('duelExchange (AC3/AC5/AC6)', () => {
     // defender the decided beat would crumble.
     expect(defender.sprite.setScale).toHaveBeenCalledWith(0);
     expect(attacker.sprite.setScale).toHaveBeenCalledWith(0);
+    // Each card is thrown away from its **own** row: the player card down, the
+    // adversary card up. Directions differ per side even in one clash.
+    const throwTweens = scene.tweens.add.mock.calls
+      .map((call) => call[0] as Record<string, unknown>)
+      .filter((config) => config.duration === RISING_THROW_DURATION);
+    const throwFor = (sprite: object): Record<string, unknown> | undefined =>
+      throwTweens.find((config) => config.targets === sprite);
+    expect(throwFor(attacker.sprite)).toMatchObject({
+      y: attacker.sprite.y + RISING_THROW_DISTANCE,
+    });
+    expect(throwFor(defender.sprite)).toMatchObject({
+      y: defender.sprite.y - RISING_THROW_DISTANCE,
+    });
+    expect(throwTweens).toHaveLength(2);
     // Both badges repaint to their truthful final zero.
     expect(onStrengthChange).toHaveBeenCalledWith('tied-player', 'player', 2, 0);
     expect(onStrengthChange).toHaveBeenCalledWith('tied-adversary', 'adversary', 2, 0);
@@ -1848,8 +1893,11 @@ describe('duelExchange (AC3/AC5/AC6)', () => {
    *
    * Tweens are fired newest-first (each exchange's return tween completes
    * before its predecessor's), and an inter-exchange pause is drained as the
-   * `pause` event. The crumble is identified by its unique {@link RISING_CRUMBLE_DURATION}
-   * tween; the caller's completion mock swings when the beat settles.
+   * `pause` event. The two-phase defeat exit is identified by its own named
+   * durations: `RISING_CRUMBLE_DURATION` records `crumble`, and
+   * `RISING_THROW_DURATION` records `throw`; the caller's completion mock
+   * swings only after the throw lands. The throw tween is scheduled when the
+   * crumple completes, so the driver picks it up on the next pass.
    */
   function driveDuel(
     scene: FakeScene,
@@ -1874,6 +1922,7 @@ describe('duelExchange (AC3/AC5/AC6)', () => {
         if (candidate && typeof candidate.onComplete === 'function' && !candidate._fired) {
           candidate._fired = true;
           if (candidate.duration === RISING_CRUMBLE_DURATION) trace.push('crumble');
+          if (candidate.duration === RISING_THROW_DURATION) trace.push('throw');
           candidate.onComplete();
           fired = true;
           break;
@@ -1919,20 +1968,22 @@ describe('duelExchange (AC3/AC5/AC6)', () => {
 
     // The defender (3 → 0) trades three exchanges: each repaints both badges
     // truthfully (attacker steady at 3, defender 2 → 1 → 0), a readable pause
-    // leads into the next exchange, the zero exchange crumbles the defender
-    // out, and only then does the beat settle.
+    // leads into the next exchange, the zero exchange crumples the defender out
+    // and then throws it clear of the viewport, and only then does the beat
+    // settle.
     expect(trace).toEqual([
       'repaint:winner:3', 'repaint:loser:2', 'pause',
       'repaint:winner:3', 'repaint:loser:1', 'pause',
       'repaint:winner:3', 'repaint:loser:0',
       'crumble',
+      'throw',
       'settle',
     ]);
 
     // The choreography derives each exchange's motion from the shrinking
     // cadence: the first lunge is 35% of the longest exchange duration, the
-    // inter-exchange pauses use the named pause constant, and the crumble
-    // uses the named crumble duration.
+    // inter-exchange pauses use the named pause constant, and the two-phase
+    // exit uses the named crumple and throw durations.
     const tweenConfigs = scene.tweens.add.mock.calls.map(
       (call) => call[0] as Record<string, unknown>,
     );
@@ -1944,6 +1995,14 @@ describe('duelExchange (AC3/AC5/AC6)', () => {
     ]);
     const crumble = tweenConfigs.find((config) => config.duration === RISING_CRUMBLE_DURATION);
     expect(crumble).toBeTruthy();
+    const throwPhase = tweenConfigs.find((config) => config.duration === RISING_THROW_DURATION);
+    expect(throwPhase).toBeTruthy();
+    // The defeated defender is an adversary card: it is thrown up, clear of the
+    // viewport, from the seat it fought on.
+    expect(throwPhase).toMatchObject({
+      targets: defender.sprite,
+      y: defender.sprite.y - RISING_THROW_DISTANCE,
+    });
   });
 
   it('runs a single exchange straight to crumble and settle with no pause (AC1/AC4)', () => {
@@ -1964,11 +2023,13 @@ describe('duelExchange (AC3/AC5/AC6)', () => {
     });
 
     const trace = driveDuel(scene, onSettle, onStrengthChange);
-    // One exchange: the truthful repaints, then the defender at zero crumbles
-    // and the beat settles — no pause (there is no next exchange to separate).
+    // One exchange: the truthful repaints, then the defender at zero crumples,
+    // is thrown clear, and only then does the beat settle — no pause (there is
+    // no next exchange to separate).
     expect(trace).toEqual([
       'repaint:winner:1', 'repaint:loser:0',
       'crumble',
+      'throw',
       'settle',
     ]);
     expect(scene.time.delayedCall).not.toHaveBeenCalled();
@@ -3515,13 +3576,12 @@ describe('weakest-first arena duel sequencing (parent AC3, RISE-0MWGQM0BY0029RK1
 //
 // The contract pinned here, from the parent ACs:
 //
-// - every straggler the record **removes** crumbles out where it stands with
-//   the shipped `crumbleCard` beat (scale + alpha to zero over
-//   `RISING_CRUMBLE_DURATION`) — the same visible exit a paired duel defender
-//   already plays (AC1/AC2);
+// - every straggler the record **removes** leaves where it stands with the
+//   two-phase crumple-and-throw exit (parent AC1/AC2) — the same visible exit a
+//   paired duel defender already plays;
 // - a straggler the record **keeps** is never faded or dropped (AC4);
 // - under reduced motion nothing travels: the straggler is hidden on the
-//   commit tick through `onRemove`, with no crumble/fade tween (AC3);
+//   commit tick through `onRemove`, with no crumple/throw tween (AC3);
 // - a straggler whose sprite is missing is skipped gracefully — no tween, no
 //   error, and the sequence still settles (AC5).
 
@@ -3554,8 +3614,9 @@ interface ArenaRowSprite {
 }
 
 /**
- * Every tween scheduled against `target` that paints the shared crumble exit
- * (scale and alpha to zero) — the visible beat a paired defender already plays.
+ * Every tween scheduled against `target` that paints the crumple phase
+ * (scale and alpha to zero) — the first half of the shared exit beat a paired
+ * defender already plays.
  */
 function crumbleTweensFor(
   scene: FakeScene,
@@ -3690,7 +3751,7 @@ describe('arena straggler exit beat (parent AC1/AC2, test slice RISE-0MWOW2JCL00
     (played[0]!.onComplete as () => void)();
 
     // Each removed straggler plays the paired defender's exit beat where it
-    // stands: the shared crumble, over the shipped duration and ease.
+    // stands: the crumple, over the named duration and ease.
     for (const cardId of ['p2', 'p3']) {
       const crumbles = crumbleTweensFor(scene, sprites.get(cardId)!);
       expect(crumbles).toHaveLength(1);
@@ -3702,9 +3763,17 @@ describe('arena straggler exit beat (parent AC1/AC2, test slice RISE-0MWOW2JCL00
     // A card the record keeps never gets an exit beat.
     expect(crumbleTweensFor(scene, sprites.get('a1')!)).toHaveLength(0);
 
-    // The sequence still settles once the exit beats land.
+    // The sequence still settles once the exit beats land; the stragglers are
+    // player-side cards, so each is thrown **down** away from the board.
     for (const [options] of scene.tweens.add.mock.calls) {
       (options as { onComplete?: () => void }).onComplete?.();
+    }
+    const stragglerThrows = scene.tweens.add.mock.calls
+      .map(([options]) => options as Record<string, unknown>)
+      .filter((options) => options.duration === RISING_THROW_DURATION);
+    expect(stragglerThrows).toHaveLength(2);
+    for (const options of stragglerThrows) {
+      expect(options.y).toBe(RISING_THROW_DISTANCE);
     }
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
@@ -4289,27 +4358,31 @@ describe('face-off SFX key parity matrix (RISE-0MWMRBTHI007MRUS, parent AC3)', (
 // cascade path), so every spec below started as `it.fails` — the repo's
 // test-first convention (RISE-0MV5QQZDD00112QN), exactly as the arena
 // straggler slice (RISE-0MWOW2JCL009K0WD) did. RISE-0MWOW79BQ009FSCQ landed the
-// beat, so the specs are plain `it` again.
+// beat, so the specs are plain `it` again. RISE-0MX0NRL240020YQF then extended
+// the same entry point into the two-phase crumple-and-throw exit.
 //
 // The contract pinned here, from the parent ACs:
 //
-// - `crumbleCards` plays the **shipped** crumble once per card — the same
-//   visible exit a paired duel defender already plays (scale + alpha to zero
-//   over `RISING_CRUMBLE_DURATION`, `Sine.in`) — and settles once the last
-//   card has landed, so the in-place path can never invent a second style;
+// - `crumbleCards` plays the two-phase defeat exit once per card — the same
+//   visible exit a paired duel defender plays — and settles once the last
+//   card's throw lands, so the in-place path can never invent a second style;
+// - each card's entry carries its own side, so a batch spanning both rows
+//   throws its cards in opposite directions;
 // - under reduced motion nothing travels: each card is hidden on the commit
 //   tick and no tween is created (the settled repaint already paints removal);
 // - an empty set settles without scheduling anything, so a missing sprite can
 //   never stall the cascade.
 
 /**
- * `crumbleCards` as RISE-0MWOW79BQ009FSCQ added it: the batch exit beat the
- * in-place path calls for every removed card that has no disposal flight. The
- * cards are the live sprites/ghosts the caller resolved; the animator owns
- * only the beat.
+ * `crumbleCards`/`crumbleAndThrowCard` as RISE-0MX0NRL240020YQF left them: the
+ * one exit entry point for every removed card, which the in-place path calls
+ * for each card that has no disposal flight. The cards are the live
+ * sprites/ghosts the caller resolved, each paired with its own side; the
+ * animator owns only the beat.
  */
 interface CardExitAnimatorApi {
-  crumbleCards(cards: readonly RisingCardTarget[], onComplete?: () => void): void;
+  crumbleCards(cards: readonly CardExitTarget[], onComplete?: () => void): void;
+  crumbleAndThrowCard(exit: CardExitTarget, onComplete?: () => void): void;
 }
 
 /** The animator as the exit-beat-bearing type. */
@@ -4318,32 +4391,43 @@ function asCardExitAnimator(animator: TheRisingAnimator): CardExitAnimatorApi {
 }
 
 /** A minimal card target recording the pose writes the exit beat makes. */
-function makeExitCard(): {
+function makeExitCard(x = 100, y = 200): {
+  x: number;
+  y: number;
   alpha: number;
   setScale: ReturnType<typeof vi.fn>;
   setVisible: ReturnType<typeof vi.fn>;
 } {
-  return { alpha: 1, setScale: vi.fn(), setVisible: vi.fn() };
+  return { x, y, alpha: 1, setScale: vi.fn(), setVisible: vi.fn() };
+}
+
+/** The tween configs a fake scene recorded, in scheduling order. */
+function exitTweenConfigs(scene: FakeScene): Array<Record<string, unknown>> {
+  return scene.tweens.add.mock.calls.map(([entry]) => entry as Record<string, unknown>);
 }
 
 describe('removed-card exit beat (parent AC1/AC2, test slice RISE-0MWOW4QR5005JGXL)', () => {
-  it('crumbles every card with the shipped beat and settles after the last one (AC1)', () => {
+  it('crumples then throws every card and settles after the last throw (AC1)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
-    const first = makeExitCard();
-    const second = makeExitCard();
+    const playerCard = makeExitCard(100, 500);
+    const adversaryCard = makeExitCard(100, 200);
     const onComplete = vi.fn();
 
-    asCardExitAnimator(animator).crumbleCards([first, second] as never, onComplete);
-
-    // One tween per card, each the paired defender's crumble — the same
-    // duration and ease, so no removed card exits differently from another.
-    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
-    const options = scene.tweens.add.mock.calls.map(
-      ([entry]) => entry as Record<string, unknown>,
+    asCardExitAnimator(animator).crumbleCards(
+      [
+        { target: playerCard as never, side: 'player' },
+        { target: adversaryCard as never, side: 'adversary' },
+      ],
+      onComplete,
     );
-    expect(options.map((entry) => entry.targets)).toEqual([first, second]);
-    for (const entry of options) {
+
+    // Phase 1 for every card: the paired defender's crumple — same duration and
+    // ease — so no removed card exits differently from another.
+    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
+    const crumples = exitTweenConfigs(scene);
+    expect(crumples.map((entry) => entry.targets)).toEqual([playerCard, adversaryCard]);
+    for (const entry of crumples) {
       expect(entry).toMatchObject({
         scale: 0,
         alpha: 0,
@@ -4353,31 +4437,112 @@ describe('removed-card exit beat (parent AC1/AC2, test slice RISE-0MWOW4QR5005JG
     }
     expect(onComplete).not.toHaveBeenCalled();
 
-    // The beat settles only once every card has landed, and each card is
-    // pinned at zero scale so a re-render cannot flicker it back.
-    (options[0]!.onComplete as () => void)();
-    expect(first.setScale).toHaveBeenCalledWith(0);
+    // Phase 2 is scheduled only as each crumple lands: still nothing settled.
+    (crumples[0]!.onComplete as () => void)();
+    expect(playerCard.setScale).toHaveBeenCalledWith(0);
+    expect(scene.tweens.add).toHaveBeenCalledTimes(3);
     expect(onComplete).not.toHaveBeenCalled();
-    (options[1]!.onComplete as () => void)();
-    expect(second.setScale).toHaveBeenCalledWith(0);
+    (crumples[1]!.onComplete as () => void)();
+    expect(adversaryCard.setScale).toHaveBeenCalledWith(0);
+    expect(scene.tweens.add).toHaveBeenCalledTimes(4);
+    expect(onComplete).not.toHaveBeenCalled();
+
+    // Each throw clears the viewport in its own card's direction — player down,
+    // adversary up — never a hardcoded offset.
+    const throws = exitTweenConfigs(scene).filter(
+      (entry) => entry.duration === RISING_THROW_DURATION,
+    );
+    expect(throws).toEqual([
+      expect.objectContaining({
+        targets: playerCard,
+        y: playerCard.y + RISING_THROW_DISTANCE,
+        ease: 'Sine.in',
+      }),
+      expect.objectContaining({
+        targets: adversaryCard,
+        y: adversaryCard.y - RISING_THROW_DISTANCE,
+      }),
+    ]);
+    // Derived, never a magic pixel count: the travel alone clears the viewport.
+    expect(RISING_THROW_DISTANCE).toBeGreaterThan(THE_RISING_VIEWPORT.height);
+
+    // The beat settles only once **every** throw has landed, exactly once.
+    (throws[0]!.onComplete as () => void)();
+    expect(onComplete).not.toHaveBeenCalled();
+    (throws[1]!.onComplete as () => void)();
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it('hides every card on the commit tick under reduced motion, with no tween (AC3)', () => {
+  it('plays one card\'s two phases in order and settles after the throw (AC3)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const card = makeExitCard(300, 600);
+    const onComplete = vi.fn();
+
+    asCardExitAnimator(animator).crumbleAndThrowCard(
+      { target: card as never, side: 'player' },
+      onComplete,
+    );
+
+    // Nothing but the crumple is scheduled: the throw waits for it to land.
+    expect(exitTweenConfigs(scene)).toEqual([
+      expect.objectContaining({
+        targets: card,
+        scale: 0,
+        alpha: 0,
+        duration: RISING_CRUMBLE_DURATION,
+      }),
+    ]);
+    expect(onComplete).not.toHaveBeenCalled();
+
+    (exitTweenConfigs(scene)[0]!.onComplete as () => void)();
+    expect(card.setScale).toHaveBeenCalledWith(0);
+    expect(onComplete).not.toHaveBeenCalled();
+
+    const throwPhase = exitTweenConfigs(scene)[1]!;
+    expect(throwPhase).toMatchObject({
+      targets: card,
+      y: card.y + RISING_THROW_DISTANCE,
+      duration: RISING_THROW_DURATION,
+    });
+    // No scale/alpha on the throw: the card is already crumpled.
+    expect(throwPhase.scale).toBeUndefined();
+    expect(throwPhase.alpha).toBeUndefined();
+
+    // Exactly once, after the throw lands — never at the crumple.
+    (throwPhase.onComplete as () => void)();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides every card on the commit tick under reduced motion, with no tween (AC6)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
     animator.reducedMotion = true;
     const card = makeExitCard();
-    const onComplete = vi.fn();
+    const onBatchComplete = vi.fn();
+    const onSingleComplete = vi.fn();
 
-    asCardExitAnimator(animator).crumbleCards([card] as never, onComplete);
+    asCardExitAnimator(animator).crumbleCards(
+      [{ target: card as never, side: 'adversary' }],
+      onBatchComplete,
+    );
+    const second = makeExitCard();
+    asCardExitAnimator(animator).crumbleAndThrowCard(
+      { target: second as never, side: 'player' },
+      onSingleComplete,
+    );
 
-    // Nothing travels and nothing is tweened: the card is simply hidden, which
-    // is what the settled repaint would have painted on this same tick.
+    // Nothing travels and nothing is tweened — no crumple, no throw, no delay:
+    // the cards are simply hidden, which is what the settled repaint would have
+    // painted on this same tick. Both entry points still settle.
     expect(scene.tweens.add).not.toHaveBeenCalled();
-    expect(card.setVisible).toHaveBeenCalledWith(false);
-    expect(card.alpha).toBe(0);
-    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(scene.time.delayedCall).not.toHaveBeenCalled();
+    for (const target of [card, second]) {
+      expect(target.setVisible).toHaveBeenCalledWith(false);
+      expect(target.alpha).toBe(0);
+    }
+    expect(onBatchComplete).toHaveBeenCalledTimes(1);
+    expect(onSingleComplete).toHaveBeenCalledTimes(1);
   });
 
   it('settles an empty set without scheduling a tween (AC5)', () => {

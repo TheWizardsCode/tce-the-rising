@@ -4780,13 +4780,14 @@ describe('TheRisingScene reduced-motion arena (parent AC5, RISE-0MWGQJA1E003X3FN
       ],
     });
 
-    // No arena travel at all: no fade, lift, return or crumble tween.
+    // No arena travel at all: no fade, lift, return, crumple or throw tween.
     const arenaDurations = new Set<number>([
       RISING_ARENA_REVEAL_FADE_DURATION,
       RISING_ARENA_CLEAR_FADE_DURATION,
       RISING_ARENA_CARD_LIFT_DURATION,
       RISING_ARENA_CARD_RETURN_DURATION,
       risingAnimatorModule.RISING_CRUMBLE_DURATION,
+      risingAnimatorModule.RISING_THROW_DURATION,
     ]);
     const tweenConfigs = tweenSpy.mock.calls.map(
       ([config]) => config as { duration?: number; targets?: unknown },
@@ -12440,13 +12441,14 @@ describe('TheRisingScene — hand compatibility highlight (RISE-0MWBXAM3N004S0ZJ
 //
 // The unit slices pin the **selection** logic — which removed card fades, on the
 // arena and in-place paths, under which ruleset. This browser slice proves the
-// beat reaches the **real** Phaser tween manager: the shipped crumble beat
-// (`scale` + `alpha` to zero over `RISING_CRUMBLE_DURATION`, ease `Sine.in`) is
-// actually scheduled on the removed card's display object, no such tween is
-// scheduled for a card the record keeps, and under reduced motion nothing
-// travels at all.
+// beat reaches the **real** Phaser tween manager: the first phase of the
+// two-phase defeat exit (crumple: `scale` + `alpha` to zero over
+// `RISING_CRUMBLE_DURATION`, ease `Sine.in`) and its throw phase
+// (`RISING_THROW_DURATION`, travelling clear of the viewport) are actually
+// scheduled on the removed card's display object, no such tween is scheduled
+// for a card the record keeps, and under reduced motion nothing travels at all.
 
-/** Every scheduled tween that performs the shipped crumble (no travel). */
+/** Every scheduled tween that performs the crumple phase (no travel). */
 function crumbleTweens(
   addSpy: { mock: { calls: ReadonlyArray<ReadonlyArray<unknown>> } },
 ): Array<Record<string, unknown>> {
@@ -12455,12 +12457,26 @@ function crumbleTweens(
     .filter((config) => config.scale === 0 && config.alpha === 0);
 }
 
-/** The crumble tween targeting `target`, if one was scheduled. */
+/** The crumple tween targeting `target`, if one was scheduled. */
 function crumbleTweenTargeting(
   addSpy: { mock: { calls: ReadonlyArray<ReadonlyArray<unknown>> } },
   target: unknown,
 ): Record<string, unknown> | undefined {
   return crumbleTweens(addSpy).find((config) => config.targets === target);
+}
+
+/** The throw-phase tween targeting `target`, if one was scheduled. */
+function throwTweenTargeting(
+  addSpy: { mock: { calls: ReadonlyArray<ReadonlyArray<unknown>> } },
+  target: unknown,
+): Record<string, unknown> | undefined {
+  return addSpy.mock.calls
+    .map(([config]) => config as Record<string, unknown>)
+    .find(
+      (config) =>
+        config.targets === target
+        && config.duration === risingAnimatorModule.RISING_THROW_DURATION,
+    );
 }
 
 describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MWOW7F96001GGNV)', () => {
@@ -12586,17 +12602,25 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
     // … and a card the record keeps is never faded.
     expect(crumbleTweenTargeting(addSpy, kept)).toBeUndefined();
 
-    // The tween is live: it completes, collapses the removed sprite and settles
-    // the sequence exactly once.
+    // The tween is live: it completes, collapses the removed sprite, throws it
+    // clear of the viewport and settles the sequence exactly once.
     expect(
       await waitForCondition(
         () => onComplete.mock.calls.length === 1,
-        risingAnimatorModule.RISING_CRUMBLE_DURATION + 5_000,
+        risingAnimatorModule.RISING_DEFEAT_EXIT_MS + 5_000,
       ),
     ).toBe(true);
     expect(removed.scaleX).toBeCloseTo(0, 2);
     expect(removed.scaleY).toBeCloseTo(0, 2);
+    // The second phase travelled: a player-side straggler is thrown down, clear
+    // of the viewport (`RISING_THROW_DISTANCE` from its seat), and the throw is
+    // the named duration — never a hardcoded pixel offset.
+    expect(throwTweenTargeting(addSpy, removed)).toMatchObject({
+      duration: risingAnimatorModule.RISING_THROW_DURATION,
+    });
+    expect(removed.y).toBeCloseTo(200 + risingAnimatorModule.RISING_THROW_DISTANCE, 0);
     expect(kept.scaleX).toBe(1);
+    expect(throwTweenTargeting(addSpy, kept)).toBeUndefined();
   });
 
   it('AC3 — under reduced motion no fade tween is scheduled; the removed straggler is hidden directly', async () => {
@@ -12678,8 +12702,9 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
 
   // ── Verification: seat truth, presentation-only, budget (RISE-0MWOW8KZG0083AIC) ──
 
-  /** The card id a crumble target (live board sprite or disposal ghost) carries. */
-  function crumbleTargetCardId(target: unknown): string {
+  /** The card id a crumble-and-throw exit target (live sprite or ghost) carries. */
+  function crumbleTargetCardId(exit: unknown): string {
+    const target = (exit as { target?: unknown }).target;
     return String(
       (target as { getData?: (key: string) => unknown }).getData?.('cardId') ?? '',
     );
@@ -12805,11 +12830,11 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
     expect(occurrences('richard-de-clare-strongbow'), 'a surviving supporter is never faded').toBe(0);
     expect([...new Set(allTargets)]).toEqual(['henry-ii']);
 
-    // The stand-in ghost is destroyed once its crumble lands.
+    // The stand-in ghost is destroyed once its two-phase exit lands.
     expect(
       await waitForCondition(
         () => sweptGhosts.length === 1 && sweptGhosts[0]!.active === false,
-        risingAnimatorModule.RISING_CRUMBLE_DURATION + 5_000,
+        risingAnimatorModule.RISING_DEFEAT_EXIT_MS + 5_000,
       ),
     ).toBe(true);
   });
@@ -12851,10 +12876,18 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
     expect(await waitForCondition(arenaClear.settled, SCENE_WAIT_WALL_LIMIT_MS)).toBe(true);
     expect(arenaClear.calls()).toBeGreaterThanOrEqual(1);
 
-    // Nothing travels: the exit beat is not asked for and no crumble tween is
-    // scheduled — the settled repaint already paints the removal.
+    // Nothing travels: the exit beat is not asked for and neither phase of it —
+    // no crumple tween, no throw tween — is scheduled; the settled repaint
+    // already paints the removal.
     expect(crumbleSpy).not.toHaveBeenCalled();
     expect(crumbleTweens(addSpy)).toHaveLength(0);
+    expect(
+      addSpy.mock.calls
+        .map(([config]) => config as Record<string, unknown>)
+        .filter(
+          (config) => config.duration === risingAnimatorModule.RISING_THROW_DURATION,
+        ),
+    ).toHaveLength(0);
   });
 
   // ── Gate release waits for the arena tail (RISE-0MXAV7F4D002ULGE, parent AC3) ──

@@ -138,6 +138,7 @@ import {
   dragFanOffsets,
   type ArenaRowCard,
   type ArenaRows,
+  type CardExitTarget,
   type DragFanMember,
   type RisingCardTarget,
   type TimelineShiftCardMove,
@@ -3297,9 +3298,9 @@ export class TheRisingTurnController {
    * time its step presents: each card is resolved by id from the live board
    * sprite, else re-staged as the disposable copy a disposal flight already
    * uses — never invented from the settled board (parent AC2). The batch then
-   * plays the one shipped crumble per card
-   * ({@link TheRisingAnimator.crumbleCards}), so a flightless removed card exits
-   * exactly like a paired duel defender.
+   * plays the one two-phase crumple-and-throw exit per card
+   * ({@link TheRisingAnimator.crumbleCards}), thrown away from each card's own
+   * row, so a flightless removed card exits exactly like a paired duel defender.
    *
    * Excluded, because their own beat already presents the removal:
    *
@@ -3316,8 +3317,9 @@ export class TheRisingTurnController {
    *   swept helper on a drawn stand-off.
    *
    * Under reduced motion nothing new travels: the settled repaint paints the
-   * removal on the commit tick, so no crumble is scheduled (parent AC4). Every
-   * card keeps its own truth — the beat plays where it fought, and a card the
+   * removal on the commit tick, so no crumple or throw is scheduled (parent
+   * AC4). Every card keeps its own truth — the beat plays where it fought, and
+   * a card the
    * record keeps is never in `removedCardIds` and so is never faded (parent
    * AC2). A removed card whose sprite cannot be resolved is skipped, never
    * invented (parent AC5).
@@ -3348,7 +3350,7 @@ export class TheRisingTurnController {
       }
     }
     const slots = this.renderer.boardSlots();
-    const targets: RisingCardTarget[] = [];
+    const targets: CardExitTarget[] = [];
     /** Stand-in copies the beat created; destroyed once the last card lands. */
     const ghosts: Array<{ destroy?: () => void }> = [];
     for (const cardId of step.removedCardIds) {
@@ -3357,7 +3359,10 @@ export class TheRisingTurnController {
       if (!seat) continue;
       const found = this.renderer.findBoardCardAtSlot(seat.side, cardId);
       if (found) {
-        targets.push(found.sprite as unknown as RisingCardTarget);
+        targets.push({
+          target: found.sprite as unknown as RisingCardTarget,
+          side: seat.side,
+        });
         continue;
       }
       const slotCentre = slots[seat.slotIndex];
@@ -3377,7 +3382,10 @@ export class TheRisingTurnController {
       );
       if (!ghost) continue;
       ghosts.push(ghost as unknown as { destroy?: () => void });
-      targets.push(ghost as unknown as RisingCardTarget);
+      targets.push({
+        target: ghost as unknown as RisingCardTarget,
+        side: seat.side,
+      });
     }
     if (targets.length === 0) return;
     this.animator.crumbleCards(targets, () => {

@@ -1488,9 +1488,13 @@ enough that each stage can be followed:
   strength badges repaint to their **truthful** reduced values, a readable
   pause separates exchanges, and the exchange that takes a card to zero
   **crumples** it out (scales down and fades over `RISING_CRUMBLE_DURATION`,
-  1,500 ms) before the beat settles. A defeated card's exit is the two-phase
-  defeat beat, `RISING_DEFEAT_EXIT_MS` (2,500 ms: the 1.5 s crumple plus a 1 s
-  throw of `RISING_THROW_DISTANCE` clear of the viewport), and the contested
+  1,500 ms) and then **throws** it clear of the screen over
+  `RISING_THROW_DURATION` (1,000 ms) before the beat settles. That is the one
+  exit contract, `RISING_DEFEAT_EXIT_MS` (2,500 ms): a 1.5 s crumple followed
+  by a 1 s throw of `RISING_THROW_DISTANCE` — the canonical viewport height
+  plus one card height, so the card always ends fully off screen — away from the
+  board in the defeated card's own direction (player → down, adversary → up).
+  The contested
   step budget charges that whole exit for every card it removes. The duel is
   **derived from the resolution record** (`duelExchangePlan`): the loser falls
   one point per exchange to
@@ -1517,12 +1521,16 @@ enough that each stage can be followed:
 
 - **Exit beat** (RISE-0MWOW7KL1003UFAW) — every card a face-off removes leaves
   with the same visible exit a paired duel defender plays, so no card ever just
-  blinks away. A card struck down in an exchange already **crumbles** (see
-  *The duel*); this beat covers the cards an exchange never reaches.
+  blinks away. A card struck down in an exchange already **crumples and is
+  thrown** (see *The duel*); this beat covers the cards an exchange never
+  reaches.
   `fadeFlightlessRemovedCards` fades each removed card that has no disposal
   flight where it stood — notably a supporter the support-sweep ruleset takes
-  with the lost contest — through the shipped `crumbleCards` /
-  `RISING_CRUMBLE_DURATION` (1,500 ms), matching a duelled defender exactly. It
+  with the lost contest — through the same `crumbleCards` two-phase exit
+  (`RISING_CRUMBLE_DURATION` crumple then `RISING_THROW_DURATION` throw,
+  2,500 ms in all), matching a duelled defender exactly. Every card carries its
+  own side into the batch, so two rows' cards are thrown in opposite
+  directions. It
   runs on the arena tail (`presentArenaStep`'s stage clear), which skips the
   cards the arena already staged so a swept supporter still leaves visibly. A
   `discard`-destined disposal flight keeps its own pile exit, a tie's own
@@ -1565,20 +1573,23 @@ enough that each stage can be followed:
     1, and no card is ever staged as a stand-in for another. A record with no
     exchange (a tie, or a pre-exchange fixture) falls back to pairing each row's
     left-most cards, weakest pair first.
-    `duelPairs` plays each pair with the existing exchange/crumble beat (no new
-    fight motion), counting each card down from the point's recorded
+    `duelPairs` plays each pair with the existing exchange beat (no new fight
+    motion), counting each card down from the point's recorded
     `strengthBefore` to its `strengthAfter` (`arenaRowFinalStrength` reads the
-    record's reduction; nothing is invented).
+    record's reduction; nothing is invented), and the loser leaves through the
+    two-phase crumple-and-throw exit.
     Once the last pair resolves, every removed **straggler** — a card the record
-    removes that no exchange stages — is consumed with that same crumble beat
-    where it stood, so it leaves exactly like a paired defender instead of
+    removes that no exchange stages — is consumed with that same
+    crumple-and-throw exit where it stood, thrown away from its own row, so it
+    leaves exactly like a paired defender instead of
     vanishing when the stage clears; a straggler the record keeps is never
     faded, and one whose sprite cannot be resolved is skipped gracefully. A
     **draw** presents here too: `arenaDuelSequence` reports `tie: true` **with
     pairs** — a tie destroys both stacks, so both tied cards end on zero — and
     `duelPairs` plays each tied pair as one **mutual clash** through the same
     exchange beat: both sides lunge and strike (the attack slash sounds) and
-    **both** cards crumble together. A draw is therefore never a second, quieter
+    **both** cards crumple and are thrown together. A draw is therefore never a
+    second, quieter
     class of face-off, and its single clash keeps it inside
     `RISING_FACEOFF_STEP_BUDGET` however strong the tied cards are.
   - **Clear** — `stageClear` fades the backdrop out over
@@ -1587,11 +1598,12 @@ enough that each stage can be followed:
     `RISING_ARENA_CARD_RETURN_DURATION` (600 ms), settling on
     `RISING_ARENA_STAGE_CLEAR_MS` (600 ms). Only the survivors fly home — a card
     the record removed never returns. It has already left with its exit beat
-    (the crumble above, or a disposal flight), so the clear reveals a tableau
+    (the crumple and throw above, or a disposal flight), so the clear reveals a
+    tableau
     with no silently-discarded card.
   - **Reduced motion** — the arena is still shown, statically: reveal, outcome,
     every strength value and the audio beats all present, with **no** fade,
-    lift, slash, crumble or flight (`RISING_ARENA_REDUCED_MOTION_TRAVEL_MS` is 0
+    lift, slash, crumple, throw or flight (`RISING_ARENA_REDUCED_MOTION_TRAVEL_MS` is 0
     by contract), so the whole sequence lands on one tick.
   - **Presentation only** — the sequence is choreography derived from the
     resolution record; the settled board, VP, transcript and end-condition
@@ -1602,9 +1614,10 @@ enough that each stage can be followed:
 
 With **reduced motion** enabled the resolution is instantaneous — no lunge and
 no slash stroke: the winner does not move, each loser disappears immediately
-with no crumble/fade tween (the settled repaint paints the removal on the commit
-tick, exactly as for every other reduced-motion beat) and the beat completes at
-once, while the slash/impact SFX still plays so the outcome is never lost. All
+with no crumple or throw tween (the settled repaint paints the removal on the
+commit tick, exactly as for every other reduced-motion beat) and the beat
+completes at once, while the slash/impact SFX still plays so the outcome is
+never lost. All
 presentation is fire-and-forget on `SoundManager`/`safePlaySound` paths and
 never mutates rules state, so undo/redo (`ResolveBoardCommand`) replays
 deterministically.

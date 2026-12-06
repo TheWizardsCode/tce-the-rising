@@ -14,9 +14,13 @@
  * RISE-0MWBX68GF0066W77), discarding a card onto its owner's discard
  * pile (the adversary's flying its back and revealing on landing,
  * RISE-0MW3MG6H30017F24), per-slot face-off VP pops, the per-pair
- * attack beat that accompanies an immediate face-off, the mutual-destruction
- * beat of a **tied** face-off (both tied cards struck down, no winner
- * flourish), the cascade that follows a slot-0 resolution, the timeline shift,
+ * attack beat that accompanies an immediate face-off, the two-phase
+ * crumple-and-throw exit of a card the face-off defeats or removes (the one
+ * exit contract: 1.5 s crumple then a 1 s throw clear of the viewport, thrown
+ * away from the card's own row — RISE-0MX0NRL240020YQF), the
+ * mutual-destruction beat of a **tied** face-off (both tied cards struck down,
+ * no winner flourish), the cascade that follows a slot-0 resolution, the
+ * timeline shift,
  * and the final game-result sting.
  * The old end-of-round presentation — death sweep, per-slot reveal timeline,
  * winning-card VP fly-in and split/dissolve — is **gone** with the retired
@@ -588,6 +592,33 @@ export function duelStepFitsBudget(exchangeCount: number, crumbleCount: number):
 export type RisingCardTarget = Phaser.GameObjects.Components.Transform &
   Phaser.GameObjects.GameObject;
 
+/**
+ * A card leaving the board, paired with the side it fought on.
+ *
+ * The side decides the throw direction — away from the board for the card's own
+ * row: player → down, adversary → up. The caller supplies it because it already
+ * holds each card's owner (the duel's combatant record, the step record's
+ * seat); the animator never re-derives ownership from a sprite.
+ */
+export interface CardExitTarget {
+  /** The card display object to crumple and throw. */
+  readonly target: RisingCardTarget;
+  /** The side whose row the card leaves; sets the throw direction. */
+  readonly side: BoardSide;
+}
+
+/**
+ * Vertical travel (logical px) a defeated card's throw phase applies.
+ *
+ * Negative for the adversary (thrown **up**, away from the board) and positive
+ * for the player (thrown **down**). The magnitude is
+ * {@link RISING_THROW_DISTANCE}, which is derived from the viewport and card
+ * heights so the card always clears the screen — never a hardcoded offset.
+ */
+export function throwOffsetForSide(side: BoardSide): number {
+  return side === 'player' ? RISING_THROW_DISTANCE : -RISING_THROW_DISTANCE;
+}
+
 /** Options for dealing a drawn spirit into the hand. */
 export interface DealFromMarketOptions {
   /** The card display object to animate. */
@@ -865,8 +896,9 @@ export interface ArenaRowCard {
   /**
    * Whether the recorded resolution removes the card, so it never returns.
    *
-   * A removed card still leaves visibly: it plays the shared crumble exit beat
-   * where it stood, never a silent drop (RISE-0MWOW7KL1003UFAW AC2/AC3).
+   * A removed card still leaves visibly: it plays the shared two-phase
+   * crumple-and-throw exit beat where it stood, never a silent drop
+   * (RISE-0MWOW7KL1003UFAW AC2/AC3).
    */
   readonly removed: boolean;
   /** The arena row seat the card lifts to (from the layout anchors). */
@@ -1409,8 +1441,10 @@ export interface ArenaDuelPairsOptions {
    *
    * Optional: a caller that cannot stage stragglers (or holds none) skips them
    * gracefully. A resolved removed straggler plays the paired defender's exit
-   * beat — the shipped {@link TheRisingAnimator.crumbleCard} crumble — where it
-   * stands, while a straggler the record keeps is never faded (parent AC1/AC2).
+   * beat — the two-phase crumple-and-throw exit
+   * ({@link TheRisingAnimator.crumbleAndThrowCard}) — where it stands, thrown
+   * away from its own side's row, while a straggler the record keeps is never
+   * faded (parent AC1/AC2).
    */
   readonly resolveStraggler?: (
     straggler: ArenaDuelStraggler,
@@ -2271,20 +2305,23 @@ export class TheRisingAnimator {
    * defender counter-strikes, then both badges repaint to their truthful
    * reduced values (AC1). A readable pause separates exchanges (AC2), and the
    * sequence repeats while the defender still holds strength; the exchange
-   * that takes it to zero crumbles it out (AC3/AC4) and completes the beat.
+   * that takes it to zero plays the card's two-phase defeat exit — crumple,
+   * then a throw clear of the viewport in its own side's direction
+   * ({@link TheRisingAnimator.crumbleAndThrowCard}) — and only then does the
+   * beat settle (AC3/AC4).
    *
    * A **draw** passes {@link DuelExchangeOptions.mutualDestruction}: the beat is
    * then one clash — both sides lunge, strike and sound, both badges land on
-   * zero and **both** cards crumble — because a tie destroys both stacks
-   * (RISE-0MX4UV16W0088AC6). One clash also keeps a strong draw inside the step
-   * budget that a strength-long series would exceed.
+   * zero and **both** cards crumple and are thrown — because a tie destroys
+   * both stacks (RISE-0MX4UV16W0088AC6). One clash also keeps a strong draw
+   * inside the step budget that a strength-long series would exceed.
    *
-   * Whenever a single exchange leaves **both** combatants at zero, both crumble
+   * Whenever a single exchange leaves **both** combatants at zero, both leave
    * together: a mutual wipe removes both cards, never just the defender.
    *
-   * Under reduced motion there is no travel, slash or crumble: the beat snaps
-   * and the completion callback fires immediately (AC7) — the face-off panel
-   * and settled repaint carry the same information.
+   * Under reduced motion there is no travel, slash, crumple or throw: the beat
+   * snaps and the completion callback fires immediately (AC7) — the face-off
+   * panel and settled repaint carry the same information.
    */
   duelExchange(options: DuelExchangeOptions): void {
     const { attacker, defender } = options;
@@ -2407,22 +2444,34 @@ export class TheRisingAnimator {
               const attackerDone = step.attackerStrength <= 0;
               if (defenderDone && attackerDone) {
                 // A mutual destruction (a draw): both cards leave together, so
-                // the beat settles once the last of the two crumbles lands.
+                // the beat settles once the last of the two throws lands.
                 let remaining = 2;
                 const bothSettled = (): void => {
                   remaining -= 1;
                   if (remaining === 0) options.onComplete?.();
                 };
-                this.crumbleCard(defender.sprite, bothSettled);
-                this.crumbleCard(attacker.sprite, bothSettled);
+                this.crumbleAndThrowCard(
+                  { target: defender.sprite, side: defender.side },
+                  bothSettled,
+                );
+                this.crumbleAndThrowCard(
+                  { target: attacker.sprite, side: attacker.side },
+                  bothSettled,
+                );
                 return;
               }
               if (defenderDone) {
-                this.crumbleCard(defender.sprite, () => options.onComplete?.());
+                this.crumbleAndThrowCard(
+                  { target: defender.sprite, side: defender.side },
+                  () => options.onComplete?.(),
+                );
                 return;
               }
               if (attackerDone) {
-                this.crumbleCard(attacker.sprite, () => options.onComplete?.());
+                this.crumbleAndThrowCard(
+                  { target: attacker.sprite, side: attacker.side },
+                  () => options.onComplete?.(),
+                );
                 return;
               }
               // A readable pause, then the next (shorter) exchange (AC2/AC4).
@@ -2439,17 +2488,17 @@ export class TheRisingAnimator {
   }
 
   /**
-   * Crumble a batch of cards the record removed **without** a disposal flight,
-   * where they stand (RISE-0MWOW79BQ009FSCQ, parent AC1/AC2).
+   * Play the two-phase defeat exit for every card a batch removal takes, in
+   * parallel, where each card stands (RISE-0MWOW79BQ009FSCQ, parent AC1/AC2;
+   * two-phase beat RISE-0MX0NRL240020YQF, parent AC1/AC5).
    *
-   * Every card plays the **shipped** {@link TheRisingAnimator.crumbleCard}
-   * beat — the same scale + alpha fall over {@link RISING_CRUMBLE_DURATION} with
-   * the same ease a paired duel defender already plays — so a card removed by
-   * the face-off's exit beat leaves with exactly the exit a duelled defender has.
-   * The beat settles once after the last card has landed (never per card), which
-   * lets the caller run its own tail on the same cadence as the existing
-   * disposal flights; the cascade's per-step budget is untouched because no new
-   * beat is scheduled.
+   * Every card plays the same {@link TheRisingAnimator.crumbleAndThrowCard} beat
+   * a duelled defender plays — crumple, then a throw clear of the viewport — so
+   * a card removed by the face-off's exit beat leaves with exactly the exit a
+   * duelled defender has. Each entry carries its own side, so the cards of two
+   * rows are thrown in opposite directions. The beat settles once after the
+   * **last** card's throw lands (never per card), which lets the caller run its
+   * own tail on the same cadence as the existing disposal flights.
    *
    * Under reduced motion nothing travels: each card is hidden outright on the
    * commit tick (the settled repaint already paints the removal), with no tween
@@ -2459,19 +2508,14 @@ export class TheRisingAnimator {
    * Presentation only: the rules layer already removed every card; this method
    * re-derives nothing and writes no state.
    */
-  crumbleCards(cards: readonly RisingCardTarget[], onComplete?: () => void): void {
+  crumbleCards(cards: readonly CardExitTarget[], onComplete?: () => void): void {
     if (cards.length === 0) {
       onComplete?.();
       return;
     }
     if (this.reducedMotion) {
       for (const card of cards) {
-        const target = card as unknown as {
-          alpha?: number;
-          setVisible?: (value: boolean) => void;
-        };
-        target.alpha = 0;
-        target.setVisible?.(false);
+        this.hideExitTarget(card.target);
       }
       onComplete?.();
       return;
@@ -2482,40 +2526,79 @@ export class TheRisingAnimator {
       if (remaining === 0) onComplete?.();
     };
     for (const card of cards) {
-      this.crumbleCard(card, settled);
+      this.crumbleAndThrowCard(card, settled);
     }
   }
 
   /**
-   * Crumble a card out of the duel: scale it down and fade it out over
-   * {@link RISING_CRUMBLE_DURATION}, then run the completion callback
-   * (RISE-0MWBX02H2005S77V, parent AC5).
+   * The one exit entry point for a card the board has lost: crumple, then throw
+   * it clear of the viewport (RISE-0MX0NRL240020YQF, parent AC1/AC2/AC3/AC4/AC6).
    *
-   * Presentation only: the rules layer already removed the loser; the crumble
-   * is the visible exit. It is a no-op beyond an immediate callback under
-   * reduced motion, where the settled repaint already paints the removal.
+   * Phase 1 — **crumple** (RISE-0MWBX02H2005S77V, parent AC5): scale and alpha
+   * fall to zero over {@link RISING_CRUMBLE_DURATION} on a `Sine.in` ease, the
+   * card pinned at zero scale when the tween lands so a re-render cannot flicker
+   * it back.
+   *
+   * Phase 2 — **throw**: the (now crumpled) card travels
+   * {@link RISING_THROW_DISTANCE} away from the board over
+   * {@link RISING_THROW_DURATION}. The direction comes from the exit target's
+   * own side — player → down, adversary → up
+   * ({@link throwOffsetForSide}) — so a card always leaves its own row, never
+   * through the board. The distance is derived from the viewport and card
+   * heights, so the card ends fully off screen at any supported layout.
+   *
+   * The completion callback fires **exactly once**, after the throw lands. Under
+   * reduced motion the card is hidden on the commit tick — no crumple tween, no
+   * throw tween, no added delay — and the callback still fires (parent AC6): the
+   * settled repaint already carries the same information.
+   *
+   * Presentation only: the rules layer already removed the card; this method
+   * writes no state.
    */
-  private crumbleCard(card: RisingCardTarget, onComplete?: () => void): void {
+  crumbleAndThrowCard(exit: CardExitTarget, onComplete?: () => void): void {
     if (this.reducedMotion) {
+      this.hideExitTarget(exit.target);
       onComplete?.();
       return;
     }
-    const target = card as unknown as {
+    const target = exit.target as unknown as {
       scale?: number;
       alpha?: number;
       setScale?: (value: number) => void;
     };
     this.scene.tweens.add({
-      targets: card as unknown as object,
+      targets: exit.target as unknown as object,
       scale: 0,
       alpha: 0,
       duration: RISING_CRUMBLE_DURATION,
       ease: 'Sine.in',
       onComplete: () => {
         target.setScale?.(0);
-        onComplete?.();
+        this.scene.tweens.add({
+          targets: exit.target as unknown as object,
+          y: exit.target.y + throwOffsetForSide(exit.side),
+          duration: RISING_THROW_DURATION,
+          ease: 'Sine.in',
+          onComplete: () => onComplete?.(),
+        });
       },
     });
+  }
+
+  /**
+   * Hide a card outright on the commit tick (the reduced-motion exit).
+   *
+   * The settled repaint has already painted the removal, so nothing may travel:
+   * alpha drops to zero and the display object is made invisible, with no tween
+   * and no delay.
+   */
+  private hideExitTarget(card: RisingCardTarget): void {
+    const target = card as unknown as {
+      alpha?: number;
+      setVisible?: (value: boolean) => void;
+    };
+    target.alpha = 0;
+    target.setVisible?.(false);
   }
 
   /**
@@ -2823,34 +2906,27 @@ export class TheRisingAnimator {
       return;
     }
     // The stragglers settle after the last pair: only a removed straggler is
-    // consumed, and each plays the same crumble a paired defender already plays
-    // where it stands. A straggler with no resolvable sprite is skipped (no
-    // tween, no error) and the sequence still settles once every staged crumble
-    // has landed.
+    // consumed, and each plays the same two-phase crumple-and-throw exit a
+    // paired defender already plays where it stands, thrown away from its own
+    // row. A straggler with no resolvable sprite is skipped (no tween, no error)
+    // and the sequence still settles once every staged throw has landed.
     const fadeStragglers = (): void => {
       const resolveStraggler = options.resolveStraggler;
       if (!resolveStraggler) {
         options.onComplete?.();
         return;
       }
-      const targets: RisingCardTarget[] = [];
+      const exits: CardExitTarget[] = [];
       for (const straggler of sequence.stragglers) {
         if (!straggler.removed) continue;
         const target = resolveStraggler(straggler);
-        if (target) targets.push(target);
+        if (target) exits.push({ target, side: straggler.side });
       }
-      if (targets.length === 0) {
+      if (exits.length === 0) {
         options.onComplete?.();
         return;
       }
-      let remaining = targets.length;
-      const settled = (): void => {
-        remaining -= 1;
-        if (remaining === 0) options.onComplete?.();
-      };
-      for (const target of targets) {
-        this.crumbleCard(target, settled);
-      }
+      this.crumbleCards(exits, options.onComplete);
     };
     const pairs = sequence.pairs;
     const playPair = (index: number): void => {
