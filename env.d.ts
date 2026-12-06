@@ -89,6 +89,27 @@ interface ImportMetaEnv {
    * variable anywhere else.
    */
   readonly VITE_RISING_SLOT0_SHIFT?: string;
+
+
+  /**
+   * Whether this build plays the **draw-and-play** mechanic.
+   *
+   * A standalone boolean build-time flag: `true` — and every unset, blank or
+   * unrecognised value — lets a player who draws a card immediately place it or
+   * shed a card in the same turn, so a turn spent drawing is still productive;
+   * `false` plays the established ruleset in which a drawn card is inert until
+   * a later turn. The value is trimmed and matched case-insensitively; a
+   * fallback is reported once as a diagnostic and parsing never throws.
+   *
+   * It is orthogonal to `VITE_RISING_PROGRESSION_MECHANIC`,
+   * `VITE_RISING_TIMELINE_VICTORY`, `VITE_RISING_FACE_OFF_SUPPORT_SWEEP` and
+   * `VITE_RISING_SLOT0_SHIFT`, so it composes with the shipped progression
+   * mechanic and the other rulesets. There is no
+   * Settings entry and no runtime toggle (a build-time decision only). Read
+   * through `src/TheRisingDrawAndPlay.ts` (via `getDrawAndPlay`) — never parse
+   * this variable anywhere else.
+   */
+  readonly VITE_RISING_DRAW_AND_PLAY?: string;
 }
 
 /**
