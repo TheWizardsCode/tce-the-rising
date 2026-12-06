@@ -1,8 +1,6 @@
 # Key-moments 1–2 strength-range balance sweep
 
-Generated 2026-11-26T11:00:04.993Z from base commit `1582b55d` by `scripts/rising-moments-sweep.ts`.
-
-> This sweep was measured with the **strategic** reference player — the scoring opponent that stacks when stacking pays. Reproduce: `npx vite-node --script scripts/rising-moments-sweep.ts --player-policy strategic --seeds <count> --write docs/balance/<directory>`.
+Generated 2026-12-06T14:56:39.698Z from base commit `663d013d` by `scripts/rising-moments-sweep.ts`.
 
 ## Sample
 
@@ -21,22 +19,22 @@ The baseline arm is re-run on the same seeds and tree as the moments arm, so the
 
 | Measure | Baseline | Moments |
 |---|---|---|
-| Face-offs resolved | 7052 | 8538 |
-| Tie (mutual destruction) face-offs | 1833 | 2214 |
-| Tie rate | 26.0% | 25.9% |
-| Mean player total | 2.9073 | 2.5596 |
-| Mean adversary total | 2.362 | 2.1924 |
-| Mean |total margin| | 1.558 | 1.2871 |
-| Tie-rate delta | — | -0.06 pp |
+| Face-offs resolved | 6836 | 8127 |
+| Tie (mutual destruction) face-offs | 1775 | 2004 |
+| Tie rate | 26.0% | 24.7% |
+| Mean player total | 2.8392 | 2.5921 |
+| Mean adversary total | 2.3531 | 2.1817 |
+| Mean |total margin| | 1.5236 | 1.3221 |
+| Tie-rate delta | — | -1.31 pp |
 
 Margin histogram — how often a face-off lands on an exact tie (bucket 0) or one / two / three-plus points apart. A `+N` cluster on equal values shows up as a fatter zero bucket in the moments arm.
 
 | |margin| bucket | Baseline | Moments |
 |---|---|---|
-| 0 (exact tie) | 1833 | 2214 |
-| 1 | 2863 | 3638 |
-| 2 | 1299 | 1651 |
-| 3+ | 1057 | 1035 |
+| 0 (exact tie) | 1775 | 2004 |
+| 1 | 2830 | 3488 |
+| 2 | 1220 | 1625 |
+| 3+ | 1011 | 1010 |
 
 ## 2. Attrition and attenuation interaction
 
@@ -44,26 +42,26 @@ A won face-off pays attrition damage equal to the losing stack's summed base str
 
 | Measure | Baseline | Moments |
 |---|---|---|
-| Genuine wins | 5219 | 6324 |
-| Mean attrition damage (losing base strength) | 1.7147 | 1.6093 |
-| Mean attenuation budget (winning base strength) | 3.201 | 2.9815 |
-| Cards removed (face-off aftermath) | 11982 | 13404 |
-| Mean removals per face-off | 1.6991 | 1.5699 |
-| Removals — player figures | 6138 | 6643 |
-| Removals — adversary figures | 5451 | 6428 |
-| Mean attrition-damage delta | — | -0.1054 |
-| Mean attenuation-budget delta | — | -0.2195 |
+| Genuine wins | 5061 | 6123 |
+| Mean attrition damage (losing base strength) | 1.6949 | 1.6031 |
+| Mean attenuation budget (winning base strength) | 3.1938 | 2.991 |
+| Cards removed (face-off aftermath) | 11511 | 12736 |
+| Mean removals per face-off | 1.6839 | 1.5671 |
+| Removals — player figures | 5914 | 6271 |
+| Removals — adversary figures | 5241 | 6143 |
+| Mean attrition-damage delta | — | -0.0918 |
+| Mean attenuation-budget delta | — | -0.2028 |
 
 ## 3. VP inflation and removal rate for `−N` reductions
 
 | Measure | Baseline | Moments |
 |---|---|---|
-| `−N` reduction plays (both sides) | 0 | 49 |
-| `−N` reductions that removed a figure | 0 | 24 |
-| `−N` removal rate | 0.0% | 49.0% |
-| Adversary figures reduced by a player `−N` and later lost | 0 | 6 |
-| Avg VP conceded — reduced adversary figure | 0 | 1 |
-| Avg VP conceded — unreduced adversary figure | 1.4827 | 1.4777 |
+| `−N` reduction plays (both sides) | 0 | 34 |
+| `−N` reductions that removed a figure | 0 | 17 |
+| `−N` removal rate | 0.0% | 50.0% |
+| Adversary figures reduced by a player `−N` and later lost | 0 | 2 |
+| Avg VP conceded — reduced adversary figure | 0 | 1.5 |
+| Avg VP conceded — unreduced adversary figure | 1.5017 | 1.4833 |
 
 A `−N` reduction lowers the VP an adversary figure concedes when it later loses (it fights, and scores its loss, at the reduced base strength), and a reduction that reaches zero removes the figure from the board without a face-off.
 
@@ -71,19 +69,19 @@ A `−N` reduction lowers the VP an adversary figure concedes when it later lose
 
 | Measure | Baseline | Moments |
 |---|---|---|
-| Player win rate | 52.4% | 84.4% |
-| Adversary win rate | 47.6% | 15.6% |
-| Match-level ties | 11 | 10 |
-| Average player VP | 15.924 | 21.096 |
-| Average adversary VP | 14.52 | 14.044 |
-| VP spread (player − adversary) | 1.404 | 7.052 |
+| Player win rate | 53.6% | 85.6% |
+| Adversary win rate | 46.4% | 14.4% |
+| Match-level ties | 19 | 9 |
+| Average player VP | 15.636 | 20.98 |
+| Average adversary VP | 14.008 | 12.996 |
+| VP spread (player − adversary) | 1.628 | 7.984 |
 | Player win-rate delta | — | +32.00 pp |
 | Adversary win-rate delta | — | -32.00 pp |
 
-- Adversary moment plays: **228** across the batch
-- Player moment plays: **344** across the batch
-- Moments of each polarity: single-person 484, two-person 88
-- Moment targets: spirit-side figures 337, adversary-side figures 235
+- Adversary moment plays: **190** across the batch
+- Player moment plays: **322** across the batch
+- Moments of each polarity: single-person 438, two-person 74
+- Moment targets: spirit-side figures 320, adversary-side figures 192
 
 ## Dead-ends and legality
 
