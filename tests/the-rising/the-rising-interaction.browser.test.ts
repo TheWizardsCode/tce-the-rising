@@ -12848,6 +12848,108 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
     expect(crumbleSpy).not.toHaveBeenCalled();
     expect(crumbleTweens(addSpy)).toHaveLength(0);
   });
+
+  // ── Gate release waits for the arena tail (RISE-0MXAV7F4D002ULGE, parent AC3) ──
+  //
+  // The decided-step defeat exit is the longest arena tail (the loser's crumble
+  // plus the stage clear). The gate release used to fire on a fixed cascade
+  // offset, so the adversary's round could start — and `turn` advance — while
+  // that tail was still playing. These observations pin the shipped ordering
+  // from the player's seat: the arena animates, the turn holds, and only once
+  // the tail has fully cleared does the adversary round begin.
+
+  it('AC1/AC3 — a decided step holds the turn and the adversary round until the arena tail clears', async () => {
+    const scene = await bootScene();
+    // A decided win: john-de-courcy (3) beats strongbow (2) in slot 2, so the
+    // resolution removes the adversary card — the defeat exit the parent item
+    // is about.
+    setState(scene, arenaWonState());
+
+    const turnBeforePlay = scene.risingState.turn;
+    const adversaryHandBefore = [...scene.risingState.adversaryHand];
+    const adversaryDeckBefore = [...scene.risingState.adversaryDeck];
+
+    // Capture the record at both edges of the arena's own stage-clear tail (the
+    // defeat exit plus the stage clear), so the assertion reads the animation's
+    // real window rather than a polled guess.
+    let turnAtTailStart: number | undefined;
+    let turnAtTailEnd: number | undefined;
+    let gateHeldAtTailStart: boolean | undefined;
+    let gateHeldAtTailEnd: boolean | undefined;
+    let adversaryHandAtTailStart: readonly string[] | undefined;
+    let adversaryDeckAtTailStart: readonly string[] | undefined;
+    let tailStarted = false;
+    const realStageClear = scene.animator.stageClear.bind(scene.animator);
+    vi.spyOn(scene.animator, 'stageClear').mockImplementation((options) => {
+      tailStarted = true;
+      turnAtTailStart = scene.risingState.turn;
+      gateHeldAtTailStart = scene.turnController.isResolutionSequencePlaying;
+      adversaryHandAtTailStart = [...scene.risingState.adversaryHand];
+      adversaryDeckAtTailStart = [...scene.risingState.adversaryDeck];
+      realStageClear({
+        ...options,
+        onComplete: () => {
+          // The tail's final beat runs *inside* the real `onComplete` (the gate
+          // release is its last act), so the state captured here is the world
+          // the player saw while the arena was still animating.
+          turnAtTailEnd = scene.risingState.turn;
+          gateHeldAtTailEnd = scene.turnController.isResolutionSequencePlaying;
+          options.onComplete?.();
+        },
+      });
+    });
+
+    // Record every adversary-round start and whether the gate was still held at
+    // that instant. A start with the gate held is exactly the race this spec
+    // guards.
+    const adversaryStartsWhileGateHeld: boolean[] = [];
+    const realStartAdversaryTurn = scene.turnController.startAdversaryTurn.bind(
+      scene.turnController,
+    );
+    vi.spyOn(scene.turnController, 'startAdversaryTurn').mockImplementation(() => {
+      adversaryStartsWhileGateHeld.push(scene.turnController.isResolutionSequencePlaying);
+      return realStartAdversaryTurn();
+    });
+
+    // Play the decided card into the contested slot.
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(ARENA_FIXTURE_SLOT).legal).toBe(true);
+
+    // Wait for the arena's tail to start (the defeat exit + stage clear).
+    expect(await waitForCondition(() => tailStarted, SCENE_WAIT_WALL_LIMIT_MS)).toBe(true);
+
+    // The player's settled turn has landed (exactly one increment), the gate is
+    // still held, and the adversary's hand/deck are untouched: no adversary
+    // round has started while the arena animates.
+    expect(gateHeldAtTailStart).toBe(true);
+    expect(turnAtTailStart).toBe(turnBeforePlay + 1);
+    expect(adversaryHandAtTailStart).toEqual(adversaryHandBefore);
+    expect(adversaryDeckAtTailStart).toEqual(adversaryDeckBefore);
+
+    // Wait for the tail to complete and the gate to release.
+    expect(
+      await waitForCondition(
+        () => !scene.turnController.isResolutionSequencePlaying,
+        SCENE_WAIT_WALL_LIMIT_MS,
+      ),
+    ).toBe(true);
+
+    // The turn did not increment across the arena animation window: the value
+    // at the tail's end is still the player's settled `turn`, not an adversary
+    // round's.
+    expect(turnAtTailEnd).toBe(turnAtTailStart);
+    expect(gateHeldAtTailEnd).toBe(true);
+
+    // The adversary round then begins, and every start — including the one that
+    // just happened on release — saw an open gate, never a held one.
+    expect(
+      await waitForCondition(
+        () => adversaryStartsWhileGateHeld.length > 0,
+        SCENE_WAIT_WALL_LIMIT_MS,
+      ),
+    ).toBe(true);
+    expect(adversaryStartsWhileGateHeld.every((gateHeld) => gateHeld === false)).toBe(true);
+  });
 });
 
 // ── Right-click context menu (RISE-0MWO84HVY0073X0D) ───────────────────────
