@@ -114,12 +114,20 @@ no saved preference (see
 turn and no end-of-board resolution. The
 [Progression mechanics](#progression-mechanics) section below states its rules.
 
-Each turn is a single decision — **draw**, **play**, **discard** or **retire**:
+Each turn is one action — **play**, **discard** or **retire** — or, under the
+shipped **draw-and-play** default (`VITE_RISING_DRAW_AND_PLAY`, on), a **draw
+followed by a play or a discard**. The draw is optional and never a standalone
+turn while the flag is on: a drawn turn must be followed by a play or a discard.
+With the flag off the legacy one-action turn is kept, so a draw ends the turn.
+The actions are:
 
 1. **Draw** — click the **draw deck** to draw the front card into your hand for
    free. Drawing is gated only by the deck holding a card and your hand being
    below the cap of five (a hand at five must play or discard before it can
-   draw again).
+   draw again). Under the draw-and-play default the draw **does not end the
+turn**: once the card settles you may play or discard, and only that follow-up
+   action hands the round to the adversary. With the flag off the draw settles
+   the turn as before.
 2. **Play** — select a hand card and click (or drag it onto) a **highlighted
    slot** on the shared board — an empty slot or one that already holds a card.
    What the slot accepts depends on what is already there:
@@ -997,6 +1005,7 @@ changing one requires a new build:
 | `VITE_RISING_FACE_OFF_SUPPORT_SWEEP` | `true`, `false` | `true` (on) |
 | `VITE_RISING_TIMELINE_VICTORY` | `true`, `false` | `true` (on) |
 | `VITE_RISING_SLOT0_SHIFT` | `true`, `false` | `false` (off) |
+| `VITE_RISING_DRAW_AND_PLAY` | `true`, `false` | `true` (on) |
 
 `progressiveFaceOff` resolves contested slots immediately; slot 0
 plays as an ordinary slot unless the **slot-0 shift** flag
@@ -1112,6 +1121,40 @@ VITE_RISING_SLOT0_SHIFT=true \
   VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff npm run build
 ```
 
+**Draw and play (`VITE_RISING_DRAW_AND_PLAY`).** An independent boolean
+build-time flag — **on by default** — selects whether a side may **draw a card
+and then act** in the same turn. With the flag **on** (the shipped default) a
+turn is one play, one discard, one retire, **or** a draw followed by a play or
+a discard: the draw is optional, but a drawn turn must be followed by a play or
+a discard (a draw is never a standalone turn), and a side cannot draw twice.
+The existing draw legality is unchanged — a draw is refused while the hand is at
+the five-card cap or the deck is empty, so at the cap the turn is play or
+discard only. The adversary follows the same two-step turn: it draws first when
+the draw is legal, then plays its best placement or discards (at the cap or with
+an empty deck it acts without drawing). With the flag **off** the legacy
+one-action turn is kept: draw, play, discard or retire is the turn, a draw ends
+the turn, and the drawn card stays inert until the next turn; the adversary's
+one-action decision ladder is unchanged.
+
+The flag is **orthogonal** to every other `VITE_RISING_*` variable. Accepted
+values are `true` and `false` (trimmed, case-insensitive); unset, blank and
+anything else resolve to **on** (the default) with one diagnostic and never
+throw, so a build that says nothing ships draw-and-play. There is no Settings
+Panel entry and no saved preference — changing it requires a new build. It is
+parsed by `src/TheRisingDrawAndPlay.ts` only (`getDrawAndPlay()` is the single
+read point, with `parseDrawAndPlay` for the pure parse); the rules, adversary
+and turn controller read it through that resolver, so a flag-off build restores
+the legacy turn byte-for-byte (pinned by a regression suite behind the
+override).
+
+```bash
+# Build the legacy one-action turn:
+VITE_RISING_DRAW_AND_PLAY=false npm run build
+# It composes with the shipped mechanic and the other flags:
+VITE_RISING_DRAW_AND_PLAY=false \
+  VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff npm run build
+```
+
 ## Project layout
 
 | Path | Purpose |
@@ -1122,6 +1165,7 @@ VITE_RISING_SLOT0_SHIFT=true \
 | `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (hand, free draw, contested-vs-empty placement gate and unplayable-first discard). |
 | `src/TheRisingProgression.ts` | The build-time progression-mechanic resolver: reads `VITE_RISING_PROGRESSION_MECHANIC` once and exposes `getProgressionMechanic()` as the single source of truth (see "Build-time gameplay configuration"). |
 | `src/TheRisingTimelineVictory.ts` | The build-time timeline-victory resolver: reads `VITE_RISING_TIMELINE_VICTORY` once and exposes `getTimelineVictory()` as the single source of truth for the second win condition (a completed whole-timeline wall ends the match in that side's victory; see "Build-time gameplay configuration"). |
+| `src/TheRisingDrawAndPlay.ts` | The build-time draw-and-play resolver: reads `VITE_RISING_DRAW_AND_PLAY` once and exposes `getDrawAndPlay()` as the single source of truth for the two-step turn (a draw followed by a play or a discard; on by default — see "Build-time gameplay configuration"). |
 | `src/TheRisingSlot0Shift.ts` | The build-time slot-0 shift resolver: reads `VITE_RISING_SLOT0_SHIFT` once and exposes `getSlot0Shift()` as the single source of truth for the legacy slot-0 "shift left" mechanic (both-stack removal, the left shift and the cascade; the award stays damage-based; off by default — see "Build-time gameplay configuration"). |
 | `src/TheRisingSupportSweep.ts` | The build-time support-sweep resolver: reads `VITE_RISING_FACE_OFF_SUPPORT_SWEEP` once and exposes `getFaceOffSupportSweep()` as the single source of truth for whether a defeat sweeps the losing side's contributing supporters (on by default — see "Build-time gameplay configuration"). |
 | `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row spread across the board band with a reserved end margin at each side (so an end slot's fanned, tilted stack stays clear of the band edge), a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands and both VP totals. The board band is centred on the viewport (its `left`/`center`/`right` anchors are 0.1125/0.5/0.8875), so the timeline row's envelope midpoint sits at the viewport midpoint (RISE-0MW0UUYAT008JYDD). |

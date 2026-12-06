@@ -13,7 +13,13 @@
  *   RISE-0MVOHRK1Z008MEN2). Each side starts with a 3-card hand (cap 5). Each
  *   turn a side either **draws** (free, no resources), **places** a card onto
  *   the board or **discards** hand card(s) to its face-up discard pile (the
- *   escape hatch when the placement gate leaves no legal slot). A placement
+ *   escape hatch when the placement gate leaves no legal slot). Under the
+ *   shipped **draw-and-play** flag (`VITE_RISING_DRAW_AND_PLAY`, on,
+ *   RISE-0MX1TETZA009I0AG) the turn may also be a **draw followed by a play or
+ *   a discard**: the draw is optional, but a drawn turn must be followed by a
+ *   play or a discard (a draw is never a standalone turn) and a side cannot
+ *   draw twice. With the flag off the legacy single-action turn is kept — a
+ *   draw ends the turn and the drawn card stays inert until the next turn. A placement
  *   may lay **several hand cards together into one slot** as the turn's single
  *   action (RISE-0MVSRUDCV0061WH0); it is atomic — a play that fails any gate
  *   places nothing. A discard may likewise carry the **whole selection** in

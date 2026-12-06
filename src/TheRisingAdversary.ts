@@ -4,8 +4,11 @@
  * Composes the pure pieces of the adversary loop into one deterministic turn
  * under the confirmed core loop (RISE-0MV75X0CS0059QL1). The adversary holds a
  * hand (start three, cap five), draws for free from its own seeded deck, and
- * each turn takes **one** action chosen by a fully deterministic policy
- * ({@link adversaryDecision}): **place a winning placement immediately when
+ * each turn normally takes **one** action chosen by a fully deterministic
+ * policy ({@link adversaryDecision}) — or, under the shipped **draw-and-play**
+ * flag (`VITE_RISING_DRAW_AND_PLAY`, on, RISE-0MX1TETZA009I0AG), a **draw first
+ * when the draw is legal and then that action**, a two-step turn; the
+ * one-action ladder is kept when the flag is off. The policy: **place a winning placement immediately when
  * one exists** (its face-off, with the shared face-off arithmetic applied on
  * both sides, would be won), otherwise **draw** while a draw is legal, otherwise
  * **place** into the least-bad free slot — a losing slot only when every free
