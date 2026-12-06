@@ -823,6 +823,12 @@ export interface AttackCardOptions {
  * its board slot (`from`) and its arena row target (`to`, derived from the
  * layout anchors via {@link arenaRowCentres}), so the animator re-derives
  * neither the card nor the geometry (RISE-0MWGQKRP9001R7PW AC2).
+ *
+ * Only the position is supplied: the animator reads the card's current
+ * rotation off the display object as the lift starts, zeroes it so the card is
+ * seated upright in its row, and keeps it to restore on the clear
+ * (RISE-0MX0I0IIQ001I4Z7 AC1/AC3). A board card carries its stack fan's tilt,
+ * so a face-off staged from a multi-member stack would otherwise lean.
  */
 export interface ArenaRowLift {
   /** The contesting card's display object (a board card container). */
@@ -840,8 +846,9 @@ export interface ArenaRowLift {
  *
  * The reveal is the arena's opening beat: the backdrop fades in
  * ({@link TheRisingRenderer.revealArenaBackdrop}) while every contesting card
- * lifts from its board slot to its row target, so the two run **in parallel**
- * and the beat settles on the longer of the two
+ * lifts from its board slot to its row target **and straightens upright**
+ * (`rotation` tweened to 0; snapped under reduced motion), so the two run **in
+ * parallel** and the beat settles on the longer of the two
  * ({@link RISING_ARENA_STAGE_REVEAL_MS}). The rest of the tableau stays
  * behind the obscured screen for the duration of the stage (AC3) because the
  * backdrop container (at {@link RISING_ARENA_BACKDROP_DEPTH}) covers it once
@@ -1472,6 +1479,11 @@ export interface ArenaDuelPairsOptions {
  * seat it stands on and the timeline slot it returns to — plus the board depth
  * it regains, so the animator re-derives neither the card nor the geometry.
  * Cards the resolution removed never get one: they do not return (AC3).
+ *
+ * The resting **rotation** is not supplied: the animator captured it when this
+ * card was lifted and restores it here (tweened in full motion, snapped under
+ * reduced motion), so the timeline fan's tilt survives the stage
+ * (RISE-0MX0I0IIQ001I4Z7 AC3).
  */
 export interface ArenaReturnMove {
   /** The surviving card's display object. */
@@ -1492,8 +1504,9 @@ export interface ArenaReturnMove {
  * This is the arena's closing beat, played once the weakest-first duels have
  * repeated until the recorded resolution is complete: the backdrop fades out
  * (<FileRef file='src/scenes/TheRisingRenderer.ts' />'s `hideArenaBackdrop`)
- * while every surviving card returns from its row seat to its slot and depth,
- * so the two run **in parallel** and the beat settles on the longer of the two
+ * while every surviving card returns from its row seat to its slot and depth
+ * **and regains the rotation it held before the lift**, so the two run **in
+ * parallel** and the beat settles on the longer of the two
  * ({@link RISING_ARENA_STAGE_CLEAR_MS}). The tableau is revealed as the backdrop
  * leaves, and only the survivors fly — a card the record removed never gets an
  * {@link ArenaReturnMove} (AC3).
@@ -2707,22 +2720,41 @@ export class TheRisingAnimator {
   }
 
   /**
+   * Resting rotations captured when a card was lifted into an arena row, keyed
+   * by the card's display object (RISE-0MX0I0IIQ001I4Z7 AC3).
+   *
+   * The lift seats a card upright (rotation 0) for the face-off, but the pose
+   * it must regain on the clear is the one it held before the lift — the stack
+   * fan's tilt (`TheRisingRenderer.rebuildBoard` paints it from
+   * `stackFanSpreads`). The animator captures it per target because it cannot
+   * re-derive the fan geometry, and removes the entry once the card flies home
+   * so a later stage captures the pose the card holds then rather than a stale
+   * tilt (a repaint between lift and clear would invalidate what is stored; no
+   * repaint happens inside the arena window, and the clear always consumes the
+   * entry). Transient presentation state — never read by a rule.
+   */
+  private readonly arenaRestRotations = new WeakMap<object, number>();
+
+  /**
    * Present the arena stage reveal (parent AC1, RISE-0MWGQKRP9001R7PW
    * AC1–AC5).
    *
    * The reveal runs the backdrop fade-in and every card lift **in parallel**:
    * the renderer's `revealBackdrop` hook starts the fade, each contesting card
    * lifts from its board slot to its row target over
-   * {@link RISING_ARENA_CARD_LIFT_DURATION}, and the beat settles once the
-   * last of the two motions lands ({@link RISING_ARENA_STAGE_REVEAL_MS}). The
-   * lifted cards are raised to {@link RISING_ARENA_ROW_DEPTH} for the lift so
-   * they ride above the backdrop — which itself sits above the rest of the
-   * tableau at {@link RISING_ARENA_BACKDROP_DEPTH}, obscuring it for the
-   * duration of the stage (AC3).
+   * {@link RISING_ARENA_CARD_LIFT_DURATION}, **straightening the card upright**
+   * (`rotation` tweened to 0) so a stack member never faces off at a lean
+   * (RISE-0MX0I0IIQ001I4Z7 AC1), and the beat settles once the last of the two
+   * motions lands ({@link RISING_ARENA_STAGE_REVEAL_MS}). The lifted cards are
+   * raised to {@link RISING_ARENA_ROW_DEPTH} for the lift so they ride above
+   * the backdrop — which itself sits above the rest of the tableau at
+   * {@link RISING_ARENA_BACKDROP_DEPTH}, obscuring it for the duration of the
+   * stage (AC3).
    *
    * Under reduced motion there is no travel: every card snaps to its row
-   * target, the backdrop hook still fires (its reduced-motion branch shows the
-   * stage statically), and the beat settles on the same tick (parent AC5).
+   * target upright (rotation 0), the backdrop hook still fires (its
+   * reduced-motion branch shows the stage statically), and the beat settles on
+   * the same tick (parent AC5).
    *
    * Presentation only (parent Q1: A): no rules state is read or written, so
    * the reveal — like the other presentation beats — is undo/redo-safe (AC5).
@@ -2756,7 +2788,9 @@ export class TheRisingAnimator {
 
   /**
    * Set a contesting card into its arena row: teleport it to `to` at the row
-   * depth (the reduced-motion reveal, and the card's resting stage pose).
+   * depth, seated **upright** (the reduced-motion reveal, and the card's resting
+   * stage pose). Its pre-lift rotation is captured first so the clear can
+   * restore the board fan's tilt (RISE-0MX0I0IIQ001I4Z7 AC1/AC3).
    */
   private raiseToArenaRow(
     target: RisingCardTarget,
@@ -2765,16 +2799,24 @@ export class TheRisingAnimator {
     const card = target as unknown as {
       x: number;
       y: number;
+      rotation: number;
       setDepth?: (depth: number) => void;
     };
+    this.arenaRestRotations.set(target, card.rotation);
     card.x = to.x;
     card.y = to.y;
+    card.rotation = 0;
     card.setDepth?.(RISING_ARENA_ROW_DEPTH);
   }
 
   /**
    * Lift one contesting card from its board slot into its arena row over the
    * named lift duration, raising it to the row depth for the travel.
+   *
+   * The same tween straightens the card: a stack member arrives with its fan's
+   * tilt, and the face-off rows read as two clean ranks only if the lift zeroes
+   * the rotation as it rises (RISE-0MX0I0IIQ001I4Z7 AC1). The pre-lift tilt is
+   * captured first so the clear can restore the resting pose (AC3).
    */
   private liftToArenaRow(
     target: RisingCardTarget,
@@ -2785,15 +2827,18 @@ export class TheRisingAnimator {
     const card = target as unknown as {
       x: number;
       y: number;
+      rotation: number;
       setDepth?: (depth: number) => void;
     };
     card.x = from.x;
     card.y = from.y;
+    this.arenaRestRotations.set(target, card.rotation);
     card.setDepth?.(RISING_ARENA_ROW_DEPTH);
     this.scene.tweens.add({
       targets: card as object,
       x: to.x,
       y: to.y,
+      rotation: 0,
       duration: RISING_ARENA_CARD_LIFT_DURATION,
       ease: 'Sine.inOut',
       onComplete,
@@ -2984,15 +3029,17 @@ export class TheRisingAnimator {
    * The clear runs the backdrop fade-out and every survivor's flight home **in
    * parallel**: the renderer's `hideBackdrop` hook starts the fade, each
    * surviving card returns from its row seat to its timeline slot over
-   * {@link RISING_ARENA_CARD_RETURN_DURATION} and regains its board depth on
-   * landing, and the beat settles once the last of the two motions lands
-   * ({@link RISING_ARENA_STAGE_CLEAR_MS}) — revealing the tableau (AC1/AC2).
+   * {@link RISING_ARENA_CARD_RETURN_DURATION}, regaining its board depth on
+   * landing **and the rotation it held before the lift** (a fanned stack
+   * member must not stay upright), and the beat settles once the last of the
+   * two motions lands ({@link RISING_ARENA_STAGE_CLEAR_MS}) — revealing the
+   * tableau (AC1/AC2; RISE-0MX0I0IIQ001I4Z7 AC3).
    *
    * Only survivors are passed in a `returns` entry, so a card the record
    * removed never flies home (AC3). Under reduced motion there is no travel:
-   * every card snaps to its slot and depth while the backdrop hook still fires
-   * (its reduced-motion branch hides the stage instantly), so the clear lands on
-   * the same tick.
+   * every card snaps to its slot, depth and resting rotation while the backdrop
+   * hook still fires (its reduced-motion branch hides the stage instantly), so
+   * the clear lands on the same tick.
    *
    * Presentation only: no rules state is read or written, so the clear — like
    * the reveal — is undo/redo-safe (AC4).
@@ -3023,34 +3070,44 @@ export class TheRisingAnimator {
   /**
    * Put a surviving card straight back on its timeline slot: the
    * reduced-motion clear and the card's resting pose after the stage.
+   *
+   * The pose includes the rotation the card held before the lift, restored from
+   * the captured resting rotation, so the arena never leaves the timeline fan
+   * flattened (RISE-0MX0I0IIQ001I4Z7 AC3).
    */
   private returnFromArenaRow(move: ArenaReturnMove): void {
     const card = move.target as unknown as {
       x: number;
       y: number;
+      rotation: number;
       setDepth?: (depth: number) => void;
     };
     card.x = move.to.x;
     card.y = move.to.y;
+    card.rotation = this.takeArenaRestRotation(move.target, card.rotation);
     card.setDepth?.(move.depth);
   }
 
   /**
    * Fly one surviving card from its arena seat back to its timeline slot over
-   * the named return duration, restoring its board depth on landing.
+   * the named return duration, restoring its board depth and its pre-lift
+   * rotation on landing (RISE-0MX0I0IIQ001I4Z7 AC3).
    */
   private flyFromArenaRow(move: ArenaReturnMove, onComplete?: () => void): void {
     const card = move.target as unknown as {
       x: number;
       y: number;
+      rotation: number;
       setDepth?: (depth: number) => void;
     };
     card.x = move.from.x;
     card.y = move.from.y;
+    const rotation = this.takeArenaRestRotation(move.target, card.rotation);
     this.scene.tweens.add({
       targets: card as object,
       x: move.to.x,
       y: move.to.y,
+      rotation,
       duration: RISING_ARENA_CARD_RETURN_DURATION,
       ease: 'Sine.inOut',
       onComplete: () => {
@@ -3058,6 +3115,21 @@ export class TheRisingAnimator {
         onComplete?.();
       },
     });
+  }
+
+  /**
+   * Consume the resting rotation captured for a card's lift, falling back to
+   * the rotation it holds now when it was never lifted (defensive: a caller's
+   * return without a matching lift must not invent a pose).
+   *
+   * Removing the entry on return is what lets a second stage re-capture the
+   * pose the card holds then, rather than restoring a stale tilt from the
+   * earlier face-off (RISE-0MX0I0IIQ001I4Z7 AC3).
+   */
+  private takeArenaRestRotation(target: RisingCardTarget, fallback: number): number {
+    const rotation = this.arenaRestRotations.get(target);
+    this.arenaRestRotations.delete(target);
+    return rotation === undefined ? fallback : rotation;
   }
 
   /**

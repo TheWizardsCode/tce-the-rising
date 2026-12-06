@@ -511,6 +511,25 @@ carry it are part of the shipped look and are pinned by tests
   neighbour). The depth is re-applied after every `HandView.setCards` rebuild,
   so a repaint never drops a hand card back onto the board's depth. Presentation
   only: no rule, state or save behaviour reads it.
+- **The board fan's tilt stops at the face-off stage (RISE-0MX0I0IIQ001I4Z7).**
+  A card lifted into an arena row is seated **upright**: `stageReveal` tweens
+  the member's `rotation` to 0 over `RISING_ARENA_CARD_LIFT_DURATION` (and the
+  reduced-motion snap seats it at 0), so a face-off staged from a multi-member
+  stack reads as two straight opposing ranks rather than a jumble of leaning
+  cards. The change is **transient** — the animator captures each card's
+  pre-lift rotation and `stageClear` restores it on the flight home (tweened in
+  full motion, snapped under reduced motion) — because the settled repaint runs
+  *before* the arena beats and nothing repaints after the clear, so an
+  unrestored 0 would leave a returned stack member standing upright inside its
+  fan. The board fan itself is untouched (a card that stays on the timeline
+  keeps its tilt), and only the arena rows are affected: hand and board cards
+  keep their rotations, the stand-in ghosts (`createDisposalFlightGhost`) are
+  fresh containers that are upright by default, and the lunge/slash/crumble
+  beats move position only. Presentation only: no rules state, VP, transcript
+  or undo/redo behaviour changes. Restoring each survivor's **fan offset** (the
+  position half of its resting pose) is a separate concern — cards still return
+  to the slot centre — tracked by RISE-0MXC9YP6L0019ZAL rather than widened
+  into this fix.
 - **A board stack fans and tilts.** A slot's side renders as a **centred fan**:
   its members lay out as the core engine's **centred hand row**
   (`layoutCardPositions`), so an odd depth keeps its middle member upright on

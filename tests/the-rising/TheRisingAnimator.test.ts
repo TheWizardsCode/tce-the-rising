@@ -2693,19 +2693,25 @@ describe('discardToPile (parent AC1–AC4, test slice RISE-0MW3MFGSF004KXK5)', (
 // the public sequence — the backdrop hook is fired, the lifts are tweened to
 // their row targets at the row depth, reduced motion snaps with no travel, and
 // the completion fires on every path (parent AC1, parent AC5).
+//
+// A card lifted out of a fanned board stack carries the stack's tilt, so the
+// lift also seats it upright (rotation 0) — tweened in full motion, snapped
+// under reduced motion (RISE-0MX0I0IIQ001I4Z7 AC1).
 
 describe('stage reveal (parent AC1, RISE-0MWGQKRP9001R7PW)', () => {
   /** A contesting board card that can be lifted. */
-  function makeArenaCard(x: number, y: number): {
+  function makeArenaCard(x: number, y: number, rotation = 0): {
     x: number;
     y: number;
     depth: number;
+    rotation: number;
     setDepth: ReturnType<typeof vi.fn>;
   } {
     const card = {
       x,
       y,
       depth: 0,
+      rotation,
       setDepth: vi.fn((value: number) => {
         card.depth = value;
         return card;
@@ -2797,6 +2803,58 @@ describe('stage reveal (parent AC1, RISE-0MWGQKRP9001R7PW)', () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
+  it('AC1 — the full-motion lift tweens every card\u2019s rotation to 0, straightening a fanned stack member as it rises', () => {
+    // A board card carries its stack fan's tilt (up to 19\u00b0 at the ends of a
+    // fan), so staging it into the row must zero the rotation on the same tween
+    // that moves it: the face-off reads as two straight ranks, not a lean
+    // (RISE-0MX0I0IIQ001I4Z7 AC1).
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const tilt = (19 * Math.PI) / 180;
+    const playerCard = makeArenaCard(100, 360, tilt);
+    const adversaryCard = makeArenaCard(240, 360, -tilt);
+
+    animator.stageReveal({
+      revealBackdrop: () => undefined,
+      lifts: [
+        { target: playerCard as never, from: { x: 100, y: 360 }, to: { x: 300, y: 504 } },
+        { target: adversaryCard as never, from: { x: 240, y: 360 }, to: { x: 300, y: 216 } },
+      ],
+    });
+
+    const tweened = scene.tweens.add.mock.calls.map(
+      ([options]) => options as Record<string, unknown>,
+    );
+    expect(tweened).toHaveLength(2);
+    for (const config of tweened) {
+      expect(config.rotation).toBe(0);
+      expect(config.duration).toBe(RISING_ARENA_CARD_LIFT_DURATION);
+    }
+  });
+
+  it('AC1 — the reduced-motion snap seats every card upright with no tween (parent AC5)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const tilt = (19 * Math.PI) / 180;
+    const playerCard = makeArenaCard(100, 360, tilt);
+    const adversaryCard = makeArenaCard(240, 360, -tilt);
+
+    animator.stageReveal({
+      revealBackdrop: () => undefined,
+      lifts: [
+        { target: playerCard as never, from: { x: 100, y: 360 }, to: { x: 300, y: 504 } },
+        { target: adversaryCard as never, from: { x: 240, y: 360 }, to: { x: 300, y: 216 } },
+      ],
+    });
+
+    // No travel is no excuse for a lean: the static stage presents upright cards
+    // too (RISE-0MX0I0IIQ001I4Z7 AC1/AC2).
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(playerCard.rotation).toBe(0);
+    expect(adversaryCard.rotation).toBe(0);
+  });
+
   it('snaps every card to its row target and settles immediately under reduced motion (parent AC5)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
@@ -2816,13 +2874,15 @@ describe('stage reveal (parent AC1, RISE-0MWGQKRP9001R7PW)', () => {
     });
 
     // No travel: no tweens are created, the cards snap to their row targets
-    // at the row depth, the backdrop hook still fires (its reduced-motion
-    // branch shows the stage statically), and the beat settles on the same
-    // tick.
+    // at the row depth (upright, RISE-0MX0I0IIQ001I4Z7 AC1), the backdrop hook
+    // still fires (its reduced-motion branch shows the stage statically), and
+    // the beat settles on the same tick.
     expect(scene.tweens.add).not.toHaveBeenCalled();
     expect(revealBackdrop).toHaveBeenCalledTimes(1);
     expect(playerCard).toMatchObject({ x: 300, y: 504, depth: RISING_ARENA_ROW_DEPTH });
     expect(adversaryCard).toMatchObject({ x: 300, y: 216, depth: RISING_ARENA_ROW_DEPTH });
+    expect(playerCard.rotation).toBe(0);
+    expect(adversaryCard.rotation).toBe(0);
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
@@ -2866,16 +2926,18 @@ describe('stage reveal (parent AC1, RISE-0MWGQKRP9001R7PW)', () => {
 
 describe('stage clear (parent AC4, RISE-0MWGQM4OP00977W7)', () => {
   /** A surviving board card that can fly home. */
-  function makeReturningCard(x: number, y: number): {
+  function makeReturningCard(x: number, y: number, rotation = 0): {
     x: number;
     y: number;
     depth: number;
+    rotation: number;
     setDepth: ReturnType<typeof vi.fn>;
   } {
     const card = {
       x,
       y,
       depth: RISING_ARENA_ROW_DEPTH,
+      rotation,
       setDepth: vi.fn((value: number) => {
         card.depth = value;
         return card;
@@ -2883,6 +2945,118 @@ describe('stage clear (parent AC4, RISE-0MWGQM4OP00977W7)', () => {
     };
     return card;
   }
+
+  it('AC3 — the flight home restores the rotation the card held before the lift, never the arena\u2019s upright pose', () => {
+    // The settled repaint runs before the arena beats and nothing repaints after
+    // the clear, so an unrestored 0 would leave a stacked card upright in its
+    // fan until the next repaint. The clear must tween the **captured** pre-lift
+    // rotation back (RISE-0MX0I0IIQ001I4Z7 AC3).
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const tilt = (19 * Math.PI) / 180;
+    const survivor = makeReturningCard(300, 216, -tilt);
+
+    animator.stageReveal({
+      revealBackdrop: () => undefined,
+      lifts: [{ target: survivor as never, from: { x: 300, y: 216 }, to: { x: 640, y: 216 } }],
+    });
+    animator.stageClear({
+      hideBackdrop: () => undefined,
+      returns: [
+        { target: survivor as never, from: { x: 640, y: 216 }, to: { x: 300, y: 216 }, depth: 0 },
+      ],
+    });
+
+    const clearTween = scene.tweens.add.mock.calls[1]![0] as Record<string, unknown>;
+    // The tween's rotation target is the card's resting fan tilt — a regression
+    // that left it at 0 (the arena pose) fails here.
+    expect(clearTween.rotation).toBeCloseTo(-tilt, 10);
+    expect(clearTween.duration).toBe(RISING_ARENA_CARD_RETURN_DURATION);
+  });
+
+  it('AC3 — the reduced-motion clear snaps each survivor back to its resting rotation with no tween', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const tilt = (19 * Math.PI) / 180;
+    const survivor = makeReturningCard(300, 216, tilt);
+
+    animator.stageReveal({
+      revealBackdrop: () => undefined,
+      lifts: [{ target: survivor as never, from: { x: 300, y: 216 }, to: { x: 640, y: 216 } }],
+    });
+    // The static reveal already seated it upright.
+    expect(survivor.rotation).toBe(0);
+
+    animator.stageClear({
+      hideBackdrop: () => undefined,
+      returns: [
+        { target: survivor as never, from: { x: 640, y: 216 }, to: { x: 300, y: 216 }, depth: 0 },
+      ],
+    });
+
+    // A lean is not an excuse either: the snapped clear restores the pose.
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(survivor.rotation).toBeCloseTo(tilt, 10);
+  });
+
+  it('AC3 — the capture is cleared on return, so a second stage re-captures the current pose', () => {
+    // The animator remembers one pre-lift rotation per target only until that
+    // card flies home; a later face-off must capture the pose the card holds
+    // then, never a stale tilt from the earlier stage.
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const first = (19 * Math.PI) / 180;
+    const second = (-7 * Math.PI) / 180;
+    const card = makeReturningCard(300, 216, first);
+
+    animator.stageReveal({
+      revealBackdrop: () => undefined,
+      lifts: [{ target: card as never, from: { x: 300, y: 216 }, to: { x: 640, y: 216 } }],
+    });
+    animator.stageClear({
+      hideBackdrop: () => undefined,
+      returns: [
+        { target: card as never, from: { x: 640, y: 216 }, to: { x: 300, y: 216 }, depth: 0 },
+      ],
+    });
+    expect(card.rotation).toBeCloseTo(first, 10);
+
+    // The next settled repaint leaves the card at a different fan tilt; the
+    // second stage must restore **that** pose.
+    card.rotation = second;
+    animator.stageReveal({
+      revealBackdrop: () => undefined,
+      lifts: [{ target: card as never, from: { x: 300, y: 216 }, to: { x: 640, y: 216 } }],
+    });
+    animator.stageClear({
+      hideBackdrop: () => undefined,
+      returns: [
+        { target: card as never, from: { x: 640, y: 216 }, to: { x: 300, y: 216 }, depth: 0 },
+      ],
+    });
+    expect(card.rotation).toBeCloseTo(second, 10);
+  });
+
+  it('AC3 — a return for a card that was never lifted leaves its rotation untouched', () => {
+    // Defensive: a caller that supplies a return without a matching lift must
+    // not have its card snapped to some invented pose.
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const tilt = (-11 * Math.PI) / 180;
+    const card = makeReturningCard(300, 216, tilt);
+
+    animator.stageClear({
+      hideBackdrop: () => undefined,
+      returns: [
+        { target: card as never, from: { x: 300, y: 216 }, to: { x: 120, y: 400 }, depth: 0 },
+      ],
+    });
+
+    const clearTween = scene.tweens.add.mock.calls[0]![0] as Record<string, unknown>;
+    expect(clearTween.rotation).toBeCloseTo(tilt, 10);
+  });
 
   it('fades the backdrop out and flies every survivor home, settling once both land (AC1/AC2)', () => {
     const scene = makeScene();
@@ -2978,6 +3152,7 @@ describe('stage clear (parent AC4, RISE-0MWGQM4OP00977W7)', () => {
     // The stage still clears (the hook fires) and the survivor is already home.
     expect(hideBackdrop).toHaveBeenCalledTimes(1);
     expect(survivor).toMatchObject({ x: 120, y: 400, depth: 0 });
+    expect(survivor.rotation).toBe(0);
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 

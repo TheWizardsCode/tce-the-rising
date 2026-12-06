@@ -1622,10 +1622,14 @@ enough that each stage can be followed:
   `RISING_ARENA_ROW_DEPTH` 40).
   - **Reveal** — `stageReveal` fades the backdrop in over
     `RISING_ARENA_REVEAL_FADE_DURATION` (500 ms) while every staged card lifts
-    into its row seat over `RISING_ARENA_CARD_LIFT_DURATION` (700 ms); the two
-    run in parallel and settle on `RISING_ARENA_STAGE_REVEAL_MS` (700 ms), a
-    derived constant asserted against the stage budget
-    (`stageRevealFitsBudget`) at module load.
+    into its row seat over `RISING_ARENA_CARD_LIFT_DURATION` (700 ms) and
+    **straightens upright** — the lift tweens the card's `rotation` to 0, and
+    the reduced-motion snap seats it at 0 — so a card lifted out of a fanned
+    stack (up to the 19° fan tilt) faces off in a straight rank rather than at a
+    lean; the two motions run in parallel and settle on
+    `RISING_ARENA_STAGE_REVEAL_MS` (700 ms), a derived constant asserted against
+    the stage budget (`stageRevealFitsBudget`) at module load.
+    (RISE-0MX0I0IIQ001I4Z7)
   - **Rows** — `composeArenaRows` derives both rows from the resolution record
     (never from visual state), ordered **weakest → strongest with the weakest at
     the left**; a supporter the contest removed is not staged, and unequal-width
@@ -1661,8 +1665,12 @@ enough that each stage can be followed:
   - **Clear** — `stageClear` fades the backdrop out over
     `RISING_ARENA_CLEAR_FADE_DURATION` (500 ms) while the **surviving** cards fly
     home to their timeline slots and depths over
-    `RISING_ARENA_CARD_RETURN_DURATION` (600 ms), settling on
-    `RISING_ARENA_STAGE_CLEAR_MS` (600 ms). Only the survivors fly home — a card
+    `RISING_ARENA_CARD_RETURN_DURATION` (600 ms), **regaining the rotation they
+    held before the lift** (tweened home in full motion, snapped under reduced
+    motion) — the animator keeps each card's resting rotation from the lift and
+    consumes it on the return, so the arena never leaves the timeline fan
+    flattened — settling on `RISING_ARENA_STAGE_CLEAR_MS` (600 ms). Only the
+    survivors fly home — a card
     the record removed never returns. It has already left with its exit beat
     (the crumple and throw above, or a disposal flight), so the clear reveals a
     tableau

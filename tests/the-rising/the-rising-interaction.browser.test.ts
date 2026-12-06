@@ -3886,6 +3886,31 @@ describe('TheRisingScene arena backdrop and stage reveal (parent AC1, RISE-0MWGQ
     });
   }
 
+  /**
+   * A board with a **fanned two-card player stack** in slot 2 facing one
+   * adversary card, so a face-off stages a member that carries the stack
+   * fan's tilt (RISE-0MX0I0IIQ001I4Z7 AC2/AC3).
+   */
+  function stackedArenaState(): RisingState {
+    const empty: BoardSlot = { player: [], adversary: [] };
+    return sessionState({
+      hand: [EARLIEST],
+      board: [
+        empty,
+        empty,
+        {
+          player: [
+            { spiritId: 'diarmait-mac-murchada', eraId: 'norman-lordship', year: 1110 },
+            { spiritId: 'aoife-mac-murrough', eraId: 'norman-lordship', year: 1145 },
+          ],
+          adversary: [{ adversaryId: 'strongbow', eraId: 'norman-lordship' }],
+        },
+        empty,
+        empty,
+      ],
+    });
+  }
+
   /** One contesting card's lift into its arena row (the reveal's input). */
   function rowLift(
     scene: TheRisingScene,
@@ -4023,6 +4048,113 @@ describe('TheRisingScene arena backdrop and stage reveal (parent AC1, RISE-0MWGQ
     // exactly what they were before the stage revealed.
     expect(stateSnapshot(scene.risingState)).toEqual(before);
     expect(scene.transcriptRecorder.getTranscript().events).toEqual([]);
+  });
+
+  /**
+   * AC2/AC3 — a card lifted out of a **fanned board stack** is seated upright
+   * in its arena row, and regains the fan tilt it held before the lift when
+   * the stage clears.
+   *
+   * The board fan tilts every member of a two-deep stack (RISE-0MV18QHGM008WCZG),
+   * so this is the lean the face-off must remove: both rows must read upright
+   * after `stageReveal`, and the survivor's resting rotation must be back after
+   * `stageClear` — the arena stage is transient, never a re-pose of the
+   * timeline (RISE-0MX0I0IIQ001I4Z7 AC2/AC3).
+   */
+  it('AC2/AC3 — a card lifted from a fanned stack faces off upright and regains its fan tilt on the clear', async () => {
+    const scene = await bootScene();
+    setState(scene, stackedArenaState());
+    const renderer = scene.boardRenderer;
+
+    const playerStack = [...renderer.findBoardStack('player', 2)];
+    const adversaryStack = [...renderer.findBoardStack('adversary', 2)];
+    expect(playerStack.length).toBeGreaterThan(1);
+    expect(adversaryStack.length).toBeGreaterThan(0);
+
+    // The staged sprites really are leaning: the fixture is the defect's shape.
+    const staged = [...playerStack, ...adversaryStack];
+    const rest = new Map(
+      staged.map((card) => [card, { x: card.x, y: card.y, rotation: card.rotation }]),
+    );
+    expect(
+      [...rest.values()].some((pose) => Math.abs(pose.rotation) > 0.05),
+    ).toBe(true);
+
+    const playerSeats = arenaRowCentres(
+      scene.risingLayout.arena.playerRow,
+      playerStack.length,
+    );
+    const adversarySeats = arenaRowCentres(
+      scene.risingLayout.arena.adversaryRow,
+      adversaryStack.length,
+    );
+    const lifts = [
+      ...playerStack.map((card, index) => ({
+        target: card,
+        from: { x: card.x, y: card.y },
+        to: { ...playerSeats[index]! },
+      })),
+      ...adversaryStack.map((card, index) => ({
+        target: card,
+        from: { x: card.x, y: card.y },
+        to: { ...adversarySeats[index]! },
+      })),
+    ];
+
+    const revealed = vi.fn();
+    scene.animator.stageReveal({
+      revealBackdrop: (settled) => renderer.revealArenaBackdrop(settled),
+      lifts,
+      onComplete: revealed,
+    });
+    expect(await waitForCondition(
+      () => revealed.mock.calls.length === 1,
+      RISING_ARENA_STAGE_REVEAL_MS + 5_000,
+    )).toBe(true);
+
+    // AC2: every card in both opposing rows reads upright — a straight rank,
+    // not a fan.
+    for (const card of staged) {
+      expect(card.rotation).toBeCloseTo(0, 5);
+    }
+
+    // AC4: a stand-in ghost for a card already off the board is a fresh
+    // container, so it is upright by default (no code change is needed there).
+    const ghost = renderer.createDisposalFlightGhost(
+      'player',
+      'john-de-courcy',
+      { x: 120, y: 400 },
+      3,
+    );
+    expect(ghost).toBeTruthy();
+    expect(ghost!.rotation).toBe(0);
+    ghost!.destroy();
+
+    // AC3: the clear restores each survivor's pre-lift pose, so the timeline
+    // fan is untouched by the stage (the settled repaint never runs again).
+    const returns = lifts.map((lift) => ({
+      target: lift.target,
+      from: { x: lift.to.x, y: lift.to.y },
+      to: { x: rest.get(lift.target)!.x, y: rest.get(lift.target)!.y },
+      depth: 0,
+    }));
+    const cleared = vi.fn();
+    scene.animator.stageClear({
+      hideBackdrop: (settled) => renderer.hideArenaBackdrop(settled),
+      returns,
+      onComplete: cleared,
+    });
+    expect(await waitForCondition(
+      () => cleared.mock.calls.length === 1,
+      RISING_ARENA_STAGE_CLEAR_MS + 5_000,
+    )).toBe(true);
+
+    for (const card of staged) {
+      const pose = rest.get(card)!;
+      expect(card.x).toBeCloseTo(pose.x, 1);
+      expect(card.y).toBeCloseTo(pose.y, 1);
+      expect(card.rotation).toBeCloseTo(pose.rotation, 5);
+    }
   });
 
   /**
