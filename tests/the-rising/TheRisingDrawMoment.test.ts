@@ -31,7 +31,7 @@
  * @module tests/the-rising/TheRisingDrawMoment.test
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The controller imports Phaser and the shared `@ui` primitives, which cannot
 // load in the Node unit project. Mock them exactly as the existing controller
@@ -52,6 +52,10 @@ import { HAND_CAP, createInitialState, type RisingState } from '../../src/TheRis
 import { MOMENT_CARDS, ROSTER, findMomentById } from '../../src/TheRisingContent';
 import { drawCard } from '../../src/TheRisingEconomy';
 import { TheRisingTurnController } from '../../src/scenes/TheRisingTurnController';
+import {
+  resetDrawAndPlayOverride,
+  setDrawAndPlayOverride,
+} from '../../src/TheRisingDrawAndPlay';
 import { TheRisingRenderer, cardFaceName } from '../../src/scenes/TheRisingRenderer';
 import {
   resetProgressionMechanicOverride,
@@ -63,6 +67,12 @@ import { captureEvents } from './risingEventsHarness';
 const MOMENT = MOMENT_CARDS.find((card) => card.side === 'spirit')!;
 /** A figure that stays in the deck behind the moment. */
 const FIGURE = ROSTER.spirits[0]!;
+
+// The legacy draw specs below pin the one-action turn (a draw settles the turn).
+// The draw-and-play describe at the end re-enables the flag for its own specs
+// (RISE-0MX1UL05E002TVSJ).
+beforeAll(() => setDrawAndPlayOverride(false));
+afterAll(() => resetDrawAndPlayOverride());
 
 interface FakeZone {
   setInteractive: () => FakeZone;
@@ -445,5 +455,63 @@ describe('the hand lookup resolves a moment face (AC3)', () => {
       `hand-spirit-${FIGURE.id}`,
     );
     expect(renderer.findSpiritSprite('hand', 'not-in-the-hand')).toBeUndefined();
+  });
+});
+
+// ── Draw-and-play: draw then act (RISE-0MX1UL05E002TVSJ) ────────────────
+//
+// Under the shipped default a draw no longer ends the turn: the player may
+// play or discard in the same turn, and the follow-up action settles it. A
+// drawn turn is never a standalone draw (a second draw is refused).
+describe('draw-and-play — draw then act (RISE-0MX1UL05E002TVSJ)', () => {
+  beforeEach(() => setDrawAndPlayOverride(true));
+  afterEach(() => setDrawAndPlayOverride(false));
+
+  it('defers the settle after a draw and refuses a second draw', () => {
+    const harness = makeDrawHarness(momentFrontState());
+
+    expect(harness.controller.handleDrawCard().legal).toBe(true);
+    harness.completeDraws();
+
+    // The turn stays active in the draw-awaiting-follow-up phase.
+    expect(harness.current.phase).toBe('draw');
+    expect(harness.current.hand).toEqual([MOMENT.id]);
+
+    // A draw is never a standalone turn, so a second draw is refused.
+    const second = harness.controller.handleDrawCard();
+    expect(second.legal).toBe(false);
+    if (!second.legal) expect(second.reason).toMatch(/already drawn/i);
+    expect(harness.current.hand).toEqual([MOMENT.id]);
+  });
+
+  it('settles the turn when the player discards after drawing', () => {
+    const harness = makeDrawHarness(momentFrontState());
+    harness.controller.handleDrawCard();
+    harness.completeDraws();
+    const beforeTurn = harness.current.turn;
+
+    const result = harness.controller.dispatchHandDiscard(0);
+
+    expect(result.legal).toBe(true);
+    // The follow-up discard settled the turn: idle phase, turn advanced.
+    expect(harness.current.phase).toBe('idle');
+    expect(harness.current.turn).toBe(beforeTurn + 1);
+    expect(harness.current.hand).toEqual([]);
+  });
+
+  it('settles the turn when the player plays a drawn figure', () => {
+    const harness = makeDrawHarness(
+      momentFrontState({ drawDeck: [FIGURE.id, MOMENT.id] }),
+    );
+    harness.controller.handleDrawCard();
+    harness.completeDraws();
+    const beforeTurn = harness.current.turn;
+
+    const result = harness.controller.handleHandDrop(0, 0);
+
+    expect(result.legal).toBe(true);
+    // The placement settled the turn (empty-slot play, one round hand-off).
+    expect(harness.current.phase).toBe('idle');
+    expect(harness.current.turn).toBe(beforeTurn + 1);
   });
 });

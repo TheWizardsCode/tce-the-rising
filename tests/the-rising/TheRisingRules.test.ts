@@ -1,4 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import {
+  resetDrawAndPlayOverride,
+  setDrawAndPlayOverride,
+} from '../../src/TheRisingDrawAndPlay';
 import type { LegalityResult } from '@rule-engine';
 import type {
   Adversary,
@@ -448,13 +452,28 @@ describe('TheRisingRules — ordered placement in canPlaceFromHand (AC1/AC2)', (
     expect(canPlaceFromHand(idle, A, 0, ROSTER).legal).toBe(true); // idle is place-legal
     const placePhase: RisingState = { ...idle, phase: 'place' };
     expect(canPlaceFromHand(placePhase, A, 1, ROSTER).legal).toBe(true); // ongoing play is place-legal
-    for (const phase of ['draw', 'discard', 'game-over'] as const) {
+    // Under the shipped draw-and-play default a placement is the legal follow-up
+    // to a draw (RISE-0MX1TETZA009I0AG); discard and game-over stay blocked.
+    expect(canPlaceFromHand({ ...idle, phase: 'draw' }, A, 2, ROSTER).legal).toBe(true);
+    for (const phase of ['discard', 'game-over'] as const) {
       const blocked: RisingState = { ...idle, phase };
       const result = canPlaceFromHand(blocked, A, 2, ROSTER);
       expect(result.legal).toBe(false);
       if (!result.legal) {
         expect(result.reason).toMatch(/phase/);
       }
+    }
+    // With the flag off a draw still ends the turn, so a placement after it is
+    // refused exactly as before.
+    setDrawAndPlayOverride(false);
+    try {
+      const result = canPlaceFromHand({ ...idle, phase: 'draw' }, A, 2, ROSTER);
+      expect(result.legal).toBe(false);
+      if (!result.legal) {
+        expect(result.reason).toMatch(/phase/);
+      }
+    } finally {
+      resetDrawAndPlayOverride();
     }
   });
 

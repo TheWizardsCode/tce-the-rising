@@ -118,6 +118,7 @@ import {
 } from '../TheRisingState';
 import type { ContextMenuRequest } from '../TheRisingContextMenu';
 import { drawCard } from '../TheRisingEconomy';
+import { getDrawAndPlay } from '../TheRisingDrawAndPlay';
 import { playAdversaryRound, type AdversaryRoundResult, type MomentPlayScore } from '../TheRisingAdversary';
 import {
   RISING_BOARD_CARD_OFFSET, RISING_CARD_H, RISING_CARD_W,
@@ -1469,6 +1470,15 @@ export class TheRisingTurnController {
     if (this.uiPhase !== 'idle' || state.phase === 'game-over') {
       return illegalAction('A turn is already in progress.');
     }
+    // Draw-and-play (RISE-0MX1TETZA009I0AG): once a side has drawn, its turn is
+    // a follow-up play or discard, never a second draw. The applied draw state
+    // sits in the `draw` phase, so a repeat draw is refused here rather than
+    // silently drawing a second card.
+    if (getDrawAndPlay() && state.phase === 'draw') {
+      const reason = 'You have already drawn this turn — play a card or discard.';
+      this.animator.rejectPlacement(null, reason);
+      return illegalAction(reason);
+    }
     const drawn = drawCard(state);
     if (!drawn.result.legal) {
       // A refused draw is explained too: the shared routine renders the toast
@@ -1488,10 +1498,19 @@ export class TheRisingTurnController {
     // The drawn card's display name: a spirit's name, or a moment's title.
     const drawnName = drawn.drawnName ?? drawnId;
 
+    // Draw-and-play (RISE-0MX1TETZA009I0AG): park the drawn state in the `draw`
+    // phase so the rules know a draw is awaiting a follow-up (a play or a
+    // discard), the controller refuses a second draw, and the turn does **not**
+    // settle until that follow-up lands. With the flag off the draw keeps the
+    // legacy idle phase and settles via `notifyTurnSettled` below.
+    const drawnState = getDrawAndPlay()
+      ? { ...drawn.state, phase: 'draw' as const }
+      : drawn.state;
+
     const layout = this.renderer.getLayout();
     const source = { x: layout.drawDeck.center.x, y: layout.drawDeck.center.y };
 
-    this.applyState(drawn.state);
+    this.applyState(drawnState);
     // The drawn card's position in the pre-draw deck, when it can be resolved
     // (always the front card, index 0, for the free draw — whatever its kind).
     const deckIndex = state.drawDeck.indexOf(drawnId);
@@ -1514,10 +1533,16 @@ export class TheRisingTurnController {
       // A draw can push the drawing side's hand to the cap while the
       // opponent holds the wall, so the end condition (immobility or a
       // completed wall) is re-evaluated after the draw settles.
-      const checked = this.applyProgressiveEndCheck(drawn.state);
+      const checked = this.applyProgressiveEndCheck(drawnState);
       this.applyState(checked.state);
       if (checked.over) {
         this.finishProgressiveGame(checked.state);
+        return;
+      }
+      if (getDrawAndPlay()) {
+        // Keep the turn active: the player may now play card(s) or discard, and
+        // that follow-up action settles the round (`commitPlay` /
+        // `commitDiscard`). A drawn turn is never settled on the draw alone.
         return;
       }
       this.notifyTurnSettled(checked.state, checked.state.phase);

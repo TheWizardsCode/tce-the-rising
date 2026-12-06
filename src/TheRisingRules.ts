@@ -101,6 +101,7 @@ import { createFaceOffRng } from './TheRisingFaceOffRng';
 import { getSlot0Shift } from './TheRisingSlot0Shift';
 import { getFaceOffSupportSweep } from './TheRisingSupportSweep';
 import { getTimelineVictory } from './TheRisingTimelineVictory';
+import { getDrawAndPlay } from './TheRisingDrawAndPlay';
 
 /**
  * Insight awarded for any correct placement.
@@ -200,7 +201,14 @@ export function canPlaceFromHand(
   roster: Roster = ROSTER,
 ): LegalityResult {
   if (state.phase !== 'idle' && state.phase !== 'place') {
-    return illegalAction(`Cannot place a spirit while in phase "${state.phase}".`);
+    // Under the draw-and-play flag a placement is a legal follow-up to a draw
+    // (RISE-0MX1TETZA009I0AG / RISE-0MX1UL05E002TVSJ), so the pre-gate the
+    // controller and context menu consult must agree with the `place-spirit`
+    // transition rather than refuse the turn it just opened.
+    const drawFollowUp = getDrawAndPlay() && state.phase === 'draw';
+    if (!drawFollowUp) {
+      return illegalAction(`Cannot place a spirit while in phase "${state.phase}".`);
+    }
   }
   const play = Array.isArray(cards) ? cards : [cards];
   if (play.length === 0) {
