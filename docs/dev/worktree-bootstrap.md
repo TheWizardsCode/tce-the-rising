@@ -25,10 +25,31 @@ driven child — see [worktree-isolation.md](../dev/worktree-isolation.md).
 
 - **Allowed:** framework-materialised noise — a path the worktree bootstrap
   itself creates (a `node_modules` link farm, a generated registry file). It
-  must actually exist, or the declaration is stale.
+  must actually exist once the bootstrap has run, or the declaration is stale.
 - **Never allowed:** another item's in-flight work, a blanket directory, or a
   real source path. The declaration is additive: only the listed paths are
   exempt; undeclared dirt in the same tree is still reported.
+
+### Bootstrap-dependent vs unconditional declared paths
+
+The declared paths split into two classes, and the rot-check spec
+(`tests/infra/implement_extension_declaration.test.ts`) treats them
+differently depending on whether the checkout has been bootstrapped:
+
+- **Bootstrap-dependent** — a path only created by the worktree bootstrap
+  (here only `core/node_modules`). Its absence in an *unbootstrapped* checkout
+  (a fresh `git worktree add`, a clean clone, an audit F3 worktree) is
+  expected, not a stale declaration, so the spec does not fail on it and says
+  so explicitly. Once the checkout *is* bootstrapped, the path must exist and
+  absence fails.
+- **Unconditional** — any declared path that is not bootstrap-dependent. Its
+  absence is a stale declaration in every premise and always fails.
+
+The spec keys the split on the documented bootstrap proxy (`core/node_modules`)
+and pins the teeth with an injection case that adds a temporary
+non-bootstrap-dependent entry resolving to a non-existent path — so the check
+cannot become vacuous even when the unbootstrapped shortcut fires. Keep
+`BOOTSTRAP_DEPENDENT_PATHS` in the spec in sync with this list.
 
 The committed declaration is pinned by
 `tests/infra/implement_extension_declaration.test.ts`, which fails if a
@@ -46,4 +67,6 @@ Confirm the expected-dirty declaration works end-to-end:
    prefix in `ignoreDirtyPaths` exempts it.
 3. Run `npm test -- tests/infra/implement_extension_declaration.test.ts`
    — the rot-check test must pass, confirming the declared path is still
-   materialised by the bootstrap.
+   materialised by the bootstrap. On an unbootstrapped checkout the same spec
+   must also pass: it reports the *unbootstrapped checkout* premise and only
+   the injection case asserts the stale-entry teeth.
