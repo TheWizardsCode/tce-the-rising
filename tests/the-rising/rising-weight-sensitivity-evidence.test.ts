@@ -74,11 +74,6 @@ const EVIDENCE: readonly EvidenceCase[] = [
     dir: 'rising-sweep-250-strategic-player-sensitivity',
     baselineDir: 'rising-sweep-250-strategic-player',
   },
-  {
-    mechanic: 'instantFaceOff',
-    dir: 'rising-sweep-250-strategic-player-sensitivity-instantFaceOff',
-    baselineDir: 'rising-sweep-250-strategic-player-instantFaceOff',
-  },
 ];
 
 const BALANCE_DIR = fileURLToPath(new URL('../../docs/balance/', import.meta.url));

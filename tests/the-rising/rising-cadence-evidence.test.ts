@@ -123,10 +123,6 @@ const EVIDENCE: readonly EvidenceCase[] = [
     mechanic: 'progressiveFaceOff',
     dir: 'rising-sweep-250-strategic-player',
   },
-  {
-    mechanic: 'instantFaceOff',
-    dir: 'rising-sweep-250-strategic-player-instantFaceOff',
-  },
 ];
 
 const BALANCE_DIR = fileURLToPath(new URL('../../docs/balance/', import.meta.url));
@@ -612,38 +608,6 @@ describe('current-configuration balance verdict (RISE-0MWAVDPYP009O77V)', () => 
     expect(report.outcomes.winRate).toBeGreaterThanOrEqual(CURRENT_WIN_FLOOR);
     expect(vpSpread(report.outcomes)).toBeLessThanOrEqual(CURRENT_VP_CEILING);
     expectWithinEnvelope(report);
-  });
-
-  it('keeps the retired instantFaceOff campaign payload as history, resolved by retirement (AC4/AC6)', () => {
-    // The committed strategic instantFaceOff payload is that mechanic's era
-    // history: a one-sided 0.908 win rate and a 13.44 VP spread, measured at
-    // its own base 9bda8dba. The mechanic was retired, not retuned
-    // (RISE-0MWZC2BGA003NWKR), so the breach those figures record is **no
-    // longer a live finding**: it is resolved by retirement, and no follow-up
-    // carries it. The historical-payload check is kept (history is annotated,
-    // never rewritten), but the payload is never presented as a shipped
-    // baseline.
-    const report = readCurrentConfig('rising-sweep-250-strategic-player-instantFaceOff');
-
-    // Historical figures stay attributable: the committed payload still records
-    // the breach it was measured with.
-    expect(report.outcomes.winRate).toBeCloseTo(0.908, 3);
-    expect(vpSpread(report.outcomes)).toBeCloseTo(13.44, 2);
-    expect(vpSpread(report.outcomes)).toBeGreaterThan(CURRENT_VP_CEILING);
-
-    // Resolved by retirement, not re-baselined: the decision record keeps the
-    // same figures and states the ruling.
-    const record = readEvidence('instantFaceOff-retirement-decision.md');
-    expect(record).toContain('0.908');
-    expect(record).toContain('13.44');
-    expect(record).toMatch(/retired, not retuned/i);
-
-    // Today's only selectable mechanic is inside the accepted envelope, so the
-    // retired breach is history rather than a live finding.
-    const shipped = readCurrentConfig('rising-sweep-250-strategic-player');
-    expect(shipped.outcomes.winRate).toBeGreaterThanOrEqual(CURRENT_WIN_FLOOR);
-    expect(vpSpread(shipped.outcomes)).toBeLessThanOrEqual(CURRENT_VP_CEILING);
-    expectWithinEnvelope(shipped);
   });
 
   it('the non-stacking current configuration is inside the envelope', () => {

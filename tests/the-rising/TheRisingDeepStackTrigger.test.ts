@@ -78,10 +78,6 @@ const COMMITTED_STRATEGIC_BATCHES: readonly CommittedStrategicBatch[] = [
     mechanic: 'progressiveFaceOff',
     dir: 'rising-sweep-250-strategic-player',
   },
-  {
-    mechanic: 'instantFaceOff',
-    dir: 'rising-sweep-250-strategic-player-instantFaceOff',
-  },
 ];
 
 /**

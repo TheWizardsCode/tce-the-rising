@@ -221,15 +221,6 @@ describe('end-of-match documentation guards (AC9)', () => {
 
     expect(offenders).toEqual([]);
   });
-
-  it('describes the re-measured instantFaceOff cadence artefact with the shipped ends', () => {
-    const source = read(
-      'docs/balance/rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.md',
-    );
-
-    expect(source).not.toMatch(/terminates via the last-slot rule/i);
-    expect(source).toMatch(/terminates on[^\n]*(wall|deck exhaustion)/i);
-  });
 });
 
 describe('single shipped progression mechanic documentation guards (AC3/AC7)', () => {

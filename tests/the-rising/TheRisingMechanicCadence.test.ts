@@ -61,7 +61,7 @@ import {
 const SWEEP_SEEDS = sweepSeeds(250);
 
 /** The committed strategic-opponent baseline directory per mechanic. */
-const STRATEGIC_BASELINE_DIRS: Readonly<Record<ProgressionMechanic, string>> = {
+const STRATEGIC_BASELINE_DIRS: Readonly<Partial<Record<ProgressionMechanic, string>>> = {
   // Re-pointed to the **symmetric damage-exchange** regeneration
   // (RISE-0MWT9SM3M0003GC3): the face-off rules replacement retired the passive
   // capped support and winner-pays attrition, so the pre-change payloads stayed
@@ -70,7 +70,8 @@ const STRATEGIC_BASELINE_DIRS: Readonly<Record<ProgressionMechanic, string>> = {
   // `docs/balance/face-off-damage-exchange-decision.md` records the before/after
   // figures and the re-record.
   progressiveFaceOff: 'rising-sweep-250-strategic-player',
-  instantFaceOff: 'rising-sweep-250-strategic-player-instantFaceOff',
+  // `instantFaceOff` is retired and its cadence payload was removed
+  // (RISE-0MX4ITRMY009I1GH), so there is no instant baseline to compare.
 };
 
 /** The committed figures this suite's sweeps are re-pointed to (AC4). */
@@ -113,6 +114,9 @@ interface CommittedStrategicBaseline {
  */
 function committedStrategicBaseline(mechanic: ProgressionMechanic): CommittedStrategicBaseline {
   const dir = STRATEGIC_BASELINE_DIRS[mechanic];
+  if (dir === undefined) {
+    throw new Error(`No committed strategic baseline for the "${mechanic}" mechanic.`);
+  }
   return JSON.parse(
     readFileSync(
       fileURLToPath(
@@ -245,40 +249,6 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
     }
   }, SWEEP_TIMEOUT);
 
-  it('instantFaceOff: 250 seeds all reach a terminal end with no deadlock, no illegal transition and no masked stall (AC1)', () => {
-    const sweep = runHeadlessSweep(SWEEP_SEEDS, { mechanic: 'instantFaceOff', playerPolicy: 'strategic' });
-    assertCleanSweep(sweep);
-    expectMatchesCommittedBaseline('instantFaceOff', sweep);
-    expect(sweep.cadence.mechanic).toBe('instantFaceOff');
-    // Every end is one of the two rule-driven ends. The disposal recycles
-    // winners back into their deck, so a deck can recycle rather than empty; a
-    // match that exhausts both a hand and a deck still ends on immobility, and
-    // a match that completes the whole-timeline wall ends on it (Q2=A).
-    for (const summary of sweep.summaries) {
-      expect(
-        TERMINAL_END_REASONS.instantFaceOff,
-        `seed ${summary.seed} ended as "${summary.endReason}"`,
-      ).toContain(summary.endReason);
-    }
-    // The disposal does not stall the match: every resolved slot empties, yet
-    // the batch still reaches the immobility end.
-    expect(sweep.cadence.deckExhaustedMatches, 'immobility ends').toBeGreaterThan(0);
-    // The conveyor cadence is measured in immediate face-offs, timeline shifts
-    // and the resolved face-off count — the same metrics as
-    // `progressiveFaceOff`, so the two disposal policies are compared
-    // like-for-like. The timeline shift is the disabled slot-0 shift mechanic,
-    // so under the shipped default (flag off) the count is zero.
-    expect(sweep.cadence.averageBoards).toBe(0);
-    expect(sweep.cadence.averageImmediateFaceOffs, 'immediate face-offs per match').toBeGreaterThan(0);
-    expect(sweep.cadence.averageTimelineShifts, 'timeline shifts per match').toBe(0);
-    // The disposal still resolves a material number of face-offs (the
-    // reclaim-rate denominator survives as a neutral count).
-    expect(sweep.cadence.faceOffs, 'resolved face-offs').toBeGreaterThan(0);
-    for (const summary of sweep.summaries) {
-      expect(summary.boardsResolved, `seed ${summary.seed} resolved a board`).toBe(0);
-    }
-  }, SWEEP_TIMEOUT);
-
   it('is deterministic under progressiveFaceOff: the same seed yields the same match', () => {
     // Clock-era determinism is pinned by the historical sweep suite; the
     // conveyor mechanic needs the same guarantee so the committed evidence
@@ -286,16 +256,6 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
     for (const seed of SWEEP_SEEDS.slice(0, 20)) {
       expect(runHeadlessMatch(seed, { mechanic: 'progressiveFaceOff' })).toEqual(
         runHeadlessMatch(seed, { mechanic: 'progressiveFaceOff' }),
-      );
-    }
-  });
-
-  it('is deterministic under instantFaceOff: the same seed yields the same match', () => {
-    // The disposal policy adds zones to the fold, so determinism is re-pinned
-    // for the third mechanic — the committed cadence evidence depends on it.
-    for (const seed of SWEEP_SEEDS.slice(0, 20)) {
-      expect(runHeadlessMatch(seed, { mechanic: 'instantFaceOff', playerPolicy: 'strategic' })).toEqual(
-        runHeadlessMatch(seed, { mechanic: 'instantFaceOff', playerPolicy: 'strategic' }),
       );
     }
   });

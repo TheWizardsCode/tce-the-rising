@@ -233,9 +233,7 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   'docs/balance/rising-sweep-250-progressiveFaceOff/confirmed-clock-cadence.json':
     '730c29ab42897d7e14f663ca001a877b14676a2884bc20481974210b58bd49a8',
   'docs/balance/rising-sweep-250-strategic-player-sensitivity/weight-sensitivity.json':
-    '5233575a3fc886da979cfb15ee59700a8911501ca1e709aedff2857d3d5e0ead',
-  'docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.json':
-    '8d4059c2f13cb0626fe687872a44e4982cae2b3c45324e2400f270848586d484',
+    'bff3501507774b8832f83591b74260b2ed19171407a3d25e978bdebb7aa9491e',
   // RISE-0MW9NLYJV00113AC: the two strategic baselines were re-recorded at a
   // clean commit under the shipped default (loser attenuation on), growing the
   // structured `generation.ruleset` block with the flag they measured. The
@@ -254,10 +252,8 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // shipped ruleset and the key-moments sweep re-run; these pins track that
   // deliberate re-record (history is annotated, never rewritten — the
   // pre-change digests above are the historical record, not this one).
-  'docs/balance/rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.json':
-    'baa2f9e1c3c5361269b30324509e9c68d1b08ea9ce73526d336cb3834dafe6cf',
   'docs/balance/rising-sweep-250-strategic-player/confirmed-clock-cadence.json':
-    'd562d5caf232d4072830ac0f7517a700b324330452ad3ea426575e00248eb2c1',
+    '93acbe777983975bfe7beb29bdf3ffee63eb9ebabdd166f027b8e47fd658f795',
   // RISE-0MWAVDPYP009O77V: the current-configuration non-stacking sweep, added
   // as deliberate corpus growth (a payload added is pinned here per the AC3
   // note above), not a rewrite of a historical figure.
@@ -297,17 +293,17 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // Re-recorded under the symmetric damage-exchange ruleset
   // (RISE-0MWT9SM3M0003GC3).
   'docs/balance/rising-sweep-250-key-moments/key-moments.json':
-    'd04f7b88eef25ca240c3131e6c0a8a3e876ebffacf5dea48673177863768efa2',
+    '1dcb1194f8cf0a2de83a63f5afc16bc4354e58275d7a9ecd63e91e8e36139b2a',
   // Re-recorded under the symmetric damage-exchange ruleset and now part of
   // the labelled corpus: the directory has no `rising-sweep-` prefix, so the
   // name-based enumeration used to skip it entirely (RISE-0MWT9SM3M0003GC3).
   'docs/balance/rising-moment-adversary-250/moment-adversary.json':
-    'a4735ce505cf209ee9d88d9ecc155d96f962000fea2194dc367607d5b27a8e7f',
+    '10a230b8ba33cfa5608586e06bd15e381ed2a7218bc68fe6743f9f8a546d0640',
   // RISE-0MWX1XQJH001NUUY: the fresh 250-seed sweep the restored cadence bands
   // are derived from — deliberate corpus growth (a new payload, pinned here per
   // the AC3 note above), not a rewrite of a historical figure.
   'docs/balance/rising-sweep-250-progressiveFaceOff-cadence-pin/confirmed-clock-cadence.json':
-    'aa639394aeeb5a50837db226bc6ee0eeb653066027424f4b801848f68ce773e6',
+    '395b377a6a00c74a7c14ffd2c48cb24775d6fd0ee829ca9d014319c0e4ee60e4',
   // RISE-0MWXJ8YGF0045T5H: the instantFaceOff retune's own clean-base "before"
   // sweeps — the shipped configuration re-measured on the retune's base for
   // both shipped mechanics. Deliberate corpus growth (new payloads), not a
