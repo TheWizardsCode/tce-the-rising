@@ -136,10 +136,6 @@ measurement.
 | `docs/balance/rising-sweep-250-strategic-player-calibrated/confirmed-clock-cadence.md` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-strategic-player/confirmed-clock-cadence.json` | 3 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-strategic-player/confirmed-clock-cadence.md` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
-| `docs/balance/rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.json` | 9 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
-| `docs/balance/rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.md` | 7 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
-| `docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.json` | 5 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
-| `docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.md` | 5 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-strength-pass/confirmed-clock-cadence.json` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-strength-pass/confirmed-clock-cadence.md` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-strength-pass/pre-balance-baseline-45dd97d.json` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
@@ -183,7 +179,6 @@ measurement.
 | `tests/the-rising/TheRisingDeepStackTrigger.test.ts` | 3 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/TheRisingFaceOffPathChart.test.ts` | 2 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/TheRisingImmediateResolution.test.ts` | 5 | Initiator parity matrix — crosses both resolution policies against one shared resolver; measurement-only coverage of the retained path, never a selectable value. |
-| `tests/the-rising/TheRisingInstantFaceOffReentry.test.ts` | 14 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/the-rising-interaction.browser.test.ts` | 9 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/TheRisingLegacyPlayer.test.ts` | 9 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/TheRisingMechanicCadence.test.ts` | 15 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |

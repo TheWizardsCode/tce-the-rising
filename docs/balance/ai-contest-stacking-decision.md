@@ -51,11 +51,11 @@ Delivered across the epic's slices, all in `src/TheRisingAdversary.ts`:
 **Two honest limits, recorded here and carried as linked work:**
 
 1. **The trigger is exercised on the strategic batch.** The strategic reference
-   opponent stacks at **11.1%** (`progressiveFaceOff`) and **17.5%**
-   (`instantFaceOff`), leaving stacks up to depth 7 / 7. This produces **319**
+   opponent stacks at **11.3%** (`progressiveFaceOff`) and **17.5%**
+   (`instantFaceOff`), leaving stacks up to depth 7 / 7. This produces **295**
    (`progressiveFaceOff`) and **392** (`instantFaceOff`) deep contest placements
    on the committed 250-seed batch — a measured, non-zero effect. The trigger
-   win-rate penalty is **−0.332** (armed 0.524 vs disarmed 0.856) for
+   win-rate penalty is **−0.288** (armed 0.536 vs disarmed 0.824) for
    `progressiveFaceOff` and **−0.072** (armed 0.908 vs disarmed 0.98) for
    `instantFaceOff`. These figures were re-recorded under the symmetric
    damage-exchange ruleset (RISE-0MWT9SM3M0003GC3; the pre-change arithmetic is
@@ -161,14 +161,14 @@ On the committed 250-seed strategic batch (`rising-sweep-250-strategic-player` a
 
 | Mechanic | Contest stacks | Deep placements | Stacking rate | Mean stack depth |
 | --- | --- | --- | --- | --- |
-| `progressiveFaceOff` | **341** | **319** | 0.1109 | 1.2442 |
+| `progressiveFaceOff` | **312** | **295** | 0.113 | 1.2557 |
 | `instantFaceOff` | **400** | **392** | 0.1752 | 1.0018 |
 
 Both mechanics produce deep contest placements at the shipped
 `DEEP_STACK_THRESHOLD = 2`. The trigger's win-rate effect is measured
 as the difference between the armed (threshold=2) and disarmed (threshold at
-least 69 / 72, above the reachable stack) outcomes: **−0.332** for
-`progressiveFaceOff` (armed 0.524 → disarmed 0.856) and **−0.072** for
+least 69 / 72, above the reachable stack) outcomes: **−0.288** for
+`progressiveFaceOff` (armed 0.536 → disarmed 0.824) and **−0.072** for
 `instantFaceOff` (armed 0.908 → disarmed 0.98).
 
 ## Verdict
@@ -211,23 +211,23 @@ least 69 / 72, above the reachable stack) outcomes: **−0.332** for
 
   | Metric | Value |
   | --- | --- |
-  | Win rate (ties count as wins) | **0.524** (131 wins, 11 ties) |
-  | Average VP: player / adversary | 15.92 / 14.52 |
-  | VP spread \|player − adversary\| | **1.40** |
-  | Contest stacks (armed) | 341 |
-  | Deep contest placements (armed) | 319 |
-  | Stacking rate | 0.1109 |
+  | Win rate (ties count as wins) | **0.536** (134 wins, 19 ties) |
+  | Average VP: player / adversary | 15.64 / 14.01 |
+  | VP spread \|player − adversary\| | **1.63** |
+  | Contest stacks (armed) | 312 |
+  | Deep contest placements (armed) | 295 |
+  | Stacking rate | 0.113 |
 
   | Dimension | Envelope | Measured | Verdict |
   | --- | --- | --- | --- |
-  | Win rate | ≥ 0.38 | **0.524** | met |
-  | VP spread | ≤ 1.9 | **1.40** | met |
+  | Win rate | ≥ 0.38 | **0.536** | met |
+  | VP spread | ≤ 1.9 | **1.63** | met |
 
   Under the symmetric damage-exchange ruleset (RISE-0MWKP0SOS003607R) the
   `progressiveFaceOff` strategic configuration now sits **inside** the accepted
   envelope (win rate ≥ 0.38, VP spread ≤ 1.9 — RISE-0MWT9SM3M0003GC3 AC7). The
   retired arithmetic measured **0.744 / 7.12** on the same batch; the rules
-  change moved the spread from 7.12 to **1.40**, clearing the ceiling.
+  change moved the spread from 7.12 to **1.63**, clearing the ceiling.
 
 - **Envelope verdict — instantFaceOff strategic opponent.**
 
@@ -414,7 +414,7 @@ VITE_RISING_PROGRESSION_MECHANIC=instantFaceOff \
 - **RISE-0MW3GUBZA009EKRE** — *Balance: close the progressiveFaceOff envelope
   via reference-player calibration and adversary appetite.* Under the symmetric
   damage-exchange ruleset (RISE-0MWT9SM3M0003GC3) the `progressiveFaceOff`
-  strategic configuration now measures **0.524 win rate / 1.40 VP spread** —
+  strategic configuration now measures **0.536 win rate / 1.63 VP spread** —
   **inside** the accepted envelope (≥ 0.38 / ≤ 1.9), so this item's
   `progressiveFaceOff` half is resolved; the residual `instantFaceOff` breach
   (**0.908 / 13.44**) is carried by **RISE-0MWXFK94X0035KEA**. The 0.348
@@ -496,7 +496,7 @@ RISE-0MW3GUBZA009EKRE.
   accepted envelope (win rate ≥ 0.38, VP spread ≤ 1.9) once it fires — then the
   appetite is retuned through `deepStackThreshold` or the trigger is narrowed
   further, with a fresh record. Under the symmetric damage-exchange ruleset
-  `progressiveFaceOff` now sits **inside** the envelope (0.524 / 1.40); the
+  `progressiveFaceOff` now sits **inside** the envelope (0.536 / 1.63); the
   residual `instantFaceOff` breach (0.908 / 13.44) is carried by
   **RISE-0MWXFK94X0035KEA**.
 - A producer re-baseline of the envelope (as ruling A did for the current game),

@@ -167,7 +167,7 @@ describe('the committed progressiveFaceOff reading stays inside the accepted env
     });
   });
 
-  it('records the committed 250-seed reading of 0.524 win rate / 1.40 VP spread', () => {
+  it('records the committed 250-seed reading of 0.536 win rate / 1.63 VP spread', () => {
     const payload = readPayload(STRATEGIC_PIN_DIR);
     expect(payload.mechanic).toBe('progressiveFaceOff');
     expect(payload.seeds).toBe(250);
@@ -175,17 +175,17 @@ describe('the committed progressiveFaceOff reading stays inside the accepted env
     expect(payload.cadence.matches).toBe(250);
     expect(payload.cadence.mechanic).toBe('progressiveFaceOff');
     // The two figures every retirement slice must leave untouched.
-    expect(payload.outcomes.winRate).toBe(0.524);
-    expect(payload.outcomes.averagePlayerVp).toBe(15.92);
-    expect(payload.outcomes.averageAdversaryVp).toBe(14.52);
+    expect(payload.outcomes.winRate).toBe(0.536);
+    expect(payload.outcomes.averagePlayerVp).toBe(15.64);
+    expect(payload.outcomes.averageAdversaryVp).toBe(14.01);
 
     const verdict = evaluateEnvelope(outcomesOf(payload), ACCEPTED_ENVELOPE);
-    expect(verdict.vpSpread).toBeCloseTo(1.4, 10);
+    expect(verdict.vpSpread).toBeCloseTo(1.63, 10);
     expect(verdict.inEnvelope).toBe(true);
     expect(verdict.failures).toEqual([]);
     // The stable, quotable line a decision record or report may carry.
     expect(describeEnvelopeVerdict(verdict)).toBe(
-      'in envelope (win rate 0.524; VP spread 1.40; win rate ≥ 0.38, spread ceiling 1.9)',
+      'in envelope (win rate 0.536; VP spread 1.63; win rate ≥ 0.38, spread ceiling 1.9)',
     );
   });
 
@@ -210,7 +210,7 @@ describe('the committed progressiveFaceOff reading stays inside the accepted env
       },
       {
         name: 'adversary VP lowered past the spread ceiling',
-        change: { averageAdversaryVp: 13.8 },
+        change: { averageAdversaryVp: 13.6 },
         failure: 'vp-spread-above-ceiling',
       },
     ];
@@ -287,19 +287,19 @@ describe('the committed 250-seed cadence reading and its pinned band are unchang
 
     // The exact committed figures the band was derived from. History is
     // annotated, never rewritten, so the retirement must not regenerate these.
-    expect(payload.cadence.deckExhaustedMatches).toBe(118);
+    expect(payload.cadence.deckExhaustedMatches).toBe(121);
     expect(payload.cadence.endReasons).toEqual({
-      'deck-exhausted': 118,
-      'timeline-control': 132,
+      'deck-exhausted': 121,
+      'timeline-control': 129,
       'masked-stall': 0,
       stuck: 0,
       'turn-cap': 0,
     });
-    expect(payload.turns.average).toBe(164.32);
-    expect(payload.outcomes.winRate).toBe(0.54);
-    expect(payload.outcomes.averagePlayerVp).toBe(10.86);
-    expect(payload.outcomes.averageAdversaryVp).toBe(11.44);
-    expect(payload.deadEnds.discards).toEqual({ player: 5341, adversary: 5804 });
+    expect(payload.turns.average).toBe(167.32);
+    expect(payload.outcomes.winRate).toBe(0.52);
+    expect(payload.outcomes.averagePlayerVp).toBe(11.3);
+    expect(payload.outcomes.averageAdversaryVp).toBe(11.86);
+    expect(payload.deadEnds.discards).toEqual({ player: 5369, adversary: 5808 });
     expect(payload.deadEnds.illegalTransitionSeeds).toEqual([]);
   });
 

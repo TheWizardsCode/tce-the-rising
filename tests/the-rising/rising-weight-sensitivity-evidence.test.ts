@@ -278,8 +278,8 @@ describe('committed weight sensitivity evidence (RISE-0MW3N3N95008SJ0O)', () => 
     });
   }
 
-  it('commits a sensitivity table for both shipped mechanics', () => {
+  it('commits a sensitivity table for the shipped mechanic', () => {
     const mechanics = EVIDENCE.map(({ dir }) => readReport(dir).mechanic);
-    expect(mechanics.sort()).toEqual(['instantFaceOff', 'progressiveFaceOff']);
+    expect(mechanics.sort()).toEqual(['progressiveFaceOff']);
   });
 });

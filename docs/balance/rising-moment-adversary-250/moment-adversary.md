@@ -2,6 +2,8 @@
 
 Generated 2026-12-06T15:00:13.938Z from base commit `063c81b4` by `scripts/rising-moment-adversary-report.ts`.
 
+> This sweep was measured with the **strategic** reference player — the scoring opponent that stacks when stacking pays. Reproduce: `npx vite-node --script scripts/rising-moment-adversary-report.ts --player-policy strategic --seeds <count> --write docs/balance/<directory>`.
+
 ## Sample
 
 - Seeds: **250** (`rising-moment-adversary-0` … `rising-moment-adversary-249`)
