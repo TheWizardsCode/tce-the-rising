@@ -5874,7 +5874,16 @@ export class TheRisingTurnController {
     return this.rosterById.get(cardId) ?? findMomentById(cardId);
   }
 
-  /** Resolve hand positions to discardable cards, skipping anything gone. */
+  /**
+   * Resolve hand positions to discardable cards, skipping anything gone.
+   *
+   * A stale selection left over from an earlier discard can only resolve to
+   * fewer cards than were selected. Both discard paths compare the resolved
+   * count against the selection and refuse the whole batch, so a card that has
+   * already left the hand is never silently dropped — the stale-selection
+   * safety that makes a second discard in the same turn safe
+   * (RISE-0MX0HTUAO0023VIJ).
+   */
   private discardablesAt(handIndexes: readonly number[]): (Spirit | MomentCard)[] {
     const state = this.getState();
     const cards: (Spirit | MomentCard)[] = [];
