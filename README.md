@@ -11,17 +11,18 @@ You are a *seanchaí* — a keeper of memory. The spirits of Ireland's past will
 speak to someone who listens, but you do not face the Rising alone. An active
 **adversary**, drawn from the same 1169–1916 history, contests a **shared
 five-slot board** with you. Both sides begin with a **hand of three** cards
-(cap five) and take a single **draw, play, discard or retire** action each turn;
-placement splits on the slot you aim at: an **empty slot** must be **opened in
-order** — the card's death year keeps the **whole shared timeline**, player
+(cap five) and take a single **draw, play, discard or retire** action each turn —
+though a discard leaves the turn open, so you may discard again before ending
+it; placement splits on the slot you aim at: an **empty slot** must be **opened
+in order** — the card's death year keeps the **whole shared timeline**, player
 **and** adversary cards together, in **non-decreasing order left → right** —
 while a slot the **other side already holds** is a **face-off**, legal whenever
 the two figures' adult lifetimes overlap, even when that leaves the combined row
 out of date order. The **discard** action is the escape hatch when no card in
 hand can be legally placed: **selecting several cards and discarding discards
-them all as the turn's single action**, via a pile click or by dragging any
-selected card onto the pile — the drag carries the selection exactly as it does
-for a play. A contested slot resolves **the moment it is formed**, inside the same action:
+them all as one action**, via a pile click or by dragging any selected card onto
+the pile — the drag carries the selection exactly as it does for a play — and
+you may discard again (spirits or moments) before ending your turn. A contested slot resolves **the moment it is formed**, inside the same action:
 both sides deal damage equal to their total strength, incoming damage is
 absorbed champion-first and then by the contributing supporters, and the higher
 total wins. The winner's side scores the summed base strength of the opposing
@@ -191,14 +192,15 @@ turn**: once the card settles you may play or discard, and only that follow-up
    a play is legal.
 3. **Discard** — select one or more hand cards and click your **discard pile**
    (beside your deck), or drag **any selected card** onto it: **selecting several
-   cards and discarding discards them all as the turn's single action**, and the
-   drag carries the selection exactly as it does for a play. Discarding
-   **consumes your turn**: the cards move face-up to your discard pile, where
-   they stay — never reshuffled into the deck and never counted towards deck
-   exhaustion — so your next turn can draw normally, including after discarding
-   from the hand cap. The discard is the escape hatch when no card in hand can
-   be legally placed; a single-card discard is the one-card case of the same
-   action, and each card is **animated** to the pile (see
+   cards and discarding discards them all as one action**, and the drag carries
+   the selection exactly as it does for a play. A discard does **not** consume
+   your turn: the cards move face-up to your discard pile, where they stay —
+   never reshuffled into the deck and never counted towards deck exhaustion — so
+   your next turn can draw normally, including after discarding from the hand
+   cap. After each discard you may discard again (spirits or moments) before
+   ending your turn. The discard is the escape hatch when no card in hand can be
+   legally placed; a single-card discard is the one-card case of the same action,
+   and each card is **animated** to the pile (see
    [Card animations](#card-animations)), so the discard is seen and heard.
 4. **Retire** — with no hand card selected, click the **card face** of one of
    your own timeline stacks to select the **whole** stack, then click your
@@ -1124,17 +1126,19 @@ VITE_RISING_SLOT0_SHIFT=true \
 **Draw and play (`VITE_RISING_DRAW_AND_PLAY`).** An independent boolean
 build-time flag — **on by default** — selects whether a side may **draw a card
 and then act** in the same turn. With the flag **on** (the shipped default) a
-turn is one play, one discard, one retire, **or** a draw followed by a play or
-a discard: the draw is optional, but a drawn turn must be followed by a play or
-a discard (a draw is never a standalone turn), and a side cannot draw twice.
+turn is one play, one retire, one or more discards, **or** a draw followed by a
+play or one or more discards: the draw is optional, but a drawn turn must be
+followed by a play or a discard (a draw is never a standalone turn), and a side
+cannot draw twice.
 The existing draw legality is unchanged — a draw is refused while the hand is at
 the five-card cap or the deck is empty, so at the cap the turn is play or
 discard only. The adversary follows the same two-step turn: it draws first when
 the draw is legal, then plays its best placement or discards (at the cap or with
 an empty deck it acts without drawing). With the flag **off** the legacy
-one-action turn is kept: draw, play, discard or retire is the turn, a draw ends
-the turn, and the drawn card stays inert until the next turn; the adversary's
-one-action decision ladder is unchanged.
+one-action turn is kept: draw, play, or retire is the turn, a draw ends the
+turn, and the drawn card stays inert until the next turn; discard remains the
+exception, since each discard leaves the turn open so you may discard again
+before ending it. The adversary's one-action decision ladder is unchanged.
 
 The flag is **orthogonal** to every other `VITE_RISING_*` variable. Accepted
 values are `true` and `false` (trimmed, case-insensitive); unset, blank and
