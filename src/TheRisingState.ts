@@ -98,6 +98,7 @@ import {
   evaluateMoveStackOnTimeline,
   moveStackOnTimeline,
 } from './TheRisingTimelineMove';
+import { getDrawAndPlay } from './TheRisingDrawAndPlay';
 
 /**
  * Version tag persisted alongside a serialised state.
@@ -2114,6 +2115,15 @@ export function retireRejection(
  * turn cost and the same settle as a hand discard, but a distinct action.
  * `end-game` transitions to the terminal `game-over` phase.
  *
+ * Draw-and-play (`getDrawAndPlay`, on by default,
+ * RISE-0MX1UKVAG0091C9L): while the flag is on a draw is never a standalone
+ * turn — `end-turn` in the `draw` phase is refused and the `draw` phase accepts
+ * `place-spirit` / `discard-spirit` as the follow-up action, so a side may draw
+ * and then play or discard in the same turn. With the flag off the legacy
+ * one-action turn is kept: a draw settles straight with `end-turn` and a
+ * play/discard after a draw is refused. Draw legality (hand cap, empty deck)
+ * is unchanged either way.
+ *
  * Immediate-resolution cadence (`progressiveFaceOff`, RISE-0MVM8CQ6B002KMAZ):
  * `resolve-slot` folds one rules-computed {@link SlotResolution} (removals,
  * VP, `lastFaceOff`) into the state, and `shift-timeline` compacts the
@@ -2297,7 +2307,10 @@ export function transition(
       if (state.phase === 'game-over') {
         return reject(state, 'The game is over.');
       }
-      if (state.phase !== 'idle' && state.phase !== 'place') {
+      // Under the draw-and-play flag a moment is a legal follow-up to a draw
+      // (RISE-0MX1TETZA009I0AG), so the adversary may draw and then play it.
+      const drawFollowUp = getDrawAndPlay() && state.phase === 'draw';
+      if (state.phase !== 'idle' && state.phase !== 'place' && !drawFollowUp) {
         return reject(
           state,
           `Cannot play an adversary moment while in phase "${state.phase}".`,
@@ -2342,7 +2355,12 @@ export function transition(
       if (state.phase === 'game-over') {
         return reject(state, 'The game is over.');
       }
-      if (state.phase !== 'idle' && state.phase !== 'place') {
+      // Under the draw-and-play flag a play is the follow-up action to a draw
+      // (RISE-0MX1UKVAG0091C9L), so the `draw` phase is a legal place phase.
+      // With the flag off, a draw still ends the turn and cannot be followed
+      // by a play.
+      const drawFollowUp = getDrawAndPlay() && state.phase === 'draw';
+      if (state.phase !== 'idle' && state.phase !== 'place' && !drawFollowUp) {
         return reject(state, `Cannot place while in phase "${state.phase}".`);
       }
       const entries = playPlacements<SpiritPlacement>(event);
@@ -2413,11 +2431,15 @@ export function transition(
       }
       // Allow multiple discard actions in a single turn — the phase stays
       // `discard` after the first batch so the player (or adversary) may
-      // discard again without ending the turn (RISE-0MX0HTUAO0023VIJ).
+      // discard again without ending the turn (RISE-0MX0HTUAO0023VIJ). Under
+      // the draw-and-play flag a discard is also a legal follow-up to a draw
+      // (RISE-0MX1UKVAG0091C9L); with the flag off a draw ends the turn.
+      const drawFollowUp = getDrawAndPlay() && state.phase === 'draw';
       if (
         state.phase !== 'idle' &&
         state.phase !== 'place' &&
-        state.phase !== 'discard'
+        state.phase !== 'discard' &&
+        !drawFollowUp
       ) {
         return reject(state, `Cannot discard while in phase "${state.phase}".`);
       }
@@ -2455,11 +2477,14 @@ export function transition(
         return reject(state, 'The game is over.');
       }
       // Symmetric to discard-spirit: the adversary may also discard multiple
-      // times in a single turn (RISE-0MX0HTUAO0023VIJ).
+      // times in a single turn (RISE-0MX0HTUAO0023VIJ). Under the draw-and-play
+      // flag a discard is a legal follow-up to a draw (RISE-0MX1TETZA009I0AG).
+      const drawFollowUp = getDrawAndPlay() && state.phase === 'draw';
       if (
         state.phase !== 'idle' &&
         state.phase !== 'place' &&
-        state.phase !== 'discard'
+        state.phase !== 'discard' &&
+        !drawFollowUp
       ) {
         return reject(state, `Cannot discard while in phase "${state.phase}".`);
       }
@@ -2609,6 +2634,15 @@ export function transition(
     }
 
     case 'end-turn': {
+      // Under the draw-and-play flag a draw is never a standalone turn: the
+      // side must follow it with a play or a discard before settling
+      // (RISE-0MX1UKVAG0091C9L). With the flag off a draw still ends the turn.
+      if (getDrawAndPlay() && state.phase === 'draw') {
+        return reject(
+          state,
+          'A draw must be followed by a play or a discard while draw-and-play is enabled.',
+        );
+      }
       if (state.phase !== 'draw' && state.phase !== 'place' && state.phase !== 'discard') {
         return reject(state, `Cannot end a turn while in phase "${state.phase}".`);
       }

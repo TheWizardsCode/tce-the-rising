@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ADVERSARIES, SPIRITS, deathYear } from '../../src/TheRisingContent';
+import {
+  resetDrawAndPlayOverride,
+  setDrawAndPlayOverride,
+} from '../../src/TheRisingDrawAndPlay';
 import { canPlaceInOrder, evaluateConfirmedMatchOutcome, stateBoardToLoopBoard } from '../../src/TheRisingRules';
 import {
   STUCK_WALL_CARDS,
@@ -29,6 +33,13 @@ import {
   orderAdversaryPlay,
   type AdversaryRoundResult,
 } from '../../src/TheRisingAdversary';
+
+// The legacy one-action ladder assertions in this file are the flag-off
+// behaviour; pin the legacy turn so they keep testing it, while the
+// draw-and-play describe at the end re-enables the flag for its own specs
+// (RISE-0MX1TETZA009I0AG).
+beforeAll(() => setDrawAndPlayOverride(false));
+afterAll(() => resetDrawAndPlayOverride());
 
 /**
  * A controlled adventure-session fixture: a fixed adversary deck order and no
@@ -797,5 +808,64 @@ describe('The Rising — the deterministic retake estimate for a freed slot (RIS
     expect(expectation.fittingDeckCards).toBe(gateFitting);
     expect(expectation.fittingDeckCards).toBeGreaterThan(0);
     expect(expectation.fittingDeckCards).toBeLessThan(deck.length);
+  });
+});
+
+// ── Draw-and-play two-step turn (RISE-0MX1TETZA009I0AG) ──────
+//
+// The legacy ladder assertions above pin the one-action turn (flag off). These
+// specs cover the shipped default (flag on): the adversary draws first when the
+// draw is legal and then acts, so a draw is never a standalone turn; when the
+// draw is illegal it acts without drawing.
+describe('The Rising — draw-and-play two-step adversary turn', () => {
+  beforeEach(() => setDrawAndPlayOverride(true));
+  afterEach(() => setDrawAndPlayOverride(false));
+
+  it('draws first, then takes its action in the same turn', () => {
+    // Hand of one and a deck of three: the draw is legal, so the round draws
+    // and then acts against the enlarged hand rather than ending on the draw.
+    const state = adversarySession(
+      ['a-card', 'c-card', 'd-card'],
+      { adversaryHand: ['a-card'] },
+    );
+    const round = playAdversaryRound(state);
+    expect(round.result.legal).toBe(true);
+    expect(round.draw?.drawn).toBe('c-card');
+    // A draw is never a standalone turn under the flag.
+    expect(round.decision).not.toBe('draw');
+    expect(['place', 'moment', 'retire', 'discard']).toContain(round.decision);
+  });
+
+  it('acts without drawing when the hand is at the cap', () => {
+    const state = adversarySession(['extra-card'], {
+      adversaryHand: ['strongbow', 'henry-ii', 'a2', 'a3', 'a4'],
+    });
+    const round = playAdversaryRound(state);
+    expect(round.result.legal).toBe(true);
+    expect(round.draw).toBeNull();
+    expect(round.decision).not.toBe('draw');
+  });
+
+  it('acts without drawing when the deck is empty', () => {
+    const state = adversarySession([], {
+      adversaryHand: ['strongbow', 'henry-ii', 'a2', 'a3', 'a4'],
+    });
+    const round = playAdversaryRound(state);
+    expect(round.result.legal).toBe(true);
+    expect(round.draw).toBeNull();
+    expect(round.decision).not.toBe('draw');
+  });
+
+  it('leaves the shell in the follow-up phase, not the raw draw phase', () => {
+    // The caller settles with `end-turn`, which the rules refuse in the `draw`
+    // phase under the flag; the two-step round must therefore land the action
+    // phase so the settle succeeds.
+    const state = adversarySession(
+      ['a-card', 'c-card', 'd-card'],
+      { adversaryHand: ['a-card'] },
+    );
+    const round = playAdversaryRound(state);
+    expect(round.state.phase).not.toBe('draw');
+    expect(transition(round.state, { type: 'end-turn' }).result.legal).toBe(true);
   });
 });

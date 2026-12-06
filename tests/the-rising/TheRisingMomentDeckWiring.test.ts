@@ -25,9 +25,13 @@
  * @module tests/the-rising/TheRisingMomentDeckWiring.test
  */
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('phaser', () => ({ default: {} }));
+import {
+  resetDrawAndPlayOverride,
+  setDrawAndPlayOverride,
+} from '../../src/TheRisingDrawAndPlay';
 vi.mock('@ui', () => ({
   createDragDropManager: vi.fn(() => ({
     registerDraggable: vi.fn(),
@@ -68,6 +72,12 @@ import { BOOST_MOMENT, CHAMPION_ID } from './momentFixtures';
 
 const SPIRIT_MOMENT_IDS = momentIdsForSide('spirit');
 const ADVERSARY_MOMENT_IDS = momentIdsForSide('adversary');
+
+// The adversary moment-wiring specs assert the legacy one-action decision (a
+// moment fires on the draw turn). Pin the legacy turn so they keep testing the
+// wiring rather than the two-step turn shape (RISE-0MX1TETZA009I0AG).
+beforeAll(() => setDrawAndPlayOverride(false));
+afterAll(() => resetDrawAndPlayOverride());
 
 // Real shipped cards, so the turn controller (which resolves through the
 // shipped MOMENT_CARDS/ROSTER) plays them end to end.

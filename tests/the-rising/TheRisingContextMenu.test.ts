@@ -44,6 +44,10 @@ import {
   type RisingState,
 } from '../../src/TheRisingState';
 import {
+  resetDrawAndPlayOverride,
+  setDrawAndPlayOverride,
+} from '../../src/TheRisingDrawAndPlay';
+import {
   buildBoardStackMenu,
   buildHandCardMenu,
   type ContextMenuRendererFacts,
@@ -256,11 +260,18 @@ describe('TheRisingContextMenu — legality filtering (AC3)', () => {
   });
 
   it('omits every action when the rules reject both the play and the discard', () => {
-    const state = stateWith({ hand: [DAVITT], phase: 'draw' });
-    const menu = buildHandCardMenu(0, state, RENDERER)!;
+    // Pin the legacy one-action turn: with draw-and-play off the `draw` phase
+    // forbids a discard, so both seams reject and the menu is empty.
+    setDrawAndPlayOverride(false);
+    try {
+      const state = stateWith({ hand: [DAVITT], phase: 'draw' });
+      const menu = buildHandCardMenu(0, state, RENDERER)!;
 
-    expect(menu.actions).toEqual([]);
-    expect(menu.detailContent).toContain(spirit(DAVITT).name);
+      expect(menu.actions).toEqual([]);
+      expect(menu.detailContent).toContain(spirit(DAVITT).name);
+    } finally {
+      resetDrawAndPlayOverride();
+    }
   });
 
   it('omits a play the placement gate rejects for a contested slot the play cannot coexist with', () => {

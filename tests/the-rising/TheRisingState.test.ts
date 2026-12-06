@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { ADVERSARIES, ROSTER, deathYear, seedToNumber } from '../../src/TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
@@ -55,6 +55,10 @@ import {
   expectedBatchDiscardOutcome,
   expectedDiscardOutcome,
 } from './discardBatchFixtures';
+import {
+  resetDrawAndPlayOverride,
+  setDrawAndPlayOverride,
+} from '../../src/TheRisingDrawAndPlay';
 import {
   THERISING_SAVE_SCHEMA_VERSION,
   deserializeRisingStateVersioned,
@@ -182,6 +186,13 @@ function legacyFaceOffRecord(overrides: Record<string, unknown> = {}): Record<st
   return { ...rest, playerWon: true, ...overrides };
 }
 
+
+// Every spec runs under the shipped build-time flag defaults; the draw-and-play
+// specs that need the legacy or the enabled ruleset set the override locally and
+// this hook clears it again.
+afterEach(() => {
+  resetDrawAndPlayOverride();
+});
 
 describe('TheRisingState — v5 initial state (AC1)', () => {
   it('creates a serialisable idle state', () => {
@@ -1172,26 +1183,33 @@ describe('TheRisingState — discard action (AC1/AC2)', () => {
   });
 
   it('rejects a discard from draw and game-over with a readable reason (AC2)', () => {
-    const base = handState(['card']);
-    const rejected: ReadonlyArray<{ phase: RisingPhase; pattern: RegExp }> = [
-      { phase: 'draw', pattern: /Cannot discard while in phase "draw"/ },
-      { phase: 'game-over', pattern: /game is over/i },
-    ];
-    const events = [
-      { type: 'discard-spirit', spiritId: 'card' },
-      { type: 'adversary-discard', adversaryId: 'adv' },
-    ] as const;
+    // This is the legacy one-action turn: with draw-and-play off a draw ends the
+    // turn, so both discard events refuse the `draw` phase.
+    setDrawAndPlayOverride(false);
+    try {
+      const base = handState(['card']);
+      const rejected: ReadonlyArray<{ phase: RisingPhase; pattern: RegExp }> = [
+        { phase: 'draw', pattern: /Cannot discard while in phase "draw"/ },
+        { phase: 'game-over', pattern: /game is over/i },
+      ];
+      const events = [
+        { type: 'discard-spirit', spiritId: 'card' },
+        { type: 'adversary-discard', adversaryId: 'adv' },
+      ] as const;
 
-    for (const { phase, pattern } of rejected) {
-      const state: RisingState = { ...base, phase };
-      for (const event of events) {
-        const rejectedTransition = transition(state, event);
-        expect(rejectedTransition.result.legal).toBe(false);
-        if (!rejectedTransition.result.legal) {
-          expect(rejectedTransition.result.reason).toMatch(pattern);
+      for (const { phase, pattern } of rejected) {
+        const state: RisingState = { ...base, phase };
+        for (const event of events) {
+          const rejectedTransition = transition(state, event);
+          expect(rejectedTransition.result.legal).toBe(false);
+          if (!rejectedTransition.result.legal) {
+            expect(rejectedTransition.result.reason).toMatch(pattern);
+          }
+          expect(rejectedTransition.state).toBe(state);
         }
-        expect(rejectedTransition.state).toBe(state);
       }
+    } finally {
+      resetDrawAndPlayOverride();
     }
   });
 
@@ -1320,8 +1338,12 @@ describe('TheRisingState — discard hand-cap escape (AC3)', () => {
     const blocked = transition({ ...drawn.state, phase: 'idle' }, { type: 'draw' });
     expect(blocked.result.legal).toBe(false);
 
-    const settled = transition(drawn.state, { type: 'end-turn' }).state;
-    const discarded = transition(settled, { type: 'discard-spirit', spiritId: 'cap-1' });
+    // Under draw-and-play the draw is not a standalone turn: it must be
+    // followed by a play or a discard, so the side discards directly from the
+    // `draw` phase (RISE-0MX1UKVAG0091C9L).
+    const prematureEnd = transition(drawn.state, { type: 'end-turn' });
+    expect(prematureEnd.result.legal).toBe(false);
+    const discarded = transition(drawn.state, { type: 'discard-spirit', spiritId: 'cap-1' });
     expect(discarded.result.legal).toBe(true);
     const idle = transition(discarded.state, { type: 'end-turn' }).state;
     expect(idle.hand).toHaveLength(HAND_CAP - 1);
@@ -1783,21 +1805,28 @@ describe('TheRisingState — batch discard (RISE-0MW3UHJLT002YGCX)', () => {
   });
 
   it('rejects a batch in a phase that forbids a discard, leaving the state untouched (AC2)', () => {
-    const base = buildDiscardBatchState();
-    const phases: readonly RisingPhase[] = ['draw', 'game-over'];
+    // The legacy one-action turn: with draw-and-play off, `draw` forbids a
+    // discard. `game-over` forbids it either way.
+    setDrawAndPlayOverride(false);
+    try {
+      const base = buildDiscardBatchState();
+      const phases: readonly RisingPhase[] = ['draw', 'game-over'];
 
-    for (const phase of phases) {
-      const state: RisingState = { ...base, phase };
-      const rejected = transition(state, {
-        type: 'discard-spirit',
-        spiritIds: BATCH_DISCARD_SELECTION.cardIds,
-      });
+      for (const phase of phases) {
+        const state: RisingState = { ...base, phase };
+        const rejected = transition(state, {
+          type: 'discard-spirit',
+          spiritIds: BATCH_DISCARD_SELECTION.cardIds,
+        });
 
-      expect(rejected.result.legal, phase).toBe(false);
-      if (!rejected.result.legal) {
-        expect(rejected.result.reason).toMatch(/Cannot discard while in phase|game is over/i);
+        expect(rejected.result.legal, phase).toBe(false);
+        if (!rejected.result.legal) {
+          expect(rejected.result.reason).toMatch(/Cannot discard while in phase|game is over/i);
+        }
+        expect(rejected.state, phase).toBe(state);
       }
-      expect(rejected.state, phase).toBe(state);
+    } finally {
+      resetDrawAndPlayOverride();
     }
   });
 
@@ -3664,5 +3693,162 @@ describe('TheRisingState — move-timeline-card state-machine contract', () => {
     const result = transition(state, { type: 'move-timeline-card', sourceSlot: 2, targetSlot: 3 });
     expect(result.result.legal).toBe(false);
     expect(result.state).toBe(state);
+  });
+});
+
+// ── Draw-then-act: the two-step turn under the draw-and-play flag ───────────
+//
+// Parent RISE-0MX1TETZA009I0AG. The flag defaults **on**; the pure state
+// machine is the rules layer that decides whether a play/discard may follow a
+// draw and whether a draw may settle the turn. Both flag states are covered so
+// the legacy one-action turn stays buildable and correct
+// (RISE-0MX1UKVAG0091C9L AC1/AC2/AC3/AC4/AC5/AC6).
+describe('TheRisingState — draw-then-act under the draw-and-play flag (RISE-0MX1UKVAG0091C9L)', () => {
+  /** A player state whose only action so far this turn is a draw. */
+  function afterDraw(): RisingState {
+    const drawn = transition(drawDeckState([SPIRIT_ID]), { type: 'draw' });
+    expect(drawn.result.legal).toBe(true);
+    expect(drawn.state.phase).toBe('draw');
+    expect(drawn.state.hand).toEqual([SPIRIT_ID]);
+    return drawn.state;
+  }
+
+  describe('flag on (the shipped default)', () => {
+    it('keeps the draw phase as the "drew, awaiting follow-up" marker (AC5)', () => {
+      setDrawAndPlayOverride(true);
+      expect(RISING_PHASES).toContain('draw');
+      expect(afterDraw().phase).toBe('draw');
+    });
+
+    it('refuses end-turn straight after a draw (AC1)', () => {
+      setDrawAndPlayOverride(true);
+      const state = afterDraw();
+
+      const rejected = transition(state, { type: 'end-turn' });
+
+      expect(rejected.result.legal).toBe(false);
+      if (!rejected.result.legal) {
+        expect(rejected.result.reason).toMatch(/followed by a play or a discard/);
+      }
+      // Pure refusal: the turn is untouched and still awaiting the follow-up.
+      expect(rejected.state).toBe(state);
+    });
+
+    it('accepts place-spirit as the follow-up to a draw (AC2)', () => {
+      setDrawAndPlayOverride(true);
+      const state = afterDraw();
+
+      const placed = transition(state, {
+        type: 'place-spirit',
+        slotIndex: 0,
+        placement: placement(SPIRIT_ID, 1110),
+      });
+
+      expect(placed.result.legal).toBe(true);
+      expect(placed.state.phase).toBe('place');
+      expect(placed.state.hand).toEqual([]);
+      expect(topOfStack(placed.state.board, 0, 'player')?.spiritId).toBe(SPIRIT_ID);
+      // The follow-up play settles the two-step turn.
+      expect(transition(placed.state, { type: 'end-turn' }).result.legal).toBe(true);
+    });
+
+    it('accepts discard-spirit as the follow-up to a draw (AC2)', () => {
+      setDrawAndPlayOverride(true);
+      const state = afterDraw();
+
+      const discarded = transition(state, { type: 'discard-spirit', spiritId: SPIRIT_ID });
+
+      expect(discarded.result.legal).toBe(true);
+      expect(discarded.state.phase).toBe('discard');
+      expect(discarded.state.playerDiscard).toEqual([SPIRIT_ID]);
+      // The follow-up discard settles the two-step turn.
+      const settled = transition(discarded.state, { type: 'end-turn' });
+      expect(settled.result.legal).toBe(true);
+      expect(settled.state.phase).toBe('idle');
+    });
+
+    it('still lets a side act without drawing, then settle (draw is optional)', () => {
+      setDrawAndPlayOverride(true);
+      const state = handState([SPIRIT_ID], ['front']);
+
+      const placed = transition(state, {
+        type: 'place-spirit',
+        slotIndex: 0,
+        placement: placement(SPIRIT_ID, 1110),
+      });
+
+      expect(placed.result.legal).toBe(true);
+      expect(placed.state.phase).toBe('place');
+      expect(transition(placed.state, { type: 'end-turn' }).result.legal).toBe(true);
+    });
+
+    it('keeps draw legality unchanged at the hand cap; the turn is play or discard only (AC3/AC4)', () => {
+      setDrawAndPlayOverride(true);
+      const atCap = handState([SPIRIT_ID, 'c2', 'c3', 'c4', 'c5'], ['front']);
+
+      // The draw gate is untouched: at five cards a draw is illegal.
+      const rejected = transition(atCap, { type: 'draw' });
+      expect(rejected.result.legal).toBe(false);
+      expect(rejected.state).toBe(atCap);
+
+      // …so the turn is a play or a discard, with no soft-lock or dead end.
+      const placed = transition(atCap, {
+        type: 'place-spirit',
+        slotIndex: 0,
+        placement: placement(SPIRIT_ID, 1110),
+      });
+      expect(placed.result.legal).toBe(true);
+      const discarded = transition(atCap, { type: 'discard-spirit', spiritId: 'c2' });
+      expect(discarded.result.legal).toBe(true);
+    });
+
+    it('keeps draw legality unchanged on an empty deck (AC3)', () => {
+      setDrawAndPlayOverride(true);
+      const empty = handState([SPIRIT_ID], []);
+
+      const rejected = transition(empty, { type: 'draw' });
+
+      expect(rejected.result.legal).toBe(false);
+      expect(rejected.state).toBe(empty);
+    });
+  });
+
+  describe('flag off (legacy one-action turn)', () => {
+    it('rejects place-spirit and discard-spirit straight after a draw (AC2)', () => {
+      setDrawAndPlayOverride(false);
+      const state = afterDraw();
+
+      const placed = transition(state, {
+        type: 'place-spirit',
+        slotIndex: 0,
+        placement: placement(SPIRIT_ID, 1110),
+      });
+      expect(placed.result.legal).toBe(false);
+      expect(placed.state).toBe(state);
+
+      const discarded = transition(state, { type: 'discard-spirit', spiritId: SPIRIT_ID });
+      expect(discarded.result.legal).toBe(false);
+      expect(discarded.state).toBe(state);
+    });
+
+    it('allows end-turn straight after a draw (the draw is the whole turn) (AC1)', () => {
+      setDrawAndPlayOverride(false);
+      const state = afterDraw();
+
+      const settled = transition(state, { type: 'end-turn' });
+
+      expect(settled.result.legal).toBe(true);
+      expect(settled.state.phase).toBe('idle');
+      expect(settled.state.turn).toBe(state.turn + 1);
+    });
+
+    it('keeps draw legality unchanged at the hand cap and on an empty deck (AC3/AC4)', () => {
+      setDrawAndPlayOverride(false);
+      const atCap = handState([SPIRIT_ID, 'c2', 'c3', 'c4', 'c5'], ['front']);
+      const emptyDeck = handState([SPIRIT_ID], []);
+
+      expect(transition(atCap, { type: 'draw' }).result.legal).toBe(false);
+      expect(transition(emptyDeck, { type: 'draw' }).result.legal).toBe(false);
+    });
   });
 });

@@ -103,6 +103,10 @@ import {
   type ProgressionMechanic,
 } from '../../src/TheRisingProgression';
 import {
+  getDrawAndPlay,
+  setDrawAndPlayOverride,
+} from '../../src/TheRisingDrawAndPlay';
+import {
   evaluateConfirmedMatchOutcome,
   evaluateMatchOutcome,
   type ConfirmedMatchOutcome,
@@ -1254,6 +1258,16 @@ export interface HeadlessMatchOptions {
    * unblocks a hand card.
    */
   readonly retire?: boolean;
+  /**
+   * Whether the harness plays the draw-and-play two-step turn
+   * (RISE-0MX1TETZA009I0AG). Defaults to `false`: every committed headless
+   * baseline (cadence, evidence, legacy, weight sensitivity) was measured under
+   * the legacy one-action turn, so the historical reproduction keeps those
+   * baselines byte-for-byte stable until the two-step turn's cadence is
+   * re-measured by the separate re-balancing item (the feature item leaves
+   * match re-balancing out of scope). A future two-step sweep opts in here.
+   */
+  readonly drawAndPlay?: boolean;
   /**
    * An optional transcript recorder the harness drives exactly as the turn
    * controller does (RISE-0MVPWP59I0039SCW, parent AC5): a `progressiveFaceOff`
@@ -2883,10 +2897,21 @@ export function runHeadlessMatch(
   // resolver for the duration of the match. Restore whatever the caller had
   // pinned, never unconditionally clear it.
   const previous = getProgressionMechanic();
+  // The committed cadence/evidence batches in `docs/balance/` were measured
+  // under the legacy one-action turn, so the headless measurement harness pins
+  // that turn unless the caller explicitly asks for the two-step turn. The
+  // shipped default stays flag-on (the interactive controller reads the
+  // resolver directly); only this historical-reproduction harness opts out
+  // (RISE-0MX1TETZA009I0AG; re-measuring the two-step cadence is the separate
+  // re-balancing item recorded on that work item).
+  const requestedDrawAndPlay = options.drawAndPlay ?? false;
+  const previousDrawAndPlay = getDrawAndPlay();
   setProgressionMechanicOverride(requested);
+  setDrawAndPlayOverride(requestedDrawAndPlay);
   try {
     return runProgressiveMatch(seed, options, requested);
   } finally {
+    setDrawAndPlayOverride(previousDrawAndPlay);
     setProgressionMechanicOverride(previous);
   }
 }

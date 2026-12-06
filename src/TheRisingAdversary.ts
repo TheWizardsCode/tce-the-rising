@@ -344,6 +344,7 @@ import {
   isImmediateFaceOffMechanic,
   type ProgressionMechanic,
 } from './TheRisingProgression';
+import { getDrawAndPlay } from './TheRisingDrawAndPlay';
 /** Options accepted by the adversary-turn helpers. */
 export interface AdversaryTurnOptions {
   /** Deck to resolve adversary strengths from (defaults to {@link ADVERSARIES}). */
@@ -2907,6 +2908,7 @@ function loopBoardWithPlay(
 export function adversaryDecision(
   state: RisingState,
   options: AdversaryTurnOptions = {},
+  allowDraw = true,
 ): AdversaryDecision {
   if (hasWinningPlay(state, options)) {
     return 'place';
@@ -2937,7 +2939,11 @@ export function adversaryDecision(
   if (adversaryChooseSacrifice(state, options) !== null) {
     return 'place';
   }
-  if (state.adversaryDeck.length > 0 && state.adversaryHand.length < HAND_CAP) {
+  if (
+    allowDraw
+    && state.adversaryDeck.length > 0
+    && state.adversaryHand.length < HAND_CAP
+  ) {
     return 'draw';
   }
   // The retire rung (RISE-0MWKLL48T000UUOO, PD4): after the draw rung and
@@ -4728,7 +4734,67 @@ export function playAdversaryRound(
   state: RisingState,
   options: AdversaryTurnOptions = {},
 ): AdversaryRoundResult {
-  const decision = adversaryDecision(state, options);
+  // Draw-and-play (RISE-0MX1TETZA009I0AG): under the flag the adversary takes a
+  // two-step turn — draw first when the draw is legal, then play its best
+  // placement (or a moment / retire / discard) against the enlarged hand. A
+  // draw is never a standalone turn, so the round reports the follow-up
+  // action's decision and leaves the shell in its phase (`place` / `discard`)
+  // for the caller's settle. When the draw is illegal (hand at cap / empty
+  // deck) the adversary acts without drawing. The legacy one-action ladder is
+  // used unchanged when the flag is off.
+  if (getDrawAndPlay()) {
+    return playAdversaryDrawAndActRound(state, options);
+  }
+  return playAdversaryOneActionRound(state, options);
+}
+
+/**
+ * The draw-and-play two-step adversary turn (RISE-0MX1TETZA009I0AG).
+ *
+ * Draws first when the draw is legal, then resolves the follow-up action on the
+ * enlarged hand. The result carries the draw alongside the action and reports
+ * the action's decision, so the caller's settle (`end-turn`) runs in the
+ * follow-up phase rather than the raw `draw` phase (which the rules refuse).
+ *
+ * Pure and deterministic: the enlarged hand is just the drawn state, and the
+ * follow-up ladder is {@link adversaryDecision} with the draw rung suppressed so
+ * a single turn can never draw twice.
+ */
+function playAdversaryDrawAndActRound(
+  state: RisingState,
+  options: AdversaryTurnOptions,
+): AdversaryRoundResult {
+  const draw = adversaryDraw(state);
+  if (!draw.result.legal || draw.drawn === null) {
+    // The draw is illegal (hand cap / empty deck): act without drawing.
+    return playAdversaryOneActionRound(
+      state,
+      options,
+      adversaryDecision(state, options, false),
+    );
+  }
+  const decision = (() => {
+    const chosen = adversaryDecision(draw.state, options, false);
+    // Producer Q2=A: the follow-up to a draw is a placement or a discard. A
+    // retire is not offered as a drawn turn's follow-up, so an unblocking
+    // retire falls back to the deterministic discard (the enlarged hand always
+    // holds a discardable card).
+    return chosen === 'retire' ? 'discard' : chosen;
+  })();
+  const action = playAdversaryOneActionRound(draw.state, options, decision);
+  return { ...action, draw };
+}
+
+/**
+ * One deterministic adversary action (draw / place / moment / retire /
+ * discard) — the legacy one-action turn, and the action half of the two-step
+ * turn.
+ */
+function playAdversaryOneActionRound(
+  state: RisingState,
+  options: AdversaryTurnOptions,
+  decision: AdversaryDecision = adversaryDecision(state, options),
+): AdversaryRoundResult {
   if (decision === 'draw') {
     const draw = adversaryDraw(state);
     return {

@@ -179,6 +179,9 @@ import {
   setSlot0ShiftOverride,
 } from '../../src/TheRisingSlot0Shift';
 import {
+  setDrawAndPlayOverride,
+} from '../../src/TheRisingDrawAndPlay';
+import {
   ARENA_FIXTURE_SLOT,
   arenaDecidedWithSupportState,
   arenaLostState,
@@ -199,6 +202,11 @@ pinLegacySupportSweep();
 // behaviour, so the whole suite runs behind the slot-0 shift flag override
 // (RISE-0MWJ8K6TZ006UY94 AC3).
 pinLegacySlotZeroShift();
+// The controller and scene in this file are not yet wired for the draw-and-play
+// two-step turn (RISE-0MX1TETZA009I0AG), so pin the legacy one-action turn: the
+// `draw`-phase specs below assert that a discard straight after a draw is
+// refused (RISE-0MX1UKVAG0091C9L). Remove the pin when the controller item lands.
+setDrawAndPlayOverride(false);
 
 // The scene/controller tests in this file run the shipped default mechanic
 // (`progressiveFaceOff`, RISE-0MVM8CS9S004ADDS); the specs that need the other
