@@ -44,6 +44,7 @@ vi.mock('@core-engine', () => ({
 import {
   RISING_ANIM_DURATION,
   RISING_ATTACK_BEAT_DURATION,
+  RISING_ATTACK_LUNGE_FRACTION,
   RISING_ATTACK_LUNGE_DURATION,
   RISING_ATTACK_RETURN_DURATION,
   RISING_ATTACK_SLASH_DURATION,
@@ -5485,5 +5486,305 @@ describe('face-off badge and hit-attribution regressions (RISE-0MX4JCQJO0000ZM6)
     // The removed helper is not a row card, so it is neither staged nor listed
     // as a straggler — the caller's sweep/exit beat removes it where it stood.
     expect(sequence.stragglers.some((straggler) => straggler.cardId === 'h1')).toBe(false);
+  });
+});
+
+/**
+ * Per-exchange defeated-card attribution (RISE-0MX0NRP72008GKRR).
+ *
+ * The parent's intake note claimed the arena fought with "the same attacker
+ * sprite in every exchange step" and showed a "generic attacker". This slice
+ * verifies that claim against one decided step traced end to end
+ * (`arenaDuelSequence` → `duelPairs` → `duelExchange` → `onStrengthChange`) and
+ * pins the finding: there is no generic or placeholder attacker — every
+ * exchange repaints and slashes the pair's **own** recorded cards, resolved by
+ * card id, and each badge drops on the card the strike lands on.
+ */
+describe('per-exchange defeated-card attribution (RISE-0MX0NRP72008GKRR)', () => {
+  /** One arena sprite, seated where its row stages it. */
+  interface StagedSprite {
+    x: number;
+    y: number;
+    setScale: ReturnType<typeof vi.fn>;
+  }
+
+  /** One `onStrengthChange` repaint joined to the sprite it painted. */
+  interface AttributedRepaint {
+    readonly cardId: string;
+    readonly side: 'player' | 'adversary';
+    readonly slotIndex: number;
+    readonly strength: number;
+    readonly sprite: StagedSprite;
+  }
+
+  /** The centre of one slash stroke, reconstructed from its painted line. */
+  interface StrokeCentre {
+    readonly x: number;
+    readonly y: number;
+  }
+
+  interface AttributionTrace {
+    readonly rows: ReturnType<typeof composeArenaRows>;
+    readonly sequence: ArenaDuelSequence;
+    readonly repaints: AttributedRepaint[];
+    readonly removed: Array<{ readonly cardId: string; readonly side: 'player' | 'adversary' }>;
+    readonly strokes: StrokeCentre[];
+    readonly sprites: Map<string, StagedSprite>;
+    readonly scene: FakeScene;
+  }
+
+  /**
+   * Drive one decided step through the real arena duel chain, attributing every
+   * repaint and every slash stroke to the exact sprite it touched.
+   *
+   * Each row card gets its own sprite at its arena seat, so a stroke's centre or
+   * a repaint's sprite identifies a card unambiguously — a generic or stand-in
+   * attacker would fail the identity assertions. The combatants report the row
+   * card's going-in strength (the value the controller restores before the
+   * reveal) and the record's own `strengthBefore` then drives each exchange.
+   */
+  function driveAttributedDuels(
+    step: ImmediateFaceOffStep,
+    bands: {
+      readonly adversaryRow: ReturnType<typeof createTheRisingLayout>['arena']['adversaryRow'];
+      readonly playerRow: ReturnType<typeof createTheRisingLayout>['arena']['playerRow'];
+    },
+    options: { readonly reducedMotion?: boolean; readonly skipFirstPair?: boolean } = {},
+  ): AttributionTrace {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = options.reducedMotion ?? false;
+    const rows = composeArenaRows(step, bands);
+    const sequence = arenaDuelSequence(rows, step);
+    const sprites = new Map<string, StagedSprite>();
+    for (const card of [...rows.player, ...rows.adversary]) {
+      sprites.set(`${card.side}:${card.cardId}`, {
+        x: card.seat.x,
+        y: card.seat.y,
+        setScale: vi.fn(),
+      });
+    }
+    const repaints: AttributedRepaint[] = [];
+    const removed: Array<{ cardId: string; side: 'player' | 'adversary' }> = [];
+    const settled = vi.fn();
+    const combatant = (side: 'player' | 'adversary', cardId: string) => {
+      const row = (side === 'player' ? rows.player : rows.adversary).find(
+        (card) => card.cardId === cardId,
+      )!;
+      const sprite = sprites.get(`${side}:${cardId}`)!;
+      return {
+        cardId,
+        side,
+        slotIndex: row.slotIndex,
+        sprite,
+        displayedStrength: row.strength,
+      };
+    };
+    animator.duelPairs({
+      sequence,
+      resolvePair: (pair) => {
+        if (options.skipFirstPair && pair === sequence.pairs[0]) return undefined;
+        if (
+          !sprites.has(`${pair.attackerSide}:${pair.attackerCardId}`)
+          || !sprites.has(`${pair.defenderSide}:${pair.defenderCardId}`)
+        ) {
+          return undefined;
+        }
+        return {
+          attacker: combatant(pair.attackerSide, pair.attackerCardId) as never,
+          defender: combatant(pair.defenderSide, pair.defenderCardId) as never,
+        };
+      },
+      resolveStraggler: (straggler) =>
+        sprites.get(`${straggler.side}:${straggler.cardId}`) as never,
+      onStrengthChange: (cardId, side, slotIndex, strength) => {
+        repaints.push({
+          cardId,
+          side,
+          slotIndex,
+          strength,
+          sprite: sprites.get(`${side}:${cardId}`)!,
+        });
+      },
+      onRemove: (cardId, side) => {
+        removed.push({ cardId, side });
+      },
+      onComplete: settled,
+    });
+    drainArena(scene, settled);
+    expect(settled).toHaveBeenCalledTimes(1);
+
+    // `drawSlashStroke` paints from the centre's lower-left to its upper-right,
+    // so the painted line's midpoint is the centre it was drawn across.
+    const strokes = scene.add.graphics.mock.results.map((result) => {
+      const graphics = result.value as ReturnType<typeof makeGraphics>;
+      const from = graphics.moveTo.mock.calls[0] as [number, number];
+      const to = graphics.lineTo.mock.calls[0] as [number, number];
+      return { x: (from[0] + to[0]) / 2, y: (from[1] + to[1]) / 2 };
+    });
+
+    return { rows, sequence, repaints, removed, strokes, sprites, scene };
+  }
+
+  function expectStrokeCentre(stroke: StrokeCentre, point: { x: number; y: number }): void {
+    expect(stroke.x).toBeCloseTo(point.x, 6);
+    expect(stroke.y).toBeCloseTo(point.y, 6);
+  }
+
+  it('repaints and slashes the pair’s own recorded cards, never a generic attacker (AC0/AC1/AC2)', () => {
+    const step = reportedFaceOffStep();
+    const trace = driveAttributedDuels(step, REPORTED_ARENA_BANDS);
+
+    // The record decides the fight: three absorbed points trade three
+    // exchanges, each pair carrying its own recorded cards.
+    expect(
+      trace.sequence.pairs.map((pair) => [
+        `${pair.attackerSide}:${pair.attackerCardId}`,
+        `${pair.defenderSide}:${pair.defenderCardId}`,
+      ]),
+    ).toEqual([
+      ['player:p1', 'adversary:a3'],
+      ['player:p3', 'adversary:a3'],
+      ['player:p3', 'adversary:a3'],
+    ]);
+
+    // Every repaint names a card, and that card resolves to its own staged
+    // sprite — the stage holds one sprite per row card and no extra stand-in.
+    expect(trace.sprites.size).toBe(trace.rows.player.length + trace.rows.adversary.length);
+    expect(trace.repaints.map((repaint) => `${repaint.side}:${repaint.cardId}:${repaint.strength}`))
+      .toEqual([
+        'player:p1:0', 'adversary:a3:2',
+        'player:p3:2', 'adversary:a3:1',
+        'player:p3:1', 'adversary:a3:0',
+      ]);
+
+    // The record's absorption entries are the only cards any badge or stroke
+    // may name: a role-generic sprite would carry a card the record never
+    // damages, and there is none.
+    const damaged = new Set<string>();
+    for (const side of ['player', 'adversary'] as const) {
+      for (const entry of step.exchange[side].absorbed) damaged.add(entry.cardId);
+    }
+    for (const repaint of trace.repaints) {
+      expect(damaged.has(repaint.cardId), `${repaint.cardId} was repainted`).toBe(true);
+    }
+
+    // One exchange per recorded point: the blow is drawn across the
+    // **defender's** own sprite and the counter-strike across the attacker's
+    // lunge toward it. Each badge drops on the card its stroke landed on.
+    let exchangeIndex = 0;
+    for (const pair of trace.sequence.pairs) {
+      const attackerSprite = trace.sprites.get(`${pair.attackerSide}:${pair.attackerCardId}`)!;
+      const defenderSprite = trace.sprites.get(`${pair.defenderSide}:${pair.defenderCardId}`)!;
+      const attackerLunge = {
+        x: attackerSprite.x
+          + (defenderSprite.x - attackerSprite.x) * RISING_ATTACK_LUNGE_FRACTION,
+        y: attackerSprite.y
+          + (defenderSprite.y - attackerSprite.y) * RISING_ATTACK_LUNGE_FRACTION,
+      };
+      const exchanges = duelExchangePlan(
+        pair.attackerStrengthBefore ?? 0,
+        pair.attackerFinalStrength,
+        pair.defenderStrengthBefore ?? 0,
+        pair.defenderFinalStrength,
+      );
+      for (const exchange of exchanges) {
+        const blow = trace.strokes[exchangeIndex * 2]!;
+        const counter = trace.strokes[exchangeIndex * 2 + 1]!;
+        const attackerRepaint = trace.repaints[exchangeIndex * 2]!;
+        const defenderRepaint = trace.repaints[exchangeIndex * 2 + 1]!;
+
+        // Identity, not equality: each exchange uses the pair's own sprite.
+        expect(attackerRepaint.sprite).toBe(attackerSprite);
+        expect(defenderRepaint.sprite).toBe(defenderSprite);
+        // The blow lands on the defender, whose badge drops with it…
+        expectStrokeCentre(blow, defenderSprite);
+        expect(defenderRepaint.strength).toBe(exchange.defenderStrength);
+        // …and the counter-strike lands on the attacker, whose badge drops too.
+        expectStrokeCentre(counter, attackerLunge);
+        expect(attackerRepaint.strength).toBe(exchange.attackerStrength);
+        exchangeIndex += 1;
+      }
+    }
+    expect(exchangeIndex * 2).toBe(trace.strokes.length);
+    expect(exchangeIndex * 2).toBe(trace.repaints.length);
+  });
+
+  it('keeps the recorded roles: the winner lunges and slashes, the loser counter-strikes (AC4)', () => {
+    const step = reportedFaceOffStep();
+    const trace = driveAttributedDuels(step, REPORTED_ARENA_BANDS);
+    const pair = trace.sequence.pairs[0]!;
+    // The record named the player the winner, so the player's card is the
+    // attacker and the adversary's card the defender — no role swap.
+    expect(pair.attackerSide).toBe(step.outcome);
+    expect(pair.defenderSide).toBe('adversary');
+
+    const attackerSprite = trace.sprites.get(`${pair.attackerSide}:${pair.attackerCardId}`)!;
+    const defenderSprite = trace.sprites.get(`${pair.defenderSide}:${pair.defenderCardId}`)!;
+    const attackerLunge = {
+      x: attackerSprite.x
+        + (defenderSprite.x - attackerSprite.x) * RISING_ATTACK_LUNGE_FRACTION,
+      y: attackerSprite.y
+        + (defenderSprite.y - attackerSprite.y) * RISING_ATTACK_LUNGE_FRACTION,
+    };
+    const defenderLunge = {
+      x: defenderSprite.x
+        + (attackerSprite.x - defenderSprite.x) * RISING_ATTACK_LUNGE_FRACTION,
+      y: defenderSprite.y
+        + (attackerSprite.y - defenderSprite.y) * RISING_ATTACK_LUNGE_FRACTION,
+    };
+    const configs = trace.scene.tweens.add.mock.calls.map(
+      (call) => call[0] as Record<string, unknown>,
+    );
+    const movedTo = (sprite: StagedSprite, point: { x: number; y: number }): boolean =>
+      configs.some(
+        (config) =>
+          config.targets === sprite
+          && Math.abs(Number(config.x) - point.x) < 1e-6
+          && Math.abs(Number(config.y) - point.y) < 1e-6,
+      );
+    // The winner moves first, lunging toward the loser…
+    expect(configs[0]!.targets).toBe(attackerSprite);
+    expect(movedTo(attackerSprite, attackerLunge)).toBe(true);
+    // …and the loser answers with its own counter-strike, never the reverse.
+    expect(movedTo(defenderSprite, defenderLunge)).toBe(true);
+  });
+
+  it('never repaints a card whose sprite the arena could not stage (AC2)', () => {
+    const step = reportedFaceOffStep();
+    const trace = driveAttributedDuels(step, REPORTED_ARENA_BANDS, { skipFirstPair: true });
+
+    // The first pair cannot be staged, so it paints nothing and draws no
+    // strokes: a repaint would name a card that is not on the stage.
+    expect(trace.repaints.map((repaint) => `${repaint.cardId}:${repaint.strength}`)).toEqual([
+      'p3:2', 'a3:1', 'p3:1', 'a3:0',
+    ]);
+    expect(trace.strokes).toHaveLength(4);
+    for (const repaint of trace.repaints) {
+      expect(trace.sprites.get(`${repaint.side}:${repaint.cardId}`)).toBe(repaint.sprite);
+    }
+  });
+
+  it('settles in one static tick under reduced motion with no stroke (AC5)', () => {
+    const step = reportedFaceOffStep();
+    const trace = driveAttributedDuels(step, REPORTED_ARENA_BANDS, { reducedMotion: true });
+
+    // No duel, no slash, no crumble: the stage is painted once at the record's
+    // final values and the removed cards are hidden where they stood.
+    expect(trace.scene.tweens.add).not.toHaveBeenCalled();
+    expect(trace.strokes).toEqual([]);
+    expect(trace.repaints.map((repaint) => `${repaint.side}:${repaint.cardId}:${repaint.strength}`))
+      .toEqual(['player:p3:1']);
+    expect(trace.removed.map((entry) => `${entry.side}:${entry.cardId}`)).toEqual([
+      'player:p1', 'adversary:a3',
+    ]);
+  });
+
+  it('presents the recorded exchange without touching the resolution record (AC5)', () => {
+    const step = reportedFaceOffStep();
+    const before = JSON.stringify(step);
+    driveAttributedDuels(step, REPORTED_ARENA_BANDS);
+    // Presentation only: the staged fight reads the record and never writes it.
+    expect(JSON.stringify(step)).toBe(before);
   });
 });
