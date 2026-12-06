@@ -451,19 +451,23 @@ const PRE_REFACTOR_SPIRIT_STRENGTHS: Readonly<Record<string, number>> = {
 };
 
 /**
- * The 16 spirit strengths the balance pass re-assigned (RISE-0MVPZ33MJ002CRJC),
- * each with the pre-balance value it superseded.
+ * The 19 spirit strengths re-assigned from the pre-refactor baseline — the
+ * balance pass (RISE-0MVPZ33MJ002CRJC) plus the later Lady Augusta Gregory
+ * retune (RISE-0MX4ITRMY009I1GH) that raised Gregory to 3 and demoted both
+ * James Larkin and Patrick Pearse to 2 so both decks stay at 138 points — each
+ * with the pre-balance value it superseded.
  *
- * `npm run balance:strength -- --write` produced this set from the ranked
- * priorities: equal deck totals (136/136) first, then a bell curve in every era
- * chapter on both sides, then a women's mean 0 < delta <= 0.5 above the men's,
- * then the direction rule (increases on female cards, decreases on male ones),
- * then fewest cards changed. Thirteen of the sixteen changes follow the
- * direction rule outright; the seven male cards that gain strength across both
- * decks (two spirits here — `dubhaltach-mac-fhirbhisigh` and `brian-merriman` —
- * and five adversaries) are forced, because those chapters' only low-strength
- * cards are male and the per-era bell curve outranks the direction rule. The
- * solver minimises such violations rather than eliminating them.
+ * `npm run balance:strength -- --write` produced the balance pass from the
+ * ranked priorities: equal deck totals (136/136) first, then a bell curve in
+ * every era chapter on both sides, then a women's mean 0 < delta <= 0.5 above
+ * the men's, then the direction rule (increases on female cards, decreases on
+ * male ones), then fewest cards changed. Seventeen of the nineteen changes
+ * follow the direction rule outright; the seven male cards that gain strength
+ * across both decks (two spirits here — `dubhaltach-mac-fhirbhisigh` and
+ * `brian-merriman` — and five adversaries) are forced, because those
+ * chapters' only low-strength cards are male and the per-era bell curve
+ * outranks the direction rule. The solver minimises such violations rather
+ * than eliminating them.
  */
 const BALANCE_PASS_SPIRIT_REASSIGNMENT: Readonly<
   Record<string, { readonly from: number; readonly to: number }>
@@ -484,6 +488,9 @@ const BALANCE_PASS_SPIRIT_REASSIGNMENT: Readonly<
   'roger-casement': { from: 3, to: 2 },
   'james-connolly': { from: 3, to: 2 },
   'eva-gore-booth': { from: 1, to: 2 },
+  'lady-augusta-gregory': { from: 1, to: 3 },
+  'james-larkin': { from: 3, to: 2 },
+  'patrick-pearse': { from: 3, to: 2 },
 };
 
 /** The committed data file parsed straight from disk (not the typed import). */

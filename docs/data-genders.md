@@ -63,7 +63,7 @@ men (`F = 13`):
 | fenians-land-war-home-rule | Fanny Parnell | 1 |
 | fenians-land-war-home-rule | Anna Parnell | 2 |
 | fenians-land-war-home-rule | Maud Gonne | 2 |
-| road-to-the-rising | Lady Augusta Gregory | 1 |
+| road-to-the-rising | Lady Augusta Gregory | 3 |
 | road-to-the-rising | Constance Markievicz | 2 |
 | road-to-the-rising | Eva Gore-Booth | 2 |
 
@@ -92,7 +92,7 @@ solver (RISE-0MVPZ31UJ000BC33) computes the assignment and the apply slice
 (RISE-0MVPZ33MJ002CRJC) writes it back.
 
 The solver's committed assignment satisfies the tilt — as shipped, women
-average **2.154** (13 cards) against men's **2.050** (121 cards), `d = +0.104`,
+average **2.308** (13 cards) against men's **2.033** (121 cards), `d = +0.275`,
 inside `(0, 0.5]`. The freshly authored pre-pass strengths failed it (women
 1.46 against men's 2.12, `d = −0.66`) — precisely the imbalance the solver was
 asked to correct.

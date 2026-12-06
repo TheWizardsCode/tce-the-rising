@@ -102,15 +102,15 @@ rather than restated here.
 | `fenians-land-war-home-rule` | Fanny Parnell | 1 |
 | `fenians-land-war-home-rule` | Anna Parnell | 2 |
 | `fenians-land-war-home-rule` | Maud Gonne | 2 |
-| `road-to-the-rising` | Lady Augusta Gregory | 1 |
+| `road-to-the-rising` | Lady Augusta Gregory | 3 |
 | `road-to-the-rising` | Tom Clarke | 2 |
 | `road-to-the-rising` | Roger Casement | 2 |
 | `road-to-the-rising` | W. B. Yeats | 1 |
 | `road-to-the-rising` | Constance Markievicz | 2 |
 | `road-to-the-rising` | James Connolly | 2 |
 | `road-to-the-rising` | Eva Gore-Booth | 2 |
-| `road-to-the-rising` | James Larkin | 3 |
-| `road-to-the-rising` | Pádraig Mac Piarais | 3 |
+| `road-to-the-rising` | James Larkin | 2 |
+| `road-to-the-rising` | Pádraig Mac Piarais | 2 |
 
 ### Per-era chapters (both decks)
 
@@ -127,7 +127,7 @@ same **138** points (the 67-card target preserving the shipped 136/66 density;
 | `penal-united-irishmen` | 9 | 2 / 4 / 3 | 19 |
 | `union-emancipation-famine` | 10 | 2 / 5 / 3 | 21 |
 | `fenians-land-war-home-rule` | 10 | 2 / 5 / 3 | 21 |
-| `road-to-the-rising` | 9 | 2 / 5 / 2 | 18 |
+| `road-to-the-rising` | 9 | 1 / 7 / 1 | 18 |
 
 | Era chapter | Adversaries | Adversary 1/2/3 | Adversary points |
 |---|---|---|---|
@@ -180,14 +180,14 @@ Ranked priorities, highest first:
    unique mode and the extremes must sit within one card of each other.
 3. **Gender tilt** — the women’s mean strength sits above the men’s by more than
    0 and at most 0.5, measured over **all 134 cards** (Q5 option a). As shipped:
-   women **2.154** (13 cards), men **2.050** (121 cards), delta **+0.104**.
+   women **2.308** (13 cards), men **2.033** (121 cards), delta **+0.275**.
 4. **Per-era Spirit-vs-Adversary parity** — within each era chapter the Spirit
    and Adversary point totals stay within **1** point of each other, so a
    future edit cannot make one chapter one-sided while both deck totals stay
    equal. This is a hard checker gate (`era-parity`); the solver validates its
    result against it but does not yet optimise for it.
 5. **Change direction** — increases land on female cards and decreases on male
-   ones. 19 of the 26 changes follow that rule; the 7 male cards that gain
+   ones. 22 of the 29 changes follow that rule; the 7 male cards that gain
    strength do so because their chapter’s only low-strength cards are male and
    the bell curve outranks the direction rule. The solver **minimises** those
    violations rather than eliminating them, and they are recorded here rather
@@ -230,6 +230,18 @@ The additional re-assignment from the content rebalance (RISE-0MW2VG0CN0065SOT):
 |---|---|---|---|---|
 | Charles Blount, Lord Mountjoy (`charles-blount-mountjoy`) | adversary | 3 | 2 | moved into `plantation-cromwell`; the chapter’s adversary pack needed its 3s cut to stay bell-shaped |
 | Arthur Wellesley, Duke of Wellington (`duke-of-wellington`) | adversary | 2 | 3 | raised to keep both decks at the 138-point target |
+
+The Lady Augusta Gregory retune (RISE-0MX4ITRMY009I1GH) raised Gregory and
+offset the +2 points by demoting both of the chapter’s remaining male 3s one
+point each, keeping the chapter at 18 points and both decks at 138. The chapter’s
+bell shape moves from `2 / 5 / 2` to `1 / 7 / 1` (still the unique mid mode with
+the extremes equal), and there is no single card cut all the way to strength 1:
+
+| Card | Side | Before | After | Why |
+|---|---|---|---|---|
+| Lady Augusta Gregory (`lady-augusta-gregory`) | spirit | 1 | 3 | a founder of the Abbey and a central figure of the chapter, raised so her badge reflects her standing |
+| James Larkin (`james-larkin`) | spirit | 3 | 2 | one of the two male one-point offsets that keep the chapter at 18 points without demoting a single card to strength 1 |
+| Patrick Pearse (`patrick-pearse`) | spirit | 3 | 2 | the second male one-point offset; the tool verifies the result is the solver’s fixed point (a re-run reports no changes) |
 
 Cadence evidence for the pass lives in
 [`docs/balance/rising-sweep-250-strength-pass/`](./balance/rising-sweep-250-strength-pass/confirmed-clock-cadence.md).

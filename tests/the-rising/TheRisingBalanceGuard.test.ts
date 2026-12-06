@@ -215,6 +215,16 @@ describe('TheRisingBalanceGuard — the committed decks satisfy every invariant'
     expect(check.passed, check.reason).toBe(true);
   });
 
+  it("pins Lady Augusta Gregory's authored strength at 3", () => {
+    // RISE-0MX4ITRMY009I1GH raised Gregory from 1 to 3; the authored data file
+    // and the shipped SPIRITS export must agree, so a later data edit cannot
+    // silently revert the change.
+    expect(COMMITTED_SPIRIT_STRENGTHS['lady-augusta-gregory']).toBe(3);
+    const gregory = SPIRITS.find((spirit) => spirit.id === 'lady-augusta-gregory');
+    expect(gregory, 'Lady Augusta Gregory is on the shipped roster').toBeDefined();
+    expect(gregory?.strength).toBe(3);
+  });
+
   it('makes every era chapter bell-shaped on both sides', () => {
     const input = committedInput();
     // 7 chapters x 2 sides: the guard must be judging the whole shipped deck,
