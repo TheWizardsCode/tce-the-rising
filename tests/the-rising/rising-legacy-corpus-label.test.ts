@@ -306,7 +306,7 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // are derived from — deliberate corpus growth (a new payload, pinned here per
   // the AC3 note above), not a rewrite of a historical figure.
   'docs/balance/rising-sweep-250-progressiveFaceOff-cadence-pin/confirmed-clock-cadence.json':
-    '395b377a6a00c74a7c14ffd2c48cb24775d6fd0ee829ca9d014319c0e4ee60e4',
+    '1b7d7b12d96a804a37733ecc51d086104d2464c772af3c5c209b836b2437301f',
   // RISE-0MWXJ8YGF0045T5H: the instantFaceOff retune's own clean-base "before"
   // sweeps — the shipped configuration re-measured on the retune's base for
   // both shipped mechanics. Deliberate corpus growth (new payloads), not a
@@ -320,7 +320,7 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // re-measured with the retire advantage gate on. Deliberate corpus growth
   // (new payloads), not a rewrite of a historical figure.
   'docs/balance/rising-sweep-250-retire-advantage/confirmed-clock-cadence.json':
-    '03d4d311eed160a14c25e4bf8bbe09695fe5a2d98cc77ce2db61db756a83a342',
+    '64cb246b70cddd3d89e25bb673eea10dc7b16febafe7e40f6e120c144fda4a0d',
   'docs/balance/rising-sweep-250-retire-advantage-sensitivity/weight-sensitivity.json':
     '06b9e5e9fc7b53987a812a39d2288d45dff8972ab8944219c4386e7e669ba7c1',
 };
