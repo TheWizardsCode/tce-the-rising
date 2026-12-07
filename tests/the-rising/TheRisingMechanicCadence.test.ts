@@ -69,7 +69,12 @@ const STRATEGIC_BASELINE_DIRS: Readonly<Partial<Record<ProgressionMechanic, stri
   // compares the cadence aggregates, follows the regenerated committed sweep.
   // `docs/balance/face-off-damage-exchange-decision.md` records the before/after
   // figures and the re-record.
-  progressiveFaceOff: 'rising-sweep-250-strategic-player',
+  //
+  // Re-pointed again to the retire-advantage twin (RISE-0MX0IGODG009WP74): the
+  // retire rung now requires a reachable refill, so the progressive cadence was
+  // re-measured into `rising-sweep-250-retire-advantage` and
+  // `docs/balance/retire-advantage-decision.md` records the accepted re-baseline.
+  progressiveFaceOff: 'rising-sweep-250-retire-advantage',
   // `instantFaceOff` is retired and its cadence payload was removed
   // (RISE-0MX4ITRMY009I1GH), so there is no instant baseline to compare.
 };

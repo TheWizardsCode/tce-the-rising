@@ -20,6 +20,7 @@ import {
   type RisingState,
 } from '../../src/TheRisingState';
 import {
+  RETAKE_ADVANTAGE_THRESHOLD,
   RETAKE_HORIZON_DRAWS,
   adversaryDecision,
   adversaryDraw,
@@ -263,6 +264,10 @@ describe('The Rising — adversary retire turn (RISE-0MWKLL48T000UUOO)', () => {
   it('retires the unblocking own stack as the round’s single action', () => {
     // Hand at the cap (no draw) with no legal ordered placement: retiring the
     // front stack lets King John (d. 1216) open slot 0, so the round retires it.
+    // The retire **advantage gate** (RISE-0MX0IGODG009WP74) is pinned off here
+    // (`retireAdvantageThreshold: 0`) so this mechanics test isolates the retire
+    // turn action; the gate’s policy is covered by the retire-advantage suite.
+    const gateOff = { retireAdvantageThreshold: 0 };
     const state = adversarySession([], {
       board: wedgedBoard(),
       adversaryHand: [
@@ -273,10 +278,10 @@ describe('The Rising — adversary retire turn (RISE-0MWKLL48T000UUOO)', () => {
         'charles-cornwallis',
       ],
     });
-    expect(adversaryChooseRetire(state)).toEqual({ slotIndex: 0 });
-    expect(adversaryDecision(state)).toBe('retire');
+    expect(adversaryChooseRetire(state, gateOff)).toEqual({ slotIndex: 0 });
+    expect(adversaryDecision(state, gateOff)).toBe('retire');
 
-    const round = playAdversaryRound(state);
+    const round = playAdversaryRound(state, gateOff);
     expect(round.result.legal).toBe(true);
     expect(round.decision).toBe('retire');
     expect(round.retire).not.toBeNull();
@@ -580,11 +585,10 @@ describe('The Rising — the adversary plays batches only when they change the o
 // the adversary retire its card from slot 3 and then, with slot 3 still empty,
 // retire slot 4 — dismantling its own timeline wall one stuck turn at a time.
 // The handed fixture (`adversaryRetireFixtures`) pins that board, hand and deck
-// composition exactly; these specs assert the **corrected** policy, so the
-// slot-4 refusal is red against the shipped chooser until the advantage gate
-// (RISE-0MX0NW2GL000PRW1) lands. Following the repo’s test-first convention
-// (RISE-0MV5QQZDD00112QN) the red spec is marked `it.fails`; the gate slice
-// flips it to `it`.
+// composition exactly; these specs assert the **corrected** policy. The
+// slot-4 refusal was written first as `it.fails` against the shipped chooser
+// (repo test-first convention, RISE-0MV5QQZDD00112QN) and is now a live `it` —
+// the advantage gate (RISE-0MX0NW2GL000PRW1) makes it pass.
 
 describe('The Rising — a stuck adversary stops dismantling its own wall (RISE-0MX0NW0610026A4Q)', () => {
   it('retires slot 3 on the first turn, because a hand card can retake it (the legitimate retire)', () => {
@@ -626,14 +630,13 @@ describe('The Rising — a stuck adversary stops dismantling its own wall (RISE-
     }
   });
 
-  // Expected-failure while the shipped chooser still retires slot 4 (repo
-  // test-first convention, RISE-0MV5QQZDD00112QN). The assertion is exact; the
-  // advantage-gate slice (RISE-0MX0NW2GL000PRW1) flips this back to `it`.
-  it.fails('refuses the slot-4 retire while slot 3 is still empty (parent AC1)', () => {
+  // The advantage gate (RISE-0MX0NW2GL000PRW1) lands: the shipped chooser’s
+  // `{ slotIndex: 4 }` is now refused because the freed slot cannot be refilled.
+  it('refuses the slot-4 retire while slot 3 is still empty (parent AC1)', () => {
     const later = buildLaterTurnWallState();
-    // Shipped chooser: `{ slotIndex: 4 }` — the second self-defeating retire.
-    // Corrected policy: `null`, falling through to the discard rung instead of
-    // giving up a wall card that cannot be replaced.
+    // Shipped chooser before the gate: `{ slotIndex: 4 }` — the second
+    // self-defeating retire. Corrected policy: `null`, falling through to the
+    // discard rung instead of giving up a wall card that cannot be replaced.
     expect(adversaryChooseRetire(later)).toBeNull();
   });
 });
@@ -867,5 +870,88 @@ describe('The Rising — draw-and-play two-step adversary turn', () => {
     const round = playAdversaryRound(state);
     expect(round.state.phase).not.toBe('draw');
     expect(transition(round.state, { type: 'end-turn' }).result.legal).toBe(true);
+  });
+});
+
+// ── The retire rung requires a clear advantage ──────────────
+//
+// RISE-0MX0NW2GL000PRW1 (parent AC3, RISE-0MX0IGODG009WP74). A retire now needs
+// both an unblocked hand card **and** a freed slot the AI can plausibly refill;
+// otherwise the turn falls through to the existing ladder. The retire rung is
+// reached through the decision ladder only when the draw rung is illegal, so
+// the decision-level fixtures empty the deck to force that branch (the
+// chooser-level fixture keeps it to show the draw rung still outranks retire).
+
+describe('The Rising — the retire rung requires a clear advantage (RISE-0MX0NW2GL000PRW1)', () => {
+  // Draw-illegal versions of the parent AC1 fixtures: `draw` would otherwise
+  // return before retire in `adversaryDecision`.
+  const stuckReachable = (): RisingState => ({
+    ...buildIntactWallState(),
+    adversaryDeck: [],
+  });
+  const laterReachable = (): RisingState => ({
+    ...buildLaterTurnWallState(),
+    adversaryDeck: [],
+  });
+
+  it('keeps a wall card the deck can never refill (the observed fault is refused)', () => {
+    const later = laterReachable();
+    // The freed slot-4 window holds none of the remaining deck and the hand’s
+    // only card does not fit as it stands, so the estimate is 0.
+    expect(evaluateSlotRetakeExpectation(later, 4).estimate).toBe(0);
+    expect(adversaryChooseRetire(later)).toBeNull();
+    // Falls through to the shipped ladder; with the deck empty, draw is illegal,
+    // so the discard escape is next — never an illegal action.
+    expect(adversaryDecision(later)).toBe('discard');
+  });
+
+  it('still retires when a hand card can definitely retake the freed slot', () => {
+    const stuck = stuckReachable();
+    // archbishop-cullen fits the slot-3 stack as it stands, so the estimate is 1.
+    expect(evaluateSlotRetakeExpectation(stuck, 3).estimate).toBe(1);
+    expect(adversaryChooseRetire(stuck)).toEqual({ slotIndex: 3 });
+    expect(adversaryDecision(stuck)).toBe('retire');
+  });
+
+  it('keeps decision/chooser parity in the retire-reachable branch', () => {
+    for (const state of [stuckReachable(), laterReachable()]) {
+      const choice = adversaryChooseRetire(state);
+      expect(adversaryDecision(state) === 'retire').toBe(choice !== null);
+    }
+  });
+
+  it('keeps the draw rung above retire (a legal draw is never displaced)', () => {
+    const intact = buildIntactWallState();
+    // Deck non-empty and hand below the cap: the chooser can still see the
+    // retire, but the ladder draws first, exactly as it did before the gate.
+    expect(adversaryChooseRetire(intact)).toEqual({ slotIndex: 3 });
+    expect(adversaryDecision(intact)).toBe('draw');
+  });
+
+  it('keeps the placement rungs above retire (no legal placement is displaced)', () => {
+    const state = createInitialState({ seed: 'retire-precedence' });
+    // An empty board gives the hand legal placements, so the retire chooser is
+    // out of reach and the ladder never returns retire.
+    expect(hasLegalOrderedAdversaryPlacement(state)).toBe(true);
+    expect(adversaryChooseRetire(state)).toBeNull();
+    expect(adversaryDecision(state)).not.toBe('retire');
+  });
+
+  it('is deterministic: the same state always yields the same decision', () => {
+    for (const state of [stuckReachable(), laterReachable()]) {
+      expect(adversaryChooseRetire(state)).toEqual(adversaryChooseRetire(state));
+      expect(adversaryDecision(state)).toBe(adversaryDecision(state));
+    }
+  });
+
+  it('exposes the threshold as an overridable lever (0 restores the old eagerness)', () => {
+    const later = laterReachable();
+    // Threshold 0 admits any candidate the old unblocking rule admitted, so the
+    // pre-gate slot-4 retire is reproduced — the gate is the only behaviour
+    // change, and `RETAKE_ADVANTAGE_THRESHOLD` is the lever that tunes it.
+    expect(RETAKE_ADVANTAGE_THRESHOLD).toBeGreaterThan(0);
+    expect(adversaryChooseRetire(later, { retireAdvantageThreshold: 0 })).toEqual({
+      slotIndex: 4,
+    });
   });
 });

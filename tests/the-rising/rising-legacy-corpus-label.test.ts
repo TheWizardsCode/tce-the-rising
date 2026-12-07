@@ -312,6 +312,14 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
     '5895362e91339c50d89a6ddb5c3a9f4bb8f0b737be414df842c3fb77ba3ff8b5',
   'docs/balance/rising-sweep-250-progressiveFaceOff-retune-before/confirmed-clock-cadence.json':
     '9c823237e9fb3e1618d863833e8031c2d6440d1165e466e9f9bfdfbc5190f77b',
+  // RISE-0MX0IGODG009WP74: the retire-advantage re-baseline's fresh twins —
+  // the shipped `progressiveFaceOff` cadence and its weight-sensitivity grid,
+  // re-measured with the retire advantage gate on. Deliberate corpus growth
+  // (new payloads), not a rewrite of a historical figure.
+  'docs/balance/rising-sweep-250-retire-advantage/confirmed-clock-cadence.json':
+    '03d4d311eed160a14c25e4bf8bbe09695fe5a2d98cc77ce2db61db756a83a342',
+  'docs/balance/rising-sweep-250-retire-advantage-sensitivity/weight-sensitivity.json':
+    '06b9e5e9fc7b53987a812a39d2288d45dff8972ab8944219c4386e7e669ba7c1',
 };
 
 /** The committed payload paths of every artefact (labelled or not). */

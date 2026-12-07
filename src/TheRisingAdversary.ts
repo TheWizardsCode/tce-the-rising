@@ -415,6 +415,15 @@ export interface AdversaryTurnOptions {
    */
   readonly deepStackThreshold?: number;
   /**
+   * The refill probability a freed slot must reach before the retire rung gives
+   * it up (defaults to {@link RETAKE_ADVANTAGE_THRESHOLD}). A documented,
+   * overridable balance lever: raising it makes the AI keep its wall more
+   * conservatively, lowering it restores the older eagerness. Because it is an
+   * option, tests can pin the gate’s behaviour without depending on the shipped
+   * default (RISE-0MX0IGODG009WP74).
+   */
+  readonly retireAdvantageThreshold?: number;
+  /**
    * Value per point of the **enemy** stack's base strength that a denial attack
    * removes (defaults to {@link DENIAL_ENEMY_STACK_WEIGHT}). One of the
    * denial-price levers of RISE-0MW18TL9N000NHS2.
@@ -745,6 +754,33 @@ export const DEEP_STACK_THRESHOLD = 2;
  * Units: draws (an integer count of future turns’ worth of deck cards).
  */
 export const RETAKE_HORIZON_DRAWS = 3;
+
+/**
+ * The refill probability a freed slot must reach before the retire rung gives
+ * the slot up (RISE-0MX0IGODG009WP74, parent AC3).
+ *
+ * Retiring a wall card is only worth it when the slot is likely to be retaken:
+ * holding a card in **every** slot is itself a win condition, and a placed card
+ * carries its strength and chronological bonus, so an unreplaced retire is a
+ * straight loss of tempo, board position and the wall race — strictly worse
+ * than discarding a dead hand card, which could not be played anyway.
+ *
+ * The bar is expressed on {@link evaluateSlotRetakeExpectation}’s estimate
+ * (`[0, 1]`, the chance a fitting card arrives within
+ * {@link RETAKE_HORIZON_DRAWS} draws). A candidate slot is retired only when
+ * the estimate reaches this value; otherwise {@link adversaryChooseRetire}
+ * returns `null` and {@link adversaryDecision} falls through to the existing
+ * discard rung. This is the operationalisation of “the retire must beat the
+ * ladder’s next option (the discard escape)”: a refill above the bar is worth
+ * more than the discard, one below it is not.
+ *
+ * A documented, overridable balance lever via
+ * {@link AdversaryTurnOptions.retireAdvantageThreshold}, tuned through the AC4
+ * 250-seed sweep and recorded in `docs/balance/retire-advantage-decision.md`.
+ *
+ * Units: a probability in `[0, 1]`.
+ */
+export const RETAKE_ADVANTAGE_THRESHOLD = 0.5;
 
 /**
  * Value of one point of an enemy stack's **base strength** in the denial price
@@ -2525,6 +2561,14 @@ export function adversarySlot(
  * reuses the discard phase and settle ({@link ./TheRisingState}'s
  * `adversary-retire`).
  *
+ * **The retire advantage gate (RISE-0MX0IGODG009WP74, AC3).** Unblocking a hand
+ * card is necessary but no longer sufficient: the freed slot must also be
+ * likely to be retaken within the bounded horizon
+ * ({@link evaluateSlotRetakeExpectation}), clearing
+ * {@link RETAKE_ADVANTAGE_THRESHOLD}. A slot the deck is unlikely to refill is
+ * kept rather than dismantled, and the turn falls through to the discard rung —
+ * spending the turn on a dead hand card instead of giving up the wall.
+ *
  * **The moment rung (RISE-0MWJHR4IQ000MHPU).** Directly below the winning
  * placement rung and above the denial / sacrifice / draw / retire / discard
  * rungs, the adversary may **play a moment** when one improves a slot's
@@ -2951,10 +2995,13 @@ export function adversaryDecision(
   }
   // The retire rung (RISE-0MWKLL48T000UUOO, PD4): after the draw rung and
   // before the no-placement discard rung. The chooser only reports a slot when
-  // the current board has **no** legal ordered placement and removing one of
-  // the adversary's own uncontested stacks gives some hand card one, so a
-  // winning, denial, sacrifice or fallback placement (all of which need a legal
-  // play) can never be displaced; a legal draw already returned above.
+  // the current board has **no** legal ordered placement, removing one of the
+  // adversary's own uncontested stacks gives some hand card one, **and** the
+  // freed slot is likely to be retaken (the advantage gate,
+  // RISE-0MX0IGODG009WP74 AC3), so a winning, denial, sacrifice or fallback
+  // placement (all of which need a legal play) can never be displaced; a legal
+  // draw already returned above. A refused retire falls through to the discard
+  // escape below.
   if (adversaryChooseRetire(state, options) !== null) {
     return 'retire';
   }
@@ -3789,6 +3836,17 @@ export function evaluateSlotRetakeExpectation(
  *
  * Pure and total: neither `state` nor `options` is mutated, and there is no
  * RNG, clock or I/O.
+ *
+ * **The advantage gate (RISE-0MX0IGODG009WP74, AC3).** Unblocking a hand card
+ * is necessary but not sufficient. Before a candidate is returned, the freed
+ * slot’s deterministic refill estimate
+ * ({@link evaluateSlotRetakeExpectation}) must clear
+ * {@link RETAKE_ADVANTAGE_THRESHOLD}: a slot the deck is unlikely to refill is
+ * kept rather than dismantled. When no candidate clears the bar this returns
+ * `null` and {@link adversaryDecision} falls through to the existing discard
+ * rung, so the refuse can never strand the AI in an illegal action. The
+ * estimate is computed only for the candidate the chooser would return, never
+ * for a slot it will not use.
  */
 export function adversaryChooseRetire(
   state: RisingState,
@@ -3819,7 +3877,18 @@ export function adversaryChooseRetire(
       index === slotIndex ? { ...slot, adversary: [] } : slot,
     );
     if (hasLegalOrderedAdversaryPlacement({ ...state, board }, options)) {
-      return { slotIndex };
+      // The advantage test (RISE-0MX0IGODG009WP74, AC3): unblocking a hand
+      // card is necessary but not sufficient. A retire is only worth the wall
+      // card it gives up when the freed slot is likely to be retaken within the
+      // bounded horizon, so refuse it when the deterministic refill estimate
+      // cannot clear the documented bar. The estimate is computed only for this
+      // candidate — the chooser never pays for a slot it will not return.
+      if (
+        evaluateSlotRetakeExpectation(state, slotIndex, options).estimate
+        >= weightOption(options.retireAdvantageThreshold, RETAKE_ADVANTAGE_THRESHOLD)
+      ) {
+        return { slotIndex };
+      }
     }
   }
   return null;

@@ -71,8 +71,8 @@ interface EvidenceCase {
 const EVIDENCE: readonly EvidenceCase[] = [
   {
     mechanic: 'progressiveFaceOff',
-    dir: 'rising-sweep-250-strategic-player-sensitivity',
-    baselineDir: 'rising-sweep-250-strategic-player',
+    dir: 'rising-sweep-250-retire-advantage-sensitivity',
+    baselineDir: 'rising-sweep-250-retire-advantage',
   },
 ];
 

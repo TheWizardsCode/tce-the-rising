@@ -94,7 +94,12 @@ its face-off — giving up a card it can never field first, with the
 lowest-strength card as the tie-break). Between the draw rung and the discard
 rung it may **retire** one of its own **uncontested** timeline stacks to its
 discard pile when that retirement unblocks a hand card with no legal ordered
-placement. Inside that rule it reads the five slots as a timeline running
+placement **and** the freed slot is likely to be refilled within a short,
+documented horizon — a deterministic retake estimate over the remaining deck
+(the wall is a win condition, so giving up a slot it cannot replace is worse
+than discarding a card it could never play). When the freed slot cannot be
+replenished the AI keeps its wall and takes the discard instead. Inside that
+rule it reads the five slots as a timeline running
 towards 1916: a card whose death year falls in a
 slot's date band goes there, its own adjacent death years stay non-decreasing
 (support-readable adjacency — the retired +1 chronological bonus is gone), and it treats blocking as a

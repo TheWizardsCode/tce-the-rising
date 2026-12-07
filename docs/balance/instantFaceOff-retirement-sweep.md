@@ -51,6 +51,7 @@ measurement.
 | `docs/balance/instantFaceOff-retune-candidates.md` | 18 | Measurement-only lever frontier — history showing why retuning was abandoned. |
 | `docs/balance/README.md` | 68 | Balance index — quotes the breach as retired history; states the value is not selectable. |
 | `docs/balance/retire-cadence-decision.md` | 15 | Historical decision record of its own era — figures kept; framing annotated. |
+| `docs/balance/retire-advantage-decision.md` | 5 | Retire-advantage decision record — names the retired mechanic only to state that its evidence was removed as retired history (RISE-0MX0IGODG009WP74). |
 | `docs/dev/unit-test-timings.json` | 2 | Per-file unit-suite timing measurement (RISE-0MX1XWSN8006SR3A) — the literal appears only inside the two measured test-file paths in the file list; measurement-only, never a selectable mechanic. |
 | `docs/balance/rising-sweep-1000-post-coexistence/confirmed-clock-cadence.json` | 3 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-1000-post-coexistence/confirmed-clock-cadence.md` | 3 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
@@ -136,6 +137,8 @@ measurement.
 | `docs/balance/rising-sweep-250-strategic-player-calibrated/confirmed-clock-cadence.md` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-strategic-player/confirmed-clock-cadence.json` | 3 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-strategic-player/confirmed-clock-cadence.md` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
+| `docs/balance/rising-sweep-250-retire-advantage/confirmed-clock-cadence.json` | 3 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
+| `docs/balance/rising-sweep-250-retire-advantage/confirmed-clock-cadence.md` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-strength-pass/confirmed-clock-cadence.json` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-strength-pass/confirmed-clock-cadence.md` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-strength-pass/pre-balance-baseline-45dd97d.json` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
@@ -166,6 +169,7 @@ measurement.
 | `tests/the-rising/instantFaceOff-retirement-decision-docs.test.ts` | 6 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/instantFaceOff-retirement-sweep.test.ts` | 13 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/rising-cadence-evidence.test.ts` | 9 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
+| `tests/the-rising/retire-advantage-decision-docs.test.ts` | 1 | Test coverage of the retire-advantage decision record — names the retired mechanic only in provenance comments, never as shipped. |
 | `tests/the-rising/rising-cadence-readiness.test.ts` | 8 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/rising-cadence-report-cli.test.ts` | 7 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/rising-cadence-report-reentry-narrative.test.ts` | 10 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |

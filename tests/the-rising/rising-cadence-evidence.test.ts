@@ -227,8 +227,15 @@ describe('committed strategic-opponent cadence evidence (RISE-0MW3N3LMI0081XZ7)'
             // The regenerated payload was measured with the **shipped** harness
             // (retire modelled for both sides, RISE-0MWKLL5IN007W3M1 — the
             // strategic policy's default), so the figures replay with the retire
-            // on, exactly as they were measured (RISE-0MWT9SM3M0003GC3).
-            adversaryOptions: { deepStackThreshold: report.reproduction.armed.deepStackThreshold },
+            // on, exactly as they were measured (RISE-0MWT9SM3M0003GC3). The
+            // retire **advantage gate** (RISE-0MX0IGODG009WP74) post-dates this
+            // historical payload, so it is pinned off to keep that committed
+            // measurement reproducible; the gate-on baseline is the fresh
+            // `rising-sweep-250-retire-advantage` twin.
+            adversaryOptions: {
+              deepStackThreshold: report.reproduction.armed.deepStackThreshold,
+              retireAdvantageThreshold: 0,
+            },
           });
           expect(matchDigest(summary), `armed ${mechanic} seed ${committed.seed}`).toEqual(
             committed,
@@ -242,8 +249,12 @@ describe('committed strategic-opponent cadence evidence (RISE-0MW3N3LMI0081XZ7)'
             mechanic,
             playerPolicy: report.reproduction.policy,
             // Shipped harness (retire modelled), as in the armed loop above
-            // (RISE-0MWT9SM3M0003GC3).
-            adversaryOptions: { deepStackThreshold: disarmed?.deepStackThreshold ?? 0 },
+            // (RISE-0MWT9SM3M0003GC3); the post-dating retire-advantage gate is
+            // pinned off so the historical payload reproduces.
+            adversaryOptions: {
+              deepStackThreshold: disarmed?.deepStackThreshold ?? 0,
+              retireAdvantageThreshold: 0,
+            },
           });
           expect(matchDigest(summary), `disarmed ${mechanic} seed ${committed.seed}`).toEqual(
             committed,
