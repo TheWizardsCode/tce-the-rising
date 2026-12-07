@@ -108,45 +108,46 @@ const CLEAN_END_REASONS = ['deck-exhausted', 'timeline-control'] as const;
  */
 const ACCEPTED_CADENCE_TARGETS = {
   /**
-   * Deck-exhaustion share floor: measured **0.472** (118 / 250 matches end by
-   * immobility). The floor sits ~0.12 below the measurement — the headroom the
-   * retired block used (`0.3` for a measured 0.400) — so an end-mix regression
-   * that hands the completed wall most of the batch fails the suite.
+   * Deck-exhaustion share floor: measured **0.608** (152 / 250 matches end by
+   * immobility under the final-chance rule, RISE-0MX1TBYQ4005NWI3; it was 0.472
+   * before the wall granted one final turn). The floor sits ~0.16 below the
+   * measurement — the headroom convention — so an end-mix regression that hands
+   * the completed wall most of the batch fails the suite.
    */
-  minDeckExhaustedShare: 0.35,
+  minDeckExhaustedShare: 0.45,
   /**
-   * Deck-exhaustion share ceiling: measured **0.472**, ceiling 0.60. The two
-   * rule-driven ends sum to the whole batch, so this ceiling pins the
-   * completed-wall (`timeline-control`) remainder at the same time: a match
-   * that ends on neither, or a swing to a near-total immobility mix, fails here
-   * rather than silently re-defining "accepted".
+   * Deck-exhaustion share ceiling: measured **0.608**, ceiling 0.70 (~0.09 of
+   * headroom). The two rule-driven ends sum to the whole batch, so this ceiling
+   * pins the completed-wall (`timeline-control`) remainder at the same time: a
+   * match that ends on neither, or a swing to a near-total immobility mix, fails
+   * here rather than silently re-defining "accepted". The ceiling was
+   * re-baselined from 0.60 when the final chance moved the mix.
    */
-  maxDeckExhaustedShare: 0.6,
+  maxDeckExhaustedShare: 0.7,
   /**
-   * Discard ceiling per side per match: measured **21.36 player / 23.22
-   * adversary** (5341 / 5804 discards over 250 matches). The ceiling is ~1.5×
-   * the measured maximum — the same headroom the pre-purge block used for the
-   * 9.36 / 8.56 measurement (14, 1.5×) — so a return to a discard-through grind
-   * fails while routine drift passes.
+   * Discard ceiling per side per match: measured **24.74 player / 26.37
+   * adversary** (6185 / 6593 discards over 250 matches under the final-chance
+   * rule). The ceiling is ~1.3× the measured maximum, so a return to a
+   * discard-through grind fails while routine drift passes.
    */
   maxDiscardsPerSidePerMatch: 35,
   /**
-   * Pacing ceiling in average player turns per match: measured **164.32**
-   * (p50 204, p90 232, max 239). The immobility end runs far longer than the
-   * retired last-slot cadence, so the ceiling is ~1.4× the measured average
-   * (230) — tighter than the retired block's 1.77× — and still loose enough that
-   * a content change moving a handful of turns does not churn the suite.
+   * Pacing ceiling in average player turns per match: measured **188.63**
+   * (p50 222, p90 235, max 248 under the final-chance rule). The immobility end
+   * runs far longer than the retired last-slot cadence, so the ceiling is ~1.2×
+   * the measured average (230) and still loose enough that a content change
+   * moving a handful of turns does not churn the suite.
    */
   maxAverageTurns: 230,
   /**
-   * Player win-rate floor (ties count as wins, decision D2): measured **0.540**
-   * (135 / 250, of which 38 are level match-level standings). The floor sits
-   * ~0.10 below the measurement — the headroom convention of the band the
+   * Player win-rate floor (ties count as wins, decision D2): measured **0.496**
+   * (124 / 250, of which 22 are level match-level standings). The floor sits
+   * ~0.05 below the measurement — the headroom convention of the band the
    * decision record proposed (`0.30` for a measured 0.380).
    */
   minWinRate: 0.44,
   /**
-   * Player win-rate ceiling: measured **0.540**, ceiling 0.64 (~0.10 of
+   * Player win-rate ceiling: measured **0.496**, ceiling 0.64 (~0.14 of
    * headroom, the same convention). Both bounds are **regression guards**: the
    * balance position is the producer's accepted envelope — a win-rate floor of
    * **0.38** by ruling A (RISE-0MVZEOVQG0075XSU) — which the measurement
@@ -156,8 +157,8 @@ const ACCEPTED_CADENCE_TARGETS = {
   maxWinRate: 0.64,
   /**
    * Absolute average VP-spread ceiling (player average − adversary average):
-   * measured **−0.58** (10.86 player / 11.44 adversary), i.e. a 0.58 gap with
-   * the player behind. The ceiling is **0.58 + ~0.7 of headroom** — the
+   * measured **−0.54** (12.87 player / 13.41 adversary), i.e. a 0.54 gap with
+   * the player behind. The ceiling is **0.54 + ~0.76 of headroom** — the
    * headroom the decision record proposed for its own measurement (`≤ 2.6` for
    * a 1.87 spread) — and it bounds the **absolute** gap, because the accepted
    * envelope is a *ceiling* of 1.9: on a measurement where the player is behind,
