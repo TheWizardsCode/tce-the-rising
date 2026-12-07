@@ -43,6 +43,14 @@ function readEvidence(relative: string): string {
   return readFileSync(`${BALANCE_DIR}${relative}`, 'utf8');
 }
 
+interface MomentSideBreakdown {
+  readonly plays: number;
+  readonly targets: { readonly spiritSide: number; readonly adversarySide: number };
+  readonly byPolarity: { readonly single: number; readonly twoPerson: number };
+  readonly targetFigures: readonly { readonly figureId: string; readonly count: number }[];
+  readonly momentCards: readonly { readonly momentId: string; readonly count: number }[];
+}
+
 interface ArmReport {
   readonly matches: number;
   readonly outcomes: {
@@ -79,6 +87,8 @@ interface ArmReport {
     readonly negativeRemovals: number;
     readonly negativeRemovalRate: number;
     readonly targets: { readonly spiritSide: number; readonly adversarySide: number };
+    readonly player: MomentSideBreakdown;
+    readonly adversary: MomentSideBreakdown;
   };
   readonly reducedLossVp: {
     readonly reducedAdversaryLosses: number;
@@ -106,6 +116,7 @@ interface KeyMomentsSweepReport {
     readonly perFigureCap: number;
     readonly playerMomentCards: number;
     readonly adversaryMomentCards: number;
+    readonly retireAdvantageThreshold: number | null;
   };
   readonly arms: { readonly baseline: ArmReport; readonly moments: ArmReport };
   readonly comparison: {
@@ -217,9 +228,31 @@ describe('committed key-moments 1–2 balance sweep evidence (RISE-0MWJ74OJI001R
     }
     // The moment-play counts and target split are recorded, not implied.
     expect(moments.moments.targets.spiritSide + moments.moments.targets.adversarySide).toBeGreaterThan(0);
+    // Both sides' own moment use is recorded separately (AC6: the adversary's
+    // own plays and targets, not a both-sides aggregate).
+    expect(moments.moments.adversary.plays).toBe(moments.moments.adversaryFires);
+    expect(moments.moments.player.plays).toBe(moments.moments.playerFires);
+    expect(moments.moments.adversaryFires).toBeGreaterThan(0);
+    expect(moments.moments.playerFires).toBeGreaterThan(0);
+    const side = moments.moments.adversary;
+    expect(side.targets.spiritSide + side.targets.adversarySide).toBe(side.plays);
+    expect(side.byPolarity.single + side.byPolarity.twoPerson).toBe(side.plays);
+    // The target-figure and moment-card breakdowns partition the same plays.
+    expect(side.targetFigures.reduce((total, target) => total + target.count, 0)).toBe(side.plays);
+    expect(side.momentCards.reduce((total, moment) => total + moment.count, 0)).toBe(side.plays);
+    // The per-side split adds up to the both-sides aggregate.
+    expect(
+      moments.moments.adversary.targets.spiritSide + moments.moments.player.targets.spiritSide,
+    ).toBe(moments.moments.targets.spiritSide);
+    expect(
+      moments.moments.adversary.targets.adversarySide + moments.moments.player.targets.adversarySide,
+    ).toBe(moments.moments.targets.adversarySide);
     const markdown = readEvidence(`${EVIDENCE_DIR}/key-moments.md`);
     expect(markdown).toContain('Adversary win rate');
     expect(markdown).toContain('Adversary moment plays');
+    expect(markdown).toContain('Adversary moment use');
+    expect(markdown).toContain('Adversary target figures');
+    expect(markdown).toContain('Adversary moment cards played');
   });
 
   it('reports zero stuck, masked-stall, turn-cap and illegal transitions in both arms', () => {
@@ -235,6 +268,9 @@ describe('committed key-moments 1–2 balance sweep evidence (RISE-0MWJ74OJI001R
   it('reproduces the committed per-match figures in-process on the named sub-batch (both arms)', () => {
     const report = readReport();
     expect(report.reproduction.seeds.length).toBe(SWEEP_REPRODUCTION_SUB_BATCH);
+    // The payload records the retire-advantage gate pin it was measured under;
+    // the reproduction below applies the same pin.
+    expect(report.configuration.retireAdvantageThreshold).toBe(0);
     for (const committed of report.reproduction.matches) {
       const summary = runHeadlessMatch(committed.seed, {
         playerPolicy: 'strategic',

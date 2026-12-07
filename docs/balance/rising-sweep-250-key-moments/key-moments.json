@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-06T14:56:39.698Z",
-  "baseCommit": "663d013d",
+  "generatedAt": "2026-12-07T04:40:20.112Z",
+  "baseCommit": "88b110c8",
   "mechanic": "progressiveFaceOff",
   "seeds": 250,
   "seedPrefix": "rising-sweep",
   "generation": {
     "script": "scripts/rising-moments-sweep.ts",
-    "command": "VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff npx vite-node --script scripts/rising-moments-sweep.ts --seeds 250 --seed-prefix rising-sweep --player-policy strategic --write docs/balance/rising-sweep-250-key-moments"
+    "command": "VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff npx vite-node --script scripts/rising-moments-sweep.ts --seeds 250 --seed-prefix rising-sweep --player-policy strategic --retire-advantage-threshold 0 --write docs/balance/rising-sweep-250-key-moments"
   },
   "player": {
     "policy": "strategic"
@@ -18,7 +18,8 @@
     "strengthRange": "1-2",
     "perFigureCap": 1,
     "playerMomentCards": 12,
-    "adversaryMomentCards": 12
+    "adversaryMomentCards": 12,
+    "retireAdvantageThreshold": 0
   },
   "arms": {
     "baseline": {
@@ -69,6 +70,32 @@
         "targets": {
           "spiritSide": 0,
           "adversarySide": 0
+        },
+        "player": {
+          "plays": 0,
+          "targets": {
+            "spiritSide": 0,
+            "adversarySide": 0
+          },
+          "byPolarity": {
+            "single": 0,
+            "twoPerson": 0
+          },
+          "targetFigures": [],
+          "momentCards": []
+        },
+        "adversary": {
+          "plays": 0,
+          "targets": {
+            "spiritSide": 0,
+            "adversarySide": 0
+          },
+          "byPolarity": {
+            "single": 0,
+            "twoPerson": 0
+          },
+          "targetFigures": [],
+          "momentCards": []
         }
       },
       "reducedLossVp": {
@@ -132,6 +159,244 @@
         "targets": {
           "spiritSide": 320,
           "adversarySide": 192
+        },
+        "player": {
+          "plays": 322,
+          "targets": {
+            "spiritSide": 304,
+            "adversarySide": 18
+          },
+          "byPolarity": {
+            "single": 271,
+            "twoPerson": 51
+          },
+          "targetFigures": [
+            {
+              "figureId": "grace-omalley",
+              "count": 61
+            },
+            {
+              "figureId": "hugh-oneill",
+              "count": 48
+            },
+            {
+              "figureId": "wolfe-tone",
+              "count": 42
+            },
+            {
+              "figureId": "owen-roe-oneill",
+              "count": 37
+            },
+            {
+              "figureId": "richard-de-clare-strongbow",
+              "count": 35
+            },
+            {
+              "figureId": "ruaidri-ua-conchobair",
+              "count": 23
+            },
+            {
+              "figureId": "daniel-oconnell",
+              "count": 14
+            },
+            {
+              "figureId": "henry-ii",
+              "count": 13
+            },
+            {
+              "figureId": "jonathan-swift",
+              "count": 12
+            },
+            {
+              "figureId": "rory-odonnell",
+              "count": 11
+            },
+            {
+              "figureId": "charles-stewart-parnell",
+              "count": 10
+            },
+            {
+              "figureId": "patrick-pearse",
+              "count": 7
+            },
+            {
+              "figureId": "william-ewart-gladstone",
+              "count": 5
+            },
+            {
+              "figureId": "john-devoy",
+              "count": 4
+            }
+          ],
+          "momentCards": [
+            {
+              "momentId": "moment-grace-omalley-greenwich",
+              "count": 61
+            },
+            {
+              "momentId": "moment-oneill-yellow-ford",
+              "count": 48
+            },
+            {
+              "momentId": "moment-tone-united-irishmen",
+              "count": 42
+            },
+            {
+              "momentId": "moment-owen-roe-benburb",
+              "count": 37
+            },
+            {
+              "momentId": "moment-ruaidri-submission",
+              "count": 36
+            },
+            {
+              "momentId": "moment-strongbow-waterford",
+              "count": 35
+            },
+            {
+              "momentId": "moment-parnell-kilmainham",
+              "count": 15
+            },
+            {
+              "momentId": "moment-oconnell-emancipation",
+              "count": 14
+            },
+            {
+              "momentId": "moment-swift-drapiers-letters",
+              "count": 12
+            },
+            {
+              "momentId": "moment-rory-odonnell-flight-of-earls",
+              "count": 11
+            },
+            {
+              "momentId": "moment-pearse-proclamation",
+              "count": 7
+            },
+            {
+              "momentId": "moment-devoy-catalpa",
+              "count": 4
+            }
+          ]
+        },
+        "adversary": {
+          "plays": 190,
+          "targets": {
+            "spiritSide": 16,
+            "adversarySide": 174
+          },
+          "byPolarity": {
+            "single": 167,
+            "twoPerson": 23
+          },
+          "targetFigures": [
+            {
+              "figureId": "king-john",
+              "count": 38
+            },
+            {
+              "figureId": "robert-devereux-essex",
+              "count": 36
+            },
+            {
+              "figureId": "william-iii",
+              "count": 26
+            },
+            {
+              "figureId": "oliver-cromwell",
+              "count": 17
+            },
+            {
+              "figureId": "father-john-murphy",
+              "count": 15
+            },
+            {
+              "figureId": "lord-clanricarde",
+              "count": 15
+            },
+            {
+              "figureId": "charles-blount-mountjoy",
+              "count": 11
+            },
+            {
+              "figureId": "sir-robert-peel",
+              "count": 9
+            },
+            {
+              "figureId": "arthur-balfour",
+              "count": 7
+            },
+            {
+              "figureId": "charles-trevelyan",
+              "count": 5
+            },
+            {
+              "figureId": "gerard-lake",
+              "count": 4
+            },
+            {
+              "figureId": "edward-carson",
+              "count": 3
+            },
+            {
+              "figureId": "william-martin-murphy",
+              "count": 3
+            },
+            {
+              "figureId": "james-larkin",
+              "count": 1
+            }
+          ],
+          "momentCards": [
+            {
+              "momentId": "moment-king-john-1210",
+              "count": 38
+            },
+            {
+              "momentId": "moment-essex-campaign",
+              "count": 36
+            },
+            {
+              "momentId": "moment-william-boyne",
+              "count": 26
+            },
+            {
+              "momentId": "moment-lake-vinegar-hill",
+              "count": 19
+            },
+            {
+              "momentId": "moment-cromwell-drogheda",
+              "count": 17
+            },
+            {
+              "momentId": "moment-clanricarde-estates",
+              "count": 15
+            },
+            {
+              "momentId": "moment-mountjoy-kinsale",
+              "count": 11
+            },
+            {
+              "momentId": "moment-peel-emancipation",
+              "count": 9
+            },
+            {
+              "momentId": "moment-balfour-congested-districts",
+              "count": 7
+            },
+            {
+              "momentId": "moment-trevelyan-relief",
+              "count": 5
+            },
+            {
+              "momentId": "moment-murphy-lockout",
+              "count": 4
+            },
+            {
+              "momentId": "moment-carson-covenant",
+              "count": 3
+            }
+          ]
         }
       },
       "reducedLossVp": {

@@ -291,9 +291,12 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // same-seed A/B evidence payload, added as deliberate corpus growth (pinned
   // here per the AC3 note above), not a rewrite of a historical figure.
   // Re-recorded under the symmetric damage-exchange ruleset
-  // (RISE-0MWT9SM3M0003GC3).
+  // (RISE-0MWT9SM3M0003GC3), then re-recorded again to add each side's own
+  // moment-target breakdown (RISE-0MWJ74OJI001RR53) — deliberate evidence
+  // growth, not a rewrite of a historical figure; every previously accepted
+  // figure stays byte-identical inside the new payload.
   'docs/balance/rising-sweep-250-key-moments/key-moments.json':
-    '1dcb1194f8cf0a2de83a63f5afc16bc4354e58275d7a9ecd63e91e8e36139b2a',
+    '3e3bcc6226b185318f3cadf419085e30a9243984fb6605c4c19b9e562a3036b2',
   // Re-recorded under the symmetric damage-exchange ruleset and now part of
   // the labelled corpus: the directory has no `rising-sweep-` prefix, so the
   // name-based enumeration used to skip it entirely (RISE-0MWT9SM3M0003GC3).
