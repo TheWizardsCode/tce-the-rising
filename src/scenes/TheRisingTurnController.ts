@@ -79,6 +79,7 @@ import {
   applyPlay,
   canMoveStackOnTimeline,
   evaluateMatchOutcome,
+  evaluateFinalChanceSettlement,
   evaluateMoveStackOnTimeline,
   evaluateProgressiveEndCondition,
   orderSpiritPlay,
@@ -1533,7 +1534,7 @@ export class TheRisingTurnController {
       // A draw can push the drawing side's hand to the cap while the
       // opponent holds the wall, so the end condition (immobility or a
       // completed wall) is re-evaluated after the draw settles.
-      const checked = this.applyProgressiveEndCheck(drawnState);
+      const checked = this.applyProgressiveEndCheck(drawnState, !getDrawAndPlay());
       this.applyState(checked.state);
       if (checked.over) {
         this.finishProgressiveGame(checked.state);
@@ -1833,14 +1834,26 @@ export class TheRisingTurnController {
     this.clearBoardStackSelection();
     this.clearSelection();
     this.uiPhase = 'idle';
+    // A move forfeits a pending final chance at the end of the turn
+    // (RISE-0MX1TBYQ4005NWI3): run the shared end check only while a chance is
+    // pending, so the ordinary move path keeps its existing settle behaviour
+    // (no end check) and this stays a narrow addition.
+    const checked = moved.state.finalChance !== null
+      ? this.applyProgressiveEndCheck(moved.state, true)
+      : null;
+    const settled = checked?.state ?? moved.state;
     this.undoRedo.execute(
-      new MoveTimelineStackCommand(this, before, moved.state, sourceSlot, targetSlot),
+      new MoveTimelineStackCommand(this, before, settled, sourceSlot, targetSlot),
     );
     // The board was repainted at its post-move slots, so the shared collector
     // can derive each member's pre-move position from the slot delta and slide
     // the whole fan as one unit.
-    this.slideBoardStackMove(before, moved.state, () => {
-      this.notifyTurnSettled(moved.state, moved.state.phase);
+    this.slideBoardStackMove(before, settled, () => {
+      if (checked?.over) {
+        this.finishProgressiveGame(settled);
+        return;
+      }
+      this.notifyTurnSettled(settled, settled.phase);
     });
     return legalAction();
   }
@@ -2865,16 +2878,17 @@ export class TheRisingTurnController {
         next = shifted.state;
       }
     }
-    const evaluation = evaluateProgressiveEndCondition(next);
-    if (evaluation.over) {
-      return {
-        next: { ...next, phase: 'game-over', gameOver: true },
-        resolution,
-        evaluation,
-        over: true,
-      };
-    }
-    return { next: this.settleProgressivePhase(next), resolution, evaluation, over: false };
+    // The end-of-action decision now owns the final-chance grant: a completed
+    // wall grants the opponent its single final turn instead of ending the
+    // match, and a pending chance settles or clears at the end of the final
+    // turn (RISE-0MX1TBYQ4005NWI3).
+    const checked = this.applyProgressiveEndCheck(next, true);
+    return {
+      next: checked.state,
+      resolution,
+      evaluation: checked.evaluation,
+      over: checked.over,
+    };
   }
 
   /**
@@ -2901,11 +2915,40 @@ export class TheRisingTurnController {
    * `instantFaceOff` (parent AC6). The wall ends a match the moment a single
    * side completes it.
    */
-  private applyProgressiveEndCheck(state: RisingState): {
+  private applyProgressiveEndCheck(state: RisingState, turnEnded = true): {
     readonly state: RisingState;
     readonly over: boolean;
     readonly evaluation: ProgressiveEndConditionEvaluation;
   } {
+    // A pending final chance is settled at the **end** of the opponent's final
+    // turn (RISE-0MX1TBYQ4005NWI3): a win or an exact tie broke the wall → clear
+    // the grant and continue; the wall still stands → settle the match through
+    // the composed outcome. `turnEnded` is false for a draw-and-play draw, whose
+    // turn continues with a follow-up action.
+    if (state.finalChance !== null && turnEnded) {
+      const settlement = evaluateFinalChanceSettlement(state);
+      if (settlement.broken) {
+        const cleared = transition(state, { type: 'clear-final-chance' });
+        const next = cleared.result.legal ? cleared.state : state;
+        const after = evaluateProgressiveEndCondition(next);
+        if (after.over) {
+          return {
+            state: { ...next, phase: 'game-over', gameOver: true },
+            over: true,
+            evaluation: after,
+          };
+        }
+        return { state: this.settleProgressivePhase(next), over: false, evaluation: after };
+      }
+      if (settlement.settle) {
+        return {
+          state: { ...state, phase: 'game-over', gameOver: true },
+          over: true,
+          evaluation: evaluateProgressiveEndCondition(state),
+        };
+      }
+    }
+    // No pending chance: the wall now grants one instead of ending the match.
     const evaluation = evaluateProgressiveEndCondition(state);
     if (evaluation.over) {
       return {
@@ -2913,6 +2956,16 @@ export class TheRisingTurnController {
         over: true,
         evaluation,
       };
+    }
+    if (evaluation.finalChanceDue && evaluation.controllingSide !== null) {
+      // Record the grant and keep the match alive: the opponent is owed exactly
+      // one final turn. Settle the phase so the turn passes to that opponent.
+      const granted = transition(state, {
+        type: 'grant-final-chance',
+        wallSide: evaluation.controllingSide,
+      });
+      const next = granted.result.legal ? granted.state : state;
+      return { state: this.settleProgressivePhase(next), over: false, evaluation };
     }
     return { state: this.settleProgressivePhase(state), over: false, evaluation };
   }

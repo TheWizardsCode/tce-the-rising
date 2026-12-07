@@ -322,6 +322,7 @@ import {
   type RisingState,
   type StackSide,
 } from './TheRisingState';
+import type { BoardSide } from './TheRisingOrdering';
 import {
   boardCardAt,
   boardCardsAt,
@@ -2960,6 +2961,16 @@ export function adversaryDecision(
   if (hasWinningPlay(state, options)) {
     return 'place';
   }
+  // Final-chance wall-breaking tie rung (RISE-0MX1TBYQ4005NWI3 AC7): on its
+  // single final turn the adversary must take a wall-breaking placement. A win
+  // is already preferred above; an exact tie is a mutual destruction that
+  // empties the wall slot and therefore breaks the wall just as a win does
+  // (Q2=B), so it must outrank a draw, discard, retire, move or losing play —
+  // and the moment rung below. Only fires while the adversary is owed the
+  // final chance; the rest of the ladder is byte-identical.
+  if (finalChanceWallBreakingTiePlay(state, options) !== null) {
+    return 'place';
+  }
   // The moment rung (RISE-0MWJHR4IQ000MHPU) — strictly below the
   // winning-placement rung and above every other rung (denial, sacrifice,
   // draw, retire, discard/least-bad place). `adversaryChooseMoment` returns
@@ -3281,6 +3292,43 @@ function mayPlayBatchInto(
  * adversary's own stack is a tie-equivalent mutual destruction, not a win, so
  * it never satisfies the win-first rung.
  */
+/**
+ * Whether `side` is the side owed the pending final chance
+ * (RISE-0MX1TBYQ4005NWI3).
+ */
+function isFinalChanceTurn(state: RisingState, side: BoardSide): boolean {
+  return state.finalChance !== null && state.finalChance.side === side;
+}
+
+/**
+ * The best **wall-breaking tie** placement on the adversary's final chance, or
+ * `null`.
+ *
+ * On the final chance the wall-builder controls every slot, so any contested
+ * tie resolves as a mutual destruction that empties the wall slot and breaks
+ * the wall (Q2=B). The winning rung already prefers a winning wall-breaking
+ * placement; this helper supplies the tie half of the same preference. It is
+ * pure and deterministic (the shared fallback ranking: timeline score, then
+ * strength, slot, member set, death year and hand order), and returns `null`
+ * for every turn that is not the adversary's final chance so the shipped ladder
+ * is unchanged.
+ */
+function finalChanceWallBreakingTiePlay(
+  state: RisingState,
+  options: AdversaryTurnOptions,
+  candidates: readonly RankedPlacement[] = keptCandidates(state, options),
+): RankedPlacement | null {
+  if (!isFinalChanceTurn(state, 'adversary')) {
+    return null;
+  }
+  return bestOf(
+    candidates.filter(
+      (candidate) => candidate.evaluation.tie && !candidate.evaluation.uncontested,
+    ),
+    'fallback',
+  );
+}
+
 function hasWinningPlay(
   state: RisingState,
   options: AdversaryTurnOptions,
@@ -4106,6 +4154,16 @@ export function adversaryChoosePlacement(
   );
   if (bestWin !== null) {
     return choiceOf(bestWin);
+  }
+
+  // The final-chance wall-breaking tie rung (RISE-0MX1TBYQ4005NWI3 AC7): a tie
+  // into a wall slot is a mutual destruction that empties the slot, so it
+  // breaks the wall exactly as a win does. It sits immediately below the
+  // winning rung and above denial/sacrifice/fallback, so a wall-breaking tie is
+  // never passed over on the final turn.
+  const finalChanceTie = finalChanceWallBreakingTiePlay(state, options, candidates);
+  if (finalChanceTie !== null) {
+    return choiceOf(finalChanceTie);
   }
 
   // The denial rung (producer Q2 = A, RISE-0MW3GUQKX004W74K): sits between the

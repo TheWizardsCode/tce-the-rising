@@ -44,6 +44,8 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  evaluateFinalChance,
+  evaluateFinalChanceSettlement,
   evaluateMatchOutcome,
   evaluateProgressiveEndCondition,
   evaluateTimelineControl,
@@ -358,5 +360,125 @@ describe('spine: the adversary policy is pure and deterministic', () => {
     const first = createInitialState({ seed: 42 });
     const second = deserializeRisingState(serializeRisingState(first));
     expect(adversaryDecision(first)).toBe(adversaryDecision(second));
+  });
+});
+
+// ── The pure final-chance predicate and settlement (child 003) ─────────
+//
+// The wall no longer ends the match on the action that completes it: the
+// opponent is granted exactly one final turn, and the match settles through the
+// existing composed outcome only if the wall still stands after it. These cases
+// pin the pure predicate ({@link evaluateFinalChance}) and the end-of-turn
+// settle decision ({@link evaluateFinalChanceSettlement}).
+
+/** A state with the given board fill and a pending final-chance grant. */
+function granted(
+  fill: BoardFill,
+  wallSide: 'player' | 'adversary',
+  options: { readonly playerVp?: number; readonly adversaryVp?: number; readonly turn?: number } = {},
+): RisingState {
+  const state = stateWith(fill, options);
+  const opponent = wallSide === 'player' ? 'adversary' : 'player';
+  return {
+    ...state,
+    finalChance: { wallSide, side: opponent, turn: options.turn ?? state.turn },
+  };
+}
+
+describe('evaluateFinalChance', () => {
+  it('reports no pending chance and the standing wall when no grant exists', () => {
+    const evaluation = evaluateFinalChance(stateWith(playerOwns(ALL_SLOTS)));
+
+    expect(evaluation.pending).toBe(false);
+    expect(evaluation.side).toBeNull();
+    expect(evaluation.wallStands).toBe(true);
+    expect(evaluation.broken).toBe(false);
+    expect(evaluation.controllingSide).toBe('player');
+  });
+
+  it('reports the opponent owed the turn while the wall still stands', () => {
+    const evaluation = evaluateFinalChance(granted(playerOwns(ALL_SLOTS), 'player'));
+
+    expect(evaluation.pending).toBe(true);
+    expect(evaluation.side).toBe('adversary');
+    expect(evaluation.wallSide).toBe('player');
+    expect(evaluation.wallStands).toBe(true);
+    expect(evaluation.broken).toBe(false);
+  });
+
+  it('reports the wall broken when the opponent wins a wall slot', () => {
+    // The adversary now holds slot 2 and the player no longer holds it, so the
+    // player covers only four slots.
+    const evaluation = evaluateFinalChance(
+      granted(mergeFills(playerOwns([0, 1, 3, 4]), adversaryOwns([2])), 'player'),
+    );
+
+    expect(evaluation.pending).toBe(true);
+    expect(evaluation.wallStands).toBe(false);
+    expect(evaluation.broken).toBe(true);
+    expect(evaluation.controllingSide).toBeNull();
+  });
+
+  it('reports the wall broken when an exact tie empties a wall slot', () => {
+    // A tie's mutual destruction leaves slot 3 empty.
+    const fill = playerOwns(ALL_SLOTS.filter((slot) => slot !== 3));
+    const evaluation = evaluateFinalChance(granted(fill, 'player'));
+
+    expect(evaluation.wallStands).toBe(false);
+    expect(evaluation.broken).toBe(true);
+  });
+
+  it('is symmetric: an adversary wall owes the player the turn', () => {
+    const evaluation = evaluateFinalChance(granted(adversaryOwns(ALL_SLOTS), 'adversary'));
+
+    expect(evaluation.side).toBe('player');
+    expect(evaluation.wallSide).toBe('adversary');
+    expect(evaluation.wallStands).toBe(true);
+  });
+
+  it('grants no chance when the timeline-victory flag is off', () => {
+    const evaluation = evaluateFinalChance(granted(playerOwns(ALL_SLOTS), 'player'), {
+      timelineVictory: false,
+    });
+
+    // With the flag off there is no wall end, so a completed wall is not a
+    // standing wall and the grant can never be honoured.
+    expect(evaluation.wallStands).toBe(false);
+    expect(evaluation.broken).toBe(true);
+    expect(evaluation.controllingSide).toBeNull();
+  });
+
+  it('is total and deterministic', () => {
+    const state = granted(playerOwns(ALL_SLOTS), 'player');
+    expect(evaluateFinalChance(state)).toEqual(evaluateFinalChance(state));
+  });
+});
+
+describe('evaluateFinalChanceSettlement', () => {
+  it('settles on the composed outcome when the wall survives the final turn', () => {
+    const state = granted(playerOwns(ALL_SLOTS), 'player', { playerVp: 1, adversaryVp: 9 });
+    const settlement = evaluateFinalChanceSettlement(state);
+
+    expect(settlement.settle).toBe(true);
+    expect(settlement.broken).toBe(false);
+    expect(settlement.wallStands).toBe(true);
+    expect(settlement.outcome.winner).toBe('player');
+    expect(settlement.outcome.decidedBy).toBe('timeline-control');
+  });
+
+  it('continues (no settle) when a win or a tie broke the wall', () => {
+    const broken = granted(mergeFills(playerOwns([0, 1, 3, 4]), adversaryOwns([2])), 'player');
+    const settlement = evaluateFinalChanceSettlement(broken);
+
+    expect(settlement.settle).toBe(false);
+    expect(settlement.broken).toBe(true);
+    expect(settlement.wallStands).toBe(false);
+  });
+
+  it('never settles when no final chance is pending', () => {
+    const settlement = evaluateFinalChanceSettlement(stateWith(playerOwns(ALL_SLOTS)));
+
+    expect(settlement.settle).toBe(false);
+    expect(settlement.broken).toBe(false);
   });
 });

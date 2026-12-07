@@ -5240,6 +5240,13 @@ export function risingEndStateTitle(state: RisingState): 'Victory' | 'Defeat' {
 export function risingEndStateCopy(state: RisingState): string {
   const outcome = evaluateMatchOutcome(state);
   if (outcome.decidedBy === 'timeline-control') {
+    // A survived final chance (RISE-0MX1TBYQ4005NWI3) names the wall rule and
+    // the answered last turn, so the player sees *why* the wall decided.
+    if (state.finalChance !== null) {
+      return outcome.winner === 'player'
+        ? 'Your whole-timeline wall survived the adversary’s final chance — the match is yours.'
+        : 'The adversary’s whole-timeline wall survived your final chance — the match is theirs.';
+    }
     return outcome.winner === 'player'
       ? 'You hold every slot of the timeline — the match is yours.'
       : 'The adversary holds every slot of the timeline — the match is theirs.';
@@ -5255,4 +5262,25 @@ export function risingEndStateCopy(state: RisingState): string {
     return 'The adversary has no cards left to draw, place or discard — victory points decide the match.';
   }
   return 'The timeline reaches the present.';
+}
+
+/**
+ * The **final-chance** notice copy (RISE-0MX1TBYQ4005NWI3 AC6).
+ *
+ * Names whose final turn it is and the consequence: the match ends at the end
+ * of that turn unless the wall is broken by a face-off win or an exact tie
+ * (Q2=B), while every normal action stays legal (Q3=B). Returns `null` when no
+ * final chance is pending, so a caller can show/hide the notice directly off
+ * the rules state. Pure and presentation-only.
+ *
+ * @param state - the live (not yet settled) state carrying the grant.
+ */
+export function risingFinalChanceCopy(state: RisingState): string | null {
+  const grant = state.finalChance;
+  if (grant === null) {
+    return null;
+  }
+  return grant.side === 'player'
+    ? 'Final chance: break the adversary’s wall with a face-off win or an exact tie, or the match ends at the end of this turn.'
+    : 'The adversary has one final chance to break your wall with a face-off win or an exact tie.';
 }

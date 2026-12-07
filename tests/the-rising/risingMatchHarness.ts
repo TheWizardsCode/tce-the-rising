@@ -77,6 +77,7 @@ import {
   FACE_OFF_VP_PER_STRENGTH,
   canPlaceInOrder,
   evaluatePlacementGate,
+  evaluateFinalChanceSettlement,
   evaluateProgressiveEndCondition,
   evaluateSupportBonus,
   figureToBoardCard,
@@ -962,6 +963,16 @@ export interface HeadlessMatchSummary {
    * (RISE-0MVLJDZ3H008G5VY AC1).
    */
   readonly maskedStalls: readonly MaskedStallRecord[];
+  /**
+   * How many final chances were **granted** during the match
+   * (RISE-0MX1TBYQ4005NWI3 AC2): one per completed whole-timeline wall whose
+   * opponent could still act.
+   */
+  readonly finalChancesGranted: number;
+  /** How many granted final chances the opponent **broke** (a win or a tie). */
+  readonly finalChancesBroken: number;
+  /** How many granted final chances the wall **survived** (the match ended on timeline control). */
+  readonly finalChancesSurvived: number;
   /**
    * How many times each side took the **discard** escape (the action that
    * replaced the harness's `pass` fudge, RISE-0MVLJDZ3H008G5VY AC1): the final
@@ -2255,7 +2266,36 @@ function checkProgressiveEnd(state: RisingState): {
   readonly state: RisingState;
   readonly over: boolean;
   readonly endReason: HeadlessEndReason | null;
+  readonly finalChanceEvent: 'granted' | 'broken' | 'survived' | null;
 } {
+  // A pending final chance settles at the **end** of the opponent's final turn
+  // (RISE-0MX1TBYQ4005NWI3): a win or an exact tie broke the wall → clear the
+  // grant and continue; the wall still stands → settle on timeline control.
+  if (state.finalChance !== null) {
+    const settlement = evaluateFinalChanceSettlement(state);
+    if (settlement.broken) {
+      const cleared = transition(state, { type: 'clear-final-chance' });
+      const next = cleared.result.legal ? cleared.state : state;
+      const after = evaluateProgressiveEndCondition(next);
+      if (after.over) {
+        return {
+          state: { ...next, phase: 'game-over', gameOver: true },
+          over: true,
+          endReason: after.wallEnded ? 'timeline-control' : 'deck-exhausted',
+          finalChanceEvent: 'broken',
+        };
+      }
+      return { state: next, over: false, endReason: null, finalChanceEvent: 'broken' };
+    }
+    if (settlement.settle) {
+      return {
+        state: { ...state, phase: 'game-over', gameOver: true },
+        over: true,
+        endReason: 'timeline-control',
+        finalChanceEvent: 'survived',
+      };
+    }
+  }
   const evaluation = evaluateProgressiveEndCondition(state);
   if (evaluation.over) {
     const endReason: HeadlessEndReason = evaluation.wallEnded
@@ -2265,9 +2305,20 @@ function checkProgressiveEnd(state: RisingState): {
       state: { ...state, phase: 'game-over', gameOver: true },
       over: true,
       endReason,
+      finalChanceEvent: null,
     };
   }
-  return { state, over: false, endReason: null };
+  // A completed wall with an opponent who can still act grants the single final
+  // turn instead of ending the match.
+  if (evaluation.finalChanceDue && evaluation.controllingSide !== null) {
+    const granted = transition(state, {
+      type: 'grant-final-chance',
+      wallSide: evaluation.controllingSide,
+    });
+    const next = granted.result.legal ? granted.state : state;
+    return { state: next, over: false, endReason: null, finalChanceEvent: 'granted' };
+  }
+  return { state, over: false, endReason: null, finalChanceEvent: null };
 }
 
 /**
@@ -2326,6 +2377,12 @@ function runProgressiveMatch(
   });
   const illegalTransitions: string[] = [];
   const maskedStalls: MaskedStallRecord[] = [];
+  // Final-chance outcome counters (RISE-0MX1TBYQ4005NWI3): how many chances were
+  // granted, how many the opponent broke, and how many the wall survived.
+  const finalChanceCounts = { granted: 0, broken: 0, survived: 0 };
+  const noteFinalChance = (event: 'granted' | 'broken' | 'survived' | null): void => {
+    if (event !== null) finalChanceCounts[event] += 1;
+  };
   const adversaryPlacements: AdversaryPlacementRecord[] = [];
   const playerPlacements: PlayerPlacementRecord[] = [];
   const retireRecords: HarnessRetireRecord[] = [];
@@ -2612,6 +2669,7 @@ function runProgressiveMatch(
 
     // The end condition is evaluated after **every** action (parent AC5).
     const checked = checkProgressiveEnd(state);
+    noteFinalChance(checked.finalChanceEvent);
     state = checked.state;
     if (checked.over) {
       endReason = checked.endReason ?? 'deck-exhausted';
@@ -2666,6 +2724,7 @@ function runProgressiveMatch(
           break;
         }
         const roundEnd = checkProgressiveEnd(state);
+        noteFinalChance(roundEnd.finalChanceEvent);
         state = roundEnd.state;
         if (roundEnd.over) {
           endReason = roundEnd.endReason ?? 'deck-exhausted';
@@ -2815,6 +2874,7 @@ function runProgressiveMatch(
     }
 
     const roundEnd = checkProgressiveEnd(state);
+    noteFinalChance(roundEnd.finalChanceEvent);
     state = roundEnd.state;
     if (roundEnd.over) {
       endReason = roundEnd.endReason ?? 'deck-exhausted';
@@ -2852,6 +2912,9 @@ function runProgressiveMatch(
     matchOutcome: evaluateMatchOutcome(state),
     illegalTransitions,
     maskedStalls,
+    finalChancesGranted: finalChanceCounts.granted,
+    finalChancesBroken: finalChanceCounts.broken,
+    finalChancesSurvived: finalChanceCounts.survived,
     adversaryPlacements,
     playerPlacements,
     denialRungFires: adversaryPlacements.filter((placement) => placement.denial).length,

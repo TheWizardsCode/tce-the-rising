@@ -34,6 +34,7 @@ import {
   adversaryChoosePlacement,
   adversaryDecision,
   evaluateAdversaryPlacement,
+  evaluateAdversaryPlay,
   orderAdversaryPlay,
   scoreTimelinePlacement,
   slotTimelineBand,
@@ -660,5 +661,75 @@ describe('The Rising — a seeded match with the timeline policy stays reproduci
     expect(first.endReason).not.toBe('turn-cap');
     expect(first.gameOver).toBe(true);
     expect(first).toEqual(second);
+  });
+});
+
+// ── Final-chance wall-breaking preference (RISE-0MX1TBYQ4005NWI3 AC7) ──
+//
+// On its single final turn the adversary must try to break the wall: a
+// wall-breaking placement (a face-off it wins **or** one it ties, Q2=B) beats a
+// draw, discard, retire, move or losing play. The winning rung already prefers a
+// win; these cases pin the new tie preference and its fallback.
+describe('final-chance wall-breaking preference (AC7)', () => {
+  /**
+   * A controlled final-chance fixture: the player holds one slot with a
+   * strength-3 spirit and the adversary holds a contemporary strength-3 card in
+   * hand, so a placement into that slot is an **exact tie** (a mutual
+   * destruction). The grant is set directly, so the rung's tie preference is
+   * tested without needing a full legal wall board.
+   */
+  function finalChanceTieState(): RisingState {
+    const base = createInitialState({ seed: 'final-chance-tie' });
+    const board: BoardSlot[] = base.board.map(() => ({ player: [], adversary: [] }));
+    board[0] = {
+      player: [{ spiritId: 'richard-de-clare-strongbow', eraId: 'norman-invasion', year: 1130 }],
+      adversary: [],
+    };
+    return {
+      ...base,
+      board,
+      hand: ['player-reserve'],
+      drawDeck: ['player-deck-reserve'],
+      adversaryHand: ['raymond-fitzgerald'],
+      adversaryDeck: ['william-de-burgh'],
+      finalChance: { wallSide: 'player', side: 'adversary', turn: base.turn },
+    };
+  }
+
+  it('prefers a wall-breaking tie over a legal draw', () => {
+    const state = finalChanceTieState();
+    // Sanity: the adversary could legally draw, and the placement ties.
+    expect(state.adversaryDeck.length).toBeGreaterThan(0);
+    const evaluation = evaluateAdversaryPlay(state, 0, ['raymond-fitzgerald']);
+    expect(evaluation?.tie).toBe(true);
+
+    expect(adversaryDecision(state)).toBe('place');
+  });
+
+  it('chooses the tie placement that breaks the wall slot', () => {
+    const state = finalChanceTieState();
+    const choice = adversaryChoosePlacement(state);
+
+    expect(choice).not.toBeNull();
+    const evaluation = evaluateAdversaryPlay(state, choice!.slotIndex, [choice!.adversaryId]);
+    expect(evaluation?.tie).toBe(true);
+  });
+
+  it('falls back to its normal deterministic decision when no wall-breaking placement is legal', () => {
+    const state = finalChanceTieState();
+    // Strip every placement card from the hand so no tie (or win) is available:
+    // the final-chance rung must not fire, and the draw rung stands.
+    const noPlacements: RisingState = { ...state, adversaryHand: [] };
+
+    expect(adversaryDecision(noPlacements)).toBe('draw');
+  });
+
+  it('only fires on the final chance — an ordinary turn keeps the draw-first ladder', () => {
+    const state = finalChanceTieState();
+    const ordinary: RisingState = { ...state, finalChance: null };
+
+    // Without the grant the tie rung is inert and the ordinary ladder draws
+    // when a draw is legal.
+    expect(adversaryDecision(ordinary)).toBe('draw');
   });
 });

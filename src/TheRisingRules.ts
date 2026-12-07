@@ -3462,10 +3462,27 @@ export interface ProgressiveEndConditionEvaluation {
    */
   readonly controllingSide: BoardSide | null;
   /**
-   * Whether the whole-timeline wall **ended** the match: a single side holds
-   * every slot and the timeline-victory ruleset is on (Q2=A / Q3=A).
+   * Whether the whole-timeline wall **ended** the match immediately: a single
+   * side holds every slot, the timeline-victory ruleset is on, **and** the
+   * opponent can make no legal action at all (no ghost turn). A completed wall
+   * whose opponent can still act does **not** end the match here — it grants a
+   * final chance ({@link finalChanceDue}) instead.
    */
   readonly wallEnded: boolean;
+  /**
+   * Whether a completed whole-timeline wall has just granted the opponent its
+   * single final turn (RISE-0MX1TBYQ4005NWI3): a wall stands, no grant is
+   * pending yet, and the opponent can still act. The live caller records the
+   * grant ({@link RisingEvent} `grant-final-chance`) instead of ending the
+   * match.
+   */
+  readonly finalChanceDue: boolean;
+  /**
+   * The current final-chance facts: whether a grant is pending, who owes the
+   * turn, whether the wall still stands and whether a pending chance has been
+   * broken ({@link evaluateFinalChance}).
+   */
+  readonly finalChance: FinalChanceEvaluation;
   /**
    * The **victory-point** outcome if the match ended now: most VP wins and a
    * level standing is a player win (decision D2 — the match-level rule,
@@ -3486,6 +3503,114 @@ function sideIsImmobile(state: RisingState, side: BoardSide): boolean {
 }
 
 /**
+ * The current **final-chance** facts (RISE-0MX1TBYQ4005NWI3).
+ *
+ * A completed whole-timeline wall no longer ends the match on the action that
+ * completes it: the opponent is granted exactly one final turn to break it. A
+ * face-off **win or an exact tie** breaks the wall (Q2=B); a loss, or any turn
+ * that leaves the wall standing, forfeits and the match settles at the turn's
+ * end (Q3=B). This predicate reports the facts only — the live caller owns the
+ * grant and the settle timing.
+ */
+export interface FinalChanceEvaluation {
+  /** Whether a {@link FinalChanceGrant} is pending. */
+  readonly pending: boolean;
+  /** The side owed the single final turn (the opponent), or `null`. */
+  readonly side: BoardSide | null;
+  /** The side that completed the wall, or the current controller when no grant is pending. */
+  readonly wallSide: BoardSide | null;
+  /** Whether {@link wallSide} still controls every slot (the wall stands). */
+  readonly wallStands: boolean;
+  /** Whether a pending chance has been broken (the wall no longer stands). */
+  readonly broken: boolean;
+  /** The side that currently controls the whole timeline, or `null`. */
+  readonly controllingSide: BoardSide | null;
+}
+
+/**
+ * Evaluate the final-chance facts of a state (RISE-0MX1TBYQ4005NWI3).
+ *
+ * Pure and total: it reads the persisted grant, the board control and the
+ * build-time timeline-victory flag, so the same state always reports the same
+ * facts. With the flag **off** there is no wall end and therefore no final
+ * chance — {@link wallStands} is `false` and no grant is ever due.
+ *
+ * @param state The rules state (its persisted grant is read).
+ * @param options The board override and the timeline-victory flag.
+ */
+export function evaluateFinalChance(
+  state: RisingState,
+  options: MatchOutcomeOptions = {},
+): FinalChanceEvaluation {
+  const control = evaluateTimelineControl(state, options);
+  const timelineVictory = options.timelineVictory ?? getTimelineVictory();
+  const controllingSide = timelineVictory ? control.controllingSide : null;
+  const grant = state.finalChance;
+  if (grant === null) {
+    return {
+      pending: false,
+      side: null,
+      wallSide: controllingSide,
+      wallStands: controllingSide !== null,
+      broken: false,
+      controllingSide,
+    };
+  }
+  const wallStands = controllingSide === grant.wallSide;
+  return {
+    pending: true,
+    side: grant.side,
+    wallSide: grant.wallSide,
+    wallStands,
+    broken: !wallStands,
+    controllingSide,
+  };
+}
+
+/**
+ * The settle decision for a **pending** final chance, taken at the end of the
+ * opponent's final turn (RISE-0MX1TBYQ4005NWI3 AC3).
+ */
+export interface FinalChanceSettlement {
+  /** Whether the match should end now (the wall survived the final turn). */
+  readonly settle: boolean;
+  /** Whether the wall was broken — clear the grant and continue normal play. */
+  readonly broken: boolean;
+  /** Whether the wall still stands after the final turn. */
+  readonly wallStands: boolean;
+  /** The composed match outcome, graded exactly as the finished match always is. */
+  readonly outcome: MatchOutcome;
+}
+
+/**
+ * Decide how a pending final chance settles at the **end** of the opponent's
+ * final turn (AC2/AC3).
+ *
+ * A face-off win or an exact tie breaks the wall ({@link FinalChanceSettlement.broken}):
+ * the grant is cleared and normal alternation resumes. A turn that leaves the
+ * wall standing settles the match through the existing composed outcome
+ * ({@link evaluateMatchOutcome}) — the wall-builder wins on timeline control
+ * while the wall stands, otherwise the victory-point rule decides exactly as
+ * today.
+ *
+ * Pure and total: the same state always yields the same decision.
+ */
+export function evaluateFinalChanceSettlement(
+  state: RisingState,
+  options: MatchOutcomeOptions = {},
+): FinalChanceSettlement {
+  const evaluation = evaluateFinalChance(state, options);
+  const wallStands = evaluation.pending && evaluation.wallStands;
+  const broken = evaluation.pending && evaluation.broken;
+  return {
+    settle: wallStands,
+    broken,
+    wallStands,
+    outcome: evaluateMatchOutcome(state, options),
+  };
+}
+
+/**
  * Whether a match has ended, and which end fired (AC2/Q2=A).
  *
  * The match ends when a side can make **no legal action at all**: no card to
@@ -3494,14 +3619,18 @@ function sideIsImmobile(state: RisingState, side: BoardSide): boolean {
  * deck** — the headless harness's `deck-exhausted` end. Last-slot occupancy is
  * deliberately **not** an end trigger (AC1).
  *
- * The match also ends when the **whole-timeline wall is complete** (Q2=A,
- * reversed 2026-11-12): a single side holds at least one of its **own**
- * characters in **every** timeline slot, so it has built the wall that wins the
- * match. The wall is an end trigger evaluated after every action, exactly like
- * the immobility clause; it no longer waits for deck exhaustion. When **both**
- * sides hold every slot, no single side controls the timeline, so the wall does
- * not end the match and the unchanged victory-point rule decides at the
- * immobility trigger (Q3=A / AC4).
+ * The match also ends when the **whole-timeline wall is complete** *and the
+ * opponent cannot answer it*. A completed wall whose opponent can still act
+ * does **not** end the match immediately: it grants the opponent exactly one
+ * final turn to break the wall (RISE-0MX1TBYQ4005NWI3 — supersedes the
+ * immediate-wall decision Q2=A of RISE-0MW7V58ZP0058NMI). The wall ends the
+ * match here only when the opponent can make no legal action at all (no ghost
+ * turn, {@link finalChanceDue}). The settle at the end of the final turn is
+ * decided by {@link evaluateFinalChanceSettlement}, not this predicate.
+ *
+ * When **both** sides hold every slot, no single side controls the timeline, so
+ * the wall does not end the match and the unchanged victory-point rule decides
+ * at the immobility trigger (Q3=A / AC4).
  *
  * Pure and total: the same state always gives the same evaluation.
  */
@@ -3520,7 +3649,20 @@ export function evaluateProgressiveEndCondition(
   }
   const control = evaluateTimelineControl(state, options);
   const timelineVictory = options.timelineVictory ?? getTimelineVictory();
-  const wallEnded = timelineVictory && control.controllingSide !== null;
+  const controllingSide = timelineVictory ? control.controllingSide : null;
+  const finalChance = evaluateFinalChance(state, options);
+  // The opponent owed the chance is the side that does not control the wall.
+  const opponentImmobile =
+    controllingSide === 'player'
+      ? adversaryImmobile
+      : controllingSide === 'adversary'
+        ? playerImmobile
+        : playerImmobile || adversaryImmobile;
+  // A wall with no pending grant and an opponent who can still act grants the
+  // final chance instead of ending the match. A wall whose opponent cannot act
+  // ends it immediately (no ghost turn).
+  const finalChanceDue = controllingSide !== null && state.finalChance === null && !opponentImmobile;
+  const wallEnded = controllingSide !== null && state.finalChance === null && opponentImmobile;
   return {
     over: playerImmobile || adversaryImmobile || wallEnded,
     immobileSides,
@@ -3528,6 +3670,8 @@ export function evaluateProgressiveEndCondition(
     adversaryImmobile,
     controllingSide: control.controllingSide,
     wallEnded,
+    finalChanceDue,
+    finalChance,
     outcome: evaluateConfirmedMatchOutcome(state.playerVp, state.adversaryVp),
   };
 }
