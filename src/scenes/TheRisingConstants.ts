@@ -274,6 +274,73 @@ export const RISING_SLOT_TARGET_CHEVRON_FILL_ALPHA = 0.85;
  */
 export const RISING_SLOT_TARGET_CHEVRON_DEPTH = RISING_FACE_OFF_DEPTH - 1;
 
+// ── Slot year span (RISE-0MX0I5F5N009L4KR) ──────
+//
+// Every **occupied** board slot paints the years in which a further card could
+// legally join or contest it: the running intersection of its occupants' adult
+// windows, resolved by `slotAdultWindowSpan` and formatted by
+// `formatSlotYearSpanLabel` (`src/TheRisingSlotYearSpan.ts`). The renderer only
+// paints the formatter's text — it never re-derives the arithmetic (parent AC2).
+// Presentation only: no save, state or rules change.
+//
+// **Placement.** The label is bottom-aligned to the player hand row's top edge,
+// so it occupies the free band between the player card's date band and the hand
+// row. At the canonical 1280×720 layout the two card *frames* leave only
+// ~5.3 px between them (player card bottom 546.8 px, hand top 552.1 px) —
+// narrower than this label — so the label necessarily overhangs the player
+// card's plain bottom border. It overlaps no card **content** (portrait, era
+// band, name, dates, strength badge), no hand card and no legal-target chevron,
+// which is the obstruction the parent AC forbids.
+
+/** Font size of a slot's year-span label, in pixels (the damage-readout size). */
+export const RISING_SLOT_YEAR_SPAN_FONT_SIZE = 11;
+
+/** Colour of the year-span text — the HUD's light parchment. */
+export const RISING_SLOT_YEAR_SPAN_COLOUR = '#e8e2d0';
+
+/**
+ * Colour of the thin outline behind the year-span text.
+ *
+ * The scene's dark backdrop colour, so the light label stays legible where it
+ * meets the player card's border and the arena backdrop.
+ */
+export const RISING_SLOT_YEAR_SPAN_STROKE_COLOUR = '#10141d';
+
+/** Width of the year-span text outline, in pixels. */
+export const RISING_SLOT_YEAR_SPAN_STROKE_WIDTH = 2;
+
+/**
+ * Gap, in pixels, kept between the label's lower edge and the hand row's top
+ * edge.
+ *
+ * The label is bottom-aligned to the hand row ({@link RISING_CARD_H} above the
+ * hand band's centre) and lifted by this gap. `0` puts the label's box exactly
+ * on the hand row's top edge — touching, never overlapping it — so the whole
+ * box fits the free band above the player card's printed dates; a larger gap
+ * would push it into the dates band.
+ */
+export const RISING_SLOT_YEAR_SPAN_OFFSET = 0;
+
+/**
+ * Depth of a slot's year-span label.
+ *
+ * Above the slot placeholder ({@link RISING_SLOT_DEPTH}) and every board card
+ * face (default depth `0`), and strictly below the legal-target chevron
+ * ({@link RISING_SLOT_TARGET_CHEVRON_DEPTH}) and the face-off panel
+ * ({@link RISING_FACE_OFF_DEPTH}), so a target mark or a duel always wins over
+ * the span.
+ */
+export const RISING_SLOT_YEAR_SPAN_DEPTH = RISING_SLOT_TARGET_CHEVRON_DEPTH - 1;
+
+/**
+ * Object-name prefix of a slot's year-span label.
+ *
+ * The full name is `<prefix>-<slotIndex>` (e.g. `board-slot-year-span-2`), the
+ * same stable-name convention the slot placeholders (`board-slot-<n>`) use. The
+ * fixtures in `tests/the-rising/slotYearSpanFixtures.ts` pin the contract.
+ */
+export const RISING_SLOT_YEAR_SPAN_NAME_PREFIX = 'board-slot-year-span';
+
 /**
  * Depth of a board card raised by hover (RISE-0MW11SN8O005WV49).
  *

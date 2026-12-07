@@ -116,6 +116,13 @@ import {
   RISING_CARD_RAISE_DEPTH,
   RISING_CARD_TOOLTIP_HOVER_DELAY_MS,
   RISING_CARD_TOOLTIP_TOUCH_DELAY_MS,
+  RISING_SLOT_YEAR_SPAN_COLOUR,
+  RISING_SLOT_YEAR_SPAN_DEPTH,
+  RISING_SLOT_YEAR_SPAN_FONT_SIZE,
+  RISING_SLOT_YEAR_SPAN_NAME_PREFIX,
+  RISING_SLOT_YEAR_SPAN_OFFSET,
+  RISING_SLOT_YEAR_SPAN_STROKE_COLOUR,
+  RISING_SLOT_YEAR_SPAN_STROKE_WIDTH,
   THERISING_SFX_KEYS,
 } from '../../src/scenes/TheRisingConstants';
 import { HAND_SELECTION_LIFT, type RisingDragData } from '../../src/scenes/TheRisingTurnController';
@@ -146,6 +153,19 @@ import {
   type TheRisingRenderer,
 } from '../../src/scenes/TheRisingRenderer';
 import { GAME_H, GAME_W, ILLEGAL_MOVE_TOAST_DEPTH, ILLEGAL_MOVE_TOAST_DWELL_MS, ILLEGAL_MOVE_TOAST_Y } from '@ui/constants';
+import { FONT_FAMILY } from '@ui';
+import {
+  SLOT_YEAR_SPAN_EMPTY_OVERLAP_LABEL,
+  formatSlotYearSpanLabel,
+  slotAdultWindowSpan,
+} from '../../src/TheRisingSlotYearSpan';
+import {
+  SLOT_YEAR_SPAN_FIXTURES,
+  SLOT_YEAR_SPAN_OBJECT_NAME_PREFIX,
+  assertSlotYearSpanObject,
+  readSlotYearSpanObject,
+  slotYearSpanObjectName,
+} from './slotYearSpanFixtures';
 import { RISING_PLAYER_BACK_KEY, RISING_ADVERSARY_BACK_KEY } from '../../src/scenes/TheRisingDeckAssets';
 import {
   RISING_STACK_FAN_MIN_OFFSET_PX,
@@ -14759,5 +14779,280 @@ describe('TheRisingScene reported stacked face-off scenario (parent AC6, RISE-0M
       boardBadgeNumeral(scene, 'player', THREE),
       'the static path paints the recorded strength (3 → 1)',
     ).toBe('1');
+  });
+});
+
+// ── Slot year span (RISE-0MX0I5F5N009L4KR) ──────────────────
+//
+// Every **occupied** board slot paints the years in which a further card could
+// legally join or contest it: the running intersection of its occupants' adult
+// windows, formatted by the shared helper (`src/TheRisingSlotYearSpan.ts`). The
+// fixtures (`slotYearSpanFixtures.ts`) stand every span case up and declare what
+// the renderer must paint, so these specs assert the contract rather than
+// re-inventing it.
+describe('TheRisingScene slot year span (RISE-0MX0I5F5N009L4KR)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    if (game) game.destroy(true, false);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+  }
+
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  /** The object-lookup surface the fixtures read the renderer's labels through. */
+  function lookup(scene: TheRisingScene): { getByName: (name: string) => unknown } {
+    return { getByName: (name: string) => scene.children.getByName(name) };
+  }
+
+  /** Every painted year-span text object currently on the display list. */
+  function paintedSpans(scene: TheRisingScene): Phaser.GameObjects.Text[] {
+    const prefix = `${SLOT_YEAR_SPAN_OBJECT_NAME_PREFIX}-`;
+    return scene.children.list.filter(
+      (child): child is Phaser.GameObjects.Text =>
+        child instanceof Phaser.GameObjects.Text && child.name.startsWith(prefix),
+    );
+  }
+
+  /** The number of slots holding at least one card on either side. */
+  function occupiedSlotCount(board: readonly BoardSlot[]): number {
+    return board.filter((slot) => slot.player.length + slot.adversary.length > 0).length;
+  }
+
+  /** Build a board from per-slot occupancy lists (ids only, like the state). */
+  function spanBoard(
+    entries: readonly {
+      slot: number;
+      player?: readonly string[];
+      adversary?: readonly string[];
+    }[],
+  ): BoardSlot[] {
+    const board: BoardSlot[] = Array.from({ length: BOARD_SLOT_COUNT }, () => ({
+      player: [],
+      adversary: [],
+    }));
+    for (const entry of entries) {
+      board[entry.slot] = {
+        player: (entry.player ?? []).map((spiritId) => ({
+          spiritId,
+          eraId: 'norman-lordship',
+          year: 1150,
+        })),
+        adversary: (entry.adversary ?? []).map((adversaryId) => ({
+          adversaryId,
+          eraId: 'norman-lordship',
+        })),
+      };
+    }
+    return board;
+  }
+
+  it('AC1/AC3/AC9 — paints exactly one label per occupied slot, none on an empty one, in slot order', async () => {
+    const scene = await bootScene();
+    const cases = Object.entries(SLOT_YEAR_SPAN_FIXTURES) as Array<
+      [string, (typeof SLOT_YEAR_SPAN_FIXTURES)[keyof typeof SLOT_YEAR_SPAN_FIXTURES]]
+    >;
+
+    for (const [name, fixture] of cases) {
+      setState(scene, sessionState({ board: fixture.board }));
+
+      // Exactly one label per occupied slot, and none on an empty one.
+      const labels = scene.boardRenderer.getBoardYearSpans();
+      expect(labels, name).toHaveLength(occupiedSlotCount(fixture.board));
+
+      for (const expectation of fixture.expectations) {
+        const object = readSlotYearSpanObject<Phaser.GameObjects.Text>(
+          lookup(scene),
+          expectation.slotIndex,
+        );
+        if (expectation.label === '') {
+          expect(object, `${name}: slot ${expectation.slotIndex} is empty`).toBeNull();
+          continue;
+        }
+        expect(object, `${name}: slot ${expectation.slotIndex} label`).not.toBeNull();
+        // The pinned object name and the painted text are the fixture's contract.
+        expect(object!.name, name).toBe(slotYearSpanObjectName(expectation.slotIndex));
+        expect(object!.text, name).toBe(expectation.label);
+        expect(object!.getData('slotIndex'), name).toBe(expectation.slotIndex);
+      }
+
+      // The dedicated list is in slot-index order, like `getBoardSlotRects`.
+      const slotIndexes = labels.map((label) => label.getData('slotIndex') as number);
+      expect(slotIndexes, name).toEqual([...slotIndexes].sort((a, b) => a - b));
+      // No stale object survives the repaint: the display list carries exactly
+      // the tracked labels.
+      expect(paintedSpans(scene), name).toHaveLength(labels.length);
+    }
+  });
+
+  it('AC2/AC6 — the label is the whole-slot intersection, and an empty intersection says No contemporaries', async () => {
+    const scene = await bootScene();
+
+    // Both sides narrow the span: Diarmait (1130–1171) ∩ Henry II (1153–1189).
+    setState(scene, sessionState({ board: SLOT_YEAR_SPAN_FIXTURES.bothSides.board }));
+    const bothSides = assertSlotYearSpanObject<Phaser.GameObjects.Text>(lookup(scene), 2);
+    expect(bothSides.text).toBe('1153\u20131171');
+    // The en dash is U+2013, never a hyphen.
+    expect(bothSides.text).toContain('\u2013');
+    expect(bothSides.text).not.toContain('-');
+
+    // A boundary-year-only overlap stays inclusive: FitzGerald ∩ Emmet = 1798.
+    setState(scene, sessionState({ board: SLOT_YEAR_SPAN_FIXTURES.boundaryOverlap.board }));
+    expect(
+      assertSlotYearSpanObject<Phaser.GameObjects.Text>(lookup(scene), 3).text,
+    ).toBe('1798\u20131798');
+
+    // A reachable "no common year" slot shows the shared message, not digits.
+    setState(scene, sessionState({ board: SLOT_YEAR_SPAN_FIXTURES.emptyIntersection.board }));
+    const noContemporaries = assertSlotYearSpanObject<Phaser.GameObjects.Text>(lookup(scene), 4);
+    expect(noContemporaries.text).toBe(SLOT_YEAR_SPAN_EMPTY_OVERLAP_LABEL);
+    expect(noContemporaries.text).toBe('No contemporaries');
+    expect(noContemporaries.text).not.toMatch(/\d/);
+  });
+
+  it('AC5/AC7/AC11 — the label sits below the slot centre line in the free band, styled and layered for legibility', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionState({ board: SLOT_YEAR_SPAN_FIXTURES.bothSides.board }));
+    const renderer = scene.boardRenderer;
+    const slot = 2;
+    const label = assertSlotYearSpanObject<Phaser.GameObjects.Text>(lookup(scene), slot);
+
+    // The damage-readout text convention, never a coloured band (producer Q1).
+    expect(label.style.fontFamily).toBe(FONT_FAMILY);
+    expect(label.style.fontStyle).toBe('bold');
+    expect(label.style.fontSize).toBe(`${RISING_SLOT_YEAR_SPAN_FONT_SIZE}px`);
+    expect(label.style.color).toBe(RISING_SLOT_YEAR_SPAN_COLOUR);
+    expect(label.style.stroke).toBe(RISING_SLOT_YEAR_SPAN_STROKE_COLOUR);
+    expect(label.style.strokeThickness).toBe(RISING_SLOT_YEAR_SPAN_STROKE_WIDTH);
+
+    // Explicit depth: above the slot fill, below the legal-target chevrons and
+    // the face-off panel.
+    expect(label.depth).toBe(RISING_SLOT_YEAR_SPAN_DEPTH);
+    expect(label.depth).toBeGreaterThan(RISING_SLOT_DEPTH);
+    expect(label.depth).toBeLessThan(RISING_SLOT_TARGET_CHEVRON_DEPTH);
+    expect(label.depth).toBeLessThan(RISING_FACE_OFF_DEPTH);
+
+    // Placement: on the player's half, below the slot centre line, inside the
+    // free frame-to-frame band above the hand row.
+    const centre = renderer.boardSlots()[slot]!;
+    const bounds = label.getBounds();
+    expect(bounds.centerY).toBeGreaterThan(centre.y);
+
+    const handTop = renderer.getLayout().hand.center.y - RISING_CARD_H / 2;
+    expect(bounds.bottom).toBeLessThanOrEqual(handTop + 1e-6);
+
+    const playerCard = renderer.findBoardCard('player', slot);
+    expect(playerCard).toBeTruthy();
+    const datesBottom =
+      playerCard!.y - RISING_CARD_H / 2 + CARD_DATES_REGION.y + CARD_DATES_REGION.height;
+    expect(bounds.top).toBeGreaterThanOrEqual(datesBottom - 1e-6);
+
+    // A legal-target chevron never overlaps the label.
+    renderer.setBoardSlotHighlights([slot]);
+    const chevrons = renderer
+      .getBoardTargetIndicators()
+      .filter((child) => child instanceof Phaser.GameObjects.Polygon);
+    expect(chevrons.length).toBeGreaterThan(0);
+    for (const chevron of chevrons) {
+      const chevronBounds = chevron.getBounds();
+      const overlaps =
+        bounds.right > chevronBounds.left
+        && bounds.left < chevronBounds.right
+        && bounds.bottom > chevronBounds.top
+        && bounds.top < chevronBounds.bottom;
+      expect(overlaps).toBe(false);
+    }
+  });
+
+  it('AC4/AC8 — a placement, a face-off, a tie and a timeline shift leave the labels matching the new occupancy with no stale or duplicated object', async () => {
+    const scene = await bootScene();
+
+    // Placement through the real controller path (draw-or-play click).
+    setState(scene, sessionState());
+    scene.turnController.handleHandCardClick(0);
+    expect(scene.turnController.handleBoardSlotClick(3).legal).toBe(true);
+
+    const placed = readSlotYearSpanObject<Phaser.GameObjects.Text>(lookup(scene), 3);
+    expect(placed).not.toBeNull();
+    // The label is exactly the shared span for the new occupancy — the renderer
+    // never re-derives it.
+    expect(placed!.text).toBe(
+      formatSlotYearSpanLabel(slotAdultWindowSpan(scene.risingState.board, 3)),
+    );
+
+    // A repaint destroys the old label object instead of stacking a second one.
+    const beforeRepaint = placed!;
+    scene.turnController.refresh();
+    const afterRepaint = readSlotYearSpanObject<Phaser.GameObjects.Text>(lookup(scene), 3);
+    expect(afterRepaint).not.toBeNull();
+    expect(afterRepaint).not.toBe(beforeRepaint);
+    expect(beforeRepaint.active).toBe(false);
+    expect(paintedSpans(scene)).toHaveLength(
+      occupiedSlotCount(scene.risingState.board),
+    );
+
+    // A face-off removes the losing side, so the surviving side's span widens.
+    setState(
+      scene,
+      sessionState({
+        board: spanBoard([{ slot: 1, player: [EARLIEST], adversary: [MIDDLE] }]),
+      }),
+    );
+    const contestedSpan = assertSlotYearSpanObject<Phaser.GameObjects.Text>(lookup(scene), 1);
+    expect(contestedSpan.text).toBe('1136\u20131171');
+
+    setState(scene, sessionState({ board: spanBoard([{ slot: 1, player: [EARLIEST] }]) }));
+    expect(
+      assertSlotYearSpanObject<Phaser.GameObjects.Text>(lookup(scene), 1).text,
+    ).toBe('1130\u20131171');
+
+    // A tie empties both sides: the label is gone, not stale.
+    setState(scene, sessionState({ board: spanBoard([{ slot: 1 }]) }));
+    expect(readSlotYearSpanObject(lookup(scene), 1)).toBeNull();
+    expect(scene.boardRenderer.getBoardYearSpans()).toHaveLength(0);
+    expect(paintedSpans(scene)).toHaveLength(0);
+
+    // A timeline shift advances the clock but leaves the occupancy unchanged,
+    // so a fresh repaint keeps the same span and never duplicates it.
+    const shifted = spanBoard([{ slot: 0, player: [EARLIEST] }]);
+    setState(scene, sessionState({ board: shifted }));
+    const beforeShift = assertSlotYearSpanObject<Phaser.GameObjects.Text>(lookup(scene), 0);
+    expect(beforeShift.text).toBe('1130\u20131171');
+    setState(scene, sessionState({ board: shifted, turn: 3 }));
+    const afterShift = assertSlotYearSpanObject<Phaser.GameObjects.Text>(lookup(scene), 0);
+    expect(afterShift.text).toBe(beforeShift.text);
+    expect(afterShift).not.toBe(beforeShift);
+    expect(beforeShift.active).toBe(false);
+    expect(paintedSpans(scene)).toHaveLength(1);
   });
 });

@@ -67,6 +67,7 @@ import {
   type SpiritPlacement,
 } from '../TheRisingState';
 import type { BoardSide, SlotFaceOff } from '../TheRisingRules';
+import { formatSlotYearSpanLabel, slotAdultWindowSpan } from '../TheRisingSlotYearSpan';
 import { evaluateMatchOutcome, evaluateProgressiveEndCondition } from '../TheRisingRules';
 import {
   buildBoardStackMenu,
@@ -164,6 +165,13 @@ import {
   RISING_SLOT_RADIUS,
   RISING_SLOT_STROKE_COLOR,
   RISING_SLOT_STROKE_WIDTH,
+  RISING_SLOT_YEAR_SPAN_COLOUR,
+  RISING_SLOT_YEAR_SPAN_DEPTH,
+  RISING_SLOT_YEAR_SPAN_FONT_SIZE,
+  RISING_SLOT_YEAR_SPAN_NAME_PREFIX,
+  RISING_SLOT_YEAR_SPAN_OFFSET,
+  RISING_SLOT_YEAR_SPAN_STROKE_COLOUR,
+  RISING_SLOT_YEAR_SPAN_STROKE_WIDTH,
   RISING_SLOT_TARGET_GLOW_DEPTH,
   RISING_SLOT_TARGET_GLOW_FILL_ALPHA,
   RISING_SLOT_TARGET_GLOW_FILL_COLOR,
@@ -954,6 +962,18 @@ export class TheRisingRenderer {
    * intercept input aimed at a card or a drop zone.
    */
   private boardStackSelection: Phaser.GameObjects.Rectangle | null = null;
+
+  /**
+   * The year-span labels currently painted on occupied slots, in slot order
+   * (RISE-0MX0I5F5N009L4KR).
+   *
+   * Owned and replaced only by {@link paintSlotYearSpan} during
+   * {@link rebuildBoard}, and emptied by {@link clearBoard} with the board they
+   * annotate, so a repaint can never stack a second label on the same slot. The
+   * label is presentation only and never interactive, so it can never intercept
+   * input aimed at a card, a drop zone or the tooltip.
+   */
+  private boardYearSpans: Phaser.GameObjects.Text[] = [];
 
   /**
    * On-screen centres of the shared board slots, derived once from the layout.
@@ -3816,7 +3836,60 @@ export class TheRisingRenderer {
       const centre = this.boardSlotPosition(slot);
       this.paintBoardStack(slot, centre, 'player');
       this.paintBoardStack(slot, centre, 'adversary');
+      // The span is painted once per slot, after both stacks, so it reads the
+      // same occupants the player sees (parent AC1/AC4).
+      this.paintSlotYearSpan(slot);
     }
+  }
+
+  /**
+   * Paint slot `slot`'s year-span label on the player's half of the slot, or
+   * paint nothing when the slot is empty (`RISE-0MX0I5F5N009L4KR`).
+   *
+   * The text is the shared formatter's answer for the slot's running adult
+   * intersection ({@link slotAdultWindowSpan} → {@link formatSlotYearSpanLabel});
+   * the renderer never re-derives the years (parent AC2) and the formatter's
+   * empty string is the "nothing to show" case, so an empty slot is untouched
+   * (parent AC3).
+   *
+   * The label is a plain text overlay (producer Q1 = A): the small bold
+   * damage-readout face, a dark outline for contrast and never a coloured band.
+   * It is bottom-aligned to the hand row's top edge so it sits in the free band
+   * between the player card's date band and the hand (see
+   * {@link RISING_SLOT_YEAR_SPAN_OFFSET} for the placement contract), and it is
+   * tracked in {@link boardYearSpans} so {@link clearBoard} can destroy it with
+   * the board it annotates.
+   */
+  private paintSlotYearSpan(slot: number): void {
+    const label = formatSlotYearSpanLabel(slotAdultWindowSpan(this.state.board, slot));
+    if (label === '') return;
+
+    const centre = this.boardSlotPosition(slot);
+    const text = this.scene.add
+      .text(centre.x, this.slotYearSpanBottomY(), label, {
+        fontSize: `${RISING_SLOT_YEAR_SPAN_FONT_SIZE}px`,
+        fontStyle: 'bold',
+        color: RISING_SLOT_YEAR_SPAN_COLOUR,
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5, 1);
+    text.setStroke(RISING_SLOT_YEAR_SPAN_STROKE_COLOUR, RISING_SLOT_YEAR_SPAN_STROKE_WIDTH);
+    text.setDepth(RISING_SLOT_YEAR_SPAN_DEPTH);
+    text.setName(`${RISING_SLOT_YEAR_SPAN_NAME_PREFIX}-${slot}`);
+    text.setData('slotIndex', slot);
+    this.boardYearSpans.push(text);
+  }
+
+  /**
+   * The y a slot's year-span label is bottom-aligned to: the hand row's top
+   * edge, lifted by {@link RISING_SLOT_YEAR_SPAN_OFFSET}.
+   *
+   * Derived from the resolved hand band and the card face, never an absolute
+   * pixel position, so a re-sized or re-themed layout keeps the label in the
+   * band between the player card and the hand.
+   */
+  private slotYearSpanBottomY(): number {
+    return this.layout.hand.center.y - RISING_CARD_H / 2 - RISING_SLOT_YEAR_SPAN_OFFSET;
   }
 
   /**
@@ -4001,6 +4074,19 @@ export class TheRisingRenderer {
   /** The visible board-slot placeholders, in slot-index order. */
   getBoardSlotRects(): readonly Phaser.GameObjects.Rectangle[] {
     return [...this.boardSlotRects];
+  }
+
+  /**
+   * The year-span labels painted on occupied slots, in slot-index order
+   * (`RISE-0MX0I5F5N009L4KR`).
+   *
+   * Exposed beside {@link getBoardSlotRects} so a test can assert a label's
+   * presence, text, depth and bounds without reading pixels. Returns a copy:
+   * emptying it never detaches the renderer's list. An empty slot paints no
+   * label, so the list holds only occupied slots' spans.
+   */
+  getBoardYearSpans(): readonly Phaser.GameObjects.Text[] {
+    return [...this.boardYearSpans];
   }
 
   /**
@@ -4853,6 +4939,7 @@ export class TheRisingRenderer {
     this.clearTimelineSelectionPaint();
     this.timelineSelectionSlot = null;
     this.clearBoardSlotRects();
+    this.clearBoardYearSpans();
     for (const entry of this.boardSprites) {
       entry.sprite.destroy();
     }
@@ -4869,6 +4956,21 @@ export class TheRisingRenderer {
       rect.destroy();
     }
     this.boardSlotRects = [];
+  }
+
+  /**
+   * Destroy every year-span label.
+   *
+   * Called from {@link clearBoard} so a repaint (or a scene teardown) destroys
+   * the labels with the stacks they annotate. Without this teardown a rebuild
+   * would stack a fresh label on the same slot every frame the board refreshes
+   * (`RISE-0MX0I5F5N009L4KR` AC8).
+   */
+  private clearBoardYearSpans(): void {
+    for (const label of this.boardYearSpans) {
+      label.destroy();
+    }
+    this.boardYearSpans = [];
   }
 
   /**
