@@ -322,7 +322,7 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   'docs/balance/rising-sweep-250-retire-advantage/confirmed-clock-cadence.json':
     '64cb246b70cddd3d89e25bb673eea10dc7b16febafe7e40f6e120c144fda4a0d',
   'docs/balance/rising-sweep-250-retire-advantage-sensitivity/weight-sensitivity.json':
-    '06b9e5e9fc7b53987a812a39d2288d45dff8972ab8944219c4386e7e669ba7c1',
+    'a3bdb8f4079b44f66f973000d420333fdc79e05d121e07ff3e66871092ce93a4',
 };
 
 /** The committed payload paths of every artefact (labelled or not). */
