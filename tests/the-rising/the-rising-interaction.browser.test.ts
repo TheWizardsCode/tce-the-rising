@@ -79,6 +79,7 @@ import {
   RISING_ARENA_CLEAR_FADE_DURATION,
   RISING_ARENA_REVEAL_FADE_DURATION,
   RISING_ARENA_ROW_DEPTH,
+  RISING_FACE_OFF_RESULT_DEPTH,
   RISING_ARENA_CARD_LIFT_DURATION,
   RISING_ARENA_CARD_RETURN_DURATION,
   RISING_ARENA_CLEAR_FADE_DURATION,
@@ -12347,6 +12348,69 @@ describe('TheRisingScene instantFaceOff disposal flights (parent AC7, slice RISE
     // clash — no disposal flight is added (parent AC7).
     await sleep(50);
     expect(stub).not.toHaveBeenCalled();
+    expect(await waitUntil(() => !scene.turnController.isResolutionSequencePlaying)).toBe(true);
+  });
+
+  it('AC2/AC5 — a drawn step paints its result markers above the arena backdrop', async () => {
+    const scene = await bootScene();
+    setState(scene, tiedStepState());
+
+    // Snapshot every `setDepth` the animator paints, so a slash stroke's depth
+    // is still known after the stroke is destroyed at the end of its beat. The
+    // renderer/animator resolve `scene.add.graphics` at call time, so wrapping
+    // the factory intercepts the strokes.
+    const paintedDepths: number[] = [];
+    const realGraphics = scene.add.graphics.bind(scene.add);
+    (scene.add as unknown as { graphics: (...a: unknown[]) => Phaser.GameObjects.Graphics })
+      .graphics = (...args: unknown[]) => {
+        const graphics = (realGraphics as (...a: unknown[]) => Phaser.GameObjects.Graphics)(...args);
+        const realSetDepth = graphics.setDepth.bind(graphics);
+        graphics.setDepth = (value: number): Phaser.GameObjects.Graphics => {
+          paintedDepths.push(value);
+          return realSetDepth(value);
+        };
+        return graphics;
+      };
+
+    // Prove the drawn step actually runs the arena beats (AC1/AC5).
+    let arenaRevealed = false;
+    const renderer = scene.boardRenderer as unknown as {
+      revealArenaBackdrop: (cb?: () => void) => void;
+    };
+    const realReveal = renderer.revealArenaBackdrop.bind(renderer);
+    renderer.revealArenaBackdrop = (cb?: () => void) => {
+      arenaRevealed = true;
+      realReveal(cb);
+    };
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
+
+    // The tied slot's `DRAWN` panel is a result marker: it must sit above the
+    // opaque backdrop and the row cards or the draw reads as "the cards silently
+    // vanished" (RISE-0MX0HVOMS0079JFA AC2).
+    let panel: Phaser.GameObjects.Container | undefined;
+    expect(await waitUntil(() => {
+      panel = scene.children.list.find(
+        (child) => child.name === 'face-off-indicator-2',
+      ) as Phaser.GameObjects.Container | undefined;
+      return Boolean(panel);
+    })).toBe(true);
+    expect(RISING_ARENA_BACKDROP_DEPTH).toBeLessThan(RISING_FACE_OFF_RESULT_DEPTH);
+    expect(RISING_ARENA_ROW_DEPTH).toBeLessThan(RISING_FACE_OFF_RESULT_DEPTH);
+    expect(panel!.depth).toBe(RISING_FACE_OFF_RESULT_DEPTH);
+
+    // The mutual clash paints a slash stroke at the same result depth, so the
+    // strike is visible on the stage too — not hidden behind the backdrop.
+    expect(await waitUntil(() => paintedDepths.includes(RISING_FACE_OFF_RESULT_DEPTH)))
+      .toBe(true);
+    expect(await waitUntil(() => arenaRevealed)).toBe(true);
+
+    // A draw still awards no VP and settles both tied stacks.
+    expect(await waitUntil(() => scene.risingState.playerDiscard.includes('john-de-courcy')))
+      .toBe(true);
+    expect(scene.risingState.playerVp).toBe(0);
+    expect(scene.risingState.adversaryVp).toBe(0);
     expect(await waitUntil(() => !scene.turnController.isResolutionSequencePlaying)).toBe(true);
   });
 

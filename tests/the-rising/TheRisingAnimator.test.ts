@@ -77,6 +77,8 @@ import {
   RISING_DEFEAT_EXIT_MS,
   RISING_THROW_DISTANCE,
   RISING_FACEOFF_STEP_BUDGET,
+  RISING_TIE_CLASH_DURATION,
+  RISING_DRAG_FAN_DEPTH,
   duelExchangeDuration,
   duelStepTotal,
   duelStepFitsBudget,
@@ -104,7 +106,7 @@ import {
 // Namespace import so AC4 can pin the animator's no-op branch by injecting a
 // non-immediate mechanic at the single read point the gate actually consumes.
 import * as progressionModule from '../../src/TheRisingProgression';
-import { RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_HAND_TURN_DEPTH, THERISING_AUDIO_NAMESPACE, THERISING_SFX_KEYS, THERISING_AUDIO_FILES } from '../../src/scenes/TheRisingConstants';
+import { RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_FACE_OFF_RESULT_DEPTH, RISING_HAND_TURN_DEPTH, THERISING_AUDIO_NAMESPACE, THERISING_SFX_KEYS, THERISING_AUDIO_FILES } from '../../src/scenes/TheRisingConstants';
 import { preloadRisingSfx, risingSfxAssetKey } from '../../src/scenes/TheRisingSfx';
 import {
   RISING_ARENA_BACKDROP_DEPTH,
@@ -648,7 +650,10 @@ describe('attack beat (AC2)', () => {
     // running corner to corner over the shared card geometry.
     expect(scene.add.graphics).toHaveBeenCalledTimes(1);
     const stroke = scene.add.graphics.mock.results[0].value;
-    expect(stroke.setDepth).toHaveBeenCalledWith(RISING_FACE_OFF_DEPTH);
+    // Above the arena backdrop (30) and row cards (40) so a strike stays
+    // visible on the stage (RISE-0MX0HVOMS0079JFA AC2).
+    expect(RISING_FACE_OFF_RESULT_DEPTH).toBeGreaterThan(RISING_ARENA_ROW_DEPTH);
+    expect(stroke.setDepth).toHaveBeenCalledWith(RISING_FACE_OFF_RESULT_DEPTH);
     expect(stroke.moveTo).toHaveBeenCalledWith(
       loserCentre.x - RISING_CARD_W / 2,
       loserCentre.y + RISING_CARD_H / 2,
@@ -1829,6 +1834,54 @@ describe('duelExchange (AC3/AC5/AC6)', () => {
     expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.ATTACK_SLASH);
   });
 
+  it('paces a draw\'s mutual clash with a decided first exchange and paints it above the stage', () => {
+    // AC1/AC3: the tie's one clash is the same length as the first decided
+    // exchange, so a draw reads with the same weight rather than as a
+    // sub-second flicker.
+    expect(RISING_TIE_CLASH_DURATION).toBe(RISING_EXCHANGE_DURATION_FIRST);
+
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    const onComplete = vi.fn();
+    animator.duelExchange({
+      attacker: combatant('tied-player', 'player', 200, 360, 3) as never,
+      defender: combatant('tied-adversary', 'adversary', 200, 230, 3) as never,
+      attackerFinalStrength: 0,
+      defenderFinalStrength: 0,
+      mutualDestruction: true,
+      onComplete,
+    });
+
+    // Drive the mutual clash so the slash strokes (drawn after the lunge) paint.
+    let guard = 0;
+    while (!onComplete.mock.calls.length && guard < 200) {
+      guard += 1;
+      const calls = scene.tweens.add.mock.calls;
+      let fired = false;
+      for (let i = calls.length - 1; i >= 0; i -= 1) {
+        const candidate = calls[i]?.[0] as
+          | { onComplete?: () => void; _fired?: boolean }
+          | undefined;
+        if (candidate && typeof candidate.onComplete === 'function' && !candidate._fired) {
+          candidate._fired = true;
+          candidate.onComplete();
+          fired = true;
+          break;
+        }
+      }
+      if (!fired) break;
+    }
+
+    // A draw strikes with two visible strokes (the attacker's blow and the
+    // defender's counter), each drawn above the arena backdrop and the row
+    // cards so the clash is never hidden behind the opaque stage (AC2).
+    const strokes = scene.add.graphics.mock.results.map((result) => result.value);
+    expect(strokes.length).toBeGreaterThanOrEqual(2);
+    for (const stroke of strokes) {
+      expect(stroke.setDepth).toHaveBeenCalledWith(RISING_FACE_OFF_RESULT_DEPTH);
+    }
+  });
+
   it('keeps a strong draw inside the step budget — one mutual clash, not a series', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, makeSoundManager());
@@ -2921,6 +2974,15 @@ describe('stage reveal (parent AC1, RISE-0MWGQKRP9001R7PW)', () => {
     // And the backdrop sits below the rows so the tableau obeys the depth
     // contract while the cards ride above (AC3).
     expect(RISING_ARENA_BACKDROP_DEPTH).toBeLessThan(RISING_ARENA_ROW_DEPTH);
+    // The face-off result markers (slash stroke + indication panel) sit above
+    // both the opaque backdrop and the row cards, so a drawn clash and its
+    // `DRAWN` read-out stay visible while the stage is up — and still below the
+    // drag fan and the game-over modal so the stage never covers an overlay it
+    // must not (RISE-0MX0HVOMS0079JFA AC2).
+    expect(RISING_FACE_OFF_RESULT_DEPTH).toBeGreaterThan(RISING_ARENA_BACKDROP_DEPTH);
+    expect(RISING_FACE_OFF_RESULT_DEPTH).toBeGreaterThan(RISING_ARENA_ROW_DEPTH);
+    expect(RISING_FACE_OFF_RESULT_DEPTH).toBeLessThan(RISING_DRAG_FAN_DEPTH);
+    expect(RISING_FACE_OFF_RESULT_DEPTH).toBeLessThan(2000);
   });
 });
 

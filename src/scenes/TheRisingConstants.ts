@@ -505,6 +505,23 @@ export const RISING_ARENA_BACKDROP_DEPTH = 30;
 export const RISING_ARENA_ROW_DEPTH = 40;
 
 /**
+ * Depth of a face-off **result marker** — the slash stroke per struck card and
+ * the face-off indication panel (the `WON` / `LOST` / `DRAWN` read-out).
+ *
+ * The result markers are shared by the in-place and arena presentations, so
+ * this one depth must be visible on **both**: it sits above the arena backdrop
+ * ({@link RISING_ARENA_BACKDROP_DEPTH}) and the row cards
+ * ({@link RISING_ARENA_ROW_DEPTH}), so the opaque stage never hides a draw's
+ * slash strokes or its `DRAWN` read-out, and below the drag fan
+ * (`RISING_DRAG_FAN_DEPTH`, 999) and the game-over modal root (2000), so it can
+ * never re-order against an overlay it must not cover (RISE-0MX0HVOMS0079JFA
+ * AC2). Separate from {@link RISING_FACE_OFF_DEPTH} on purpose: raising that
+ * base depth would drag the discard flight, the slot chevron, the card raise and
+ * the hand-turn depths, which are all derived from it.
+ */
+export const RISING_FACE_OFF_RESULT_DEPTH = 50;
+
+/**
  * Vertical anchor (fraction of viewport height) of the adversary row.
  *
  * The adversary row stands **above** the player row, mirroring the side

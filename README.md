@@ -32,7 +32,10 @@ total wins. The winner's side scores the summed base strength of the opposing
 cards the resolution removed in **victory points**, while the losing side scores
 nothing and a **mutual wipe** scores nothing either; an **exact tie** is a
 **mutual destruction** — **both cards leave the board** and **neither side
-scores**. **Slot 0** scores exactly like every other slot, with no own-card
+scores**. A drawn stand-off is **presented as a visible mutual clash** on the
+arena — both tied cards strike each other and leave together, with the `DRAWN`
+read-out painted above the stage — so an exact tie reads as a fight rather than
+a silent removal. **Slot 0** scores exactly like every other slot, with no own-card
 award; when a build enables the slot-0 shift ruleset, a resolution whose
 exchange cleared both slot-0 stacks also compacts the surviving row to the
 front — every remaining card shifts to the first occupied slot, closing the

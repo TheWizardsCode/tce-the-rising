@@ -153,6 +153,7 @@ import {
   RISING_DISCARD_FLIGHT_DEPTH,
   RISING_DISCARD_MOMENT_DEPTH,
   RISING_FACE_OFF_DEPTH,
+  RISING_FACE_OFF_RESULT_DEPTH,
   RISING_HAND_DEPTH,
   RISING_HAND_DEPTH_STEP,
   RISING_SLOT_DEPTH,
@@ -4507,7 +4508,10 @@ export class TheRisingRenderer {
 
     const container = this.scene.add.container(centre.x, centre.y);
     container.setName(`face-off-indicator-${slot}`);
-    container.setDepth(RISING_FACE_OFF_DEPTH);
+    // The `WON`/`LOST`/`DRAWN` read-out is a result marker: above the arena
+    // backdrop and row cards so a draw's panel stays readable while the stage
+    // is up (RISE-0MX0HVOMS0079JFA AC2).
+    container.setDepth(RISING_FACE_OFF_RESULT_DEPTH);
     container.setData('faceOff', {
       won: !tie,
       tie,

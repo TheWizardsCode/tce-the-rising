@@ -46,7 +46,7 @@ import Phaser from 'phaser';
 import { dealCard, discardCard, placeCard, popTextOrIcon, shakeIllegalMove } from '@ui';
 import type { DiscardCardOptions } from '@ui';
 import { safePlaySound, type SoundManager } from '@core-engine';
-import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_HAND_TURN_DEPTH, RISING_ARENA_CARD_LIFT_DURATION, RISING_ARENA_CARD_RETURN_DURATION, RISING_ARENA_ROW_DEPTH } from './TheRisingConstants';
+import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_RESULT_DEPTH, RISING_HAND_TURN_DEPTH, RISING_ARENA_CARD_LIFT_DURATION, RISING_ARENA_CARD_RETURN_DURATION, RISING_ARENA_ROW_DEPTH } from './TheRisingConstants';
 import { risingSfxAssetKey } from './TheRisingSfx';
 import type { BoardSide } from '../TheRisingOrdering';
 import { getProgressionMechanic, isImmediateFaceOffMechanic } from '../TheRisingProgression';
@@ -368,9 +368,6 @@ export function cascadeReleaseOffset(stepCount: number): number {
   );
 }
 
-/** Duration (ms) of the arena draw's mutual clash (see {@link TheRisingAnimator.duelExchange}). */
-export const RISING_TIE_CLASH_DURATION = RISING_ATTACK_SLASH_DURATION;
-
 // ── Face-off duel cadence (RISE-0MWBX02H2005S77V, AC4) ──────────────
 //
 // A contested face-off step is choreographed as a sequence of visible duel
@@ -400,6 +397,20 @@ export const RISING_TIE_CLASH_DURATION = RISING_ATTACK_SLASH_DURATION;
  * below a readable minimum.
  */
 export const RISING_EXCHANGE_DURATION_FIRST = 600;
+
+/**
+ * Duration (ms) of the arena draw's mutual clash — the one exchange a tie plays
+ * (see {@link TheRisingAnimator.duelExchange}).
+ *
+ * Deliberately the same length as the **first decided duel exchange**
+ * ({@link RISING_EXCHANGE_DURATION_FIRST}): a draw is a mutual destruction of
+ * two matched cards, so its clash must read with the same weight as the opening
+ * exchange of a decided duel rather than as a sub-second flicker
+ * (RISE-0MX0HVOMS0079JFA AC1/AC3). It also matches the per-exchange proxy the
+ * beat budget ({@link duelStepFitsBudget}) reserves for the tie's single
+ * exchange, so the stated budget is never under-estimated.
+ */
+export const RISING_TIE_CLASH_DURATION = RISING_EXCHANGE_DURATION_FIRST;
 
 /**
  * Per-exchange shrink factor for the face-off duel cadence.
@@ -3143,7 +3154,10 @@ export class TheRisingAnimator {
    */
   private drawSlashStroke(centre: { x: number; y: number }): Phaser.GameObjects.Graphics {
     const graphics = this.scene.add.graphics();
-    graphics.setDepth(RISING_FACE_OFF_DEPTH);
+    // Above the arena backdrop and row cards so a strike stays visible on the
+    // stage — a draw's mutual clash is no longer hidden behind the opaque
+    // backdrop (RISE-0MX0HVOMS0079JFA AC2).
+    graphics.setDepth(RISING_FACE_OFF_RESULT_DEPTH);
     graphics.lineStyle(RISING_SLASH_STROKE_WIDTH, RISING_SLASH_COLOUR, 1);
     const halfWidth = RISING_CARD_W / 2;
     const halfHeight = RISING_CARD_H / 2;

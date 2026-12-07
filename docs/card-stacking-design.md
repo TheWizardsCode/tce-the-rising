@@ -259,6 +259,16 @@ states `reduced from N`; a mutual wipe's badge reads `WIPED` rather than
 `DRAWN`. Under `instantFaceOff` every resolved card leaves the board on the same
 beat, so the panel read-out is the only on-screen report.
 
+**A drawn clash is shown, not just resolved (RISE-0MX0HVOMS0079JFA).** A mutual
+destruction presents on the same arena stage as a decided stand-off: the two
+tied cards lunge and strike each other in one mutual exchange whose slash
+strokes are painted **above** the arena backdrop and the row cards, the
+`DRAWN` panel stays readable while the stage is up, and both cards crumble and
+leave together. The clash is paced like the first exchange of a decided duel,
+so a draw reads with the same weight as a win or a loss — never as "the cards
+silently vanished" — while still awarding no VP and treating neither side as a
+winner.
+
 **Entry badge, then the exchange (RISE-0MWNE4ZH3008AACX).** Below the panel, the
 card badges follow the same record in reveal order. The settled repaint has
 already folded the attrition into the board, so a live sprite is built at its
