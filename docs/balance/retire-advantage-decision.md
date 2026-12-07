@@ -44,6 +44,15 @@ No rule changed: the retire action, its legality gate, its transcript event and
 the player's gesture are untouched. Both constants are exported, documented and
 overridable through `AdversaryTurnOptions` (`retireAdvantageThreshold`).
 
+## Harness parity
+
+`options.retire` still models the **rung** on both sides: the harness player
+proxy keeps the shipped unblocking rule (`playerChooseRetire`) and does **not**
+adopt the advantage gate. The gate is adversary **policy**, not a rule, so giving
+the benchmark player the same forward estimate would mix two changes into one
+before/after reading (the parity precedent is RISE-0MWKLL5IN007W3M1). This keeps
+the committed cadence attribution clean: only the adversary's choice changed.
+
 ## Before / after on the current shipped tree, 250-seed batch
 
 Every column is the same committed `rising-sweep-0` … `rising-sweep-249` batch,
