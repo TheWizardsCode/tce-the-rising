@@ -215,8 +215,21 @@ import { getDrawAndPlay } from './TheRisingDrawAndPlay';
  * moment), so a v6 save still loads through the v6→v7 migration — a version
  * stamp rather than a data transform — and the structural guard is extended to
  * accept the new shape and reject a malformed `momentId`.
+ * **Bumped from `7` to `8`: the final-chance grant (RISE-0MX1TBYQ4005NWI3).**
+ * A completed whole-timeline wall no longer ends the match on the action that
+ * completes it: the opponent is granted **exactly one** final turn to break it
+ * (a face-off win or an exact tie breaks the wall, Q2=B). The grant is a real,
+ * persisted part of the rules state — {@link RisingState.finalChance}, a
+ * {@link FinalChanceGrant} naming the wall-builder, the opponent owed the turn
+ * and the turn it belongs to — so a save taken mid-chance resumes in the
+ * chance, and the command-layer whole-state undo/redo restores it exactly.
+ * {@link RISING_STATE_VERSION} becomes `8`; the v7→v8 `migrate` step adds
+ * `finalChance: null` (a v7 save was written before the grant existed, so it
+ * resumes with no pending chance), and the structural guard validates the new
+ * field. The stamp is a **data transform** (the field is added), unlike the
+ * v6→v7 re-stamp.
  */
-export const RISING_STATE_VERSION = 7;
+export const RISING_STATE_VERSION = 8;
 
 /** The phase of a game session. */
 export type RisingPhase =
@@ -797,6 +810,43 @@ export interface RisingState {
   /** Whether the match has ended (a draw deck was exhausted; under the legacy
    * clock mechanic, the clock also ended it at 1916). */
   readonly gameOver: boolean;
+  /**
+   * The pending **final-chance grant**, or `null` when none is owed
+   * (RISE-0MX1TBYQ4005NWI3).
+   *
+   * When a side completes its whole-timeline wall the match does **not** end
+   * immediately: the opponent is granted exactly one final turn to break the
+   * wall. While the grant is set the rules are still live; a wall-breaking
+   * placement (a face-off win or an exact tie) clears it and play continues,
+   * while a turn that leaves the wall standing settles the match at its end.
+   *
+   * Persisted (schema v8) and carried by the whole-state undo/redo commands, so
+   * a save/undo during the final chance restores the same grant and turn.
+   */
+  readonly finalChance: FinalChanceGrant | null;
+}
+
+/**
+ * A pending **final-chance grant** (RISE-0MX1TBYQ4005NWI3).
+ *
+ * When a side completes its whole-timeline wall, the opponent is owed exactly
+ * one turn to break it. The grant is a real part of the rules state — not a
+ * presentation pause — so it is evaluated after the wall completes and before
+ * the match settles, persisted in a save, and restored exactly by undo/redo.
+ *
+ * The rules are **symmetric**: {@link wallSide} is the side that completed the
+ * wall and {@link side} the opponent owed the single final turn. The grant does
+ * not itself decide the match — the rules layer computes whether the wall still
+ * stands at the end of the final turn and settles through
+ * `evaluateMatchOutcome` only then.
+ */
+export interface FinalChanceGrant {
+  /** The side that completed the whole-timeline wall. */
+  readonly wallSide: BoardSide;
+  /** The opponent owed the single final turn to break the wall. */
+  readonly side: BoardSide;
+  /** The {@link RisingState.turn} the final turn belongs to. */
+  readonly turn: number;
 }
 
 /** Options for {@link createInitialState}. */
@@ -957,6 +1007,7 @@ export function createInitialState(options: CreateInitialStateOptions = {}): Ris
     cloudedSpiritIds: [],
     lastPlacedSpiritId: null,
     lastFaceOff: null,
+    finalChance: null,
     adversaryDeck: remainingAdversaryDeck,
     adversaryHand,
     adversaryDiscard: [],
@@ -1969,7 +2020,27 @@ export type RisingEvent =
       /** The adjacent, completely empty slot the stack would move into. */
       readonly targetSlot: number;
     }
-  | { readonly type: 'end-game' };
+  | { readonly type: 'end-game' }
+  | {
+      /**
+       * Grant the opponent its single **final chance** after a side completes
+       * its whole-timeline wall (RISE-0MX1TBYQ4005NWI3). The grant records the
+       * wall-builder ({@link wallSide}) and stores the opponent as the side owed
+       * the turn, stamped with the current {@link RisingState.turn}. The rules
+       * layer evaluates the wall, not the state machine; this event is how the
+       * live caller records the grant (persisted and undoable).
+       */
+      readonly type: 'grant-final-chance';
+      /** The side that completed the whole-timeline wall. */
+      readonly wallSide: BoardSide;
+    }
+  | {
+      /**
+       * Clear a pending final-chance grant (RISE-0MX1TBYQ4005NWI3): the wall
+       * was broken by a win or an exact tie, so normal play resumes.
+       */
+      readonly type: 'clear-final-chance';
+    };
 
 /** The outcome of applying a {@link RisingEvent}. */
 export interface TransitionResult {
@@ -3209,6 +3280,38 @@ export function transition(
       return accept({ ...state, phase: 'game-over', gameOver: true });
     }
 
+    case 'grant-final-chance': {
+      // The final chance is a rules-state grant, set once when a wall completes
+      // (RISE-0MX1TBYQ4005NWI3). It never fires on a finished match, and a
+      // second grant before the first is settled is a programming error the
+      // reducer refuses rather than overwriting the pending turn.
+      if (state.phase === 'game-over' || state.gameOver) {
+        return reject(state, 'The game is over.');
+      }
+      const wallSide = event.wallSide;
+      if (wallSide !== 'player' && wallSide !== 'adversary') {
+        return reject(state, `Final-chance wall side "${String(wallSide)}" is not one of the two sides.`);
+      }
+      if (state.finalChance !== null) {
+        return reject(state, 'A final chance is already pending.');
+      }
+      return accept({
+        ...state,
+        finalChance: {
+          wallSide,
+          side: wallSide === 'player' ? 'adversary' : 'player',
+          turn: state.turn,
+        },
+      });
+    }
+
+    case 'clear-final-chance': {
+      if (state.finalChance === null) {
+        return reject(state, 'No final chance is pending to clear.');
+      }
+      return accept({ ...state, finalChance: null });
+    }
+
     default:
       return reject(state, 'Unknown event.');
   }
@@ -3454,11 +3557,37 @@ function normaliseFaceOffRecord(record: PersistedFaceOffRecord): FaceOffRecord {
  */
 type RisingStatePayload = Omit<
   RisingState,
-  'playerDiscard' | 'adversaryDiscard' | 'lastFaceOff'
+  'playerDiscard' | 'adversaryDiscard' | 'lastFaceOff' | 'finalChance'
 > &
-  Partial<Pick<RisingState, 'playerDiscard' | 'adversaryDiscard'>> & {
+  Partial<Pick<RisingState, 'playerDiscard' | 'adversaryDiscard' | 'finalChance'>> & {
     readonly lastFaceOff: PersistedFaceOffRecord | null;
   };
+
+/** Whether both sides are a valid {@link BoardSide}. */
+function isBoardSide(value: unknown): value is BoardSide {
+  return value === 'player' || value === 'adversary';
+}
+
+/**
+ * Whether `value` is a well-formed {@link FinalChanceGrant} (schema v8).
+ *
+ * A malformed grant (an unknown side, a non-integer or negative turn) is
+ * rejected by the structural guard rather than dropped, so a corrupted save
+ * never loads as a match silently missing its pending final chance.
+ */
+function isFinalChanceGrant(value: unknown): value is FinalChanceGrant {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const grant = value as Record<string, unknown>;
+  return (
+    isBoardSide(grant.wallSide) &&
+    isBoardSide(grant.side) &&
+    typeof grant.turn === 'number' &&
+    Number.isInteger(grant.turn) &&
+    grant.turn >= 0
+  );
+}
 
 /**
  * Structural guard for a {@link RisingStatePayload}.
@@ -3514,6 +3643,9 @@ function isRisingStatePayload(value: unknown): value is RisingStatePayload {
     isStringArray(state.adversaryHand) &&
     (state.adversaryDiscard === undefined || isStringArray(state.adversaryDiscard)) &&
     (state.activeAdversaryId === null || typeof state.activeAdversaryId === 'string') &&
+    (state.finalChance === undefined ||
+      state.finalChance === null ||
+      isFinalChanceGrant(state.finalChance)) &&
     typeof state.playerVp === 'number' &&
     typeof state.adversaryVp === 'number' &&
     typeof state.gameOver === 'boolean'
@@ -3537,7 +3669,8 @@ export function isRisingState(value: unknown): value is RisingState {
   return (
     isRisingStatePayload(value) &&
     value.playerDiscard !== undefined &&
-    value.adversaryDiscard !== undefined
+    value.adversaryDiscard !== undefined &&
+    value.finalChance !== undefined
   );
 }
 
@@ -3596,6 +3729,7 @@ export function deserializeRisingState(serialized: string): RisingState {
     ...parsed,
     playerDiscard: [...(parsed.playerDiscard ?? [])],
     adversaryDiscard: [...(parsed.adversaryDiscard ?? [])],
+    finalChance: parsed.finalChance ?? null,
     board,
     lastFaceOff,
   };

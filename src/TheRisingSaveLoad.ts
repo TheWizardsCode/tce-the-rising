@@ -67,6 +67,13 @@
  * step is a version stamp rather than a data transform: a v6 save loads
  * unchanged and simply reports as v7.
  *
+ * **v7 → v8: the final-chance grant (RISE-0MX1TBYQ4005NWI3).** A completed
+ * whole-timeline wall grants the opponent exactly one final turn to break it,
+ * and the pending grant is a persisted `RisingState` field. A v7 save was
+ * written before the grant existed, so the v7→v8 step **adds**
+ * `finalChance: null` — a data transform, not a bare re-stamp — and the save
+ * reports as v8.
+ *
  * Migration stays **forward-only** (the core rejects a payload from a newer
  * schema), and it is a **pure function of the payload**: no I/O,
  * no time, no randomness, and no throw when a payload already lacks the
@@ -116,6 +123,11 @@ export type RisingSerializedState = string;
  * optional placement field), so nothing is dropped or rewritten — the payload
  * is simply re-stamped as v7.
  *
+ * **v7 → v8 (RISE-0MX1TBYQ4005NWI3):** the final-chance grant is a new
+ * persisted field, so a v7 payload (which never carries it) gains
+ * `finalChance: null` — a data transform. A payload that already carries the
+ * field is left untouched, so the step is idempotent.
+ *
  * Finally, the payload is stamped with {@link RISING_STATE_VERSION}. The
  * migration is **total** — it never throws on a well-formed payload, whatever
  * it carries.
@@ -153,6 +165,11 @@ export function migrateRisingSerializedState(
   const lastFaceOff = migrated.lastFaceOff;
   if (typeof lastFaceOff === 'object' && lastFaceOff !== null) {
     delete (lastFaceOff as Record<string, unknown>).placementBonus;
+  }
+  // v7 → v8: a pre-grant save has no `finalChance` field; add the explicit
+  // `null` (no pending chance) so it round-trips as a v8 state.
+  if (!('finalChance' in migrated)) {
+    migrated.finalChance = null;
   }
   migrated.version = RISING_STATE_VERSION;
   return JSON.stringify(migrated);

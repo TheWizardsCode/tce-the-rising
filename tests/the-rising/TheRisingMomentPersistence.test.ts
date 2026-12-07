@@ -54,7 +54,7 @@ function v6WirePayload(overrides: Partial<RisingState> = {}): string {
 
 describe('moment state v7 — version and migration (AC1/AC2)', () => {
   it('bumps RISING_STATE_VERSION to 7 for the moment state shape', () => {
-    expect(RISING_STATE_VERSION).toBe(7);
+    expect(RISING_STATE_VERSION).toBe(8);
     expect(createInitialState().version).toBe(RISING_STATE_VERSION);
   });
 
@@ -62,7 +62,7 @@ describe('moment state v7 — version and migration (AC1/AC2)', () => {
     const migrated = JSON.parse(migrateRisingSerializedState(v6WirePayload(), 6)) as {
       version: number;
     };
-    expect(migrated.version).toBe(7);
+    expect(migrated.version).toBe(8);
   });
 
   it('loads a v6 save as a v7 state without data loss', () => {
@@ -71,7 +71,7 @@ describe('moment state v7 — version and migration (AC1/AC2)', () => {
       data: v6WirePayload({ phase: 'place', turn: 4, playerVp: 7, adversaryVp: 3 }),
     });
 
-    expect(restored.version).toBe(7);
+    expect(restored.version).toBe(8);
     expect(isRisingState(restored)).toBe(true);
     // The mid-match fields survive the migration unchanged.
     expect(restored.phase).toBe('place');
