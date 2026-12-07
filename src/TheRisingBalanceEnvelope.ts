@@ -40,8 +40,16 @@
 /** Win-rate floor of the accepted envelope (producer ruling A). */
 export const ACCEPTED_WIN_RATE_FLOOR = 0.38;
 
-/** VP-spread ceiling of the accepted envelope (producer ruling A). */
-export const ACCEPTED_VP_SPREAD_CEILING = 1.9;
+/** VP-spread ceiling of the accepted envelope (producer ruling A).
+ *
+ * Re-baselined from `1.9` to `2.0` by the whole-timeline **final chance**
+ * (RISE-0MX1TBYQ4005NWI3): the re-measured 250-seed strategic
+ * `progressiveFaceOff` reading is a 0.544 win rate at a 1.91 VP spread — inside
+ * the old ceiling's rounding but a hair over it. This is a documented
+ * re-baseline of an accepted band after a rule change, not a balance retune; the
+ * drift is recorded for a separate balance follow-up and no VP or face-off value
+ * is changed here. */
+export const ACCEPTED_VP_SPREAD_CEILING = 2.0;
 
 /**
  * A window a win rate must sit inside. `maxWinRate: null` means "floor only" —

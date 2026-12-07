@@ -674,7 +674,12 @@ How a match ends is part of the shipped `progressiveFaceOff` rules (see
 action at all** — no card to place, draw or discard, so it has an empty hand
 and an empty deck — or a single side completes the **whole-timeline wall** (a
 character in every slot; RISE-0MW7V58ZP0058NMI). The old last-slot trigger is
-gone; the wall both ends and decides the match.
+gone. A completed wall no longer ends the match on the action that builds it:
+the opponent is granted **exactly one final turn** to break it (the *final
+chance*, RISE-0MX1TBYQ4005NWI3). A face-off **win or an exact tie** into a wall
+slot breaks the wall and play continues; a loss, or any turn that leaves the
+wall standing, forfeits and the match settles at the end of that turn — the wall
+both ends and decides the match only once it is unanswered.
 
 Victory points come from **won face-offs**: a won face-off scores the summed
 base strength of the opposing cards the resolution removed (each member 1–3 —
@@ -696,10 +701,12 @@ A build can also play the **timeline-victory** ruleset
 (`VITE_RISING_TIMELINE_VICTORY`, on by default — see
 [Build-time gameplay configuration](#build-time-gameplay-configuration)). A
 side that holds **at least one of its own characters in every slot** then wins
-the match **regardless of the victory-point balance**. It **ends the match**: a
-wall completed by one side is an end trigger on its own (RISE-0MW7V58ZP0058NMI,
-Q2=A), so building the whole timeline (“a wall across history”) wins the Match
-immediately. When both sides control the timeline, or
+the match **regardless of the victory-point balance**. A completed wall grants
+the opponent **one final turn** to break it (RISE-0MX1TBYQ4005NWI3): a face-off
+**win or an exact tie** into a wall slot breaks the wall and play continues,
+while a turn that leaves the wall standing ends the match at its end — building
+the whole timeline (“a wall across history”) is a near-win the opponent can
+still answer, not an instant result. When both sides control the timeline, or
 neither does, the victory-point rule above decides — including the level
 standing as a player win — while a timeline-control win is decisive even with
 level totals.
@@ -720,7 +727,8 @@ Gaelic, Old English and Anglo-Irish figures across communities.
 ### End-of-match dialog
 
 When the match ends — a side can make no legal action at all (an empty hand
-and an empty deck), or a single side completes the whole-timeline wall — the
+and an empty deck), or a completed whole-timeline wall that survived the
+opponent's single final chance — the
 result is presented in a **dialog centred on the game
 viewport**. The dialog appears only after the deciding face-off beats finish, so
 the face-offs stay readable first (see
@@ -1070,9 +1078,11 @@ timeline wins the match **regardless of the victory-point balance**. An opposing
 character in a slot does not break control; only the side's own coverage counts.
 
 It adds **one new end trigger**: the immobility end (a side can make no legal
-action) and — when a single side completes it — the whole-timeline **wall**
-(RISE-0MW7V58ZP0058NMI, Q2=A: a side that controls the whole timeline ends the
-match immediately). When **both** sides
+action) and — when a single side completes it and the opponent's one final
+chance fails to break it — the whole-timeline **wall**
+(RISE-0MW7V58ZP0058NMI, extended by the final chance RISE-0MX1TBYQ4005NWI3: a
+completed wall grants the opponent one turn to break it with a face-off win or
+an exact tie; an unanswered wall ends the match on timeline control). When **both** sides
 control the timeline, or **neither** does, the canonical victory-point rule
 decides (most VP wins; a level standing is a player win, decision D2), while a
 timeline-control win is reported as **decisive** even when the VP totals are
@@ -1179,7 +1189,7 @@ VITE_RISING_DRAW_AND_PLAY=false \
 | `src/` | Game code: content, rules, economy, adversary turn, scene, renderer, animator and turn controller. |
 | `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (hand, free draw, contested-vs-empty placement gate and unplayable-first discard). |
 | `src/TheRisingProgression.ts` | The build-time progression-mechanic resolver: reads `VITE_RISING_PROGRESSION_MECHANIC` once and exposes `getProgressionMechanic()` as the single source of truth (see "Build-time gameplay configuration"). |
-| `src/TheRisingTimelineVictory.ts` | The build-time timeline-victory resolver: reads `VITE_RISING_TIMELINE_VICTORY` once and exposes `getTimelineVictory()` as the single source of truth for the second win condition (a completed whole-timeline wall ends the match in that side's victory; see "Build-time gameplay configuration"). |
+| `src/TheRisingTimelineVictory.ts` | The build-time timeline-victory resolver: reads `VITE_RISING_TIMELINE_VICTORY` once and exposes `getTimelineVictory()` as the single source of truth for the second win condition (a completed whole-timeline wall grants the opponent one final turn; an unanswered wall wins the match on timeline control; see "Build-time gameplay configuration"). |
 | `src/TheRisingDrawAndPlay.ts` | The build-time draw-and-play resolver: reads `VITE_RISING_DRAW_AND_PLAY` once and exposes `getDrawAndPlay()` as the single source of truth for the two-step turn (a draw followed by a play or a discard; on by default — see "Build-time gameplay configuration"). |
 | `src/TheRisingSlot0Shift.ts` | The build-time slot-0 shift resolver: reads `VITE_RISING_SLOT0_SHIFT` once and exposes `getSlot0Shift()` as the single source of truth for the legacy slot-0 "shift left" mechanic (both-stack removal, the left shift and the cascade; the award stays damage-based; off by default — see "Build-time gameplay configuration"). |
 | `src/TheRisingSupportSweep.ts` | The build-time support-sweep resolver: reads `VITE_RISING_FACE_OFF_SUPPORT_SWEEP` once and exposes `getFaceOffSupportSweep()` as the single source of truth for whether a defeat sweeps the losing side's contributing supporters (on by default — see "Build-time gameplay configuration"). |

@@ -253,7 +253,7 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // deliberate re-record (history is annotated, never rewritten — the
   // pre-change digests above are the historical record, not this one).
   'docs/balance/rising-sweep-250-strategic-player/confirmed-clock-cadence.json':
-    '93acbe777983975bfe7beb29bdf3ffee63eb9ebabdd166f027b8e47fd658f795',
+    'b97f48b3c7b74c3f87853635e05079815d73f2528bb2a9cda670a9c5f45cccc5',
   // RISE-0MWAVDPYP009O77V: the current-configuration non-stacking sweep, added
   // as deliberate corpus growth (a payload added is pinned here per the AC3
   // note above), not a rewrite of a historical figure.
@@ -296,12 +296,12 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // growth, not a rewrite of a historical figure; every previously accepted
   // figure stays byte-identical inside the new payload.
   'docs/balance/rising-sweep-250-key-moments/key-moments.json':
-    '3e3bcc6226b185318f3cadf419085e30a9243984fb6605c4c19b9e562a3036b2',
+    '92ac88c99994cc3581ff13fd39a8a08358be5a2801f23d3cfb57cf50496f8007',
   // Re-recorded under the symmetric damage-exchange ruleset and now part of
   // the labelled corpus: the directory has no `rising-sweep-` prefix, so the
   // name-based enumeration used to skip it entirely (RISE-0MWT9SM3M0003GC3).
   'docs/balance/rising-moment-adversary-250/moment-adversary.json':
-    '10a230b8ba33cfa5608586e06bd15e381ed2a7218bc68fe6743f9f8a546d0640',
+    '0d3a4a4ed5a9611b2f329f614c37c5265e33d149f5ff79d6a94d7a4c0b07ba36',
   // RISE-0MWX1XQJH001NUUY: the fresh 250-seed sweep the restored cadence bands
   // are derived from — deliberate corpus growth (a new payload, pinned here per
   // the AC3 note above), not a rewrite of a historical figure.

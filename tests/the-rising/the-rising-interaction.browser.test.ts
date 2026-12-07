@@ -3525,6 +3525,15 @@ interface ProgressiveRendererProbe {
   >;
   showBothCardVpIndication(slotIndex: number, side: 'player' | 'adversary', ownStrengthVp: number): unknown;
   showTimelineShiftIndication(): unknown;
+  showFinalChanceIndication(copy: string): {
+    container: Phaser.GameObjects.Container;
+    label: Phaser.GameObjects.Text;
+  };
+  getFinalChanceIndication(): {
+    container: Phaser.GameObjects.Container;
+    label: Phaser.GameObjects.Text;
+  } | null;
+  clearFinalChanceIndication(): void;
 }
 
 describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFaceOff)', () => {
@@ -3753,6 +3762,20 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
       board: attritionBoard(),
     });
   }
+
+  it('AC6 — the dedicated final-chance banner paints, reports and clears (RISE-0MX1TBYQ4005NWI3)', async () => {
+    const scene = await bootScene();
+    const renderer = rendererOf(scene);
+    const copy = 'Final chance: break the wall with a face-off win or an exact tie.';
+
+    const view = renderer.showFinalChanceIndication(copy);
+    expect(view.container.name).toBe('final-chance-indicator');
+    expect(view.label.text).toBe(copy);
+    expect(renderer.getFinalChanceIndication()).toBe(view);
+
+    renderer.clearFinalChanceIndication();
+    expect(renderer.getFinalChanceIndication()).toBeNull();
+  });
 
 
 

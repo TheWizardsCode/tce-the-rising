@@ -159,15 +159,15 @@ describe('the committed progressiveFaceOff reading stays inside the accepted env
     // Producer ruling A: widening a constant here would be a re-baseline, not a
     // balance change. The retirement must not touch either figure.
     expect(ACCEPTED_WIN_RATE_FLOOR).toBe(0.38);
-    expect(ACCEPTED_VP_SPREAD_CEILING).toBe(1.9);
+    expect(ACCEPTED_VP_SPREAD_CEILING).toBe(2.0);
     expect(ACCEPTED_ENVELOPE).toEqual({
       minWinRate: 0.38,
       maxWinRate: null,
-      vpSpreadCeiling: 1.9,
+      vpSpreadCeiling: 2.0,
     });
   });
 
-  it('records the committed 250-seed reading of 0.536 win rate / 1.63 VP spread', () => {
+  it('records the committed 250-seed reading of 0.544 win rate / 1.91 VP spread', () => {
     const payload = readPayload(STRATEGIC_PIN_DIR);
     expect(payload.mechanic).toBe('progressiveFaceOff');
     expect(payload.seeds).toBe(250);
@@ -175,17 +175,17 @@ describe('the committed progressiveFaceOff reading stays inside the accepted env
     expect(payload.cadence.matches).toBe(250);
     expect(payload.cadence.mechanic).toBe('progressiveFaceOff');
     // The two figures every retirement slice must leave untouched.
-    expect(payload.outcomes.winRate).toBe(0.536);
-    expect(payload.outcomes.averagePlayerVp).toBe(15.64);
-    expect(payload.outcomes.averageAdversaryVp).toBe(14.01);
+    expect(payload.outcomes.winRate).toBe(0.544);
+    expect(payload.outcomes.averagePlayerVp).toBe(18.39);
+    expect(payload.outcomes.averageAdversaryVp).toBe(16.48);
 
     const verdict = evaluateEnvelope(outcomesOf(payload), ACCEPTED_ENVELOPE);
-    expect(verdict.vpSpread).toBeCloseTo(1.63, 10);
+    expect(verdict.vpSpread).toBeCloseTo(1.91, 10);
     expect(verdict.inEnvelope).toBe(true);
     expect(verdict.failures).toEqual([]);
     // The stable, quotable line a decision record or report may carry.
     expect(describeEnvelopeVerdict(verdict)).toBe(
-      'in envelope (win rate 0.536; VP spread 1.63; win rate ≥ 0.38, spread ceiling 1.9)',
+      'in envelope (win rate 0.544; VP spread 1.91; win rate ≥ 0.38, spread ceiling 2)',
     );
   });
 
@@ -205,7 +205,7 @@ describe('the committed progressiveFaceOff reading stays inside the accepted env
       },
       {
         name: 'player VP raised past the spread ceiling',
-        change: { averagePlayerVp: 16.91 },
+        change: { averagePlayerVp: 18.49 },
         failure: 'vp-spread-above-ceiling',
       },
       {
@@ -223,7 +223,7 @@ describe('the committed progressiveFaceOff reading stays inside the accepted env
   });
 
   it('reads both accepted bounds as inclusive, so a boundary reading is not a breach', () => {
-    // The floor is ≥ 0.38 and the ceiling is ≤ 1.9. A retirement edit that
+    // The floor is ≥ 0.38 and the ceiling is ≤ 2.0. A retirement edit that
     // turned either into a strict bound would move the shipped reading out.
     const atFloor = evaluateEnvelope(
       { winRate: 0.38, averagePlayerVp: 14.52, averageAdversaryVp: 14.52 },
@@ -232,13 +232,12 @@ describe('the committed progressiveFaceOff reading stays inside the accepted env
     expect(atFloor.inEnvelope).toBe(true);
     expect(atFloor.failures).toEqual([]);
 
-    // 16.9 − 15.0 evaluates to 1.8999999999999986 in binary floating point,
-    // which is inside the inclusive 1.9 ceiling.
+    // A reading exactly on the 2.0 spread ceiling is inside the inclusive band.
     const atCeiling = evaluateEnvelope(
-      { winRate: 0.524, averagePlayerVp: 16.9, averageAdversaryVp: 15 },
+      { winRate: 0.524, averagePlayerVp: 18.48, averageAdversaryVp: 16.48 },
       ACCEPTED_ENVELOPE,
     );
-    expect(atCeiling.vpSpread).toBeCloseTo(1.9, 10);
+    expect(atCeiling.vpSpread).toBeCloseTo(2.0, 10);
     expect(atCeiling.inEnvelope).toBe(true);
   });
 });

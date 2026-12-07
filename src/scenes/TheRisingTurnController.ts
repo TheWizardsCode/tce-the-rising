@@ -123,7 +123,7 @@ import { getDrawAndPlay } from '../TheRisingDrawAndPlay';
 import { playAdversaryRound, type AdversaryRoundResult, type MomentPlayScore } from '../TheRisingAdversary';
 import {
   RISING_BOARD_CARD_OFFSET, RISING_CARD_H, RISING_CARD_W,
-  TheRisingRenderer
+  TheRisingRenderer, risingFinalChanceCopy
 } from './TheRisingRenderer';
 import {
   RISING_DISCARD_FLIGHT_DEPTH,
@@ -2932,6 +2932,7 @@ export class TheRisingTurnController {
         const next = cleared.result.legal ? cleared.state : state;
         const after = evaluateProgressiveEndCondition(next);
         if (after.over) {
+          this.presentFinalChanceBanner({ ...next, phase: 'game-over', gameOver: true });
           return {
             state: { ...next, phase: 'game-over', gameOver: true },
             over: true,
@@ -2941,6 +2942,7 @@ export class TheRisingTurnController {
         return { state: this.settleProgressivePhase(next), over: false, evaluation: after };
       }
       if (settlement.settle) {
+        this.presentFinalChanceBanner({ ...state, phase: 'game-over', gameOver: true });
         return {
           state: { ...state, phase: 'game-over', gameOver: true },
           over: true,
@@ -2951,6 +2953,7 @@ export class TheRisingTurnController {
     // No pending chance: the wall now grants one instead of ending the match.
     const evaluation = evaluateProgressiveEndCondition(state);
     if (evaluation.over) {
+      this.presentFinalChanceBanner({ ...state, phase: 'game-over', gameOver: true });
       return {
         state: { ...state, phase: 'game-over', gameOver: true },
         over: true,
@@ -2965,9 +2968,34 @@ export class TheRisingTurnController {
         wallSide: evaluation.controllingSide,
       });
       const next = granted.result.legal ? granted.state : state;
+      this.presentFinalChanceBanner(next);
       return { state: this.settleProgressivePhase(next), over: false, evaluation };
     }
+    this.presentFinalChanceBanner(state);
     return { state: this.settleProgressivePhase(state), over: false, evaluation };
+  }
+
+  /**
+   * Surface the dedicated final-chance banner (RISE-0MX1TBYQ4005NWI3 AC6).
+   *
+   * Shows the neutral banner while a grant is pending and clears it once the
+   * chance settles or is broken. Optional-called so a headless/mock renderer
+   * without the banner surface is a safe no-op.
+   */
+  private presentFinalChanceBanner(state: RisingState): void {
+    // The banner is a live-turn warning, never a game-over banner: clear it as
+    // soon as the match is settled (the end-state copy names the survived
+    // chance instead).
+    if (state.gameOver || state.phase === 'game-over') {
+      this.renderer.clearFinalChanceIndication?.();
+      return;
+    }
+    const copy = risingFinalChanceCopy(state);
+    if (copy === null) {
+      this.renderer.clearFinalChanceIndication?.();
+      return;
+    }
+    this.renderer.showFinalChanceIndication?.(copy);
   }
 
   /**

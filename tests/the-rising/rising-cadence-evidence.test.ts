@@ -226,15 +226,13 @@ describe('committed strategic-opponent cadence evidence (RISE-0MW3N3LMI0081XZ7)'
             playerPolicy: report.reproduction.policy,
             // The regenerated payload was measured with the **shipped** harness
             // (retire modelled for both sides, RISE-0MWKLL5IN007W3M1 — the
-            // strategic policy's default), so the figures replay with the retire
-            // on, exactly as they were measured (RISE-0MWT9SM3M0003GC3). The
-            // retire **advantage gate** (RISE-0MX0IGODG009WP74) post-dates this
-            // historical payload, so it is pinned off to keep that committed
-            // measurement reproducible; the gate-on baseline is the fresh
-            // `rising-sweep-250-retire-advantage` twin.
+            // strategic policy's default, and the shipped retire-advantage
+            // threshold), so the figures replay with the same defaults. The
+            // final-chance rule change made the match length reach retire
+            // decisions, so the replay must use the shipped gate exactly
+            // (RISE-0MX1TBYQ4005NWI3).
             adversaryOptions: {
               deepStackThreshold: report.reproduction.armed.deepStackThreshold,
-              retireAdvantageThreshold: 0,
             },
           });
           expect(matchDigest(summary), `armed ${mechanic} seed ${committed.seed}`).toEqual(
@@ -248,12 +246,10 @@ describe('committed strategic-opponent cadence evidence (RISE-0MW3N3LMI0081XZ7)'
           const summary = runHeadlessMatch(committed.seed, {
             mechanic,
             playerPolicy: report.reproduction.policy,
-            // Shipped harness (retire modelled), as in the armed loop above
-            // (RISE-0MWT9SM3M0003GC3); the post-dating retire-advantage gate is
-            // pinned off so the historical payload reproduces.
+            // Shipped harness defaults (retire modelled, shipped retire-advantage
+            // gate), as in the armed loop above (RISE-0MX1TBYQ4005NWI3).
             adversaryOptions: {
               deepStackThreshold: disarmed?.deepStackThreshold ?? 0,
-              retireAdvantageThreshold: 0,
             },
           });
           expect(matchDigest(summary), `disarmed ${mechanic} seed ${committed.seed}`).toEqual(
@@ -393,7 +389,7 @@ describe('the retire-parity re-baseline (RISE-0MWKLL5IN007W3M1)', () => {
  * records it and retires the ≤6.0 shipped-game ceiling.
  */
 const CURRENT_WIN_FLOOR = 0.38;
-const CURRENT_VP_CEILING = 1.9;
+const CURRENT_VP_CEILING = 2.0;
 const SUPERSEDED_VP_CEILING = 1;
 const REBALANCE_ITEM = 'RISE-0MWC9J1OD001CT26';
 

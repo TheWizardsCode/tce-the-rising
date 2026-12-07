@@ -653,6 +653,21 @@ export interface TimelineShiftIndicationView {
 }
 
 /**
+ * The display objects of the dedicated **final-chance** banner
+ * (RISE-0MX1TBYQ4005NWI3 AC6).
+ *
+ * A neutral banner — not the red illegal-move toast — that names whose single
+ * final turn it is and the consequence. Painted when the wall completes and
+ * cleared when the chance settles or is broken.
+ */
+export interface FinalChanceIndicationView {
+  /** The container holding the banner (named `final-chance-indicator`). */
+  readonly container: Phaser.GameObjects.Container;
+  /** The banner label (`final-chance-label`). */
+  readonly label: Phaser.GameObjects.Text;
+}
+
+/**
  * Format a side's support read-out for the face-off panel (parent AC5).
  *
  * **Moved** to `TheRisingDamageReadout` so the pure text builder can be
@@ -1091,6 +1106,8 @@ export class TheRisingRenderer {
   private bothCardVpIndications = new Map<number, BothCardVpIndicationView>();
   /** The live timeline-shift banner, or `null` when no shift is presented. */
   private timelineShiftIndication: TimelineShiftIndicationView | null = null;
+  /** The live final-chance banner, or `null` when no final chance is pending. */
+  private finalChanceIndication: FinalChanceIndicationView | null = null;
   /**
    * Every card face carrying the shared tooltip, in creation (= paint) order.
    *
@@ -4905,6 +4922,57 @@ export class TheRisingRenderer {
     if (!this.timelineShiftIndication) return;
     this.timelineShiftIndication.container.destroy(true);
     this.timelineShiftIndication = null;
+  }
+
+  /**
+   * Paint the dedicated **final-chance** banner (RISE-0MX1TBYQ4005NWI3 AC6).
+   *
+   * A neutral, persistent banner centred above the board naming whose single
+   * final turn it is and that the match ends unless the wall is broken. It is
+   * deliberately **not** the red illegal-move toast: nothing is rejected during
+   * the final turn (Q3=B), so the banner must read as a warning of consequence,
+   * not a refusal. A second call replaces the live banner (never stacks).
+   */
+  showFinalChanceIndication(copy: string): FinalChanceIndicationView {
+    this.clearFinalChanceIndication();
+    const centre = this.boardSlotPosition(2);
+    const container = this.scene.add.container(centre.x, 96);
+    container.setName('final-chance-indicator');
+    container.setDepth(RISING_FACE_OFF_DEPTH);
+    container.setData('finalChance', { pending: true });
+
+    const backdrop = this.scene.add.rectangle(0, 0, 360, 30, RISING_FACE_OFF_BACKDROP_COLOR, 0.9);
+    backdrop.setName('final-chance-backdrop');
+    container.add(backdrop);
+
+    const label = this.scene.add
+      .text(0, 0, copy, {
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color: '#f0d97a',
+        fontFamily: FONT_FAMILY,
+        align: 'center',
+        wordWrap: { width: 348 },
+      })
+      .setOrigin(0.5);
+    label.setName('final-chance-label');
+    container.add(label);
+
+    const view: FinalChanceIndicationView = { container, label };
+    this.finalChanceIndication = view;
+    return view;
+  }
+
+  /** The live final-chance banner, or `null`. */
+  getFinalChanceIndication(): FinalChanceIndicationView | null {
+    return this.finalChanceIndication;
+  }
+
+  /** Remove the final-chance banner, if one is painted. */
+  clearFinalChanceIndication(): void {
+    if (!this.finalChanceIndication) return;
+    this.finalChanceIndication.container.destroy(true);
+    this.finalChanceIndication = null;
   }
 
   /**
