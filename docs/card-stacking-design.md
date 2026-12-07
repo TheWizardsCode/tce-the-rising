@@ -95,6 +95,39 @@ the same order, so a play replays identically however the cards were selected.
 **One occupant.** A stack counts as **one occupied slot** for the end condition
 and every fullness trigger — five occupied slots, not five cards per side.
 
+## What the slot year span means
+
+Every **occupied** slot displays one short line of text on its **player's half**:
+the years in which a further card could legally join or contest it. It is the
+**running intersection of every occupant's adult window** — `from = max(all
+window.from)`, `to = min(all window.to)` over the slot's cards (both sides'
+cards when the slot is contested) — so it names the handful of years in which
+**every** card there was an adult at once. A slot whose occupants share a year
+reads `YYYY–YYYY` with a UK-English en dash (U+2013) and inclusive years, for
+example `1850–1867`; the label is plain text.
+
+The value is computed **once**, by the shared helper
+(`src/TheRisingSlotYearSpan.ts`): `slotAdultWindowSpan` resolves the running
+adult intersection, reading occupants only through the state's stack accessors
+and each window only through the shared `adultWindow` helper, and
+`formatSlotYearSpanLabel` formats the answer. The renderer paints the helper's
+text and re-derives no arithmetic of its own, so the span can never disagree
+with the placement gate about what "adult" means or duplicate the date
+arithmetic the stacking rules use.
+
+**Why an occupied slot can read `No contemporaries`.** A contested slot relaxes
+the play-internal pair rule (see [the rule](#the-rule)): the cards laid together
+need not share an adult year with **each other**, only each with the opposing
+stack and with every existing member of the placing side's own stack. So the
+slot's occupants need not share one common adult year even though every
+individual play was legal — Thomas Meagher (adult 1843–1867) and Anna Parnell
+(adult 1872–1911) may sit opposite William Monsell (adult 1832–1894), each
+meeting him on its own lifetime, and the intersection of all three is empty. The
+helper therefore separates "nothing to show" (an empty slot, `null`) from
+"occupants with no common year" (an empty window, `from > to`), and the
+formatter renders the latter as the `No contemporaries` message rather than an
+empty string.
+
 ## Worked arithmetic examples
 
 A stack fights as one body: `total = Σ member base strengths + support (the full
