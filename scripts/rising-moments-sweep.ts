@@ -22,8 +22,10 @@
  *    winning stack's summed base strength a loss absorbs) and the removal rate.
  * 3. **VP inflation and removal** — the average VP conceded by reduced adversary
  *    figures vs unreduced ones, and the removal rate of `−N` reductions.
- * 4. **Adversary fairness** — the adversary's moment-play counts and targets,
- *    both sides' win rates and the outcome mix vs the baseline arm.
+ * 4. **Adversary fairness** — the adversary's own moment-play counts and the
+ *    targets it chose (by side **and** by target figure), the reference
+ *    player's counterpart figures, both sides' win rates and the outcome mix
+ *    vs the baseline arm.
  *
  * Reproduce:
  *
@@ -32,6 +34,11 @@
  *   npx vite-node --script scripts/rising-moments-sweep.ts --seeds 250 \
  *   --write docs/balance/rising-sweep-250-key-moments
  * ```
+ *
+ * The committed payload was measured before the retire **advantage gate**
+ * (RISE-0MX0IGODG009WP74) shipped, so its documented command adds
+ * `--retire-advantage-threshold 0` to reproduce those figures. Omit the flag to
+ * measure the shipped gate.
  *
  * Measurement only — this script changes no rule.
  */
@@ -54,6 +61,7 @@ import {
   runHeadlessMatch,
   sweepSeeds,
   type HeadlessMatchSummary,
+  type MomentPlayRecord,
   type PlayerPolicy,
 } from '../tests/the-rising/risingMatchHarness';
 
@@ -102,6 +110,13 @@ interface SweepOptions {
   readonly writeDir: string | null;
   readonly json: boolean;
   readonly decision: string | null;
+  /**
+   * The harness retire-advantage gate pin, or `null` for the shipped default.
+   *
+   * `0` pins the gate off — the documented reproduction pin for the committed
+   * historical payload, measured before RISE-0MX0IGODG009WP74 shipped the gate.
+   */
+  readonly retireAdvantageThreshold: number | null;
 }
 
 function parseArgs(argv: readonly string[]): SweepOptions {
@@ -111,6 +126,7 @@ function parseArgs(argv: readonly string[]): SweepOptions {
   let writeDir: string | null = null;
   let json = false;
   let decision: string | null = null;
+  let retireAdvantageThreshold: number | null = null;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--seeds') {
@@ -138,25 +154,55 @@ function parseArgs(argv: readonly string[]): SweepOptions {
     } else if (arg === '--decision') {
       decision = argv[index + 1] ?? null;
       index += 1;
+    } else if (arg === '--retire-advantage-threshold') {
+      const next = Number(argv[index + 1]);
+      if (!Number.isFinite(next) || next < 0) {
+        throw new Error(
+          `--retire-advantage-threshold expects a non-negative number, got "${argv[index + 1]}"`,
+        );
+      }
+      retireAdvantageThreshold = next;
+      index += 1;
     } else if (arg === '--json') {
       json = true;
     }
   }
-  return { seeds, seedPrefix, playerPolicy, writeDir, json, decision };
+  return {
+    seeds,
+    seedPrefix,
+    playerPolicy,
+    writeDir,
+    json,
+    decision,
+    retireAdvantageThreshold,
+  };
+}
+
+/** The adversary-policy override that pins the retire-advantage gate, if any. */
+function adversaryGateOption(
+  options: SweepOptions,
+): { retireAdvantageThreshold?: number }{
+  return options.retireAdvantageThreshold === null
+    ? {}
+    : { retireAdvantageThreshold: options.retireAdvantageThreshold };
 }
 
 /** Run the figure-only baseline arm for one seed. */
-function runBaselineArm(seed: Seed, policy: PlayerPolicy): HeadlessMatchSummary {
-  return runHeadlessMatch(seed, { playerPolicy: policy });
+function runBaselineArm(seed: Seed, options: SweepOptions): HeadlessMatchSummary {
+  return runHeadlessMatch(seed, {
+    playerPolicy: options.playerPolicy,
+    adversaryOptions: adversaryGateOption(options),
+  });
 }
 
 /** Run the moments arm for one seed: composed decks, both sides play moments. */
-function runMomentsArm(seed: Seed, policy: PlayerPolicy): HeadlessMatchSummary {
+function runMomentsArm(seed: Seed, options: SweepOptions): HeadlessMatchSummary {
   return runHeadlessMatch(seed, {
-    playerPolicy: policy,
+    playerPolicy: options.playerPolicy,
     playerMoments: true,
     drawDeck: composePlayerMomentDeck(seed),
     adversaryDeck: composeAdversaryMomentDeck(seed),
+    adversaryOptions: adversaryGateOption(options),
   });
 }
 
@@ -170,6 +216,33 @@ function mean(total: number, count: number): number {
 }
 
 /** One arm's folded figures. */
+/** One target figure the side's moments landed on, with the play count. */
+export interface TargetFigureCount {
+  readonly figureId: string;
+  readonly count: number;
+}
+
+/** One moment card the side played, with the play count. */
+export interface PlayedMomentCount {
+  readonly momentId: string;
+  readonly count: number;
+}
+
+/**
+ * One side's moment use: how often it played, the side each play landed on, the
+ * polarity mix and the exact targets/cards it chose (RISE-0MWJ74OJI001RR53).
+ *
+ * Recorded per side so the **adversary's own** moment targets are measurable,
+ * not just a both-sides aggregate that hides which policy chose what.
+ */
+export interface MomentSideBreakdown {
+  readonly plays: number;
+  readonly targets: { readonly spiritSide: number; readonly adversarySide: number };
+  readonly byPolarity: { readonly single: number; readonly twoPerson: number };
+  readonly targetFigures: readonly TargetFigureCount[];
+  readonly momentCards: readonly PlayedMomentCount[];
+}
+
 interface ArmFigures {
   readonly matches: number;
   readonly outcomes: {
@@ -211,6 +284,10 @@ interface ArmFigures {
     readonly negativeRemovals: number;
     readonly negativeRemovalRate: number;
     readonly targets: { readonly spiritSide: number; readonly adversarySide: number };
+    /** The reference player's own moment use and chosen targets. */
+    readonly player: MomentSideBreakdown;
+    /** The adversary's own moment use and chosen targets. */
+    readonly adversary: MomentSideBreakdown;
   };
   readonly reducedLossVp: {
     readonly reducedAdversaryLosses: number;
@@ -223,6 +300,38 @@ interface ArmFigures {
     readonly stuck: number;
     readonly turnCap: number;
     readonly illegalTransitionSeeds: readonly Seed[];
+  };
+}
+
+/** Rank a count map by descending count, then key, for a stable payload. */
+function rankCounts(map: Map<string, number>): readonly (readonly [string, number])[] {
+  return [...map.entries()].sort(
+    (a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0),
+  );
+}
+
+/** Fold one side's moment plays into its own breakdown. */
+function momentSideBreakdown(
+  plays: readonly MomentPlayRecord[],
+): MomentSideBreakdown {
+  const targetFigures = new Map<string, number>();
+  const momentCards = new Map<string, number>();
+  for (const play of plays) {
+    targetFigures.set(play.targetFigureId, (targetFigures.get(play.targetFigureId) ?? 0) + 1);
+    momentCards.set(play.momentId, (momentCards.get(play.momentId) ?? 0) + 1);
+  }
+  return {
+    plays: plays.length,
+    targets: {
+      spiritSide: plays.filter((play) => play.targetSide === 'spirit').length,
+      adversarySide: plays.filter((play) => play.targetSide === 'adversary').length,
+    },
+    byPolarity: {
+      single: plays.filter((play) => play.polarity === 'single').length,
+      twoPerson: plays.filter((play) => play.polarity === 'two-person').length,
+    },
+    targetFigures: rankCounts(targetFigures).map(([figureId, count]) => ({ figureId, count })),
+    momentCards: rankCounts(momentCards).map(([momentId, count]) => ({ momentId, count })),
   };
 }
 
@@ -285,12 +394,11 @@ function aggregateArm(summaries: readonly HeadlessMatchSummary[]): ArmFigures {
     }
   }
 
-  const playerFires = summaries.reduce((total, summary) => total + summary.playerMomentPlays.length, 0);
-  const adversaryFires = summaries.reduce((total, summary) => total + summary.momentPlays.length, 0);
-  const allPlays = summaries.flatMap((summary) => [
-    ...summary.playerMomentPlays,
-    ...summary.momentPlays,
-  ]);
+  const playerPlays = summaries.flatMap((summary) => summary.playerMomentPlays);
+  const adversaryPlays = summaries.flatMap((summary) => summary.momentPlays);
+  const playerFires = playerPlays.length;
+  const adversaryFires = adversaryPlays.length;
+  const allPlays = [...playerPlays, ...adversaryPlays];
   const negativePlays = allPlays.filter((play) => play.signedValue < 0);
   const negativeRemovals = negativePlays.filter((play) => play.removedFigure).length;
 
@@ -363,6 +471,8 @@ function aggregateArm(summaries: readonly HeadlessMatchSummary[]): ArmFigures {
         spiritSide: allPlays.filter((play) => play.targetSide === 'spirit').length,
         adversarySide: allPlays.filter((play) => play.targetSide === 'adversary').length,
       },
+      player: momentSideBreakdown(playerPlays),
+      adversary: momentSideBreakdown(adversaryPlays),
     },
     reducedLossVp: {
       reducedAdversaryLosses,
@@ -397,6 +507,9 @@ export function sweepReproduceCommand(options: SweepOptions): string {
     `--seed-prefix ${options.seedPrefix}`,
     `--player-policy ${options.playerPolicy}`,
   ];
+  if (options.retireAdvantageThreshold !== null) {
+    parts.push(`--retire-advantage-threshold ${options.retireAdvantageThreshold}`);
+  }
   if (options.writeDir !== null) {
     parts.push(`--write ${options.writeDir}`);
   }
@@ -485,6 +598,10 @@ export function buildSweepReport(
       perFigureCap: 1,
       playerMomentCards: playerMomentIds().length,
       adversaryMomentCards: adversaryMomentIds().length,
+      // `null` means the shipped retire-advantage gate; `0` is the documented
+      // reproduction pin for the pre-gate historical payload
+      // (RISE-0MX0IGODG009WP74).
+      retireAdvantageThreshold: options.retireAdvantageThreshold,
     },
     arms: { baseline, moments },
     comparison: {
@@ -516,6 +633,22 @@ function row(label: string, before: number | string, after: number | string): st
   return `| ${label} | ${before} | ${after} |`;
 }
 
+/** Render a ranked count list (most-frequent first) for a Markdown bullet. */
+function rankedList<T>(
+  items: readonly T[],
+  label: (item: T) => string,
+  limit = 12,
+): string {
+  if (items.length === 0) {
+    return '_none_';
+  }
+  const shown = items
+    .slice(0, limit)
+    .map((item) => label(item))
+    .join(', ');
+  return items.length > limit ? `${shown}, … and ${items.length - limit} more` : shown;
+}
+
 /** Render the payload as Markdown. */
 export function renderSweepMarkdown(report: SweepReport): string {
   const pct = (value: number): string => `${(value * 100).toFixed(1)}%`;
@@ -537,6 +670,11 @@ export function renderSweepMarkdown(report: SweepReport): string {
     `- Strength range: **${report.configuration.strengthRange}**; per-figure cap: **${report.configuration.perFigureCap}**`,
     `- Moments decks: **${report.configuration.playerMomentCards}** player cards + **${report.configuration.adversaryMomentCards}** adversary cards`,
     `- Reproduce: \`${report.generation.command}\``,
+    ...(report.configuration.retireAdvantageThreshold === null
+      ? [`- Retire-advantage gate: **shipped default**`]
+      : [
+          `- Retire-advantage gate: **pinned** (\`retireAdvantageThreshold: ${report.configuration.retireAdvantageThreshold}\`) — the reproduction pin for the committed pre-gate payload`,
+        ]),
     '',
     'The baseline arm is re-run on the same seeds and tree as the moments arm, so the before/after comparison is like-for-like on this tree (the item\'s baseline-drift mitigation); it is not the historical committed clock-era baseline, whose mechanic has since changed.',
     '',
@@ -606,7 +744,28 @@ export function renderSweepMarkdown(report: SweepReport): string {
     `- Adversary moment plays: **${m.moments.adversaryFires}** across the batch`,
     `- Player moment plays: **${m.moments.playerFires}** across the batch`,
     `- Moments of each polarity: single-person ${m.moments.byPolarity.single}, two-person ${m.moments.byPolarity.twoPerson}`,
-    `- Moment targets: spirit-side figures ${m.moments.targets.spiritSide}, adversary-side figures ${m.moments.targets.adversarySide}`,
+    `- Moment targets (both sides): spirit-side figures ${m.moments.targets.spiritSide}, adversary-side figures ${m.moments.targets.adversarySide}`,
+    '',
+    '### Adversary moment use — the policy\'s own play counts and targets',
+    '',
+    'Each side\'s moments are recorded separately, so the counts below are what the **adversary\'s** own policy chose — not a both-sides aggregate.',
+    '',
+    '| Measure | Adversary | Reference player |',
+    '|---|---|---|',
+    row('Moment plays', m.moments.adversary.plays, m.moments.player.plays),
+    row('— targeting spirit-side figures', m.moments.adversary.targets.spiritSide, m.moments.player.targets.spiritSide),
+    row('— targeting adversary-side figures', m.moments.adversary.targets.adversarySide, m.moments.player.targets.adversarySide),
+    row('Single-person plays', m.moments.adversary.byPolarity.single, m.moments.player.byPolarity.single),
+    row('Two-person plays', m.moments.adversary.byPolarity.twoPerson, m.moments.player.byPolarity.twoPerson),
+    row('Distinct target figures', m.moments.adversary.targetFigures.length, m.moments.player.targetFigures.length),
+    row('Distinct moment cards played', m.moments.adversary.momentCards.length, m.moments.player.momentCards.length),
+    '',
+    `- Adversary target figures (most-played first): ${rankedList(m.moments.adversary.targetFigures, (target) => `\`${target.figureId}\` ×${target.count}`)}`,
+    `- Adversary moment cards played: ${rankedList(m.moments.adversary.momentCards, (moment) => `\`${moment.momentId}\` ×${moment.count}`)}`,
+    `- Reference-player target figures (most-played first): ${rankedList(m.moments.player.targetFigures, (target) => `\`${target.figureId}\` ×${target.count}`)}`,
+    `- Reference-player moment cards played: ${rankedList(m.moments.player.momentCards, (moment) => `\`${moment.momentId}\` ×${moment.count}`)}`,
+    '',
+    'The target split shows **where** each side spent its moments: a single-person card buffs the player\'s own side, while a two-person card played on the opponent\'s figure carries the `−N` reduction (the adversary\'s mirrored polarity works the same way in reverse). A win-rate shift that comes with this moment play is the policy distortion the design warns about.',
     '',
     '## Dead-ends and legality',
     '',
@@ -630,8 +789,8 @@ export function renderSweepMarkdown(report: SweepReport): string {
 export function main(): void {
   const options = parseArgs(process.argv.slice(2));
   const seeds = sweepSeeds(options.seeds, options.seedPrefix);
-  const baselineSummaries = seeds.map((seed) => runBaselineArm(seed, options.playerPolicy));
-  const momentsSummaries = seeds.map((seed) => runMomentsArm(seed, options.playerPolicy));
+  const baselineSummaries = seeds.map((seed) => runBaselineArm(seed, options));
+  const momentsSummaries = seeds.map((seed) => runMomentsArm(seed, options));
   const report = buildSweepReport(baselineSummaries, momentsSummaries, options);
 
   if (options.writeDir !== null) {
