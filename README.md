@@ -660,7 +660,11 @@ touch) shows the card tooltip after the shared hover-intent dwell — 1 s with a
 mouse, 0.5 s for a touch hold, so sweeping across faces never flashes tooltip
 text (RISE-0MWNEACUU009KOTH): the full historical text, the figures involved and
 the polarity rule. Once it is up, the tooltip keeps following the pointer across
-the same card while the pointer stays on it. The
+the same card while the pointer stays on it. Once the moment is played onto a
+board figure it attaches to that figure, and the figure's own tooltip carries
+the moment's details — appended after the figure's facts and, in a stack, after
+the stack summary — so a player can read what was played onto a figure without
+a separate surface (RISE-0MWTXTO86004BKXJ). The
 shared metrics live in `src/scenes/TheRisingCardFace.ts` and the tooltip
 composition in `src/TheRisingCardTooltip.ts`.
 
@@ -1409,7 +1413,9 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   the pointer (or pressing and holding, on touch) **anywhere on the card face**
   — the portrait art, the accent band, the name, the dates,
   the strength badge or the border — shows a tooltip with all the information
-  about that card: name, dates, era, strength and description, via the engine's
+  about that card: name, dates, era, strength and description — plus, on the
+  board, the stack summary when the card sits in a stack and the full details
+  of any key moment played onto it — via the engine's
   shared tooltip (`core/src/ui/Tooltip.ts`; the tooltip can be disabled with the
   Tooltips toggle in Settings). The tooltip is gated on **hover intent**
   (RISE-0MWNEACUU009KOTH): it appears only once the pointer has rested on the

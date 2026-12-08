@@ -132,6 +132,7 @@ import { portraitAttribution } from '../TheRisingAttribution';
 import { formatDamageReadout, formatExchangeStrength, formatSupportReadOut } from '../TheRisingDamageReadout';
 import {
   adversaryTooltipSource,
+  attachedMomentLines,
   cardTooltipContent,
   momentTooltipContent,
   momentTooltipSource,
@@ -2015,7 +2016,12 @@ export class TheRisingRenderer {
     container.add(this.createMomentAttachmentChip(surfacing.momentId));
 
     this.attachCardTooltip(container, () =>
-      this.cardTooltipText(spirit, surfacing.stackSummary, surfacing.strengthReduction),
+      this.cardTooltipText(
+        spirit,
+        surfacing.stackSummary,
+        surfacing.strengthReduction,
+        surfacing.momentId,
+      ),
     );
 
     return container;
@@ -2111,7 +2117,12 @@ export class TheRisingRenderer {
     container.add(this.createMomentAttachmentChip(surfacing.momentId));
 
     this.attachCardTooltip(container, () =>
-      this.cardTooltipText(adversary, surfacing.stackSummary, surfacing.strengthReduction),
+      this.cardTooltipText(
+        adversary,
+        surfacing.stackSummary,
+        surfacing.strengthReduction,
+        surfacing.momentId,
+      ),
     );
 
     return container;
@@ -2520,11 +2531,17 @@ export class TheRisingRenderer {
    * individual strengths, the summed total and the representative year
    * (RISE-0MVSRUEZ0009O4QG, parent AC5). The total is the one the rules/state
    * accessors supplied — never re-derived here.
+   *
+   * A board card that has a **moment played onto it** additionally carries the
+   * moment's full details ({@link attachedMomentLines}): its title, figures,
+   * value, historical text and polarity rule, so a player can read what the
+   * attached card does without leaving the board (RISE-0MWTXTO86004BKXJ).
    */
   private cardTooltipText(
     card: Spirit | Adversary,
     stackSummary?: CardStackSummary,
     strengthReduction?: number,
+    momentId?: string,
   ): string {
     const eraTitle = this.eraTitleById.get(card.eraId) ?? card.eraId;
     const side: PortraitSide = 'testimonies' in card ? 'spirit' : 'adversary';
@@ -2535,7 +2552,24 @@ export class TheRisingRenderer {
         : adversaryTooltipSource(card, eraTitle, strengthReduction),
       attribution?.lines ?? [],
       stackSummaryLines(stackSummary),
+      this.attachedMomentTooltipLines(momentId),
     );
+  }
+
+  /**
+   * Resolve the logical tooltip lines for a moment attached to a board card.
+   *
+   * The renderer-free {@link attachedMomentLines} composes the block; this method
+   * only resolves the moment from its id and its participants' display names.
+   * An absent or unknown id yields `[]`, leaving an unattached card's tooltip
+   * byte-identical.
+   */
+  private attachedMomentTooltipLines(momentId: string | undefined): readonly string[] {
+    if (!momentId) return [];
+    const moment = findMomentById(momentId);
+    if (!moment) return [];
+    const names = moment.figures.map((figureId) => figureNameById(figureId));
+    return attachedMomentLines(momentTooltipSource(moment, names));
   }
 
   /**

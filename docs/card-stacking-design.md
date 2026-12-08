@@ -691,6 +691,13 @@ appear after the interaction ended. **Leaving always restores**: on
   the representative year) and by the **face-off panel**, which paints each
   side's total plus its `×N` member count (`formatStackCountLabel`) — so
   removing the face total loses no face-off information.
+- **An attached moment is described on the host card's tooltip
+  (RISE-0MWTXTO86004BKXJ).** A moment played onto a stack member attaches to
+  that figure; hovering the member appends the moment's full details (title,
+  figures, value, historical text and polarity rule) after the stack summary,
+  so one tooltip explains both the stack's membership and the card played onto
+  one of its members. Presentation only — no rules, state or save-format
+  change.
 - **The support read-out names a helper's members (RISE-0MWJP9I3F002SR5B).**
   When a contributing neighbour is a **stack**, the face-off panel's support
   line and the events log name its cards individually in stack order —

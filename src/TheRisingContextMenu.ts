@@ -40,12 +40,14 @@
  * @module TheRisingContextMenu
  */
 
-import { ROSTER, type Spirit } from './TheRisingContent';
+import { ROSTER, type Spirit, figureNameById, findMomentById } from './TheRisingContent';
 import { portraitAttribution } from './TheRisingAttribution';
 import {
   DEFAULT_TOOLTIP_WIDTH_BUDGET,
+  attachedMomentLines,
   cardTooltipContent,
   cardTooltipLines,
+  momentTooltipSource,
   spiritTooltipSource,
   stackSummaryLines,
   type CardStackSummary,
@@ -447,7 +449,7 @@ export function buildHandCardMenu(
   return {
     target: { kind: 'hand-card', handIndex, cardId },
     detailLines: cardTooltipLines(source, attribution),
-    detailContent: cardTooltipContent(source, attribution, [], budget),
+    detailContent: cardTooltipContent(source, attribution, [], [], budget),
     handIndexes,
     actions,
   };
@@ -484,6 +486,24 @@ function boardStackSummary(
 }
 
 /**
+ * Resolve the logical tooltip lines for a moment attached to a stack's top
+ * member, or `[]` when there is none (RISE-0MWTXTO86004BKXJ).
+ *
+ * The renderer-free {@link attachedMomentLines} composes the block; this helper
+ * only resolves the moment from its id and its participants' display names, so
+ * the menu and the hover tooltip show the same attached-card facts.
+ *
+ * @param momentId The top member's attached moment id, if any.
+ */
+function attachedMomentDetailLines(momentId: string | undefined): readonly string[] {
+  if (!momentId) return [];
+  const moment = findMomentById(momentId);
+  if (!moment) return [];
+  const names = moment.figures.map((figureId) => figureNameById(figureId));
+  return attachedMomentLines(momentTooltipSource(moment, names));
+}
+
+/**
  * Build the renderer-free model of the context menu for a player timeline
  * stack (RISE-0MWO84D9L004QHBH).
  *
@@ -507,8 +527,9 @@ function boardStackSummary(
  * The move entries describe *board* destinations, so the turn-controller
  * dispatch still owns the phase gate the `move-timeline-card` transition
  * applies (exactly as the click/drag path does). The detail lines reuse the
- * tooltip composition — the top member's facts plus the stack summary block —
- * so the menu can never disagree with the tooltip.
+ * tooltip composition — the top member's facts, the stack summary block and any
+ * moment played onto that member — so the menu can never disagree with the
+ * tooltip.
  * Renderer-free: no Phaser or scene import is involved.
  *
  * @param subject  The clicked slot and its side.
@@ -541,6 +562,10 @@ export function buildBoardStackMenu(
     renderer.eraTitleFor(topCard.eraId),
     top.strengthReduction,
   );
+  // A moment played onto the top member is part of what the hover tooltip
+  // shows, so the menu repeats it to keep the two surfaces in agreement
+  // (RISE-0MWTXTO86004BKXJ).
+  const attachedLines = attachedMomentDetailLines(top.momentId);
   const budget = options.budget ?? DEFAULT_TOOLTIP_WIDTH_BUDGET;
 
   const actions: ContextMenuAction[] = [];
@@ -585,8 +610,8 @@ export function buildBoardStackMenu(
       slotIndex,
       cardIds: members.map((member) => member.spiritId),
     },
-    detailLines: cardTooltipLines(source, attribution, summaryLines),
-    detailContent: cardTooltipContent(source, attribution, summaryLines, budget),
+    detailLines: cardTooltipLines(source, attribution, summaryLines, attachedLines),
+    detailContent: cardTooltipContent(source, attribution, summaryLines, attachedLines, budget),
     actions,
   };
 }

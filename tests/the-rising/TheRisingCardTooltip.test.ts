@@ -24,6 +24,7 @@ import {
   CARD_TOOLTIP_FONT_SIZE_PX,
   CARD_TOOLTIP_MAX_WIDTH_PX,
   adversaryTooltipSource,
+  attachedMomentLines,
   cardTooltipContent,
   cardTooltipLines,
   describeMemberStrength,
@@ -466,5 +467,117 @@ describe('moment card tooltip composition (RISE-0MWJ74HD700475S1)', () => {
     expect(lines[blankIndex + 1]).toBe(
       momentPolarityRule(moment.polarity, moment.value),
     );
+  });
+});
+
+// ── Attached moment on a host card (RISE-0MWTXTO86004BKXJ) ──
+//
+// A moment is played **onto** a board figure and attaches to it. The host
+// figure's tooltip must explain what the attached card does — its title,
+// figures, value, historical text and polarity rule — in addition to the stack
+// membership that already ships, so a player can reason about a stack without
+// guessing. An unattached card's tooltip stays byte-identical.
+
+describe('card tooltip — attached moment (RISE-0MWTXTO86004BKXJ)', () => {
+  function momentSource(moment: MomentCard) {
+    return momentTooltipSource(
+      moment,
+      moment.figures.map((figureId) => figureNameById(figureId)),
+    );
+  }
+
+  /** The shipped single-person spirit moment the renderer tests use. */
+  const SINGLE_MOMENT_ID = 'moment-strongbow-waterford';
+
+  it('contributes no lines when the host card has no attached moment', () => {
+    expect(attachedMomentLines(undefined)).toEqual([]);
+  });
+
+  it('appends the moment title, figures, value, full text and polarity rule', () => {
+    const moment = MOMENT_CARDS.find((card) => card.id === SINGLE_MOMENT_ID)!;
+    const lines = attachedMomentLines(momentSource(moment));
+
+    // The labelled header names the attached card and distinguishes it from the
+    // host figure's own facts.
+    expect(lines[0]).toBe(`Moment played: ${moment.title}`);
+
+    const content = flatten(lines.join('\n'));
+    expect(content).toContain(`Figures: ${figureNameById(moment.figures[0]!)}`);
+    expect(content).toContain(`Value: +${moment.value} strength`);
+    // The full historical text is present unmodified.
+    expect(content).toContain(flatten(moment.text));
+    expect(content).toContain(momentPolarityRule(moment.polarity, moment.value));
+  });
+
+  it('leaves an unattached card’s tooltip byte-identical (regression)', () => {
+    const spirit = SPIRITS[0]!;
+    // The five detail lines are unchanged by the attached-moment support.
+    expect(cardTooltipLines(spiritSource(spirit))).toEqual([
+      spirit.name,
+      `Dates: ${spirit.dateRange.label}`,
+      `Era: ${eraTitleOf(spirit.eraId)}`,
+      `Strength: ${spirit.strength}`,
+      spirit.summary,
+    ]);
+
+    // An unattached stacked card renders exactly as before: passing an empty
+    // attached block must equal the default three-block composition.
+    const stack: CardStackSummary = {
+      members: [
+        { name: 'Diarmait Mac Murchada', strength: 2 },
+        { name: 'Ruaidrí Ua Conchobair', strength: 3 },
+      ],
+      totalStrength: 5,
+      representativeDeathYear: 1198,
+    };
+    const stackLines = stackSummaryLines(stack);
+    expect(cardTooltipContent(spiritSource(spirit), [], stackLines, [])).toBe(
+      cardTooltipContent(spiritSource(spirit), [], stackLines),
+    );
+  });
+
+  it('places the attached block after the stack summary and before the attribution', () => {
+    const spirit = SPIRITS[0]!;
+    const stack: CardStackSummary = {
+      members: [
+        { name: 'Diarmait Mac Murchada', strength: 2 },
+        { name: 'Ruaidrí Ua Conchobair', strength: 3 },
+      ],
+      totalStrength: 5,
+      representativeDeathYear: 1198,
+    };
+    const moment = MOMENT_CARDS.find((card) => card.id === SINGLE_MOMENT_ID)!;
+    const attached = attachedMomentLines(momentSource(moment));
+    const attribution = ['Portrait: Test Artist (CC BY 4.0)'];
+    const lines = cardTooltipLines(
+      spiritSource(spirit),
+      attribution,
+      stackSummaryLines(stack),
+      attached,
+    );
+
+    const stackStart = lines.indexOf(stackSummaryLines(stack)[0]!);
+    const attachedStart = lines.indexOf(attached[0]!);
+    const attributionStart = lines.indexOf(attribution[0]!);
+    // A blank line separates each block.
+    expect(lines[attachedStart - 1]).toBe('');
+    expect(lines[attributionStart - 1]).toBe('');
+    expect(attachedStart).toBeGreaterThan(stackStart);
+    expect(attributionStart).toBeGreaterThan(attachedStart);
+  });
+
+  it('keeps every appended block inside the tooltip width budget', () => {
+    // The longest shipped moment appended to a real card must wrap rather than
+    // overflow the overlay (AC3).
+    for (const moment of MOMENT_CARDS) {
+      const content = cardTooltipContent(
+        spiritSource(SPIRITS[0]!),
+        [],
+        [],
+        attachedMomentLines(momentSource(moment)),
+      );
+      expectLinesFitBudget(content);
+      expect(content).toContain('Moment played:');
+    }
   });
 });

@@ -32,6 +32,7 @@
  *   Strength: <1|2|3>
  *   <description>
  *   <stack summary block, when the card sits in a stack>
+ *   <attached moment block, when a moment is played onto the card>
  *   <extra lines, e.g. portrait attribution>
  *
  * @module TheRisingCardTooltip
@@ -383,11 +384,16 @@ export function adversaryTooltipSource(
  *   @link stackSummaryLines}) placed directly after the description and before
  *   `extraLines`, so the hovered card's own details read first and the stack's
  *   membership follows them.
+ * @param attachedLines Optional description of a moment played onto this card
+ *   ({@link attachedMomentLines}), placed after the stack summary and before
+ *   `extraLines`, so the card's own details, its stack and the card played onto
+ *   it all read in that order.
  */
 export function cardTooltipLines(
   source: CardTooltipSource,
   extraLines: readonly string[] = [],
   stackLines: readonly string[] = [],
+  attachedLines: readonly string[] = [],
 ): readonly string[] {
   const lines: string[] = [
     source.name,
@@ -396,9 +402,10 @@ export function cardTooltipLines(
     `Strength: ${describeStrength(source.strength, source.strengthReduction)}`,
     source.summary,
   ];
-  // A blank separator keeps an appended block (the stack summary, the portrait
-  // attribution) from reading as part of the description.
+  // A blank separator keeps an appended block (the stack summary, the attached
+  // card, the portrait attribution) from reading as part of the description.
   if (stackLines.length > 0) lines.push('', ...stackLines);
+  if (attachedLines.length > 0) lines.push('', ...attachedLines);
   if (extraLines.length > 0) lines.push('', ...extraLines);
   return lines;
 }
@@ -414,9 +421,10 @@ export function cardTooltipContent(
   source: CardTooltipSource,
   extraLines: readonly string[] = [],
   stackLines: readonly string[] = [],
+  attachedLines: readonly string[] = [],
   budget: TooltipWidthBudget = DEFAULT_TOOLTIP_WIDTH_BUDGET,
 ): string {
-  return cardTooltipLines(source, extraLines, stackLines)
+  return cardTooltipLines(source, extraLines, stackLines, attachedLines)
     .map((line) => wrapTooltipText(line, budget).join('\n'))
     .join('\n');
 }
@@ -532,4 +540,41 @@ export function momentTooltipContent(
   return momentTooltipLines(source)
     .map((line) => wrapTooltipText(line, budget).join('\n'))
     .join('\n');
+}
+
+// ── Attached moment on a host card ──────────────────────────────────────────
+//
+// A moment is played **onto** a figure and attaches to it (`surfacing.momentId`
+// on a board placement). The host figure's tooltip already lists the figure's
+// own facts and, when it sits in a stack, the stack membership — but it said
+// nothing about the moment played onto it, so a player had to guess what the
+// attached card does (RISE-0MWTXTO86004BKXJ). These helpers append the moment's
+// **full** details — its title, figures, value, historical text and polarity
+// rule — to the host card's tooltip, reusing the same width budget as every
+// other tooltip block.
+
+/**
+ * Compose the logical (pre-wrap) lines describing a moment attached to a host
+ * card (RISE-0MWTXTO86004BKXJ).
+ *
+ * The block is the moment's own tooltip composition with a labelled header
+ * (`Moment played: <title>`) in place of the bare title: when appended below a
+ * figure's own details, a bare title could be mistaken for the figure's, so the
+ * label makes clear that this is the card played onto the host. The rest of the
+ * block — figures, value, full historical text and polarity rule — is exactly
+ * {@link momentTooltipLines}'s output, so the attached card's description can
+ * never drift from its own tooltip.
+ *
+ * @param source The attached moment's facts (figure names already resolved), or
+ *   `undefined` when the host card has no moment. An absent moment yields `[]`,
+ *   which keeps an unattached card's tooltip byte-identical.
+ * @returns The attached-card lines, or `[]` when there is no attached moment.
+ */
+export function attachedMomentLines(
+  source: MomentTooltipSource | undefined,
+): readonly string[] {
+  if (!source) return [];
+  // Drop the moment's bare title; the labelled header replaces it.
+  const [, ...facts] = momentTooltipLines(source);
+  return [`Moment played: ${source.title}`, ...facts];
 }

@@ -116,6 +116,15 @@ ones, produced by the three design forks the producer resolved:
   adversary), width-wrapped inside the shared `CARD_TOOLTIP_MAX_WIDTH_PX`
   budget. The composition lives in `src/TheRisingCardTooltip.ts`
   (`momentTooltipContent` / `momentPolarityRule`).
+- **Attached-moment tooltip (RISE-0MWTXTO86004BKXJ).** Once a moment is played
+  onto a board figure it attaches to that figure, and the host figure's tooltip
+  appends the moment's full details — its title, figures, value, historical
+  text and polarity rule — after the figure's own facts and, when the figure
+  sits in a stack, after the stack summary. The block is the moment's own
+  composition with a labelled header (`Moment played: <title>`) and lives in
+  `src/TheRisingCardTooltip.ts` (`attachedMomentLines`); the renderer feeds it
+  from the placement's `momentId` and the context menu repeats it, so the hover
+  tooltip and the right-click detail block can never disagree.
 
 ## Deck sourcing
 

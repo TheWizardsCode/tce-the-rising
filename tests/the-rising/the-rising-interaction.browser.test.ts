@@ -8322,6 +8322,48 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
     expect(hide).toHaveBeenCalled();
   });
 
+  it('shows the details of a moment played onto a stack member in that card’s tooltip', async () => {
+    // A moment played onto a figure attaches to it; a figure that sits in a
+    // stack must still describe the attached card, in addition to the stack
+    // membership, when the player hovers it (RISE-0MWTXTO86004BKXJ).
+    const scene = await bootScene();
+    const momentId = 'moment-strongbow-waterford';
+    const moment = MOMENT_CARDS.find((card) => card.id === momentId)!;
+    // A two-card player stack whose **top** member carries the attached moment.
+    const board = sessionState().board.map((slot, index) =>
+      index === 0
+        ? {
+            player: [
+              playerPlacementOf('diarmait-mac-murchada'),
+              { ...playerPlacementOf('richard-de-clare-strongbow'), momentId },
+            ],
+            adversary: [],
+          }
+        : slot,
+    );
+    setState(scene, sessionState({ board }));
+
+    const manager = scene.tooltipManager;
+    expect(manager).toBeTruthy();
+    const show = vi.spyOn(manager!, 'show');
+
+    const stack = scene.boardRenderer.findBoardStack('player', 0);
+    const top = stack[stack.length - 1]!;
+    await movePointerTo(scene, top.x, top.y);
+    expect(show).toHaveBeenCalledTimes(1);
+    advanceSceneClock(scene, RISING_CARD_TOOLTIP_HOVER_DELAY_MS);
+    expect(tooltipNode()!.style.display).toBe('block');
+    const content = flatten(String(show.mock.calls[0]![0]));
+
+    // The attached card's full details are appended…
+    expect(content).toContain(`Moment played: ${moment.title}`);
+    expect(content).toContain('Figures:');
+    expect(content).toContain(`Value: +${moment.value} strength`);
+    expect(content).toContain(flatten(moment.text));
+    // …in addition to the stack membership that already ships.
+    expect(content).toContain('Stack of 2');
+  });
+
   it('never hides a deep board stack member completely and badges each with its own strength', async () => {
     // Regression guard (RISE-0MVTTFYF900241LO AC3): a slot's stack fans, and a
     // deep stack must never cover a member completely. The geometry is pinned

@@ -188,7 +188,7 @@ describe('TheRisingContextMenu — hand-card details reuse the tooltip compositi
     const budget = { maxWidthPx: 120, charWidthPx: 6.6 };
 
     const menu = buildHandCardMenu(0, state, RENDERER, { budget })!;
-    expect(menu.detailContent).toBe(cardTooltipContent(source, attribution, [], budget));
+    expect(menu.detailContent).toBe(cardTooltipContent(source, attribution, [], [], budget));
   });
 });
 
@@ -403,7 +403,7 @@ describe('TheRisingContextMenu — board-stack details reuse the tooltip composi
 
     const menu = buildBoardStackMenu({ side: 'player', slotIndex: 2 }, state, RENDERER, { budget })!;
     expect(menu.detailContent).toBe(
-      cardTooltipContent(source, attribution, stackSummaryLines(summary), budget),
+      cardTooltipContent(source, attribution, stackSummaryLines(summary), [], budget),
     );
   });
 
