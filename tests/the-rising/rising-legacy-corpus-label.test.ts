@@ -323,6 +323,17 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
     '64cb246b70cddd3d89e25bb673eea10dc7b16febafe7e40f6e120c144fda4a0d',
   'docs/balance/rising-sweep-250-retire-advantage-sensitivity/weight-sensitivity.json':
     'a3bdb8f4079b44f66f973000d420333fdc79e05d121e07ff3e66871092ce93a4',
+  // RISE-0MVXY5DBT008L75K: the contested-stack rule balance sweep — three
+  // fresh same-seed payloads (the post-rule `legacy-single` twin, its pre-rule
+  // `-batch-fix` replay on `ad4e0d7b`, and the stacking `strategic` profile
+  // that actually exercises the rule). Deliberate corpus growth, not a rewrite
+  // of a historical figure.
+  'docs/balance/rising-sweep-250-contested-stack-rule/confirmed-clock-cadence.json':
+    'ddf5f7c68efe0be414f207a8972b3fc2062729dec56296fc7691ac4974b33720',
+  'docs/balance/rising-sweep-250-contested-stack-rule-batch-fix/confirmed-clock-cadence.json':
+    '0ee99e307917d8179a670b199db342d4a4dd0b8244b32057015643da0e63bf91',
+  'docs/balance/rising-sweep-250-contested-stack-rule-strategic/confirmed-clock-cadence.json':
+    '01db20b71b748675fa57141c26ddc40beacc700ed9b93b979d577f07235a6edb',
 };
 
 /** The committed payload paths of every artefact (labelled or not). */

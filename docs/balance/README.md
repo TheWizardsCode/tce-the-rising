@@ -734,6 +734,33 @@ only — the mechanic is deleted, so it is not re-measured or gated).
   player never stacks, so the trigger is unmeasurable) and
   **RISE-0MW3GUQKX004W74K** (wire the denial branch into the ladder).
 
+## Contested-stack rule — measured, inert on the accepted cadence, accepted (RISE-0MVXY5DBT008L75K)
+
+- [`contested-stack-rule-balance-decision.md`](./contested-stack-rule-balance-decision.md)
+  — the balance sweep and decision for the contested-stack rule
+  (`RISE-0MVWXDQ16003427T`, producer decision A), which lets one play into a
+  **contested** slot carry cards that never coexisted with each other. **Decision:
+  accept, no retune** — the rule only acts on a **multi-card** play into a
+  contested slot, and the accepted cadence is measured on the single-card
+  `legacy-single` player, which never makes one.
+- [`rising-sweep-250-contested-stack-rule/`](./rising-sweep-250-contested-stack-rule/confirmed-clock-cadence.md)
+  — the post-rule 250-seed sweep (`legacy-single`, base `59262bec`), which
+  reproduces the live-pinned accepted cadence
+  (`TheRisingCadenceBands.test.ts`) exactly: win rate **0.496**, absolute VP
+  spread **0.54**, average player turns **188.63**, deck-exhaustion share
+  **0.608**.
+- [`rising-sweep-250-contested-stack-rule-batch-fix/`](./rising-sweep-250-contested-stack-rule-batch-fix/confirmed-clock-cadence.md)
+  — the `-batch-fix` twin: the same 250 seeds replayed on the pre-rule commit
+  `ad4e0d7b` (`legacy-single`), which reproduces the committed unplayable-discard
+  baseline (`0.380 / 1.87 / 68.35`) and shows the movement from the named
+  strength-pass baseline (`0.408 / 2.89 / 39.72`) is intervening drift, not the
+  rule.
+- [`rising-sweep-250-contested-stack-rule-strategic/`](./rising-sweep-250-contested-stack-rule-strategic/confirmed-clock-cadence.md)
+  — the stacking (`strategic`) profile, the only configuration that exercises
+  the rule (1056 multi-card plays, 356 contest stacks); it reproduces the
+  committed `rising-sweep-250-strategic-player` (`c729b297`) exactly
+  (**0.544 / 1.91 / 172.94**) and sits inside the accepted win-rate envelope.
+
 ## Dead ends
 
 - [`dead-end-baseline.md`](./dead-end-baseline.md) — the pre-change baseline
