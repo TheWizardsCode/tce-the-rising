@@ -233,7 +233,11 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   'docs/balance/rising-sweep-250-progressiveFaceOff/confirmed-clock-cadence.json':
     '730c29ab42897d7e14f663ca001a877b14676a2884bc20481974210b58bd49a8',
   'docs/balance/rising-sweep-250-strategic-player-sensitivity/weight-sensitivity.json':
-    'bff3501507774b8832f83591b74260b2ed19171407a3d25e978bdebb7aa9491e',
+    // RISE-0MX4ITRMY009I1GH: the recorded `baseCommit` label was orphaned by a
+    // rebase and re-pinned to the reachable `7ca89ea0`. Only the base-commit
+    // metadata moved; the measured figures are unchanged, so this is a
+    // deliberate label correction, not a re-record.
+    '60e5bfb96a4e416daf8672c6b3842ae24d34ed0d9a2ea70325ee397135c01621',
   // RISE-0MW9NLYJV00113AC: the two strategic baselines were re-recorded at a
   // clean commit under the shipped default (loser attenuation on), growing the
   // structured `generation.ruleset` block with the flag they measured. The
@@ -269,6 +273,15 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
     '36fec7ba83dc6cf120a1f56a7e160f35764bc5c09f73891d2bb6b2dcf81e8671',
   'docs/balance/rising-sweep-250-strategic-player-calibrated/confirmed-clock-cadence.json':
     'c54b19df1e82c888f11fb0c870a27b49e50dc38a9fd81f257ec436b35e6cf059',
+  // RISE-0MX4ITRMY009I1GH: the two strategic-player instantFaceOff payloads
+  // were removed by commit 52bd8a0b and restored as annotated history on the
+  // producer's 2026-12-06 decision. Their measured figures are byte-identical
+  // to the historical commit; the live reproduction pin was retired, not the
+  // payloads.
+  'docs/balance/rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.json':
+    'baa2f9e1c3c5361269b30324509e9c68d1b08ea9ce73526d336cb3834dafe6cf',
+  'docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.json':
+    '8d4059c2f13cb0626fe687872a44e4982cae2b3c45324e2400f270848586d484',
   'docs/balance/rising-sweep-250-strategic-baseline/confirmed-clock-cadence.json':
     '02628aa805a18b8900d02fff5f0b7912a2d3b104076b5566b3cb76c2de5044ab',
   'docs/balance/rising-sweep-250-strength-pass/confirmed-clock-cadence.json':
