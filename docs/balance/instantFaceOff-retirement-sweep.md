@@ -22,7 +22,11 @@ grep -rlI \
 
 At the time of writing that finds **945 occurrences in 151 files**. They fall
 into five classes, and only the first class is *prose that must not call the
-mechanic current*:
+mechanic current*. The scan is a snapshot; the table below is the **executable
+inventory** the spec pins, and it is re-scanned on every suite run. A re-scan at
+the reply-aware planner's design record (RISE-0MWO54KBZ0042Y50) finds **972
+occurrences in 163 files** — the two files that record cites the retired
+mechanic as history are listed below.
 
 | Class | Where | Rule |
 | --- | --- | --- |
@@ -43,6 +47,7 @@ measurement.
 
 | File | Occurrences | Historical justification |
 | --- | ---: | --- |
+| `docs/ai-adversary-design.md` | 21 | Design record for the reply-aware planner (RISE-0MWNER7RZ0052BCO) — names the retired mechanic only as measurement-only history and as the priced split the plan stays mechanic-aware for; never as selectable. |
 | `docs/balance/ai-contest-stacking-decision.md` | 44 | Historical decision record of its own era — figures kept; framing annotated. |
 | `docs/balance/coexistence-discard-cadence-decision.md` | 4 | Historical decision record of its own era — figures kept; framing annotated. |
 | `docs/balance/contested-slot-gate-cadence-decision.md` | 20 | Historical decision record of its own era — figures kept; framing annotated. |
@@ -174,6 +179,7 @@ measurement.
 | `src/TheRisingTranscript.ts` | 8 | Retained internal measurement-only code — not reachable from a shipped build (module docs + decision record). |
 | `standups/2026_10_28.md` | 3 | Historical standup log — not rewritten. |
 | `standups/2026_11_02.md` | 4 | Historical standup log — not rewritten. |
+| `tests/the-rising/ai-adversary-design-docs.test.ts` | 3 | Pins the reply-aware planner's design record to the committed evidence — names the retired mechanic only by its committed history payload, never as shipped. |
 | `tests/the-rising/contested-slot-gate-decision-docs.test.ts` | 2 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/end-of-match-docs.test.ts` | 9 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/instantFaceOff-retirement-decision-docs.test.ts` | 6 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |

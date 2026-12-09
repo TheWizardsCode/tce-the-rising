@@ -734,6 +734,20 @@ only — the mechanic is deleted, so it is not re-measured or gated).
   player never stacks, so the trigger is unmeasurable) and
   **RISE-0MW3GUQKX004W74K** (wire the denial branch into the ladder).
 
+## Adversary design record — the reply-aware planner (RISE-0MWNER7RZ0052BCO)
+
+- [`../ai-adversary-design.md`](../ai-adversary-design.md) — the design record
+  for the *Improve AI* epic (child RISE-0MWO54KBZ0042Y50): where victory points
+  come from on each progression mechanic and under the wall, the diagnosed
+  weaknesses of the shipped one-ply ladder (no opponent model, one-ply horizon,
+  draw-while-legal precedence, static weights), and the bounded deterministic
+  reply-aware expectimax this epic ships — its depth (3 plies), branching
+  (8 / 6 / 8 beams) and per-decision visit budget (512), the leaf evaluator and
+  the public-information reply model, the fairness/determinism contract, and the
+  recycle boundary. It is a **design** record, not evidence: the figures it
+  quotes are the committed sweeps linked below, and it changes no rule until
+  the epic's policy slices land.
+
 ## Contested-stack rule — measured, inert on the accepted cadence, accepted (RISE-0MVXY5DBT008L75K)
 
 - [`contested-stack-rule-balance-decision.md`](./contested-stack-rule-balance-decision.md)
