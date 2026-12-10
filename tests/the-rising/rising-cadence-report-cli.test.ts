@@ -19,7 +19,7 @@
  * are the harness's own aggregate over per-match records — pinned against a
  * hand-built stacked fixture match so a report can never re-derive them.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   buildReport,
@@ -53,6 +53,10 @@ import {
   type BoardCard,
   type LoopBoard,
 } from '../../src/TheRisingRules';
+import {
+  resetTimelineVictoryOverride,
+  setTimelineVictoryOverride,
+} from '../../src/TheRisingTimelineVictory';
 
 describe('rising-cadence-report CLI contract (RISE-0MVRZKK34008WTXJ)', () => {
   it('rejects the removed --mechanic flag and names the build variable that replaces it', () => {
@@ -805,6 +809,121 @@ describe('mechanic-scoped retune overrides (RISE-0MWXFK94X0035KEA child 2)', () 
     expect('disposalPolicy' in report.generation.ruleset).toBe(false);
     expect(report.generation.command).not.toContain('--face-off-vp-per-strength');
     expect(report.generation.command).not.toContain('--disposal-policy');
+  });
+});
+
+// ── Final-chance survival/break reporting (RISE-0MXDQLJRM005PFF3) ──
+//
+// The final-chance rule (RISE-0MX1TBYQ4005NWI3) turns a completed wall into a
+// near-win the opponent can answer with one final turn. The harness already
+// records the per-match `finalChancesGranted` / `Broken` / `Survived`; these
+// tests pin the batch-level fold and the report fields/rates on a small
+// in-process sweep, so the committed survival/break figures cannot silently
+// disappear from the report.
+
+describe('final-chance survival and break reporting (RISE-0MXDQLJRM005PFF3)', () => {
+  afterEach(() => {
+    resetTimelineVictoryOverride();
+  });
+
+  it('folds the per-match final-chance counters into the sweep summary', () => {
+    const options = parseArgs(['--seeds', '6']);
+    const sweep = runHeadlessSweep(sweepSeeds(options.seeds, options.seedPrefix), {
+      playerPolicy: 'strategic',
+    });
+
+    const granted = sweep.summaries.reduce((total, s) => total + s.finalChancesGranted, 0);
+    const broken = sweep.summaries.reduce((total, s) => total + s.finalChancesBroken, 0);
+    const survived = sweep.summaries.reduce((total, s) => total + s.finalChancesSurvived, 0);
+
+    // The aggregate is the harness's own counters, never re-derived.
+    expect(sweep.finalChances.granted).toBe(granted);
+    expect(sweep.finalChances.broken).toBe(broken);
+    expect(sweep.finalChances.survived).toBe(survived);
+    // The armed arm grants chances under the shipped flag.
+    expect(sweep.finalChances.granted).toBeGreaterThan(0);
+    // Every granted chance is settled: answered (broken) or the wall survives.
+    expect(sweep.finalChances.broken + sweep.finalChances.survived).toBe(granted);
+    // Rates use broken/granted and survived/granted.
+    expect(sweep.finalChances.breakRate).toBeCloseTo(broken / granted, 4);
+    expect(sweep.finalChances.survivalRate).toBeCloseTo(survived / granted, 4);
+    // The per-match distribution covers the whole batch, and the loop evidence
+    // (max and more-than-one-grant matches) is folded from the same records.
+    expect(
+      sweep.finalChances.distribution.reduce((total, [, count]) => total + count, 0),
+    ).toBe(sweep.matches);
+    expect(sweep.finalChances.maxPerMatch).toBe(
+      Math.max(...sweep.summaries.map((s) => s.finalChancesGranted)),
+    );
+    const multiGrant = sweep.summaries.filter((s) => s.finalChancesGranted > 1);
+    expect(sweep.finalChances.multiGrantMatches).toBe(multiGrant.length);
+    expect(sweep.finalChances.multiGrantSeeds).toEqual(multiGrant.map((s) => s.seed));
+  });
+
+  it('renders the granted/broken/survived counts, rates and loop evidence into the report and markdown', () => {
+    const options = parseArgs(['--seeds', '6']);
+    const sweep = runHeadlessSweep(sweepSeeds(options.seeds, options.seedPrefix), {
+      playerPolicy: 'strategic',
+    });
+    const report = buildReport(sweep, options, []);
+
+    // The payload's block is the sweep's own aggregate (rates included).
+    expect(report.finalChances.granted).toBe(sweep.finalChances.granted);
+    expect(report.finalChances.broken).toBe(sweep.finalChances.broken);
+    expect(report.finalChances.survived).toBe(sweep.finalChances.survived);
+    expect(report.finalChances.breakRate).toBe(sweep.finalChances.breakRate);
+    expect(report.finalChances.survivalRate).toBe(sweep.finalChances.survivalRate);
+    expect(report.finalChances.distribution).toEqual(sweep.finalChances.distribution);
+    expect(report.finalChances.maxPerMatch).toBe(sweep.finalChances.maxPerMatch);
+    expect(report.finalChances.multiGrantMatches).toBe(sweep.finalChances.multiGrantMatches);
+    // The surviving-wall end is read from the cadence split, never the counters.
+    expect(report.finalChances.survivingWallEnds).toBe(
+      sweep.cadence.endReasons['timeline-control'],
+    );
+    // The armed arm reports the wall as on, and every match is rule-bounded.
+    expect(report.finalChances.timelineVictory).toBe(true);
+    expect(report.finalChances.ruleBounded).toBe(true);
+    expect(report.finalChances.stalledEnds).toEqual({ maskedStall: 0, stuck: 0, turnCap: 0 });
+
+    const markdown = renderMarkdown(report);
+    expect(markdown).toContain('## Final chances');
+    expect(markdown).toContain(
+      `Final chances granted / broken / survived: **${report.finalChances.granted}** / **${report.finalChances.broken}** / **${report.finalChances.survived}**`,
+    );
+    expect(markdown).toContain(
+      `Break rate (broken / granted): ${(report.finalChances.breakRate * 100).toFixed(1)}%`,
+    );
+    expect(markdown).toContain(
+      `survival rate (survived / granted): ${(report.finalChances.survivalRate * 100).toFixed(1)}%`,
+    );
+    expect(markdown).toContain(
+      `Most chances granted in one match: **${report.finalChances.maxPerMatch}**; matches with more than one grant: **${report.finalChances.multiGrantMatches}**`,
+    );
+    expect(markdown).toContain(
+      `Ends on a surviving wall (\`timeline-control\`): **${report.finalChances.survivingWallEnds}**`,
+    );
+  });
+
+  it('labels the wall-off arm as zero-by-construction instead of a 0% survival rate', () => {
+    setTimelineVictoryOverride(false);
+    const options = parseArgs(['--seeds', '4']);
+    const sweep = runHeadlessSweep(sweepSeeds(options.seeds, options.seedPrefix), {
+      playerPolicy: 'strategic',
+    });
+
+    // With the wall off there is no wall to complete, so zero grants is
+    // structural — not a measured 0% survival rate.
+    expect(sweep.finalChances.granted).toBe(0);
+    const report = buildReport(sweep, options, []);
+    expect(report.finalChances.timelineVictory).toBe(false);
+    expect(report.finalChances.granted).toBe(0);
+    expect(report.finalChances.survivingWallEnds).toBe(0);
+
+    const markdown = renderMarkdown(report);
+    expect(markdown).toContain('## Final chances');
+    expect(markdown).toContain('this is the wall-free baseline');
+    expect(markdown).toContain('zero final chances were granted by construction');
+    expect(markdown).toContain('no break or survival rate exists');
   });
 });
 

@@ -3198,6 +3198,88 @@ export function summariseStacking(
   };
 }
 
+/**
+ * A batch's final-chance outcome and the wall/break/rebuild loop evidence
+ * (RISE-0MXDQLJRM005PFF3).
+ *
+ * A completed whole-timeline wall is no longer an instant match end
+ * (RISE-0MX1TBYQ4005NWI3): the opponent gets one final turn, which either
+ * **breaks** the wall (a win or a tie) or leaves it **survived**. These figures
+ * fold the harness's own per-match counters — they are never re-derived from
+ * board state or the end-reason split, and a surviving `timeline-control` end
+ * need not be a survived final chance (an immobile opponent also ends there).
+ */
+export interface FinalChanceSummary {
+  /** How many final chances were granted across the batch. */
+  readonly granted: number;
+  /** How many granted chances the opponent broke (a win or a tie). */
+  readonly broken: number;
+  /** How many granted chances the wall survived. */
+  readonly survived: number;
+  /** `broken / granted`, or `0` when nothing was granted (the wall-off arm). */
+  readonly breakRate: number;
+  /** `survived / granted`, or `0` when nothing was granted (the wall-off arm). */
+  readonly survivalRate: number;
+  /**
+   * Matches by number of final chances granted, descending by count then
+   * ascending by value (`[grants, matches]` entries) — the per-match
+   * distribution, including the zero-grant matches.
+   */
+  readonly distribution: ReadonlyArray<readonly [number, number]>;
+  /** The largest number of final chances granted in any one match. */
+  readonly maxPerMatch: number;
+  /** Matches granted **more than one** final chance. */
+  readonly multiGrantMatches: number;
+  /** The seeds of {@link multiGrantMatches}, in sweep order. */
+  readonly multiGrantSeeds: readonly Seed[];
+}
+
+/**
+ * Fold the per-match final-chance counters into a batch summary
+ * (RISE-0MXDQLJRM005PFF3).
+ *
+ * Pure measurement over the harness's own `finalChancesGranted` / `Broken` /
+ * `Survived` records: the rates are `broken/granted` and `survived/granted`, and
+ * a batch that granted nothing (the timeline-victory flag off) reports `0`
+ * rates rather than dividing by zero — the caller labels that arm.
+ *
+ * @param summaries The per-match summaries to aggregate.
+ * @returns The folded final-chance summary.
+ */
+export function summariseFinalChances(
+  summaries: readonly HeadlessMatchSummary[],
+): FinalChanceSummary {
+  let granted = 0;
+  let broken = 0;
+  let survived = 0;
+  const grants: number[] = [];
+  const multiGrantSeeds: Seed[] = [];
+  for (const summary of summaries) {
+    granted += summary.finalChancesGranted;
+    broken += summary.finalChancesBroken;
+    survived += summary.finalChancesSurvived;
+    grants.push(summary.finalChancesGranted);
+    if (summary.finalChancesGranted > 1) {
+      multiGrantSeeds.push(summary.seed);
+    }
+  }
+  const counts = new Map<number, number>();
+  for (const value of grants) {
+    counts.set(value, (counts.get(value) ?? 0) + 1);
+  }
+  return {
+    granted,
+    broken,
+    survived,
+    breakRate: granted === 0 ? 0 : round(broken / granted),
+    survivalRate: granted === 0 ? 0 : round(survived / granted),
+    distribution: [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0]),
+    maxPerMatch: grants.length === 0 ? 0 : Math.max(...grants),
+    multiGrantMatches: multiGrantSeeds.length,
+    multiGrantSeeds,
+  };
+}
+
 /** The seed prefix the committed sweeps use (`rising-sweep-0`, `rising-sweep-1`, …). */
 export const DEFAULT_SWEEP_SEED_PREFIX = 'rising-sweep';
 
@@ -3279,6 +3361,16 @@ export interface HeadlessSweepSummary {
    * counts, folded from the per-match records (RISE-0MW3N3K65002K7EB AC4/AC6).
    */
   readonly stacking: StackingSummary;
+  /**
+   * The final-chance outcome fold (RISE-0MXDQLJRM005PFF3): how many completed
+   * walls were answered (`broken`) versus held (`survived`), the per-match grant
+   * distribution and the matches granted more than one chance — the
+   * wall/break/rebuild loop evidence. Folded from the per-match
+   * `finalChancesGranted` / `Broken` / `Survived` counters
+   * (RISE-0MX1TBYQ4005NWI3), never re-derived from board state or the end-reason
+   * split. Zero grants with the timeline-victory flag off is structural.
+   */
+  readonly finalChances: FinalChanceSummary;
 }
 
 /**
@@ -3360,6 +3452,7 @@ export function runHeadlessSweep(
       ties: summaries.filter((summary) => summary.outcome.tie).length,
     },
     stacking,
+    finalChances: summariseFinalChances(summaries),
   };
 }
 

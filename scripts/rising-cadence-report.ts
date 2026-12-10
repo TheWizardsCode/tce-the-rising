@@ -303,6 +303,8 @@ const TRACEABILITY = [
   ['RISE-0MVPXOELJ0039KAL', 'Adversary strategic-sacrifice objective'],
   ['RISE-0MVPXOHUW0084KDL', 'Validation sweep: re-entry, sacrifice and 250-seed instantFaceOff cadence (this report)'],
   ['RISE-0MVRMIF0T008A72W', 'Adversary tilt: neutral tie and the re-derived slot-0 contest weight (this report\'s weight sweep)'],
+  ['RISE-0MX1TBYQ4005NWI3', 'A final chance — the whole-timeline wall now grants the opponent one final turn'],
+  ['RISE-0MXDQLJRM005PFF3', 'Balance: wall survival/break measurement and the committed final-chance sweeps (this report)'],
 ] as const;
 
 export interface ReportOptions {
@@ -1460,6 +1462,76 @@ export function buildReport(
       retires: sweep.retires,
       endReasons: cadence.endReasons,
     },
+    /**
+     * The final-chance outcome record (RISE-0MXDQLJRM005PFF3): how often a
+     * completed whole-timeline wall is **answered** versus **survived** under
+     * the final-chance rule (RISE-0MX1TBYQ4005NWI3).
+     *
+     * The counts and rates are the harness's own per-match `finalChancesGranted`
+     * / `Broken` / `Survived` fold (its `finalChances` summary), never re-derived
+     * from the end-reason split: a surviving `timeline-control` end need not be a
+     * survived final chance (an immobile opponent also ends there), so the two
+     * readings are reported side by side. `timelineVictory: false` is the
+     * wall-off arm, where the zero grant count is **structural** and no rate
+     * exists.
+     */
+    finalChances: {
+      granted: sweep.finalChances.granted,
+      broken: sweep.finalChances.broken,
+      survived: sweep.finalChances.survived,
+      breakRate: sweep.finalChances.breakRate,
+      survivalRate: sweep.finalChances.survivalRate,
+      distribution: sweep.finalChances.distribution,
+      maxPerMatch: sweep.finalChances.maxPerMatch,
+      multiGrantMatches: sweep.finalChances.multiGrantMatches,
+      multiGrantSeeds: sweep.finalChances.multiGrantSeeds,
+      /** The surviving-wall ends, read from the cadence split. */
+      survivingWallEnds: cadence.endReasons['timeline-control'],
+      /** The immobility ends (an empty hand and an empty deck). */
+      deckExhaustedEnds: cadence.endReasons['deck-exhausted'],
+      /** The stalled/capped ends a clean sweep must never record. */
+      stalledEnds: {
+        maskedStall: cadence.endReasons['masked-stall'],
+        stuck: cadence.endReasons.stuck,
+        turnCap: cadence.endReasons['turn-cap'],
+      },
+      /**
+       * Every match is bounded by a rule-driven end — deck exhaustion
+       * (immobility) or a surviving wall — with zero masked stalls, `stuck` or
+       * `turn-cap` outcomes.
+       */
+      ruleBounded:
+        cadence.matches ===
+          cadence.endReasons['deck-exhausted'] + cadence.endReasons['timeline-control'] &&
+        cadence.endReasons['masked-stall'] === 0 &&
+        cadence.endReasons.stuck === 0 &&
+        cadence.endReasons['turn-cap'] === 0,
+      /**
+       * The build-resolved timeline-victory flag. `false` is the wall-off arm,
+       * where a zero grant count is structural rather than a measured rate.
+       */
+      timelineVictory: getTimelineVictory(),
+      /**
+       * The named reproduction sub-batch's final-chance counters, so the
+       * committed survival/break figures reproduce in-process on the same seeds
+       * the rest of the payload records.
+       */
+      reproduction: {
+        seeds: reproductionSummaries.map((summary) => summary.seed),
+        granted: reproductionSummaries.reduce(
+          (total, summary) => total + summary.finalChancesGranted,
+          0,
+        ),
+        broken: reproductionSummaries.reduce(
+          (total, summary) => total + summary.finalChancesBroken,
+          0,
+        ),
+        survived: reproductionSummaries.reduce(
+          (total, summary) => total + summary.finalChancesSurvived,
+          0,
+        ),
+      },
+    },
   };
 }
 
@@ -1526,7 +1598,7 @@ function renderReentryFinding(report: ReturnType<typeof buildReport>): readonly 
 export function renderMarkdown(report: ReturnType<typeof buildReport>): string {
   const { cadence } = report;
   const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
-  const list = (entries: Array<[number, number]>) =>
+  const list = (entries: ReadonlyArray<readonly [number, number]>) =>
     entries.map(([value, count]) => `${value}×${count}`).join(', ') || '—';
   const mechanicDescription =
     report.mechanic === 'instantFaceOff'
@@ -1591,6 +1663,30 @@ export function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     `- Duel-level ties (a drawn face-off destroys both cards and scores nothing — decision D4): ${report.tieMetrics.faceOffTies} of ${report.tieMetrics.resolvedFaceOffs} resolved face-offs (${pct(report.tieMetrics.faceOffTieRate)}), ${report.tieMetrics.slotZeroTies} of them at slot 0`,
     `- Average victory points: player ${report.outcomes.averagePlayerVp}, adversary ${report.outcomes.averageAdversaryVp}`,
     `- Average match length: ${report.turns.average} player turns (p50 ${report.turns.p50}, p90 ${report.turns.p90}, max ${report.turns.max})`,
+    '',
+    '## Final chances',
+    '',
+    'A completed whole-timeline wall is no longer an instant match end',
+    '(RISE-0MX1TBYQ4005NWI3): the opponent gets one final turn, which either',
+    '**breaks** the wall (a win or a tie) or leaves it **survived**. The counters',
+    'below are the harness\'s own per-match records, folded — never re-derived from',
+    'the end-reason split.',
+    '',
+    ...(report.finalChances.timelineVictory
+      ? [
+          `- Final chances granted / broken / survived: **${report.finalChances.granted}** / **${report.finalChances.broken}** / **${report.finalChances.survived}**`,
+          `- Break rate (broken / granted): ${pct(report.finalChances.breakRate)}; survival rate (survived / granted): ${pct(report.finalChances.survivalRate)}`,
+          `- Chances granted per match (count×matches): ${list(report.finalChances.distribution)}`,
+          `- Most chances granted in one match: **${report.finalChances.maxPerMatch}**; matches with more than one grant: **${report.finalChances.multiGrantMatches}** (${report.finalChances.multiGrantSeeds.length === 0 ? '— (none)' : report.finalChances.multiGrantSeeds.join(', ')})`,
+        ]
+      : [
+          'The wall is **off** in this build (`VITE_RISING_TIMELINE_VICTORY=false`), so zero final chances were granted by construction — this is the wall-free baseline and no break or survival rate exists.',
+          '',
+          `- Final chances granted / broken / survived: ${report.finalChances.granted} / ${report.finalChances.broken} / ${report.finalChances.survived}`,
+          `- Chances granted per match (count×matches): ${list(report.finalChances.distribution)}`,
+        ]),
+    `- Ends on a surviving wall (\`timeline-control\`): **${report.finalChances.survivingWallEnds}** (${pct(report.finalChances.survivingWallEnds / Math.max(1, report.seeds))}) — reported separately from the counters, because a \`timeline-control\` end need not be a survived final chance (an immobile opponent also ends there)`,
+    `- Rule-driven ends: deck exhaustion **${report.finalChances.deckExhaustedEnds}**, surviving wall **${report.finalChances.survivingWallEnds}**; masked stalls **${report.finalChances.stalledEnds.maskedStall}**, \`stuck\` **${report.finalChances.stalledEnds.stuck}**, \`turn-cap\` **${report.finalChances.stalledEnds.turnCap}** — ${report.finalChances.ruleBounded ? 'every match is bounded by a rule-driven end' : 'a match escaped the rule-driven ends'}`,
     '',
     '## Player stacking and the deep-stack trigger',
     '',
