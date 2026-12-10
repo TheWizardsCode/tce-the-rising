@@ -79,6 +79,14 @@
  *     --player-policy strategic --weight-sensitivity \
  *     --write docs/balance/rising-sweep-250-strategic-player-sensitivity
  *
+ * **Search cost (RISE-0MWO54L3Z008CRAN).** Every payload carries a `searchCost`
+ * block: nodes visited per searched decision (mean/p50/p90/max and how many
+ * decisions spent the whole cap), the per-decision cap itself, and the sweep's
+ * wall-clock with the machine and seed count it was taken on. The block is folded
+ * from the harness's per-match `searchCost` records, never timed a second time,
+ * and records zeros while the policy takes no searched decision — so the same
+ * instrument measures the strength claim and its overhead.
+ *
  * The default seed prefix and count match the committed sweep batch (250
  * seeds; the F12
  * discovery sweep, RISE-0MV9MDU8N006HC93, measured 1,000). A 1,000-seed run is
@@ -106,6 +114,7 @@
 
 import { execSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { arch, cpus, platform } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PROGRESSION_MECHANICS, type ProgressionMechanic } from '../src/TheRisingProgression';
@@ -138,6 +147,7 @@ import {
   sweepSeeds,
   type HeadlessMatchSummary,
   type HeadlessSweepSummary,
+  type MatchSearchCostRecord,
   type PlayerPolicy,
   type StackingSummary,
   type StrategicPlayerWeights,
@@ -955,6 +965,122 @@ function retuneHarnessOptions(options: ReportOptions): {
   };
 }
 
+/** The machine a sweep was measured on (RISE-0MWO54L3Z008CRAN AC6). */
+export interface SweepMachine {
+  readonly platform: string;
+  readonly arch: string;
+  readonly cpuModel: string;
+  readonly cpuCount: number;
+  readonly nodeVersion: string;
+}
+
+/**
+ * The wall-clock one sweep took, recorded beside the search cost
+ * (RISE-0MWO54L3Z008CRAN AC1/AC6).
+ *
+ * Measured **overhead**, not a benchmark: the run states the machine and the seed
+ * count it was taken on, so a later run can be compared only like-for-like.
+ */
+export interface SweepTiming {
+  /** Elapsed milliseconds of the headline sweep (an in-process measurement). */
+  readonly sweepMs: number;
+  /** How many matches that sweep ran. */
+  readonly matches: number;
+  /** How many seeds the batch named. */
+  readonly seeds: number;
+  readonly machine: SweepMachine;
+}
+
+/** The machine this process is running on, recorded with the wall-clock. */
+export function currentMachine(): SweepMachine {
+  const cpuList = cpus();
+  return {
+    platform: platform(),
+    arch: arch(),
+    cpuModel: cpuList[0]?.model.trim() || 'unknown',
+    cpuCount: cpuList.length,
+    nodeVersion: process.version,
+  };
+}
+
+/**
+ * The search cost of one swept batch, folded from the harness's per-match
+ * records (RISE-0MWO54L3Z008CRAN AC1).
+ *
+ * One **node** is one fully scored candidate action at any ply — the unit the
+ * design record's `SEARCH_VISIT_BUDGET` caps — so the search's cost is measured
+ * on the same instrument, and in the same run, as its strength. A batch in which
+ * the policy took no searched decision (today's one-ply ladder) records zeros
+ * and `configured: false`, never a missing or non-finite figure, so a before
+ * payload and an after payload stay directly comparable.
+ */
+export interface SearchCostFigure {
+  /** Whether any match on the batch ran a searched decision. */
+  readonly configured: boolean;
+  /** The hard per-decision node cap, or `null` when no search ran. */
+  readonly visitBudget: number | null;
+  /** How many decisions ran the search across the batch. */
+  readonly decisions: number;
+  /** How many matches took at least one searched decision. */
+  readonly matchesWithSearch: number;
+  /** The per-decision node distribution across the batch. */
+  readonly nodesVisited: Readonly<{
+    readonly total: number;
+    readonly mean: number;
+    readonly max: number;
+    readonly p50: number;
+    readonly p90: number;
+    /** Decisions that spent the whole cap (the budget binding, not merely set). */
+    readonly atBudget: number;
+  }>;
+}
+
+/**
+ * Fold the harness's per-match search-cost records into the batch figure.
+ *
+ * Throws instead of guessing when the batch records more than one budget or a
+ * decision count that disagrees with its visit list: either means the sweep
+ * measured two different policies, and a cost figure across them is meaningless.
+ */
+export function searchCostOf(sweep: HeadlessSweepSummary): SearchCostFigure {
+  const records = sweep.summaries
+    .map((summary) => summary.searchCost)
+    .filter((record): record is MatchSearchCostRecord => record !== undefined);
+  const budgets = new Set(records.map((record) => record.visitBudget));
+  if (budgets.size > 1) {
+    throw new Error(
+      `the sweep recorded ${budgets.size} different per-decision visit budgets ` +
+        `(${[...budgets].join(', ')}); a batch must measure one policy`,
+    );
+  }
+  for (const record of records) {
+    if (record.decisions !== record.visits.length) {
+      throw new Error(
+        `a match reports ${record.decisions} searched decisions but ${record.visits.length} ` +
+          'node counts; the harness record is inconsistent',
+      );
+    }
+  }
+  const visitBudget = budgets.size === 1 ? [...budgets][0] ?? null : null;
+  const nodes = records.flatMap((record) => record.visits);
+  const sorted = [...nodes].sort((a, b) => a - b);
+  const total = nodes.reduce((sum, count) => sum + count, 0);
+  return {
+    configured: records.length > 0,
+    visitBudget,
+    decisions: records.reduce((sum, record) => sum + record.decisions, 0),
+    matchesWithSearch: records.length,
+    nodesVisited: {
+      total,
+      mean: nodes.length === 0 ? 0 : Math.round((total / nodes.length) * 100) / 100,
+      max: sorted[sorted.length - 1] ?? 0,
+      p50: percentile(sorted, 0.5),
+      p90: percentile(sorted, 0.9),
+      atBudget: visitBudget === null ? 0 : nodes.filter((count) => count >= visitBudget).length,
+    },
+  };
+}
+
 /** Build the machine-readable cadence payload for a sweep. */
 export function buildReport(
   sweep: HeadlessSweepSummary,
@@ -962,6 +1088,7 @@ export function buildReport(
   companionSweeps: readonly HeadlessSweepSummary[],
   weightSweeps: ReadonlyArray<{ readonly weight: number; readonly sweep: HeadlessSweepSummary }> = [],
   triggerCompanionSweep: HeadlessSweepSummary | null = null,
+  timing: SweepTiming | null = null,
 ) {
   const summaries = sweep.summaries;
   const cadence = sweep.cadence;
@@ -1155,6 +1282,27 @@ export function buildReport(
                 triggerCompanionSweep.stacking.deepStackThreshold > sweep.stacking.maxStackDepth,
               sameSeedBatch: triggerCompanionSweep.seeds.join() === sweep.seeds.join(),
             },
+    },
+    /**
+     * The search's cost on this batch and the sweep's wall-clock
+     * (RISE-0MWO54L3Z008CRAN AC1/AC6): nodes per decision folded from the
+     * harness's per-match records, the per-decision cap, and the elapsed time of
+     * this run on the machine named beside it. A policy that takes no searched
+     * decision (today's one-ply ladder) records zeros here, never
+     * `NaN`/`undefined`, so the field is safe before the search lands.
+     */
+    searchCost: {
+      ...searchCostOf(sweep),
+      wallClock: {
+        sweepMs: timing?.sweepMs ?? 0,
+        matches: timing?.matches ?? sweep.matches,
+        seeds: timing?.seeds ?? seeds,
+        msPerMatch:
+          timing === null || timing.matches === 0
+            ? 0
+            : Math.round((timing.sweepMs / timing.matches) * 100) / 100,
+        machine: timing?.machine ?? currentMachine(),
+      },
     },
     seeds,
     seedPrefix: options.seedPrefix,
@@ -1457,6 +1605,7 @@ export function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     `- Mean player stack depth left behind: ${report.player.stacking.meanStackDepth.toFixed(2)} (max ${report.player.stacking.maxStackDepth})`,
     `- Trigger hits: ${report.player.stacking.contestStacks} contest stacks, of which ${report.player.stacking.deepContestPlacements} are deep-contest placements against a player stack at least ${report.player.stacking.deepStackThreshold} deep`,
     '',
+    ...renderSearchCost(report),
     ...renderTriggerCompanion(report, pct),
     ...renderWeightSweep(report, pct),
     `## Per-mechanic comparison (same ${report.seeds} seeds)`,
@@ -1501,6 +1650,44 @@ export function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     'MEASUREMENT-ONLY: this report changes no rule; a balance retune is a separate work item.',
     '',
   ].join('\n');
+}
+
+/**
+ * Render the search-cost and sweep wall-clock block (RISE-0MWO54L3Z008CRAN).
+ *
+ * Always present, including on a policy that takes no searched decision: the
+ * block then states `no` and zeros, so a before payload and an after payload
+ * share one shape and a missing figure can never be read as a cheap one.
+ */
+function renderSearchCost(report: ReturnType<typeof buildReport>): string[] {
+  const { searchCost } = report;
+  const visits = searchCost.nodesVisited;
+  const { wallClock } = searchCost;
+  const { machine } = wallClock;
+  return [
+    '## Search cost and sweep wall-clock',
+    '',
+    'The search cost is folded from the harness\'s own per-match records',
+    '(RISE-0MWO54L3Z008CRAN): one **node** is one fully scored candidate action at',
+    'any ply — the unit the design record\'s `SEARCH_VISIT_BUDGET` caps — so a sweep',
+    'measures the search\'s strength and its cost on one instrument. A policy that',
+    'takes no searched decision records zeros here rather than a missing figure, so a',
+    'before payload and an after payload stay directly comparable.',
+    '',
+    '| Metric | Value |',
+    '| --- | --- |',
+    `| Search configured | ${searchCost.configured ? '**yes**' : '**no** — the one-ply ladder takes no searched decision'} |`,
+    `| Visit budget per decision | ${searchCost.visitBudget === null ? '—' : searchCost.visitBudget} |`,
+    `| Searched decisions | ${searchCost.decisions} (${searchCost.matchesWithSearch} of ${wallClock.matches} matches) |`,
+    `| Nodes visited per decision (mean / p50 / p90 / max) | ${visits.mean} / ${visits.p50} / ${visits.p90} / ${visits.max} |`,
+    `| Decisions that spent the whole cap | ${visits.atBudget} |`,
+    `| Sweep wall-clock | ${wallClock.sweepMs.toFixed(1)} ms (${wallClock.msPerMatch.toFixed(1)} ms/match over ${wallClock.seeds} seeds) |`,
+    `| Measured on | ${machine.platform}/${machine.arch}, ${machine.cpuModel}, ${machine.cpuCount} CPUs, node ${machine.nodeVersion} |`,
+    '',
+    '> The wall-clock is **measured overhead, not a benchmark claim**: it is the',
+    '> elapsed time of this sweep on the machine above, over the seed count named.',
+    '',
+  ];
 }
 
 /**
@@ -2276,12 +2463,14 @@ export function main(): void {
     denialCommitCostWeight: options.denialCommitCostWeight,
     followUpHeldCertainty: options.followUpCertainty,
   } as const;
+  const sweepStartedAt = performance.now();
   const sweep = runHeadlessSweep(seeds, {
     playerPolicy: options.playerPolicy,
     playerWeights: options.playerWeightOverrides,
     adversaryOptions,
     ...retuneHarnessOptions(options),
   });
+  const sweepMs = Math.round((performance.now() - sweepStartedAt) * 100) / 100;
   // The armed/disarmed comparison runs the **same** seeds with the trigger
   // disarmed, at a threshold above every player stack the armed batch left
   // behind (RISE-0MW3N3LMI0081XZ7 AC2). The threshold is derived, never
@@ -2331,7 +2520,12 @@ export function main(): void {
           ...retuneHarnessOptions(options),
         }),
   }));
-  const report = buildReport(sweep, options, companionSweeps, weightSweeps, triggerCompanionSweep);
+  const report = buildReport(sweep, options, companionSweeps, weightSweeps, triggerCompanionSweep, {
+    sweepMs,
+    matches: sweep.matches,
+    seeds: options.seeds,
+    machine: currentMachine(),
+  });
 
   if (options.writeDir !== null) {
     const json = `${JSON.stringify(report, null, 2)}\n`;

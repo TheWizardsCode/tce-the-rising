@@ -45,6 +45,7 @@ import {
   runHeadlessSweep,
   summariseStacking,
   sweepSeeds,
+  type HeadlessSweepSummary,
 } from './risingMatchHarness';
 import {
   FACE_OFF_VP_PER_STRENGTH,
@@ -804,5 +805,131 @@ describe('mechanic-scoped retune overrides (RISE-0MWXFK94X0035KEA child 2)', () 
     expect('disposalPolicy' in report.generation.ruleset).toBe(false);
     expect(report.generation.command).not.toContain('--face-off-vp-per-strength');
     expect(report.generation.command).not.toContain('--disposal-policy');
+  });
+});
+
+// ── Search cost and sweep wall-clock (RISE-0MWO54L3Z008CRAN) ──
+//
+// The before baseline is measured **before** the reply-aware search lands, so
+// the instrument folds the search's cost from the harness's own per-match
+// records (never a second timing pass), and stays well-formed — zeros, never
+// `NaN`/`undefined` — while the policy still takes no searched decision.
+
+/** Attach the harness's search-cost records to the first N matches of a sweep. */
+function withSearchCost(
+  sweep: HeadlessSweepSummary,
+  records: ReadonlyArray<{
+    readonly visitBudget: number;
+    readonly decisions: number;
+    readonly visits: readonly number[];
+  }>,
+): HeadlessSweepSummary {
+  return {
+    ...sweep,
+    summaries: sweep.summaries.map((summary, index) => {
+      const record = records[index];
+      return record === undefined ? summary : { ...summary, searchCost: record };
+    }),
+  };
+}
+
+const TEST_MACHINE = {
+  platform: 'linux',
+  arch: 'x64',
+  cpuModel: 'Test CPU',
+  cpuCount: 8,
+  nodeVersion: 'v20.0.0',
+} as const;
+
+describe('search cost and sweep wall-clock (RISE-0MWO54L3Z008CRAN)', () => {
+  it('folds per-decision nodes, the budget cap and a mean/max summary from the harness records (AC1)', () => {
+    const options = parseArgs(['--seeds', '2']);
+    const sweep = withSearchCost(runHeadlessSweep(sweepSeeds(options.seeds, options.seedPrefix)), [
+      { visitBudget: 512, decisions: 3, visits: [512, 10, 20] },
+      { visitBudget: 512, decisions: 2, visits: [512, 512] },
+    ]);
+
+    const report = buildReport(sweep, options, []);
+
+    expect(report.searchCost.configured).toBe(true);
+    expect(report.searchCost.visitBudget).toBe(512);
+    expect(report.searchCost.decisions).toBe(5);
+    expect(report.searchCost.matchesWithSearch).toBe(2);
+    // Three of the five decisions spent the whole cap; the fold is the
+    // harness's own per-decision counts, never a re-timed estimate.
+    expect(report.searchCost.nodesVisited).toEqual({
+      total: 1566,
+      mean: 313.2,
+      max: 512,
+      p50: 512,
+      p90: 512,
+      atBudget: 3,
+    });
+  });
+
+  it('records the sweep wall-clock and the machine it ran on, as measured overhead (AC6)', () => {
+    const options = parseArgs(['--seeds', '2']);
+    const sweep = runHeadlessSweep(sweepSeeds(options.seeds, options.seedPrefix));
+    const report = buildReport(sweep, options, [], [], null, {
+      sweepMs: 1234.5,
+      matches: 2,
+      seeds: 2,
+      machine: TEST_MACHINE,
+    });
+
+    expect(report.searchCost.wallClock.sweepMs).toBe(1234.5);
+    expect(report.searchCost.wallClock.msPerMatch).toBe(617.25);
+    expect(report.searchCost.wallClock.machine).toEqual(TEST_MACHINE);
+    expect(report.searchCost.wallClock.seeds).toBe(2);
+
+    const markdown = renderMarkdown(report);
+    expect(markdown).toContain('## Search cost and sweep wall-clock');
+    expect(markdown).toContain('1234.5 ms');
+    expect(markdown).toContain('Test CPU');
+    expect(markdown).toContain('2 seeds');
+    expect(markdown).toContain('measured overhead, not a benchmark claim');
+  });
+
+  it('renders zeros, never NaN or undefined, while the policy takes no searched decision (AC5)', () => {
+    const options = parseArgs(['--seeds', '2']);
+    const report = buildReport(
+      runHeadlessSweep(sweepSeeds(options.seeds, options.seedPrefix)),
+      options,
+      [],
+    );
+
+    expect(report.searchCost.configured).toBe(false);
+    expect(report.searchCost.visitBudget).toBeNull();
+    expect(report.searchCost.decisions).toBe(0);
+    expect(report.searchCost.matchesWithSearch).toBe(0);
+    expect(report.searchCost.nodesVisited).toEqual({
+      total: 0,
+      mean: 0,
+      max: 0,
+      p50: 0,
+      p90: 0,
+      atBudget: 0,
+    });
+    expect(JSON.stringify(report.searchCost)).not.toMatch(/NaN|undefined/);
+
+    const markdown = renderMarkdown(report);
+    const heading = '## Search cost and sweep wall-clock';
+    const start = markdown.indexOf(heading);
+    expect(start, 'the Markdown twin must render the search-cost block').toBeGreaterThanOrEqual(0);
+    const rest = markdown.slice(start + heading.length);
+    const next = rest.indexOf('\n## ');
+    const section = next === -1 ? rest : rest.slice(0, next);
+    expect(section).toContain('Search configured | **no**');
+    expect(section).not.toMatch(/NaN|undefined|Infinity/);
+  });
+
+  it('refuses a batch whose matches recorded two different per-decision budgets', () => {
+    const options = parseArgs(['--seeds', '2']);
+    const sweep = withSearchCost(runHeadlessSweep(sweepSeeds(options.seeds, options.seedPrefix)), [
+      { visitBudget: 512, decisions: 1, visits: [512] },
+      { visitBudget: 64, decisions: 1, visits: [64] },
+    ]);
+
+    expect(() => buildReport(sweep, options, [])).toThrow(/visit budget/);
   });
 });

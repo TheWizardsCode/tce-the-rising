@@ -841,6 +841,33 @@ export interface MomentPlayRecord {
   readonly removedFigure: boolean;
 }
 
+/**
+ * The search cost one match's adversary policy incurred
+ * (RISE-0MWO54L3Z008CRAN AC1).
+ *
+ * The policy records one entry per **searched** decision, so a cadence report can
+ * fold nodes-per-decision, the cap and a mean/max summary from the harness's own
+ * records instead of timing the policy a second time. The record is **absent**
+ * on a match in which the policy took no searched decision — today's one-ply
+ * ladder records nothing, so the committed before baseline carries zeros and the
+ * same instrument measures the search once it lands.
+ */
+export interface MatchSearchCostRecord {
+  /**
+   * The hard per-decision node cap the policy ran with — the design record's
+   * `SEARCH_VISIT_BUDGET` (`docs/ai-adversary-design.md`).
+   */
+  readonly visitBudget: number;
+  /** How many decisions on this match ran the search. */
+  readonly decisions: number;
+  /**
+   * Nodes visited by each searched decision, in decision order. One node is one
+   * fully scored candidate action at any ply, so the budget is a node count and
+   * never a wall-clock deadline (determinism).
+   */
+  readonly visits: readonly number[];
+}
+
 /** A complete, inspectable summary of one headless match. */
 export interface HeadlessMatchSummary {
   /** The seed the match was created with. */
@@ -1013,6 +1040,13 @@ export interface HeadlessMatchSummary {
    * and the adversary-only moment measurement are unchanged.
    */
   readonly playerMomentPlays: readonly MomentPlayRecord[];
+  /**
+   * The search cost the adversary policy incurred on this match, or absent when
+   * it took no searched decision (RISE-0MWO54L3Z008CRAN). The cadence report
+   * folds this record into its payload's `searchCost` block, so the sweep's
+   * nodes-per-decision, cap and mean/max are the harness's own counts.
+   */
+  readonly searchCost?: MatchSearchCostRecord;
 }
 
 /**
