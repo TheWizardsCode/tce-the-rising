@@ -12,8 +12,9 @@
  *     player's hand through the shared `HandView`;
  *   - the adversary's draw deck as a second pile (orange back) at the left
  *     edge level with its hand;
- *   - each side's **face-up discard pile** beside its draw deck
- *     (RISE-0MVLJDY46000S9I7 AC2), painted through the shared `PileView` from
+ *   - each side's **face-up discard pile** to the **right** of its own hand
+ *     (RISE-0MVLJDY46000S9I7 AC2, RISE-0MX5UZAX4001TQ8K AC1/AC3), painted
+ *     through the shared `PileView` from
  *     `state.playerDiscard` / `state.adversaryDiscard` — the top discarded
  *     card's portrait is shown face-up, never a card back;
  *   - the adversary's hand through a second `HandView` (face-down by default;
@@ -833,7 +834,8 @@ export class TheRisingRenderer {
   /**
    * The player's **face-up** discard pile (RISE-0MVLJDY46000S9I7 AC2).
    *
-   * Sits beside the player draw deck, driven by `state.playerDiscard`; the
+   * Sits to the right of the player hand at the far right of the bottom row,
+   * driven by `state.playerDiscard`; the
    * top card's portrait is painted face-up (never a card back) and the count
    * repaints on every state change that moves a card into the pile.
    */
@@ -841,7 +843,8 @@ export class TheRisingRenderer {
   /**
    * The adversary's **face-up** discard pile (AC2).
    *
-   * Rendered beside the adversary draw deck, driven by `state.adversaryDiscard`;
+   * Rendered to the right of the adversary hand at the far right of the top
+   * row, driven by `state.adversaryDiscard`;
    * the adversary's discards stay visible to the player (public information).
    */
   public readonly adversaryDiscardPile: PileView;
@@ -1213,9 +1216,10 @@ export class TheRisingRenderer {
     });
     this.adversaryDeckPile.setPile(this.adversaryDeckModel);
 
-    // The player's face-up discard pile sits beside the player draw deck
-    // (RISE-0MVLJDY46000S9I7 AC2). Its top card paints the discarded spirit's
-    // portrait — face-up — so a player can always read what was discarded;
+    // The player's face-up discard pile sits to the right of the player hand,
+    // at the far right of the bottom row (RISE-0MX5UZAX4001TQ8K AC1). Its top
+    // card paints the discarded spirit's portrait — face-up — so a player can
+    // always read what was discarded;
     // an empty pile shows the ghosted green back.
     this.playerDiscardPile = new PileView(scene, {
       x: layout.discard.center.x,
@@ -1226,7 +1230,8 @@ export class TheRisingRenderer {
     });
     this.playerDiscardPile.setPile(this.playerDiscardModel);
 
-    // The adversary's face-up discard pile beside its draw deck: the same
+    // The adversary's face-up discard pile to the right of the adversary hand,
+    // at the far right of the top row: the same
     // PileView treatment, resolving the adversary portrait as the top face.
     this.adversaryDiscardPile = new PileView(scene, {
       x: layout.adversaryDiscard.center.x,

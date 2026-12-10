@@ -8508,15 +8508,16 @@ describe('TheRisingScene hand row presentation (RISE-0MVTTFYF900241LO)', () => {
     }
   });
 
-  it('keeps every card inside the hand band, clear of the draw-deck/discard column, at sizes 0–5', async () => {
+  it('keeps every card inside the hand band, clear of the discard pile on the right, at sizes 0–5', async () => {
     const scene = await bootScene();
     const layout = scene.boardRenderer.getLayout();
     const handBand = layout.hand.bounds;
-    // The deck/discard column occupies the left of the viewport; the hand row
-    // must not read into the rendered discard pile (whose right edge is the
-    // discard centre plus half a card).
-    const discardRightEdge =
-      (layout.discard.center.x ?? 0) + RISING_CARD_W / 2;
+    // The discard pile sits at the far right of the player row
+    // (RISE-0MX5UZAX4001TQ8K): the hand row must stay clear of it, so the last
+    // card's right edge never reads into the rendered discard pile (whose left
+    // edge is the discard centre minus half a card).
+    const discardLeftEdge =
+      (layout.discard.center.x ?? 0) - RISING_CARD_W / 2;
 
     for (let size = 0; size <= HAND_CAP; size += 1) {
       const hand = [EARLIEST, MIDDLE, LATEST, 'cathal-crobhdearg', EARLIEST].slice(0, size);
@@ -8528,8 +8529,8 @@ describe('TheRisingScene hand row presentation (RISE-0MVTTFYF900241LO)', () => {
         expect(sprite.x + RISING_CARD_W / 2, `size ${size} clipped right`).toBeLessThanOrEqual(
           (handBand.x ?? 0) + (handBand.width ?? 0) + 0.001,
         );
-        expect(sprite.x - RISING_CARD_W / 2, `size ${size} reads into the discard column`).toBeGreaterThan(
-          discardRightEdge,
+        expect(sprite.x + RISING_CARD_W / 2, `size ${size} reads into the discard pile`).toBeLessThan(
+          discardLeftEdge,
         );
       }
     }
@@ -8538,7 +8539,7 @@ describe('TheRisingScene hand row presentation (RISE-0MVTTFYF900241LO)', () => {
   it('keeps the row centred in the hand band at every hand size', async () => {
     // A straight row is centred on the band at any size, so a one-card hand sits
     // in the middle of the row rather than jammed to one side, and the row never
-    // drifts into the draw/discard column.
+    // drifts into the left-hand deck column or the far-right discard pile.
     const scene = await bootScene();
     const bandCentreX = scene.boardRenderer.getLayout().hand.center.x;
 

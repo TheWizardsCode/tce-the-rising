@@ -5137,7 +5137,9 @@ export class TheRisingTurnController {
    * Rebuild the player discard-zone hit zone (RISE-0MVLJDY46000S9I7 AC2/AC3).
    *
    * Positioned from the layout document's `discard` anchor (never hard-coded
-   * pixels): clicking the zone discards the selected hand card, and a dragged
+   * pixels), which places the pile at the far right of the player row, right
+   * of the hand (RISE-0MX5UZAX4001TQ8K AC1/AC4): clicking the zone discards
+   * the selected hand card, and a dragged
    * hand card dropped onto it discards too (the same legality gate as the
    * click path). The adversary discard pile is presentation-only — no zone.
    */

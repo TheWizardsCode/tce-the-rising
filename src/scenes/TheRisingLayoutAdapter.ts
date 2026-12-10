@@ -6,10 +6,10 @@
  * truth for every UI position in the game: the HUD (both victory-point totals),
  * the adversary draw deck and hand, the shared 5-slot
  * board, the player draw deck, the player hand and — the discard slice
- * (RISE-0MVLJDY46000S9I7 AC1) — each side's face-up discard pile
- * (player `discard` beside the player draw deck, `adversaryDiscard` beside
- * the adversary draw deck). Nothing in the scene/renderer layer hard-codes
- * pixel positions.
+ * (RISE-0MVLJDY46000S9I7 AC1) — each side's face-up discard pile to the
+ * **right** of its own hand (player `discard`, `adversaryDiscard`), so the
+ * rows read `deck → hand → discard` (RISE-0MX5UZAX4001TQ8K AC1/AC3). Nothing
+ * in the scene/renderer layer hard-codes pixel positions.
  *
  * The document is parsed and validated **at module load**; an invalid layout
  * throws immediately (fail-fast), so a broken layout can never reach a scene.
@@ -36,7 +36,12 @@
  * The two draw decks share a single left-hand deck column
  * (RISE-0MVHAMUKD004NWQY): the player deck sits in the bottom-left corner,
  * level with the player hand, and the adversary deck sits at the left edge,
- * level with the adversary hand. The timeline row is centred equidistant
+ * level with the adversary hand. The face-up discard piles sit at the far
+ * right of their own rows (anchor `x` 0.8875, the board band's right
+ * envelope), level with their hands: each row reads deck → hand → discard,
+ * with ≈80 px of clear space between a full five-card hand and the pile and
+ * ≈78 px of margin to the screen edge at 1280×720 (RISE-0MX5UZAX4001TQ8K).
+ * The timeline row is centred equidistant
  * between the two hand centre lines, and the four band captions are gone
  * (their `label` anchors were removed with them).
  *
@@ -118,7 +123,7 @@ const FALLBACK_ANCHORS: Readonly<Record<string, Readonly<Record<string, PixelPoi
     right: { x: 0.1, y: 0.88 },
   },
   discard: {
-    center: { x: 0.17, y: 0.88 },
+    center: { x: 0.8875, y: 0.88 },
   },
   hand: {
     left: { x: 0.2265625, y: 0.88 },
@@ -126,7 +131,7 @@ const FALLBACK_ANCHORS: Readonly<Record<string, Readonly<Record<string, PixelPoi
     right: { x: 0.7734375, y: 0.88 },
   },
   adversaryDiscard: {
-    center: { x: 0.17, y: 0.1861 },
+    center: { x: 0.8875, y: 0.1861 },
   },
   arena: {
     backdrop: { x: 0.5, y: 0.5 },
@@ -216,7 +221,12 @@ export function resolveDrawDeckAnchor(
   return resolveAnchor('drawDeck', anchor, viewport);
 }
 
-/** Resolve an anchor in the player discard pile zone (default: `center`). */
+/**
+ * Resolve an anchor in the player discard pile zone (default: `center`).
+ *
+ * The pile sits at the far right of the player row, right of the hand
+ * (RISE-0MX5UZAX4001TQ8K AC1).
+ */
 export function resolveDiscardAnchor(
   anchor: string = 'center',
   viewport: RisingViewport = THE_RISING_VIEWPORT,
@@ -232,7 +242,12 @@ export function resolveAdversaryDeckAnchor(
   return resolveAnchor('adversaryDeck', anchor, viewport);
 }
 
-/** Resolve an anchor in the adversary discard pile zone (default: `center`). */
+/**
+ * Resolve an anchor in the adversary discard pile zone (default: `center`).
+ *
+ * The pile sits at the far right of the adversary row, right of the hand
+ * (RISE-0MX5UZAX4001TQ8K AC3).
+ */
 export function resolveAdversaryDiscardAnchor(
   anchor: string = 'center',
   viewport: RisingViewport = THE_RISING_VIEWPORT,

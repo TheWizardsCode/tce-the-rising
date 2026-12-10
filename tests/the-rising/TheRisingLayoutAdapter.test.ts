@@ -475,13 +475,22 @@ describe('TheRisingLayoutAdapter — enlarged-card row fit (AC2)', () => {
   });
 });
 
-// ── Discard piles (RISE-0MVLJDY46000S9I7 AC1) ─────────────────
+// ── Discard piles (RISE-0MVLJDY46000S9I7 AC1, RISE-0MX5UZAX4001TQ8K AC1–AC3) ──
 //
-// The discard slice adds a face-up discard pile per side: `discard` beside the
-// player draw deck and `adversaryDiscard` beside the adversary draw deck. Both
-// must be required zones in the shipped document, resolve from the document's
-// anchors (never hard-coded pixels) and degrade to a viewport-relative anchor
-// when a zone is missing.
+// The discard slice adds a face-up discard pile per side, and
+// RISE-0MX5UZAX4001TQ8K moved both piles out of the left-hand deck column into
+// the far-right band of their own row: the bottom row reads
+// `deck → hand → discard`, with a visible gap between the hand and the pile and
+// a comfortable margin from the screen edge. Both must be required zones in the
+// shipped document, resolve from the document's anchors (never hard-coded
+// pixels) and degrade to a viewport-relative anchor when a zone is missing.
+
+/** The discard anchor the shipped document must place both piles on (AC1/AC3). */
+const DISCARD_CENTER_X = 0.8875;
+/** A full hand's rightmost card edge — the player/adversary hand band's `right`. */
+const HAND_RIGHT_EDGE_PX = 0.7734375 * VIEWPORT.width;
+/** Minimum clear space between the hand and the pile, and to the screen edge. */
+const DISCARD_CLEARANCE_PX = 40;
 
 describe('TheRisingLayoutAdapter — discard piles (AC1)', () => {
   const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
@@ -491,26 +500,70 @@ describe('TheRisingLayoutAdapter — discard piles (AC1)', () => {
     expect(THE_RISING_LAYOUT.requiredZones).toContain('adversaryDiscard');
   });
 
-  it('positions both discard piles from the layout document beside their draw decks', () => {
+  it('positions both discard piles from the layout document right of their hands', () => {
     const playerDiscard = resolveDiscardAnchor('center', VIEWPORT);
     const adversaryDiscard = resolveAdversaryDiscardAnchor('center', VIEWPORT);
 
-    // Each pile sits to the right of its own draw deck, in the same row: the
-    // player pair at the bottom edge, the adversary pair at the top. The
-    // 0.17 column clears the widened hand row's first card (RISE-0MVHAIMRX009TANS
-    // widened the 96:130 face into the 132×163 format).
-    expect(playerDiscard).toEqual({ x: 0.17 * VIEWPORT.width, y: 0.88 * VIEWPORT.height });
+    // Each pile sits at the far-right of its own row, aligned with the board
+    // band's right envelope (0.8875) and level with its hand: the bottom row
+    // reads deck → hand → discard (RISE-0MX5UZAX4001TQ8K AC1/AC3).
+    expect(playerDiscard).toEqual({
+      x: DISCARD_CENTER_X * VIEWPORT.width,
+      y: 0.88 * VIEWPORT.height,
+    });
     expect(adversaryDiscard).toEqual({
-      x: 0.17 * VIEWPORT.width,
+      x: DISCARD_CENTER_X * VIEWPORT.width,
       y: 0.1861 * VIEWPORT.height,
     });
 
-    // Each pile sits to the right of its own draw deck, in the same row: the
-    // player pair at the bottom edge, the adversary pair at the top.
+    // Right of its own hand, same row, and still right of its own draw deck.
+    expect(playerDiscard.x).toBeGreaterThan(layout.hand.right.x);
+    expect(playerDiscard.y).toBeCloseTo(layout.hand.center.y, 5);
+    expect(adversaryDiscard.x).toBeGreaterThan(layout.adversaryHand.right.x);
+    expect(adversaryDiscard.y).toBeCloseTo(layout.adversaryHand.center.y, 5);
     expect(playerDiscard.x).toBeGreaterThan(layout.drawDeck.center.x);
-    expect(playerDiscard.y).toBeCloseTo(layout.drawDeck.center.y, 5);
     expect(adversaryDiscard.x).toBeGreaterThan(layout.adversaryDeck.center.x);
-    expect(adversaryDiscard.y).toBeCloseTo(layout.adversaryDeck.center.y, 5);
+  });
+
+  it('leaves a visible gap from a full hand and a right margin for both piles', () => {
+    // Measured against the rendered card face: the pile's left edge must clear
+    // a full five-card hand's rightmost card (the hand band's `right` anchor)
+    // and its right edge must stay inside the viewport — AC2 (player) and AC3
+    // (adversary).
+    for (const [side, center] of [
+      ['player', layout.discard.center],
+      ['adversary', layout.adversaryDiscard.center],
+    ] as const) {
+      const handRight = side === 'player' ? layout.hand.right.x : layout.adversaryHand.right.x;
+      expect(handRight, `${side} hand right edge`).toBeCloseTo(HAND_RIGHT_EDGE_PX, 5);
+      expect(center.x - CARD_WIDTH / 2 - handRight, `${side} hand→discard gap`).toBeGreaterThanOrEqual(
+        DISCARD_CLEARANCE_PX,
+      );
+      expect(VIEWPORT.width - (center.x + CARD_WIDTH / 2), `${side} right margin`).toBeGreaterThanOrEqual(
+        DISCARD_CLEARANCE_PX,
+      );
+    }
+  });
+
+  it('re-centres both discard rects on their far-right anchors', () => {
+    // The zone rects follow the anchors: a 0.12-wide rect centred on 0.8875 sits
+    // fully inside the viewport (x 0.8275 … 0.9475).
+    for (const zone of ['discard', 'adversaryDiscard'] as const) {
+      const bounds = resolveZoneBounds(zone, VIEWPORT);
+      const centre = resolveAnchor(zone, 'center', VIEWPORT);
+      expect(centre.x).toBeCloseTo(DISCARD_CENTER_X * VIEWPORT.width, 5);
+      expect(bounds.x + (bounds.width ?? 0) / 2).toBeCloseTo(centre.x, 5);
+      expect(bounds.x).toBeCloseTo(0.8275 * VIEWPORT.width, 5);
+      expect(bounds.width).toBeCloseTo(0.12 * VIEWPORT.width, 5);
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.x + (bounds.width ?? 0)).toBeLessThanOrEqual(VIEWPORT.width);
+    }
+    // Only the horizontal position changed: the piles stay level with their hands.
+    expect(resolveDiscardAnchor('center', VIEWPORT).y).toBeCloseTo(0.88 * VIEWPORT.height, 5);
+    expect(resolveAdversaryDiscardAnchor('center', VIEWPORT).y).toBeCloseTo(
+      0.1861 * VIEWPORT.height,
+      5,
+    );
   });
 
   it('composes the discard piles into the resolved layout', () => {
@@ -521,8 +574,8 @@ describe('TheRisingLayoutAdapter — discard piles (AC1)', () => {
     );
     expect(layout.adversaryDiscard.bounds.width).toBeGreaterThan(0);
 
-    // The discard piles never collide with a draw deck (the two are drawn as
-    // separate, readable piles, not stacked on top of each other).
+    // The far-right piles still clear their draw decks by the full row width
+    // (the two are drawn as separate, readable piles, not stacked).
     expect(layout.discard.center.x - CARD_WIDTH / 2).toBeGreaterThan(
       layout.drawDeck.center.x + CARD_WIDTH / 2,
     );
@@ -535,18 +588,24 @@ describe('TheRisingLayoutAdapter — discard piles (AC1)', () => {
     const wide = { width: 1920, height: 1080 };
     const wideLayout = createTheRisingLayout(THE_RISING_LAYOUT, wide);
     expect(wideLayout.discard.center).toEqual({
-      x: 0.17 * wide.width,
+      x: DISCARD_CENTER_X * wide.width,
       y: 0.88 * wide.height,
     });
     expect(wideLayout.adversaryDiscard.center).toEqual({
-      x: 0.17 * wide.width,
+      x: DISCARD_CENTER_X * wide.width,
       y: 0.1861 * wide.height,
     });
+    // Scaling keeps the piles right of their hands at any width.
+    expect(wideLayout.discard.center.x).toBeGreaterThan(wideLayout.hand.right.x);
+    expect(wideLayout.adversaryDiscard.center.x).toBeGreaterThan(
+      wideLayout.adversaryHand.right.x,
+    );
   });
 
   it('falls back to a viewport-relative anchor when a discard zone is missing', () => {
-    // A document that predates the discard zones still resolves both piles:
-    // the adapter's fallback anchors keep the piles beside their draw decks.
+    // A document that predates the discard zones still resolves both piles on
+    // the far right of their rows (AC4): the adapter's fallback anchors mirror
+    // the shipped positions.
     const zones: Record<string, (typeof THE_RISING_LAYOUT.zones)[string]> = {
       ...THE_RISING_LAYOUT.zones,
     };
@@ -557,13 +616,16 @@ describe('TheRisingLayoutAdapter — discard piles (AC1)', () => {
     const player = resolveAnchor('discard', 'center', VIEWPORT, stripped);
     const adversary = resolveAnchor('adversaryDiscard', 'center', VIEWPORT, stripped);
     expect(player).toEqual({
-      x: 0.17 * VIEWPORT.width,
+      x: DISCARD_CENTER_X * VIEWPORT.width,
       y: 0.88 * VIEWPORT.height,
     });
     expect(adversary).toEqual({
-      x: 0.17 * VIEWPORT.width,
+      x: DISCARD_CENTER_X * VIEWPORT.width,
       y: 0.1861 * VIEWPORT.height,
     });
+    // The fallback keeps the piles right of their hands too (AC4).
+    expect(player.x).toBeGreaterThan(0.7734375 * VIEWPORT.width);
+    expect(adversary.x).toBeGreaterThan(0.7734375 * VIEWPORT.width);
 
     // The fallback bounds stay on screen and card-sized-or-larger.
     for (const zone of ['discard', 'adversaryDiscard']) {
