@@ -940,11 +940,12 @@ git submodule update --init --recursive
 ## Install, test and build
 
 ```bash
-npm install       # install the dependency tree
-npm test          # full unit suite (vitest run --project unit, ~8 min: 250-seed evidence sweeps)
-npm run test:dev  # fast feedback profile (vitest run --project fast, ~25 s)
+npm install        # install the dependency tree
+npm test           # full unit suite (vitest run --project unit, ~8 min: 250-seed evidence sweeps)
+npm run test:dev   # fast feedback profile (vitest run --project fast, ~25 s)
+npm run test:smoke # browser smoke spec only (headless Chromium, retry-once, ~30 s)
 npx tsx core/scripts/vitest-run-with-retry.ts --project browser --timeout-ms 2400000  # browser suite (headless Chromium, retry-once)
-npm run build     # type-check (tsc --noEmit) + production bundle into dist/
+npm run build      # type-check (tsc --noEmit) + production bundle into dist/
 ```
 
 The unit and browser suites are separate vitest **projects** defined in
@@ -962,10 +963,17 @@ test file selects **only that file**
 the whole suite), while the pinned `suiteCommands` stay the dev-push
 full-suite gate (see [docs/dev/pre-push-hook.md](docs/dev/pre-push-hook.md)).
 Typed runs go through `run_tests.py --type unit|smoke|fast`; only
-`--scope full --type full` (the dev-push gate) is release evidence — a fast
-or unit run never counts as one. `npm run test:smoke` is not wired in this
-repository (it points at a missing `scripts/run-smoke-tests.sh`; tracked
-separately).
+`--scope full --type full` (the dev-push gate) is release evidence — a fast,
+smoke or unit run never counts as one.
+
+`npm run test:smoke` runs `scripts/run-smoke-tests.sh`, a thin repo-local
+wrapper around the browser smoke spec
+(`tests/the-rising/the-rising-smoke.browser.test.ts`) — the same command as
+`/skill:test --type smoke`, pinned together by
+`tests/the-rising/smoke-script-wiring.test.ts`. It is *not* the engine's
+`core/scripts/run-smoke-tests.sh`: that script needs a `smoke` vitest project
+and repo-root helper scripts this repository does not have. Reach for it for a
+~30 s behavioural check of the scene shell, decks, board, hands and HUD.
 
 **Browser specs drive pointer drags through the shared completion-driven
 helper** `tests/the-rising/dragGestures.ts` (`dragGesture` / `startDragGesture` /
