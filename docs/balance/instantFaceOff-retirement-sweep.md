@@ -62,6 +62,8 @@ measurement.
 | `docs/balance/rising-sweep-1000-post-coexistence/confirmed-clock-cadence.md` | 3 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-1000-progressiveFaceOff-tie-neutral.json` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-1000-progressiveFaceOff-tie-neutral.md` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
+| `docs/balance/rising-sweep-250-ai-before/confirmed-clock-cadence.json` | 3 | Generated cadence payload — the shipped `progressiveFaceOff` AI-strength "before" baseline (RISE-0MWO54L3Z008CRAN); the literal appears only in the shipped `instantFaceOffContestLossWeight` weight name and the report's fixed traceability list. |
+| `docs/balance/rising-sweep-250-ai-before/confirmed-clock-cadence.md` | 2 | Generated cadence payload — the shipped `progressiveFaceOff` AI-strength "before" baseline (RISE-0MWO54L3Z008CRAN); the literal appears only in the report's fixed traceability list. |
 | `docs/balance/rising-sweep-250-attrition/confirmed-clock-cadence.json` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-attrition/confirmed-clock-cadence.md` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-attrition-first-occupied-shift/confirmed-clock-cadence.json` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
