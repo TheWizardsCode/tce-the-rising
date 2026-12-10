@@ -263,15 +263,6 @@ function legacySweep(mechanic: ProgressionMechanic): HeadlessSweepSummary {
 
 /** The legacy-conditioned report groups of the committed batch (measured once). */
 
-/**
- * The first test to touch the lazily-cached sweeps pays for **both** committed
- * 250-seed batches (≈ 0.5 s/seed for `progressiveFaceOff`, ≈ 0.25 s/seed for
- * `instantFaceOff` on the shared host), so it carries its own budget instead of
- * the suite-wide 180 s default. Later tests read the cache and stay cheap; the
- * harness's turn cap, not this value, is what bounds a genuine deadlock.
- */
-const BATCH_SWEEP_TIMEOUT = 1_500_000;
-
 // ── 1. Semantics: the constructive player, replayed (AC1) ───
 //
 // The harness exports no per-turn decision seam (`playerDecision`,
@@ -650,6 +641,15 @@ describe('the legacy constructive player — placement semantics (AC1)', () => {
     });
   }
 
+  // The only test to touch the lazily-cached sweeps pays for **both** committed
+  // 250-seed batches (≈ 0.5 s/seed for `progressiveFaceOff`, ≈ 0.25 s/seed for
+  // `instantFaceOff` on the shared host), so it inherits the unit project's
+  // `testTimeout` ceiling (2_400_000 ms in `vite.config.ts`) rather than a
+  // file-local override: a per-test sweep budget must never sit below that
+  // ceiling (RISE-0MXHND0V5004I7CN). The stale 1_500_000 ms override aborted a
+  // contended run that needed 2,214,187 ms. Later tests read the cache and stay
+  // cheap; the harness's turn cap, not this budget, is what bounds a genuine
+  // deadlock.
   it('never builds a player stack on the whole committed batch (both mechanics)', () => {
     for (const mechanic of ['progressiveFaceOff', 'instantFaceOff'] as const) {
       const sweep = legacySweep(mechanic);
@@ -661,7 +661,7 @@ describe('the legacy constructive player — placement semantics (AC1)', () => {
         ).toBeLessThanOrEqual(1);
       }
     }
-  }, BATCH_SWEEP_TIMEOUT);
+  });
 });
 
 // ── 2. Reproduction: the committed batches (AC2) ────────────

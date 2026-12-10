@@ -182,12 +182,12 @@ const TERMINAL_END_REASONS = {
 
 // Measured sweep cost is ~0.4–0.5 s/seed on the shared host (250 seeds ≈
 // 100–135 s; the progressive conveyor mechanic is the more expensive of the
-// two), so the per-test budget is set well above it. The timeout still guards
-// the CI host without masking a deadlock: deadlocks are bounded by the
-// harness's own turn cap, not by this value. Raised to match the project
-// ceiling (RISE-0MW6MIT3K006ODLN) so a host running several agent sessions'
-// suites cannot fail this green batch on a timeout artifact.
-const SWEEP_TIMEOUT = 1_200_000;
+// two), comfortably inside the unit project's `testTimeout` ceiling
+// (2_400_000 ms in `vite.config.ts`), which this spec inherits: a per-test
+// sweep budget must never sit below that ceiling (RISE-0MXHND0V5004I7CN). The
+// stale 1_200_000 ms override undercut it and would abort a contended run on a
+// timeout artifact. The harness's own turn cap, not this budget, bounds a
+// genuine deadlock.
 
 /**
  * The AC1 whole-batch verdict: a clean sweep of the full committed seed batch.
@@ -252,7 +252,7 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
     for (const summary of sweep.summaries) {
       expect(summary.boardsResolved, `seed ${summary.seed} resolved a board`).toBe(0);
     }
-  }, SWEEP_TIMEOUT);
+  });
 
   it('is deterministic under progressiveFaceOff: the same seed yields the same match', () => {
     // Clock-era determinism is pinned by the historical sweep suite; the

@@ -110,6 +110,28 @@ The measured distribution has an unambiguous gap between **36.2 s** and
 Eight files clear it. They account for **1878.1 s of the 1926.7 s** summed
 per-file time (**97.5 %**), while the other 83 files sum to 48.6 s.
 
+## Per-test sweep overrides must not undercut the unit ceiling
+
+A file-local per-test timeout **replaces** the unit project's `testTimeout` for
+that spec; it does not supplement it. A lower override therefore reintroduces
+the host-contention failure the ceiling exists to prevent: a contended host
+aborts a green sweep on a timeout artifact.
+
+> **Rule:** a per-test sweep override must never be below the unit project's
+> `testTimeout`. Prefer inheriting the ceiling — delete the override — rather
+> than restating a smaller number.
+
+Evidence (RISE-0MXHND0V5004I7CN, parent RISE-0MXHIA20S0055DO7): the legacy
+constructive player's whole-batch spec inherits `testTimeout` now; its stale
+`BATCH_SWEEP_TIMEOUT = 1_500_000` aborted a contended unit run that needed
+**2,214,187 ms** (the same spec measured 1,281.9 s on a quieter host), and
+`TheRisingMechanicCadence.test.ts`'s `SWEEP_TIMEOUT = 1_200_000` undercut the
+same ceiling despite a comment claiming to match it. Both overrides were
+removed so the specs inherit the 2,400,000 ms ceiling.
+`tests/the-rising/test-sweep-timeout-ceiling.test.ts` pins the rule: it reads
+the config and the specs as text and fails on any per-test timeout below the
+ceiling.
+
 ## Exclude list (the `fast` project in `vite.config.ts`)
 
 The canonical copy of this list is the `fast` project's `exclude` array in
