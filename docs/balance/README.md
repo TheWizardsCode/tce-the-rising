@@ -748,6 +748,27 @@ only — the mechanic is deleted, so it is not re-measured or gated).
   quotes are the committed sweeps linked below, and it changes no rule until
   the epic's policy slices land.
 
+### AI-strength "before" baseline and the search-cost instrument (RISE-0MWO54L3Z008CRAN)
+
+The epic's strength claim is only credible if the search's cost is measured on
+**the same instrument** as its strength, and the "before" numbers are captured
+on the current tree. The cadence report now carries a `searchCost` block — nodes
+visited per searched decision (mean / p50 / p90 / max), the per-decision visit
+budget, and the sweep wall-clock with the machine and seed count it was measured
+on — folded from the harness's own per-match records, never timed a second time.
+The unchanged one-ply policy takes no searched decision, so the before payload
+records **zeros** for the search (never a missing figure) and a real wall-clock.
+
+- [`rising-sweep-250-ai-before/`](./rising-sweep-250-ai-before/confirmed-clock-cadence.md)
+  — the shipped `progressiveFaceOff` before baseline (base `740074ec`): **0.544**
+  win rate (136/250, a 1.6-point move from the `0.528` retire-parity baseline —
+  within the 250-seed batch's sampling noise), search cost **zero** (no searched
+  decision today), sweep wall-clock recorded on the named machine over 250 seeds.
+- The retired `instantFaceOff` mechanic has **no** before baseline: its committed
+  retire-parity payload (`0.948`) stands as frozen history and cannot be
+  regenerated (see
+  [the retired mechanic](#the-retired-mechanic--breach-resolved-by-retirement)).
+
 ## Contested-stack rule — measured, inert on the accepted cadence, accepted (RISE-0MVXY5DBT008L75K)
 
 - [`contested-stack-rule-balance-decision.md`](./contested-stack-rule-balance-decision.md)
