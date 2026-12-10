@@ -1168,3 +1168,54 @@ npx tsx scripts/rising-cadence-report.ts --seeds 1000 \
   --slot-zero-weights 0,1,2,3,4,5,6 \
   --write docs/balance/rising-sweep-1000-progressiveFaceOff-tie-neutral.md
 ```
+
+## Final chance — wall survival and break measurement (RISE-0MXDQLJRM005PFF3)
+
+- [`final-chance-survival-observation.md`](./final-chance-survival-observation.md)
+  — the **observation record** for the final-chance rule
+  (**RISE-0MX1TBYQ4005NWI3**): a completed whole-timeline wall is a near-win the
+  opponent can answer with one final turn. It reports the granted / broken /
+  survived counts **and rates** (break rate = broken/granted, survival rate =
+  survived/granted) for four committed arms — 250 and 1,000 seeds, armed and
+  with the wall off — plus the per-match grant distribution, the
+  wall/break/rebuild loop evidence and the VP-spread stability verdict against
+  the re-baselined **2.0** ceiling. **No rule, VP value, face-off or wall value
+  is retuned in that item.**
+- [`rising-sweep-250-final-chance/`](./rising-sweep-250-final-chance/confirmed-clock-cadence.md)
+  — 250-seed armed sweep: **298** chances granted, **143** broken (**48.0%**),
+  **155** survived (**52.0%**); 61 matches granted more than one (max 8); VP
+  18.39 / 16.48 (**spread 1.91**, inside 2.0).
+- [`rising-sweep-250-final-chance-wall-off/`](./rising-sweep-250-final-chance-wall-off/confirmed-clock-cadence.md)
+  — 250-seed wall-free baseline (`VITE_RISING_TIMELINE_VICTORY=false`): zero
+  final chances by construction, all 250 matches end on deck exhaustion; VP
+  27.49 / 22.32 (**spread 5.17**, the baseline without the rule, not the shipped
+  game).
+- [`rising-sweep-1000-final-chance/`](./rising-sweep-1000-final-chance/confirmed-clock-cadence.md)
+  — 1,000-seed armed sweep: **1187** chances granted, **561** broken
+  (**47.3%**), **626** survived (**52.7%**); 252 matches granted more than one
+  (max 8); VP 18.54 / 16.94 (**spread 1.60**, inside 2.0).
+- [`rising-sweep-1000-final-chance-wall-off/`](./rising-sweep-1000-final-chance-wall-off/confirmed-clock-cadence.md)
+  — 1,000-seed wall-free baseline: zero final chances by construction, all 1,000
+  matches end on deck exhaustion; VP 27.65 / 23.02 (**spread 4.63**).
+
+**Verdict.** A completed wall is answered roughly **one time in two**
+(48.0% at 250 seeds, 47.3% at 1,000 — the rate is stable with batch size), and
+the wall/break/rebuild loop is present but bounded (max 8 grants in a match,
+every match ending on deck exhaustion or a surviving wall, zero masked stalls,
+`stuck` or `turn-cap`). The armed configuration stays **inside the 2.0
+VP-spread ceiling** at both 250 (1.91) and 1,000 (1.60) seeds, so the
+re-baseline is stable; the wall-off arms breach it because matches run to deck
+exhaustion without the wall, which is what the rule changes rather than a
+shipped-game verdict. This section is **measurement only** — a retune remains a
+separate decision.
+
+Reproduce any arm from its record; the 250-seed armed arm is:
+
+```bash
+VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff \
+VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true \
+VITE_RISING_TIMELINE_VICTORY=true \
+npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+  --seed-prefix rising-sweep --player-policy strategic \
+  --write docs/balance/rising-sweep-250-final-chance
+```

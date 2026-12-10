@@ -353,6 +353,19 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
     '0ee99e307917d8179a670b199db342d4a4dd0b8244b32057015643da0e63bf91',
   'docs/balance/rising-sweep-250-contested-stack-rule-strategic/confirmed-clock-cadence.json':
     '01db20b71b748675fa57141c26ddc40beacc700ed9b93b979d577f07235a6edb',
+  // RISE-0MXDQLJRM005PFF3: the final-chance wall survival/break measurement —
+  // four fresh same-seed payloads (250/1,000 × armed/wall-off) recording the
+  // granted/broken/survived counters and rates. Deliberate corpus growth (new
+  // payloads, pinned here per the AC3 note above), not a rewrite of a
+  // historical figure.
+  'docs/balance/rising-sweep-250-final-chance/confirmed-clock-cadence.json':
+    '268dd2bea6965e2803aa6f49708b5b345ab238440870d8ff3642082e16b697f0',
+  'docs/balance/rising-sweep-250-final-chance-wall-off/confirmed-clock-cadence.json':
+    'f42082e51a068b94aa9f5dc8668c0848404bc8b5c3385e0737edde0f4a87fc1c',
+  'docs/balance/rising-sweep-1000-final-chance/confirmed-clock-cadence.json':
+    '055c7be9bd081cf02431f08e82348c316936453a20c8e1f9be4eff85ca9f4532',
+  'docs/balance/rising-sweep-1000-final-chance-wall-off/confirmed-clock-cadence.json':
+    'b212c6f28f499de3c4e0a47bd0dbb9e1bfb30e8b88f291bc998438ac76eeb2be',
 };
 
 /** The committed payload paths of every artefact (labelled or not). */

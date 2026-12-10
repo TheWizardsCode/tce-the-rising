@@ -26,6 +26,16 @@
  * `deck-exhausted`, the completed-wall `timeline-control` end, `stuck`,
  * `turn-cap`), average victory points and average match length (player turns).
  *
+ * The **Final chances** section (RISE-0MXDQLJRM005PFF3) reports the
+ * final-chance rule (RISE-0MX1TBYQ4005NWI3) as measured: how many completed
+ * whole-timeline walls were **answered** (`broken`), how many **survived**, the
+ * break/survival rates (`broken/granted`, `survived/granted`), the per-match
+ * grant distribution and the wall/break/rebuild loop evidence (maximum grants
+ * per match and matches with more than one grant), beside the surviving-wall
+ * end count and the zero-by-construction note for the wall-off arm. The figures
+ * are the harness's folded per-match counters, never a re-derivation from the
+ * end-reason split, and no rule, VP value or wall value is retuned here.
+ *
  * Usage:
  *
  *   npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --write docs/balance
