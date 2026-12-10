@@ -81,8 +81,21 @@ import {
   type RisingState,
 } from '../TheRisingState';
 import { TheRisingTurnController } from './TheRisingTurnController';
-import { ContextMenuSceneController } from './TheRisingContextMenuView';
-import type { ContextMenuDispatchCommand } from '../TheRisingContextMenu';
+// The shared context menu is imported from the engine's precise module path
+// (`@ui/ContextMenu`), not the `@ui` barrel: the engine's own node-safety note
+// keeps the component off the barrel (its graph reaches the Phaser-bearing
+// `Tooltip.ts`), and the game's headless specs follow the same precedent.
+import { ContextMenuSceneController } from '@ui/ContextMenu';
+import type { ContextMenuAction as EngineContextMenuAction } from '@ui/ContextMenu';
+import {
+  resolveContextMenuAction,
+  toContextMenuViewRequest,
+  type BoardStackMenuTarget,
+  type ContextMenuDispatchCommand,
+  type ContextMenuRequest,
+  type HandCardMenuTarget,
+} from '../TheRisingContextMenu';
+import { installContextMenuPressGuard } from './TheRisingContextMenuPressGuard';
 import { TheRisingTranscriptRecorder } from '../TheRisingTranscript';
 import {
   checkAndResumeRisingSession,
@@ -144,8 +157,8 @@ export class TheRisingScene extends CardGameScene {
    */
   public tooltipManager?: TooltipManager;
   /**
-   * The right-click menu's scene-lifecycle owner
-   * (RISE-0MWO84GB3005W79O).
+   * The right-click menu's scene-lifecycle owner — the engine's shared component
+   * (`@ui/ContextMenu`, RISE-0MWO84GB3005W79O, adopted by RISE-0MX231P5D002GSYL).
    *
    * Created alongside {@link tooltipManager} and destroyed with it on
    * shutdown, it owns the DOM overlay, the canvas-scoped native-menu
@@ -153,7 +166,7 @@ export class TheRisingScene extends CardGameScene {
    * against. The renderer reads its `isOpen` flag to keep the hover tooltip
    * from surfacing over it and calls `dismiss()` on a repaint.
    */
-  public contextMenuView?: ContextMenuSceneController;
+  public contextMenuView?: ContextMenuSceneController<HandCardMenuTarget | BoardStackMenuTarget>;
   /** The transcript recorder for this session. */
   public transcriptRecorder!: TheRisingTranscriptRecorder;
   /** The transcript persistence store. */
@@ -171,6 +184,23 @@ export class TheRisingScene extends CardGameScene {
   public gameOverOverlay: Phaser.GameObjects.Container | null = null;
   /** Whether {@link startSession} has built the current session's objects. */
   private sessionStarted = false;
+  /**
+   * The event-time menu request the open menu was painted from.
+   *
+   * The engine retains the request for its own routing, but hands the host only
+   * the chosen descriptor back. Keeping the game's model-shaped request here is
+   * what lets {@link resolveContextMenuAction} resolve the entry against the
+   * entity the player actually pressed — and it is dropped with every close, so
+   * a stale action can never dispatch.
+   */
+  private pendingContextMenuRequest: ContextMenuRequest | null = null;
+  /**
+   * The interim overlay press guard (RISE-0MX4IYV2L0004ZHG), or `null`.
+   *
+   * Removed on shutdown; it is deleted once the engine's `ui/ContextMenu`
+   * consumes an entry press itself (CG-0MXGTEAXF006334J).
+   */
+  private releaseContextMenuPressGuard: (() => void) | null = null;
 
   constructor() {
     super({ key: THERISING_SCENE_KEY });
@@ -327,21 +357,37 @@ export class TheRisingScene extends CardGameScene {
       touchDelayMs: RISING_CARD_TOOLTIP_TOUCH_DELAY_MS,
     });
 
-    // The right-click menu (RISE-0MWO84GB3005W79O): its DOM overlay, its
-    // event-time request and the native-menu suppression all live beside the
+    // The right-click menu (RISE-0MWO84GB3005W79O, RISE-0MX231P5D002GSYL): the
+    // engine's shared `ui/ContextMenu` owns the overlay, the placement, the
+    // focus/dismissal paths and the canvas-scoped native-menu suppression, and
+    // its controller remembers the event-time request. It lives beside the
     // tooltip, so the menu and the hover overlay are created and destroyed as
     // one presentation pair (AC1/AC4/AC5). The `dismissTooltip` seam is the
     // renderer's single tooltip-dismissal path, so opening the menu supersedes
     // the hover overlay and closing it clears the dwell bookkeeping.
-    this.contextMenuView = new ContextMenuSceneController({
+    this.contextMenuView = new ContextMenuSceneController<
+      HandCardMenuTarget | BoardStackMenuTarget
+    >({
       dismissTooltip: () => this.boardRenderer?.dismissCardTooltip(),
-      dispatch: (command) => this.dispatchContextMenuCommand(command),
+      // The engine performs no command resolution: it hands back the descriptor
+      // the model supplied, and the game maps it to a dispatch command against
+      // the event-time request it retained when it opened the menu.
+      onAction: (action) => this.handleContextMenuAction(action),
     });
     // Scope the native-context-menu suppression to the game canvas only (AC2);
     // `attach` releases any previous listener first, and `shutdown` releases
     // this one so no handler survives a scene switch (AC3). A headless host
     // without a canvas is a no-op.
     this.contextMenuView.attach((this as unknown as { game?: Phaser.Game }).game?.canvas);
+    // Interim host-side press consumption (RISE-0MX4IYV2L0004ZHG): the engine
+    // release does not yet consume a press on its own entries, so Phaser's
+    // window-level mouse handlers would still hit-test the card behind the
+    // menu. The guard dies with the scene and is removed once the engine owns
+    // it (CG-0MXGTEAXF006334J).
+    this.releaseContextMenuPressGuard?.();
+    this.releaseContextMenuPressGuard = installContextMenuPressGuard({
+      isOpen: () => this.contextMenuView?.isOpen === true,
+    });
 
     // Start a fresh session synchronously so the no-checkpoint path reaches
     // the board immediately (unchanged from before the resume work).
@@ -442,10 +488,10 @@ export class TheRisingScene extends CardGameScene {
         this.handleGameOver(state);
       },
       // The card pointer wiring resolves a secondary-button press to a live
-      // target and builds the menu model at event time; this sink paints it.
-      // A repaint or a shifted card therefore cannot leave a stale menu behind
-      // (RISE-0MWO84GB3005W79O AC4/AC6).
-      onContextMenu: (request) => this.contextMenuView?.show(request),
+      // target and builds the menu model at event time; this sink paints it
+      // through the engine's controller. A repaint or a shifted card therefore
+      // cannot leave a stale menu behind (RISE-0MWO84GB3005W79O AC4/AC6).
+      onContextMenu: (request) => this.showContextMenu(request),
     });
     this.turnController.attach();
 
@@ -507,6 +553,7 @@ export class TheRisingScene extends CardGameScene {
     // those faces are destroyed (RISE-0MWO84GB3005W79O AC6/AC7). Dismissal (not
     // destroy) leaves the overlay and its listeners for the next session.
     this.contextMenuView?.dismiss();
+    this.pendingContextMenuRequest = null;
     try {
       this.turnController.destroy();
     } catch {
@@ -542,6 +589,12 @@ export class TheRisingScene extends CardGameScene {
       }
       this.contextMenuView = undefined;
     }
+    this.pendingContextMenuRequest = null;
+    // The interim press guard (RISE-0MX4IYV2L0004ZHG) listens on the document,
+    // so it must go with the menu that armed it — no handler survives a scene
+    // switch, exactly like the canvas listener above.
+    this.releaseContextMenuPressGuard?.();
+    this.releaseContextMenuPressGuard = null;
     if (this.turnController) {
       try {
         this.turnController.destroy();
@@ -691,6 +744,42 @@ export class TheRisingScene extends CardGameScene {
   private clearFinishedCheckpoint(): void {
     if (this.replayMode) return;
     requestRisingClear(this.saveStore);
+  }
+
+  /**
+   * Open the right-click menu for an event-time request.
+   *
+   * The game's model-shaped request is retained here — it is what a chosen entry
+   * resolves against ({@link handleContextMenuAction}) — and translated into the
+   * engine's content request, so the engine paints exactly the detail lines and
+   * ordered actions the model produced, at the pointer it was built from.
+   *
+   * @param request The request the card pointer wiring built at event time.
+   */
+  private showContextMenu(request: ContextMenuRequest): void {
+    const controller = this.contextMenuView;
+    if (!controller) return;
+    this.pendingContextMenuRequest = request;
+    controller.show(toContextMenuViewRequest(request));
+  }
+
+  /**
+   * Forward a chosen menu entry to the turn controller's dispatch seam.
+   *
+   * The engine hands back the descriptor the model supplied (a stable id plus
+   * copy); the game resolves it against the request the menu was opened for, so
+   * a hand index or board slot that shifted since paint time still resolves to
+   * the entity the player pressed. The retained request is dropped here, so a
+   * second choice can never dispatch against a closed menu.
+   *
+   * @param action The descriptor the engine reported as chosen.
+   */
+  private handleContextMenuAction(action: EngineContextMenuAction): void {
+    const request = this.pendingContextMenuRequest;
+    this.pendingContextMenuRequest = null;
+    if (!request) return;
+    const command = resolveContextMenuAction(request, action);
+    if (command) this.dispatchContextMenuCommand(command);
   }
 
   /**

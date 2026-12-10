@@ -173,7 +173,10 @@ describe('docs — the right-click path is documented with the gestures it reuse
     expect(STACKING_DESIGN).toMatch(/Right-click route/);
     expect(STACKING_DESIGN).toMatch(/canMoveStackOnTimeline/);
     expect(STACKING_DESIGN).toMatch(/retire-spirit/);
-    expect(STACKING_DESIGN).toMatch(/src\/scenes\/TheRisingContextMenuView\.ts/);
+    // The overlay is the engine's shared component now (RISE-0MX231P5D002GSYL):
+    // the page points at `ui/ContextMenu`, never at a game-local copy.
+    expect(STACKING_DESIGN).toMatch(/ui\/ContextMenu/);
+    expect(STACKING_DESIGN).not.toMatch(/src\/scenes\/TheRisingContextMenuView\.ts/);
   });
 
   it('the tooltip design page states that right-click bypasses the hover dwell', () => {

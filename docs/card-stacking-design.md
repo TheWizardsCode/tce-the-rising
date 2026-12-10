@@ -383,15 +383,28 @@ reordered. The entries dispatch
 through the same turn-controller seams as the tap and drag gestures, so the
 menu, the highlights and the click/drag paths cannot disagree, and the whole
 stack is the unit whichever member was right-clicked. The menu model is
-renderer-free and unit-tested headlessly; the DOM overlay
-(`src/scenes/TheRisingContextMenuView.ts`) paints at the cursor and dismisses
-on Escape, an outside click, another card's right-click, a repaint, the target
-leaving play, window blur or a hidden tab. The overlay **consumes its own mouse
-press/release** inside its root (`preventDefault` + `stopPropagation`), because
-Phaser listens for `mousedown`/`mouseup` on the window and would otherwise
-hit-test an entry press against the game world — selecting the card behind the
+renderer-free and unit-tested headlessly (`src/TheRisingContextMenu.ts`,
+`tests/the-rising/TheRisingContextMenu*.test.ts`). Painting the menu at the
+cursor, keeping it inside the viewport, focus, every dismissal path (Escape, an
+outside click, another card's right-click, a repaint, the target leaving play,
+window blur or a hidden tab), the canvas-scoped native-menu suppression and the
+teardown all belong to the **engine's shared component**, `ui/ContextMenu`
+(`ContextMenuView` / `ContextMenuSceneController`), adopted by
+RISE-0MX231P5D002GSYL — this repository owns only the menu's content (the
+detail lines) and its verbs (the dispatch commands). The scene translates its
+model request into the engine's content request and resolves a chosen entry's
+stable id back into a game command; `core/` is never edited from here.
+
+**Interim host glue (RISE-0MX4IYV2L0004ZHG).** The engine release does not yet
+consume a mouse press/release that lands on its own entries, and Phaser listens
+for `mousedown`/`mouseup` on the window
+(`src/scenes/TheRisingContextMenuPressGuard.ts`): without consumption an entry
+press is hit-tested against the game world — selecting the card behind the
 menu, and repainting (which dismisses the menu) before the entry's own `click`
-runs, silently losing the chosen action (RISE-0MX4IYV2L0004ZHG). Right-click
+runs, silently losing the chosen action. The scene therefore installs a
+capture-phase guard that default-prevents and stop-propagates a press inside an
+open menu only; it is deleted when the engine absorbs it
+(`CG-0MXGTEAXF006334J`). Right-click
 never arms a stack or starts a drag — a secondary-button press is never a
 selection.
 

@@ -178,9 +178,9 @@
  * outside click, another card, a repaint or the card leaving play, blur or a
  * hidden tab), the viewport clamp, and that right-click never drags, selects,
  * arms a stack or spends a turn. It is the player-facing counterpart of
- * {@link ./TheRisingContextMenu} and
- * {@link ./scenes/TheRisingContextMenuView}, and the copy names only actions
- * those modules derive from the shared legality seams.
+ * {@link ./TheRisingContextMenu} and the engine's shared menu component
+ * (`ui/ContextMenu`: `ContextMenuView` / `ContextMenuSceneController`), and the
+ * copy names only actions those modules derive from the shared legality seams.
  *
  * Section order follows the Gym scene pattern: Features, Controls, Usage
  * Example and Test Plan, alongside the game-specific How to Play and

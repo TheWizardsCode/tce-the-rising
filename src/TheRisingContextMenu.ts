@@ -6,8 +6,8 @@
  * card's details** and **offers the actions** the rules allow for it. This
  * module produces that menu as data: the detail lines and an ordered list of
  * action descriptors. Painting it at the cursor, dismissing it and dispatching
- * a chosen action belong to the view and the turn controller; keeping the
- * model pure here means the menu can be unit-tested headlessly (the
+ * a chosen action belong to the engine's shared view and the turn controller;
+ * keeping the model pure here means the menu can be unit-tested headlessly (the
  * {@link ./TheRisingCardTooltip} precedent) and — more importantly — that the
  * menu can never disagree with the gestures or the tooltip:
  *
@@ -22,6 +22,15 @@
  *   through. Nothing here re-implements a rule: an action the rules would
  *   reject is **omitted**, never offered disabled (the parent item's recorded
  *   decision).
+ *
+ * **The engine owns the overlay; this module owns the content.** Painting the
+ * menu at the cursor, positioning it inside the viewport, focus, dismissal and
+ * teardown belong to the engine's shared component (`@ui/ContextMenu`, adopted by
+ * RISE-0MX231P5D002GSYL). This module produces exactly what the engine paints —
+ * the detail lines and the ordered action descriptors (`ContextMenuViewContent`)
+ * — and translates a chosen entry back into the game's own dispatch command
+ * ({@link resolveContextMenuAction}). Nothing here touches the DOM, measures the
+ * viewport or manages a listener.
  *
  * **Slot labels are 1-based, slot indexes are 0-based.** The timeline is
  * 0-based internally (slots 0–4 per side), so a *Play to slot N* action carries
@@ -67,8 +76,23 @@ import {
   type SpiritPlacement,
 } from './TheRisingState';
 import { canMoveStackOnTimeline } from './TheRisingTimelineMove';
+// The engine's context-menu contract is imported from its precise module path
+// (`@ui/ContextMenu`), not the `@ui` barrel: the barrel re-exports
+// Phaser-coupled modules that cannot be evaluated in a Node unit environment,
+// while this module loads cleanly (the `@ui/Tooltip` precedent in the engine's
+// own node-safety note). The imports are type-only, so they erase at build time
+// and the headless specs never load the module at all.
+import type {
+  ContextMenuAction as EngineContextMenuAction,
+  ContextMenuRequest as EngineContextMenuRequest,
+} from '@ui/ContextMenu';
 
-/** The stable kind of action a menu entry dispatches. */
+/**
+ * The stable kind of action a menu entry dispatches.
+ *
+ * Game vocabulary, so it stays here: the engine's descriptor carries only a
+ * stable id, the player-facing label and an optional enabled/reason pair.
+ */
 export type ContextMenuActionKind =
   | 'play-to-slot'
   | 'discard'
@@ -79,12 +103,17 @@ export type ContextMenuActionKind =
 /**
  * One action entry in a context menu, in the order the player reads it.
  *
- * The descriptor is deliberately data-only: a view paints it and a dispatcher
- * routes it. `id` is the stable handle the view passes back (the sibling menu
- * view's action callback), and `slotIndex` carries the same timeline index in
- * typed form so no caller has to parse the id.
+ * This is the game's **subtype** of the engine descriptor: `id`, `label` and the
+ * optional enabled/reason pair are the engine contract (what it paints and hands
+ * back), while `kind` and `slotIndex` are the game's own dispatch data. The
+ * engine recovers nothing from them — it returns the descriptor it was handed,
+ * and {@link resolveContextMenuAction} maps its `id` back into a
+ * {@link ContextMenuDispatchCommand}.
+ *
+ * The stable `id` is the handle the engine passes back, and `slotIndex` carries
+ * the same timeline index in typed form so no caller has to parse the id.
  */
-export interface ContextMenuAction {
+export interface ContextMenuAction extends EngineContextMenuAction {
   /**
    * The stable dispatch id.
    *
@@ -100,7 +129,7 @@ export interface ContextMenuAction {
    * Whether the action may be chosen.
    *
    * Legal actions are the only ones in the list, so an offered action is always
-   * enabled; the flag exists so the view can render a disabled entry if a
+   * enabled; the flag exists so the engine can render a disabled entry if a
    * future model ever needs one (the parent item records the omit-not-disable
    * decision).
    */
@@ -241,6 +270,29 @@ export interface ContextMenuRequest extends ContextMenuPointerPosition {
 }
 
 /**
+ * Translate a game request into the engine's content request.
+ *
+ * The engine paints a {@link ContextMenuViewContent} (detail lines plus ordered
+ * actions) and forwards the event-time target back with the chosen entry; this
+ * is the one adapter between the game's model-shaped request and that contract.
+ * Every field is carried through unchanged — the engine neither filters the
+ * actions nor derives either half from game state.
+ *
+ * @param request The event-time menu request the renderer built.
+ * @returns The request the engine's controller `show` takes.
+ */
+export function toContextMenuViewRequest(
+  request: ContextMenuRequest,
+): EngineContextMenuRequest<HandCardMenuTarget | BoardStackMenuTarget> {
+  return {
+    content: request.model,
+    screenX: request.screenX,
+    screenY: request.screenY,
+    target: request.model.target,
+  };
+}
+
+/**
  * The turn-controller call a chosen menu action resolves to.
  *
  * The view hands back the action's descriptor; this is the renderer-free
@@ -287,38 +339,45 @@ export type ContextMenuDispatchCommand =
 /**
  * Translate a chosen menu action into the controller dispatch it must perform.
  *
- * The menu target comes from the **request built at event time** (never a
- * paint-time capture), so a repaint that shifted the hand or the board can
- * never make the action act on the card the player used to see. A descriptor
- * whose kind does not belong to the target's menu kind resolves to `null` — a
- * mismatched or stale action is a no-op, not a wrong-card action.
+ * The chosen entry arrives from the engine as *its* descriptor — a stable `id`
+ * plus copy, with no game vocabulary — so the game's own descriptor is looked up
+ * in the **request built at event time** (never a paint-time capture). That is
+ * what keeps a repaint that shifted the hand or the board from making the action
+ * act on the card the player used to see: the id is only a handle, the model of
+ * the request the menu was opened for is the authority.
+ *
+ * A descriptor whose id the open request does not offer, or whose kind does not
+ * belong to the target's menu kind, resolves to `null` — a mismatched or stale
+ * action is a no-op, not a wrong-card action.
  *
  * @param request The menu request the action was chosen from.
- * @param action  The chosen action descriptor.
+ * @param action  The chosen descriptor (`id` is all that is read).
  * @returns The controller dispatch, or `null` when the descriptor is not a
  *   legal action for this menu target.
  */
 export function resolveContextMenuAction(
   request: ContextMenuRequest,
-  action: ContextMenuAction,
+  action: Pick<EngineContextMenuAction, 'id'>,
 ): ContextMenuDispatchCommand | null {
   const { target } = request.model;
+  const chosen = request.model.actions.find((candidate) => candidate.id === action.id);
+  if (!chosen) return null;
 
   if (target.kind === 'hand-card') {
-    if (action.kind === 'play-to-slot' && action.slotIndex !== undefined) {
+    if (chosen.kind === 'play-to-slot' && chosen.slotIndex !== undefined) {
       return {
         kind: 'hand-play',
         handIndex: target.handIndex,
-        slotIndex: action.slotIndex,
+        slotIndex: chosen.slotIndex,
       };
     }
-    if (action.kind === 'discard') {
+    if (chosen.kind === 'discard') {
       return { kind: 'hand-discard', handIndex: target.handIndex };
     }
     return null;
   }
 
-  if (action.kind === 'move-stack-up') {
+  if (chosen.kind === 'move-stack-up') {
     return {
       kind: 'stack-move',
       side: target.side,
@@ -326,7 +385,7 @@ export function resolveContextMenuAction(
       direction: 'up',
     };
   }
-  if (action.kind === 'move-stack-down') {
+  if (chosen.kind === 'move-stack-down') {
     return {
       kind: 'stack-move',
       side: target.side,
@@ -334,7 +393,7 @@ export function resolveContextMenuAction(
       direction: 'down',
     };
   }
-  if (action.kind === 'retire') {
+  if (chosen.kind === 'retire') {
     return { kind: 'stack-retire', side: target.side, slotIndex: target.slotIndex };
   }
   return null;

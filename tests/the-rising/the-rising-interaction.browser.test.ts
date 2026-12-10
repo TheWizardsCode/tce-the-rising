@@ -13551,7 +13551,7 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
     // specs note the same), so remove any surviving overlay to keep every spec
     // observing only its own scene's menu.
     for (const node of Array.from(
-      document.querySelectorAll('body > div[role="menu"][aria-label="Card actions"]'),
+      document.querySelectorAll('body > div[role="menu"]'),
     )) {
       node.remove();
     }
@@ -13633,7 +13633,7 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
   /** The scene's rendered menu overlay (the newest one belongs to this scene). */
   function contextMenuNode(): HTMLElement | null {
     const nodes = Array.from(
-      document.querySelectorAll('body > div[role="menu"][aria-label="Card actions"]'),
+      document.querySelectorAll('body > div[role="menu"]'),
     ) as HTMLElement[];
     return nodes.length > 0 ? nodes[nodes.length - 1]! : null;
   }
