@@ -27,6 +27,12 @@ import Phaser from 'phaser';
 import { page } from 'vitest/browser';
 import { TheRisingScene, THERISING_SCENE_KEY } from '../../src/scenes/TheRisingScene';
 import { waitForScene } from '@core-tests/helpers/waitForScene';
+import {
+  dragGesture,
+  moveDragPointer,
+  releaseDragGesture,
+  startDragGesture,
+} from './dragGestures';
 import { SaveLoadStore } from '@core-engine';
 import { clearTurnCheckpoint } from '../../src/TheRisingSaveLoad';
 import {
@@ -476,20 +482,7 @@ async function dragPointerBetween(
   from: { x: number; y: number },
   to: { x: number; y: number },
 ): Promise<void> {
-  dispatchPointerAt(scene, 'mousedown', from.x, from.y);
-  await settlePointer();
-  const steps = 4;
-  for (let step = 1; step <= steps; step += 1) {
-    dispatchPointerAt(
-      scene,
-      'mousemove',
-      from.x + ((to.x - from.x) * step) / steps,
-      from.y + ((to.y - from.y) * step) / steps,
-    );
-    await new Promise((resolve) => setTimeout(resolve, 30));
-  }
-  dispatchPointerAt(scene, 'mouseup', to.x, to.y);
-  await new Promise((resolve) => setTimeout(resolve, 320));
+  await dragGesture(scene, from, to);
 }
 
 /**
@@ -737,22 +730,7 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
     dx: number,
     dy: number,
   ): Promise<void> {
-    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
-    const rect = canvas.getBoundingClientRect();
-    const at = (type: string, x: number, y: number) =>
-      canvas.dispatchEvent(new MouseEvent(type, {
-        clientX: rect.left + (x / scene.scale.width) * rect.width,
-        clientY: rect.top + (y / scene.scale.height) * rect.height,
-        bubbles: true, cancelable: true, view: window, button: 0,
-      }));
-    at('mousedown', sx, sy);
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    at('mousemove', sx + 6, sy);
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    at('mousemove', dx, dy);
-    await new Promise((resolve) => setTimeout(resolve, 80));
-    at('mouseup', dx, dy);
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await dragGesture(scene, { x: sx, y: sy }, { x: dx, y: dy });
   }
 
   function sleep(ms: number): Promise<void> {
@@ -2133,22 +2111,7 @@ describe('TheRisingScene ordered-placement highlights (AC4, RISE-0MVLJDUTM006NQI
     dx: number,
     dy: number,
   ): Promise<void> {
-    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
-    const rect = canvas.getBoundingClientRect();
-    const at = (type: string, x: number, y: number) =>
-      canvas.dispatchEvent(new MouseEvent(type, {
-        clientX: rect.left + (x / scene.scale.width) * rect.width,
-        clientY: rect.top + (y / scene.scale.height) * rect.height,
-        bubbles: true, cancelable: true, view: window, button: 0,
-      }));
-    at('mousedown', sx, sy);
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    at('mousemove', sx + 6, sy);
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    at('mousemove', dx, dy);
-    await new Promise((resolve) => setTimeout(resolve, 80));
-    at('mouseup', dx, dy);
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await dragGesture(scene, { x: sx, y: sy }, { x: dx, y: dy });
   }
 
   /**
@@ -2355,22 +2318,7 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
     dx: number,
     dy: number,
   ): Promise<void> {
-    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
-    const rect = canvas.getBoundingClientRect();
-    const at = (type: string, x: number, y: number) =>
-      canvas.dispatchEvent(new MouseEvent(type, {
-        clientX: rect.left + (x / scene.scale.width) * rect.width,
-        clientY: rect.top + (y / scene.scale.height) * rect.height,
-        bubbles: true, cancelable: true, view: window, button: 0,
-      }));
-    at('mousedown', sx, sy);
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    at('mousemove', sx + 6, sy);
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    at('mousemove', dx, dy);
-    await new Promise((resolve) => setTimeout(resolve, 80));
-    at('mouseup', dx, dy);
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await dragGesture(scene, { x: sx, y: sy }, { x: dx, y: dy });
   }
 
   /** A deterministic session: one hand card, a card in the draw deck. */
@@ -3106,15 +3054,7 @@ describe('TheRisingScene retire interaction (RISE-0MWKLL251002V7K8)', () => {
     to: { x: number; y: number },
     midDrag: () => void,
   ): Promise<void> {
-    dispatchPointerAt(scene, 'mousedown', from.x, from.y);
-    await settlePointer();
-    dispatchPointerAt(scene, 'mousemove', from.x + 8, from.y);
-    await settlePointer();
-    dispatchPointerAt(scene, 'mousemove', to.x, to.y);
-    await settlePointer();
-    midDrag();
-    dispatchPointerAt(scene, 'mouseup', to.x, to.y);
-    await new Promise((resolve) => setTimeout(resolve, 320));
+    await dragGesture(scene, from, to, { midDrag });
   }
 
   it('AC1 (parent AC2) — a card-face click selects the whole uncontested stack and a discard-pile click retires it', async () => {
@@ -3372,23 +3312,7 @@ describe('TheRisingScene hand reorder drag (RISE-0MWCQA5VB003H029)', () => {
     dx: number,
     dy: number,
   ): Promise<void> {
-    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
-    const rect = canvas.getBoundingClientRect();
-    const at = (type: string, x: number, y: number) =>
-      canvas.dispatchEvent(new MouseEvent(type, {
-        clientX: rect.left + (x / scene.scale.width) * rect.width,
-        clientY: rect.top + (y / scene.scale.height) * rect.height,
-        bubbles: true, cancelable: true, view: window, button: 0,
-      }));
-    at('mousedown', sx, sy);
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    at('mousemove', sx + 6, sy);
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    at('mousemove', dx, dy);
-    await new Promise((resolve) => setTimeout(resolve, 80));
-    at('mouseup', dx, dy);
-    // Long enough for the engine's reorder tween (240 ms) to settle.
-    await new Promise((resolve) => setTimeout(resolve, 320));
+    await dragGesture(scene, { x: sx, y: sy }, { x: dx, y: dy });
   }
 
   /** Card ids in the order the hand row paints them. */
@@ -7221,19 +7145,6 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
   /** Wall-clock ceiling for a toast to appear (a generous multiple of a frame). */
   const TOAST_APPEAR_LIMIT_MS = 2_000;
 
-  /**
-   * Wall-clock ceiling for one beat of a simulated drag gesture.
-   *
-   * The drop manager reports a refused drop from its snap-back tween's
-   * completion (`DEFAULT_SNAP_BACK_DURATION`, 200 ms of *tween* time), and a
-   * tween only advances with the frame loop — so on a starved host the 200 ms
-   * of tween time costs seconds of wall clock. The gesture beats therefore
-   * poll for their observable progress under a generous ceiling (the same
-   * discipline the toast dwell wait uses) instead of a fixed sleep that races
-   * the tween (RISE-0MX7G1GXA002U2BI).
-   */
-  const DRAG_SETTLE_LIMIT_MS = 30_000;
-
   /** Wall-clock ceiling for the toast to auto-dismiss once its dwell has run. */
   /**
    * Wall-clock ceiling for the toast to auto-dismiss once its dwell has run.
@@ -7295,17 +7206,10 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
   /**
    * Simulate a full drag gesture from (sx,sy) to (dx,dy) at scene coordinates.
    *
-   * Completion-driven, not sleep-driven (RISE-0MX7G1GXA002U2BI). Two beats of
-   * a real drag are *asynchronous*: `dragstart` only fires once Phaser has seen
-   * a move beyond the manager's 5 px threshold, and a refused drop is reported
-   * from the snap-back tween's completion (`DEFAULT_SNAP_BACK_DURATION`, 200 ms
-   * of tween time). A fixed sleep per beat therefore races the frame loop: on a
-   * starved host press + move can coalesce into one frame (no drag at all), and
-   * the 200 ms tween can outlive a 250 ms wall-clock sleep (the rejection never
-   * reaches `onIllegal` before the assertions). Each beat below instead waits
-   * for the gesture's own observable progress — the pressed card leaving its
-   * resting position, then returning to it — so the synthetic gesture always
-   * lands as a real, completed drag.
+   * Completion-driven, not sleep-driven (RISE-0MX7G1GXA002U2BI,
+   * RISE-0MXHG3T32005V1FY): `./dragGestures` waits for the drag to start and
+   * for the snap-back/reorder tween to settle, so a starved frame loop can
+   * neither coalesce the beats nor outlive the tween.
    */
   async function simulateDrag(
     scene: TheRisingScene,
@@ -7314,46 +7218,7 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
     dx: number,
     dy: number,
   ): Promise<void> {
-    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
-    const rect = canvas.getBoundingClientRect();
-    const at = (type: string, x: number, y: number) =>
-      canvas.dispatchEvent(new MouseEvent(type, {
-        clientX: rect.left + (x / scene.scale.width) * rect.width,
-        clientY: rect.top + (y / scene.scale.height) * rect.height,
-        bubbles: true, cancelable: true, view: window, button: 0,
-      }));
-    const nextFrame = () =>
-      new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    const hand = scene.boardRenderer.handView;
-    const resting = hand.getBasePosition(0);
-    /** True once the pressed card has left its resting hand position. */
-    const offRest = (): boolean => {
-      const centre = hand.getCardCenters()[0];
-      return Boolean(centre && resting)
-        && (Math.abs(centre!.x - resting!.x) > 1 || Math.abs(centre!.y - resting!.y) > 1);
-    };
-
-    at('mousedown', sx, sy);
-    await nextFrame();
-
-    // Nudge past the manager's 5 px drag threshold and repeat the move (a real
-    // gesture is a stream of moves) until the pressed card actually follows the
-    // pointer — the observable proof that `dragstart` fired.
-    const startDeadline = Date.now() + DRAG_SETTLE_LIMIT_MS;
-    while (!offRest() && Date.now() < startDeadline) {
-      at('mousemove', sx + 12, sy);
-      await nextFrame();
-    }
-
-    at('mousemove', dx, dy);
-    await nextFrame();
-    at('mouseup', dx, dy);
-
-    // A refused drop is explained from the snap-back tween's completion, and
-    // an accepted drop leaves the card where it landed, so the gesture is
-    // complete once the card is at rest again. A drag that never started is
-    // already at rest, so this returns at once and the assertion reports it.
-    await waitForCondition(() => !offRest(), DRAG_SETTLE_LIMIT_MS);
+    await dragGesture(scene, { x: sx, y: sy }, { x: dx, y: dy });
   }
 
   /**
@@ -7684,27 +7549,6 @@ describe('TheRisingScene timeline drop guidance (RISE-0MVN2GP71001C6M5)', () => 
     scene.turnController.refresh();
   }
 
-  type PointerStep = { type: 'mousedown' | 'mousemove' | 'mouseup'; x: number; y: number };
-
-  /** Dispatch native DOM pointer events at scene coordinates, in order. */
-  async function dispatchPointer(
-    scene: TheRisingScene,
-    steps: readonly PointerStep[],
-  ): Promise<void> {
-    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
-    const rect = canvas.getBoundingClientRect();
-    for (const step of steps) {
-      canvas.dispatchEvent(new MouseEvent(step.type, {
-        clientX: rect.left + (step.x / scene.scale.width) * rect.width,
-        clientY: rect.top + (step.y / scene.scale.height) * rect.height,
-        bubbles: true, cancelable: true, view: window, button: 0,
-      }));
-      await new Promise((resolve) => setTimeout(resolve, 40));
-    }
-    // Let Phaser process the final pointer-up's drag-end/drop dispatch.
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-
   /** Simulate a full drag gesture from (sx,sy) to (dx,dy) at scene coordinates. */
   async function simulateDrag(
     scene: TheRisingScene,
@@ -7713,12 +7557,7 @@ describe('TheRisingScene timeline drop guidance (RISE-0MVN2GP71001C6M5)', () => 
     dx: number,
     dy: number,
   ): Promise<void> {
-    await dispatchPointer(scene, [
-      { type: 'mousedown', x: sx, y: sy },
-      { type: 'mousemove', x: sx + 6, y: sy },
-      { type: 'mousemove', x: dx, y: dy },
-      { type: 'mouseup', x: dx, y: dy },
-    ]);
+    await dragGesture(scene, { x: sx, y: sy }, { x: dx, y: dy });
   }
 
   /** The live reason toasts on the scene (the surface the player sees). */
@@ -7866,14 +7705,15 @@ describe('TheRisingScene timeline drop guidance (RISE-0MVN2GP71001C6M5)', () => 
 
     // Hold the card over the timeline: the guidance is visible for the whole
     // drag, before any release decision is made.
-    await dispatchPointer(scene, [
-      { type: 'mousedown', x: source!.x, y: source!.y },
-      { type: 'mousemove', x: source!.x + 6, y: source!.y },
-      { type: 'mousemove', x: target.x, y: target.y },
-    ]);
+    await startDragGesture(scene, { x: source!.x, y: source!.y });
+    await moveDragPointer(scene, { x: target.x, y: target.y });
     expect(highlightedSlots(scene)).toEqual([0]);
 
-    await dispatchPointer(scene, [{ type: 'mouseup', x: target.x, y: target.y }]);
+    await releaseDragGesture(
+      scene,
+      { x: source!.x, y: source!.y },
+      { x: target.x, y: target.y },
+    );
     expect(highlightedSlots(scene)).toEqual([]);
   });
 
@@ -7899,11 +7739,8 @@ describe('TheRisingScene timeline drop guidance (RISE-0MVN2GP71001C6M5)', () => 
     const source = scene.boardRenderer.handView.getBasePosition(0);
     expect(source).toBeTruthy();
 
-    await dispatchPointer(scene, [
-      { type: 'mousedown', x: source!.x, y: source!.y },
-      { type: 'mousemove', x: source!.x + 6, y: source!.y },
-      { type: 'mousemove', x: source!.x + 60, y: source!.y - 40 },
-    ]);
+    await startDragGesture(scene, { x: source!.x, y: source!.y });
+    await moveDragPointer(scene, { x: source!.x + 60, y: source!.y - 40 });
 
     expect(highlightedSlots(scene)).toEqual([]);
     expect(await waitForCondition(() => toastTexts(scene).length > 0, TOAST_APPEAR_LIMIT_MS)).toBe(true);
@@ -10140,27 +9977,6 @@ describe('TheRisingScene empty-slot highlight baseline (RISE-0MVWNYW66003SMNL)',
     scene.turnController.refresh();
   }
 
-  type PointerStep = { type: 'mousedown' | 'mousemove' | 'mouseup'; x: number; y: number };
-
-  /** Dispatch native DOM pointer events at scene coordinates, in order. */
-  async function dispatchPointer(
-    scene: TheRisingScene,
-    steps: readonly PointerStep[],
-  ): Promise<void> {
-    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
-    const rect = canvas.getBoundingClientRect();
-    for (const step of steps) {
-      canvas.dispatchEvent(new MouseEvent(step.type, {
-        clientX: rect.left + (step.x / scene.scale.width) * rect.width,
-        clientY: rect.top + (step.y / scene.scale.height) * rect.height,
-        bubbles: true, cancelable: true, view: window, button: 0,
-      }));
-      await new Promise((resolve) => setTimeout(resolve, 40));
-    }
-    // Let Phaser process the final pointer-up's drag-end/drop dispatch.
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-
   /** The drag payload for the fixture's hand card. */
   function fixtureDragData(): RisingDragData {
     return { kind: 'hand', handIndex: FIXTURE_HAND_INDEX, spiritId: FIXTURE_SPIRIT_ID };
@@ -10257,11 +10073,8 @@ describe('TheRisingScene empty-slot highlight baseline (RISE-0MVWNYW66003SMNL)',
       const source = scene.boardRenderer.handView.getBasePosition(FIXTURE_HAND_INDEX);
       expect(source).toBeTruthy();
       const handRow = scene.boardRenderer.getLayout().hand;
-      await dispatchPointer(scene, [
-        { type: 'mousedown', x: source!.x, y: source!.y },
-        { type: 'mousemove', x: source!.x + 6, y: source!.y },
-        { type: 'mousemove', x: handRow.center.x, y: handRow.center.y },
-      ]);
+      await startDragGesture(scene, { x: source!.x, y: source!.y });
+      await moveDragPointer(scene, { x: handRow.center.x, y: handRow.center.y });
       const dragHighlights = highlightedSlots(scene);
       expect(dragHighlights).toEqual(scene.turnController.getValidDropSlots(data));
       expect(dragHighlights).toEqual(fixture.legal);
@@ -10269,9 +10082,11 @@ describe('TheRisingScene empty-slot highlight baseline (RISE-0MVWNYW66003SMNL)',
       expect(dragHighlights).toEqual(selectionHighlights);
 
       // Releasing over the hand row cancels, leaving the state untouched.
-      await dispatchPointer(scene, [
-        { type: 'mouseup', x: handRow.center.x, y: handRow.center.y },
-      ]);
+      await releaseDragGesture(
+        scene,
+        { x: source!.x, y: source!.y },
+        { x: handRow.center.x, y: handRow.center.y },
+      );
       expect(highlightedSlots(scene)).toEqual([]);
       expect(scene.risingState.hand).toContain(FIXTURE_SPIRIT_ID);
     }
@@ -11145,25 +10960,6 @@ describe('TheRisingScene indicator lifecycle (RISE-0MVWNZ5UK005K20M)', () => {
     return { kind: 'hand', handIndex: FIXTURE_HAND_INDEX, spiritId: FIXTURE_SPIRIT_ID };
   }
 
-  type PointerStep = { type: 'mousedown' | 'mousemove' | 'mouseup'; x: number; y: number };
-
-  async function dispatchPointer(
-    scene: TheRisingScene,
-    steps: readonly PointerStep[],
-  ): Promise<void> {
-    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
-    const rect = canvas.getBoundingClientRect();
-    for (const step of steps) {
-      canvas.dispatchEvent(new MouseEvent(step.type, {
-        clientX: rect.left + (step.x / scene.scale.width) * rect.width,
-        clientY: rect.top + (step.y / scene.scale.height) * rect.height,
-        bubbles: true, cancelable: true, view: window, button: 0,
-      }));
-      await new Promise((resolve) => setTimeout(resolve, 40));
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-
   /** Select the fixture hand card and assert the indicators are up. */
   function selectWithIndicators(scene: TheRisingScene, fixture: TargetGlowCase): void {
     scene.turnController.handleHandCardClick(FIXTURE_HAND_INDEX);
@@ -11184,15 +10980,14 @@ describe('TheRisingScene indicator lifecycle (RISE-0MVWNZ5UK005K20M)', () => {
     expect(lifecycleIndicatorSlots(scene)).toEqual([]);
     const source = scene.boardRenderer.handView.getBasePosition(FIXTURE_HAND_INDEX)!;
     const handRow = scene.boardRenderer.getLayout().hand;
-    await dispatchPointer(scene, [
-      { type: 'mousedown', x: source.x, y: source.y },
-      { type: 'mousemove', x: source.x + 6, y: source.y },
-      { type: 'mousemove', x: handRow.center.x, y: handRow.center.y },
-    ]);
+    await startDragGesture(scene, { x: source.x, y: source.y });
+    await moveDragPointer(scene, { x: handRow.center.x, y: handRow.center.y });
     expect(lifecycleIndicatorSlots(scene).length).toBeGreaterThan(0);
-    await dispatchPointer(scene, [
-      { type: 'mouseup', x: handRow.center.x, y: handRow.center.y },
-    ]);
+    await releaseDragGesture(
+      scene,
+      { x: source.x, y: source.y },
+      { x: handRow.center.x, y: handRow.center.y },
+    );
     expect(lifecycleIndicatorSlots(scene)).toEqual([]);
 
     // Deselect: clicking the selected card again.
@@ -13948,6 +13743,23 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
   }
 
   /**
+   * Wait for an action's asynchronous settle before capturing its outcome.
+   *
+   * A discard/retire/play ends its **presentation** on the frame loop (the
+   * flight and the settle that follows), so a fixed sleep races it on a loaded
+   * host: one path can be captured mid-settle (phase `discard`) while the
+   * other is already `idle`, and the equality assertions then compare unlike
+   * states (RISE-0MXHG3T32005V1FY). Waiting for the settled phase makes the
+   * gesture/menu comparison load-independent.
+   */
+  async function awaitSettled(scene: TheRisingScene): Promise<void> {
+    expect(await waitForCondition(
+      () => scene.risingState.phase === 'idle',
+      SCENE_WAIT_WALL_LIMIT_MS,
+    )).toBe(true);
+  }
+
+  /**
    * Assert the overlay is anchored at the pointer: one horizontal edge and one
    * vertical edge coincide with the pointer (the tooltip's flip/clamp rule).
    */
@@ -14063,7 +13875,7 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
       () => scene.risingState.hand.length === 0,
       SCENE_WAIT_WALL_LIMIT_MS,
     )).toBe(true);
-    await waitMs(600);
+    await awaitSettled(scene);
     const gesture = captureOutcome(scene, gestureUndoBefore, gestureEventsBefore);
 
     // The menu path: right-click the same card and choose *Play to Slot 1*.
@@ -14078,7 +13890,7 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
       () => scene.risingState.hand.length === 0,
       SCENE_WAIT_WALL_LIMIT_MS,
     )).toBe(true);
-    await waitMs(600);
+    await awaitSettled(scene);
     const menu = captureOutcome(scene, menuUndoBefore, menuEventsBefore);
 
     expect(menu.board).toEqual(gesture.board);
@@ -14108,15 +13920,7 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
       () => scene.risingState.playerDiscard.includes(EARLIEST),
       SCENE_WAIT_WALL_LIMIT_MS,
     )).toBe(true);
-    // Wait for the discard to **settle**, not for a fixed time: the transition
-    // leaves the phase at `discard`, and only the presentation's landing runs
-    // the post-discard `end-turn` normalisation back to `idle`. A fixed sleep
-    // races that settle, so the two halves of this spec could read different
-    // phases for the same action on a loaded host (RISE-0MXHLZ2QR008A9VR).
-    expect(await waitForCondition(
-      () => scene.risingState.phase === 'idle',
-      SCENE_WAIT_WALL_LIMIT_MS,
-    ), 'the dragged discard never settled back to idle').toBe(true);
+    await awaitSettled(scene);
     const gesture = captureOutcome(scene, gestureUndoBefore, gestureEventsBefore);
 
     // The menu path: right-click the same card and choose *Discard*.
@@ -14137,12 +13941,7 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
       () => scene.risingState.playerDiscard.includes(EARLIEST),
       SCENE_WAIT_WALL_LIMIT_MS,
     )).toBe(true);
-    // The same settle wait as the gesture half, so both outcomes are read from
-    // the same point in the discard's lifecycle (RISE-0MXHLZ2QR008A9VR).
-    expect(await waitForCondition(
-      () => scene.risingState.phase === 'idle',
-      SCENE_WAIT_WALL_LIMIT_MS,
-    ), 'the menu discard never settled back to idle').toBe(true);
+    await awaitSettled(scene);
     const menu = captureOutcome(scene, menuUndoBefore, menuEventsBefore);
 
     expect(menu.board).toEqual(gesture.board);
@@ -14216,7 +14015,7 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
       () => scene.risingState.playerDiscard.length === 2,
       SCENE_WAIT_WALL_LIMIT_MS,
     )).toBe(true);
-    await waitMs(900);
+    await awaitSettled(scene);
     const gestureRetire = captureOutcome(scene, undoBefore, eventsBefore);
 
     setState(scene, initial);
@@ -14229,7 +14028,7 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
       () => scene.risingState.playerDiscard.length === 2,
       SCENE_WAIT_WALL_LIMIT_MS,
     )).toBe(true);
-    await waitMs(900);
+    await awaitSettled(scene);
     const menuRetire = captureOutcome(scene, undoBefore, eventsBefore);
 
     expect(menuRetire.board).toEqual(gestureRetire.board);

@@ -20,7 +20,9 @@
  *    `unit` group is absent so a changed unit test file falls
  *    through to the convention mapping instead of the static whole-suite
  *    command; `suiteCommands` keeps the same two stages so the dev-push
- *    full-suite gate is unchanged in shape.
+ *    full-suite gate is unchanged in shape, and its browser stage runs the
+ *    **whole** browser project so a newly added browser spec cannot be
+ *    silently ungated (RISE-0MXHG3T32005V1FY).
  * 2. **Behavioural proof** (runs the real selector over synthetic changed
  *    sets) — the selector itself, never a re-implementation of its matching,
  *    decides the command. The runner is resolved exactly as the pre-push hook
@@ -57,7 +59,9 @@ const BROWSER_GROUP_COMMAND =
 /** The full-suite command list the dev-push gate executes verbatim. */
 const FULL_SUITE_COMMANDS = [
   'npm --silent test',
-  'npx tsx core/scripts/vitest-run-with-retry.ts --project browser --timeout-ms 2400000 tests/the-rising/the-rising-interaction.browser.test.ts tests/the-rising/the-rising-smoke.browser.test.ts',
+  // The whole browser project, not a hand-picked file list: a new browser
+  // spec must be gated by the dev-push suite automatically (RISE-0MXHG3T32005V1FY).
+  'npx tsx core/scripts/vitest-run-with-retry.ts --project browser --timeout-ms 2400000',
 ];
 
 const CONFIG = JSON.parse(
