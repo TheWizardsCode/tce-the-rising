@@ -297,6 +297,17 @@ const SCENE_WAIT_WALL_LIMIT_MS = 40_000;
  * Returns `true` as soon as the observable outcome is present; otherwise
  * gives up after `wallLimitMs` and re-checks once, so a genuinely stuck
  * sequence still fails (rather than hanging) at the assertion.
+ *
+ * **Wait for a condition, never for a fixed duration.** The scene's
+ * presentation beats are frame-driven (a discard's flight, a post-discard
+ * `end-turn` settle, a repaint), so a `setTimeout` sleep elapses either side of
+ * the beat depending on host load — and an outcome comparison then reads a
+ * transient value on one path and a settled value on another. That is exactly
+ * how `AC2 — a hand-card menu discard…` flaked: `waitMs(80)` could outrun the
+ * hand repaint ("no hand position at index 0") and `waitMs(900)` could outrun
+ * the discard's settle (phase `discard` versus `idle`) on the same tree
+ * (RISE-0MXHLZ2QR008A9VR). Sleeps remain fine for pacing a gesture where nothing
+ * observable is awaited; every outcome comparison uses this helper.
  */
 async function waitForCondition(
   predicate: () => boolean,
@@ -14097,12 +14108,26 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
       () => scene.risingState.playerDiscard.includes(EARLIEST),
       SCENE_WAIT_WALL_LIMIT_MS,
     )).toBe(true);
-    await waitMs(900);
+    // Wait for the discard to **settle**, not for a fixed time: the transition
+    // leaves the phase at `discard`, and only the presentation's landing runs
+    // the post-discard `end-turn` normalisation back to `idle`. A fixed sleep
+    // races that settle, so the two halves of this spec could read different
+    // phases for the same action on a loaded host (RISE-0MXHLZ2QR008A9VR).
+    expect(await waitForCondition(
+      () => scene.risingState.phase === 'idle',
+      SCENE_WAIT_WALL_LIMIT_MS,
+    ), 'the dragged discard never settled back to idle').toBe(true);
     const gesture = captureOutcome(scene, gestureUndoBefore, gestureEventsBefore);
 
     // The menu path: right-click the same card and choose *Discard*.
     setState(scene, initial);
-    await waitMs(80);
+    // The hand faces are rebuilt from the restored state, so wait for the view
+    // rather than sleeping past it — a repaint that has not landed yet would
+    // otherwise read an empty hand (RISE-0MXHLZ2QR008A9VR).
+    expect(await waitForCondition(
+      () => scene.boardRenderer.handView.getBasePosition(0) !== undefined,
+      SCENE_WAIT_WALL_LIMIT_MS,
+    ), 'the restored hand was never painted').toBe(true);
     const menuUndoBefore = scene.turnController.undoRedo.undoSize;
     const menuEventsBefore = transcriptTypes(scene).length;
     await openHandMenu(scene, 0);
@@ -14112,7 +14137,12 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
       () => scene.risingState.playerDiscard.includes(EARLIEST),
       SCENE_WAIT_WALL_LIMIT_MS,
     )).toBe(true);
-    await waitMs(900);
+    // The same settle wait as the gesture half, so both outcomes are read from
+    // the same point in the discard's lifecycle (RISE-0MXHLZ2QR008A9VR).
+    expect(await waitForCondition(
+      () => scene.risingState.phase === 'idle',
+      SCENE_WAIT_WALL_LIMIT_MS,
+    ), 'the menu discard never settled back to idle').toBe(true);
     const menu = captureOutcome(scene, menuUndoBefore, menuEventsBefore);
 
     expect(menu.board).toEqual(gesture.board);
