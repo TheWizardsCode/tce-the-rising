@@ -641,17 +641,25 @@ describe('the legacy constructive player — placement semantics (AC1)', () => {
     });
   }
 
-  // The only test to touch the lazily-cached sweeps pays for **both** committed
-  // 250-seed batches (≈ 0.5 s/seed for `progressiveFaceOff`, ≈ 0.25 s/seed for
-  // `instantFaceOff` on the shared host), so it inherits the unit project's
-  // `testTimeout` ceiling (2_400_000 ms in `vite.config.ts`) rather than a
-  // file-local override: a per-test sweep budget must never sit below that
-  // ceiling (RISE-0MXHND0V5004I7CN). The stale 1_500_000 ms override aborted a
-  // contended run that needed 2,214,187 ms. Later tests read the cache and stay
-  // cheap; the harness's turn cap, not this budget, is what bounds a genuine
-  // deadlock.
-  it('never builds a player stack on the whole committed batch (both mechanics)', () => {
-    for (const mechanic of ['progressiveFaceOff', 'instantFaceOff'] as const) {
+  // One test per mechanic (RISE-0MXIX7D8K002QF65): each pays for exactly one
+  // committed 250-seed batch, and the per-mechanic cache means the file's total
+  // cost is unchanged. The earlier shape bundled **both** batches into a single
+  // test, which measured 1 720.8 s in isolation (0.72 of the 2 400 000 ms unit
+  // ceiling) and was therefore the first sweep to bust it under host
+  // contention. Split, each test holds ~860 s against its own budget — the
+  // same headroom the single-batch cadence spec has.
+  //
+  // `SWEEP_BUDGET_MS` is an explicit budget on top of the unit project's
+  // `testTimeout` ceiling (2_400_000 ms in `vite.config.ts`), never an
+  // undercutting override (RISE-0MXHND0V5004I7CN: the stale 1_500_000 ms
+  // override aborted a contended run that needed 2,214,187 ms). It is 4.2x the
+  // measured single-batch cost and two thirds of the suite's 5 400 s command
+  // cap, which is the real backstop at extreme contention. Later tests read the
+  // cache and stay cheap; the harness's turn cap, not this budget, is what
+  // bounds a genuine deadlock.
+  const SWEEP_BUDGET_MS = 3_600_000;
+  for (const mechanic of ['progressiveFaceOff', 'instantFaceOff'] as const) {
+    it(`never builds a player stack on the whole committed batch (${mechanic})`, () => {
       const sweep = legacySweep(mechanic);
       for (const summary of sweep.summaries) {
         const deepest = Math.max(...summary.finalState.board.map((slot) => slot.player.length), 0);
@@ -660,8 +668,8 @@ describe('the legacy constructive player — placement semantics (AC1)', () => {
           `${mechanic} ${summary.seed}: the constructive player never stacks`,
         ).toBeLessThanOrEqual(1);
       }
-    }
-  });
+    }, SWEEP_BUDGET_MS);
+  }
 });
 
 // ── 2. Reproduction: the committed batches (AC2) ────────────

@@ -132,6 +132,47 @@ removed so the specs inherit the 2,400,000 ms ceiling.
 the config and the specs as text and fails on any per-test timeout below the
 ceiling.
 
+### Committed-batch budget: one batch per test, measured (RISE-0MXIX7D8K002QF65, 2026-12-11)
+
+The two specs that re-drive the committed 250-seed batch exhausted the
+2,400,000 ms ceiling in a full-suite gate run. Measured **in isolation** through
+the test skill on the `dev` tree at `1c59f440` (a marker comment in the spec
+made it the only changed file, so `run_tests.py --type full --scope changed`
+selected exactly that file):
+
+| Spec | Wall clock | Tests | Host load at launch |
+| --- | ---: | ---: | --- |
+| `the-rising/TheRisingLegacyPlayer.test.ts` (two batches) | **1,720.8 s** | 7 passed | ~15–22 (1m/5m/15m) |
+| `the-rising/TheRisingCadenceBands.test.ts` (one batch) | **744.5 s** | 9 passed | ~19–20 |
+
+Both are genuinely slow, not hung: every seed reached a terminal end and every
+assertion passed. That is ~3.0–3.4 s/seed per 250-seed batch on a contended
+host, and the whole unit project still ran green in 1,522 s at load 15–18 — so
+the ceiling holds at moderate load and is exhausted only at far higher
+contention.
+
+The structural finding is why the legacy spec failed first: its whole-batch
+proof paid for **both** batches inside a single test (1,720.8 s = 0.72 of the
+ceiling), while the cadence spec paid for one (0.31 of the ceiling). That test
+now runs **one test per mechanic** — the per-mechanic cache means the file's
+total cost is unchanged, but each test holds ~860 s.
+
+Both committed-batch specs also carry an explicit per-test budget rather than
+inheriting the ceiling:
+
+> **Rule:** a committed-batch sweep test that pays for a 250-seed batch declares
+> `SWEEP_BUDGET_MS = 3_600_000` — above the unit ceiling (never an undercutting
+> override) at **4.2×** the measured single-batch cost and **two thirds** of the
+> suite's 5,400 s command cap (`.pi/test-config.json` `timeoutPerCommand`), which
+> is the real backstop at extreme contention. A per-test budget above that cap
+> would buy nothing.
+
+`test-sweep-timeout-ceiling.test.ts` pins both halves: every per-test override
+stays at or above the ceiling, the two committed-batch specs pass
+`SWEEP_BUDGET_MS` to their sweep test at or above the measured floor, and the
+legacy spec generates one whole-batch test per mechanic rather than bundling
+them.
+
 ### Measured contention evidence (RISE-0MXHPHO4T00641J8, 2026-12-10)
 
 The 250-seed `progressiveFaceOff` sweep was measured on the current `dev` tree

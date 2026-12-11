@@ -12,6 +12,17 @@
  * `it`/`test` in `tests/the-rising/*.test.ts`, then fails on any undercutting
  * value. Both observed shapes are covered: a numeric literal and a named
  * constant holding a numeric literal in the same file.
+ *
+ * It additionally pins the committed-batch sweep budget (RISE-0MXIX7D8K002QF65):
+ *
+ * - the two specs that re-drive the committed 250-seed batch carry an explicit
+ *   per-test budget (`SWEEP_BUDGET_MS`) at or above the measured single-batch
+ *   cost with headroom, never an implicit inheritance that a bundling mistake
+ *   can exhaust;
+ * - the legacy spec runs **one** whole-batch test per mechanic. It used to pay
+ *   two 250-seed batches inside a single test (measured 1720.8 s against the
+ *   2400 s ceiling), so that test bust the ceiling first under host
+ *   contention; one batch per test restores the headroom the cadence spec has.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -86,6 +97,29 @@ const SPEC_FILES = fs
 
 const UNIT_CEILING = unitTestTimeout();
 
+/**
+ * The two specs whose committed-batch re-drive is measured as genuinely slow:
+ * `TheRisingLegacyPlayer` (two 250-seed batches, one per mechanic) and
+ * `TheRisingCadenceBands` (one 250-seed batch). Both carry an explicit budget
+ * (RISE-0MXIX7D8K002QF65).
+ */
+const COMMITTED_BATCH_SPECS = [
+  'TheRisingLegacyPlayer.test.ts',
+  'TheRisingCadenceBands.test.ts',
+];
+
+/**
+ * The measured single-batch cost the explicit budget must cover.
+ *
+ * Isolated measurements through the test skill on a contended host
+ * (RISE-0MXIX7D8K002QF65, 2026-12-11): 744.5 s for the cadence batch, ~860 s
+ * per legacy batch. The suite command cap is 5400 s
+ * (`.pi/test-config.json`), so a per-test budget can never usefully exceed
+ * that; 3,600,000 ms sits at ~4.2x the measured batch and at two thirds of
+ * the command cap.
+ */
+const SWEEP_BUDGET_FLOOR_MS = 3_600_000;
+
 describe('sweep-test timeout ceiling (RISE-0MXHND0V5004I7CN)', () => {
   it('pins the unit project ceiling the rule is measured against', () => {
     expect(UNIT_CEILING).toBe(2_400_000);
@@ -102,5 +136,49 @@ describe('sweep-test timeout ceiling (RISE-0MXHND0V5004I7CN)', () => {
           `(${override.how}: ${override.ms} < ${UNIT_CEILING})`,
       ),
     ).toEqual([]);
+  });
+});
+
+describe('committed-batch sweep budget (RISE-0MXIX7D8K002QF65)', () => {
+  /** Every `SWEEP_BUDGET_MS` per-test override declared in one committed-batch spec. */
+  function sweepBudgetOverrides(file: string): TimeoutOverride[] {
+    return perTestOverrides(file).filter((override) => override.how === 'SWEEP_BUDGET_MS');
+  }
+
+  it('gives both committed-batch specs an explicit per-test budget', () => {
+    const missing = COMMITTED_BATCH_SPECS.filter(
+      (name) => sweepBudgetOverrides(path.join(TESTS_DIR, name)).length === 0,
+    );
+    expect(
+      missing,
+      'a committed-batch sweep test must pass SWEEP_BUDGET_MS rather than inherit the ceiling',
+    ).toEqual([]);
+  });
+
+  it('keeps the explicit budget at or above the measured batch cost with headroom', () => {
+    const underfloor = COMMITTED_BATCH_SPECS.flatMap((name) =>
+      sweepBudgetOverrides(path.join(TESTS_DIR, name)).filter(
+        (override) => override.ms < SWEEP_BUDGET_FLOOR_MS,
+      ),
+    );
+    expect(
+      underfloor.map(
+        (override) =>
+          `${path.relative(REPO_ROOT, override.file)}:${override.line} ` +
+          `(${override.ms} < measured-batch floor ${SWEEP_BUDGET_FLOOR_MS})`,
+      ),
+    ).toEqual([]);
+  });
+
+  it('runs one whole-batch sweep test per mechanic, never a bundled two-mechanic test', () => {
+    const legacy = read(path.join(TESTS_DIR, 'TheRisingLegacyPlayer.test.ts'));
+    // The bundled shape this rule replaces: one test paying both batches.
+    expect(legacy).not.toMatch(/\(both mechanics\)/);
+    // The pinned shape: a loop over a two-mechanic array generating one test
+    // per batch. The mechanic names are left to the spec: this file must not
+    // add a retired-mechanic literal to the repository's retirement inventory.
+    expect(legacy).toMatch(
+      /for \(const mechanic of \[\s*'[^']+',\s*'[^']+',?\s*\] as const\) \{\s*it\(/,
+    );
   });
 });

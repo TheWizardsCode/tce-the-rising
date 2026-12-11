@@ -39,10 +39,12 @@
  * new balance item and a producer decision, never a band widened here.
  *
  * Runtime: one 250-seed batch under the immobility end measures ~164 average
- * player turns per match (~7 minutes on a quiet host), so the batch is
- * **memoised once** and shared by every spec in this file; the `unit` project's
- * `testTimeout` already covers it. No second batch is run and the timeout is not
- * raised for this file.
+ * player turns per match. Isolated through the test skill on a contended host
+ * the whole file measured 744.5 s (RISE-0MXIX7D8K002QF65), so the batch is
+ * **memoised once** and shared by every spec in this file, and the re-drive
+ * carries an explicit `SWEEP_BUDGET_MS` (3 600 000 ms, 4.2x the measured batch)
+ * rather than inheriting the unit ceiling that a heavily contended run can
+ * exhaust. No second batch is run.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -261,6 +263,12 @@ function averageVpSpread(sweep: HeadlessSweepSummary): number {
 }
 
 describe('The Rising — the pinned 250-seed cadence bands (RISE-0MWX1XQJH001NUUY)', () => {
+  // The only test that pays for the committed batch (RISE-0MXIX7D8K002QF65).
+  // The explicit budget sits above the unit project's `testTimeout` ceiling
+  // (2_400_000 ms, never an undercutting override — RISE-0MXHND0V5004I7CN) and
+  // at 4.2x the measured 744.5 s single-batch cost. Two thirds of the suite's
+  // 5 400 s command cap, which is the real backstop at extreme contention.
+  const SWEEP_BUDGET_MS = 3_600_000;
   it('re-drives the committed batch on the recorded provenance (AC1/AC2)', () => {
     const sweep = committedSweep();
 
@@ -281,7 +289,7 @@ describe('The Rising — the pinned 250-seed cadence bands (RISE-0MWX1XQJH001NUU
         'progressiveFaceOff',
       );
     }
-  });
+  }, SWEEP_BUDGET_MS);
 
   it('ends every match on a rule-driven end with no dead end and no illegal transition (AC1)', () => {
     const sweep = committedSweep();
