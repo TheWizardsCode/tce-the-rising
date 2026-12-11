@@ -132,6 +132,35 @@ removed so the specs inherit the 2,400,000 ms ceiling.
 the config and the specs as text and fails on any per-test timeout below the
 ceiling.
 
+### Measured contention evidence (RISE-0MXHPHO4T00641J8, 2026-12-10)
+
+The 250-seed `progressiveFaceOff` sweep was measured on the current `dev` tree
+(`860007dd`) through the test skill, with a temporary project-local `measure`
+type (`vitest run --project unit --reporter=json …
+TheRisingMechanicCadence.test.ts`). All 250 seeds passed — every match reached a
+terminal end, with no illegal transition and no masked stall — so the recorded
+`Test timed out in 1200000ms` was a timeout artifact, not a deadlock.
+
+| Figure | Measured | Comparator | Multiple |
+| --- | --- | --- | --- |
+| 250-seed sweep | **434,738 ms** (1.74 s/seed) | retired `SWEEP_TIMEOUT` 1,200,000 ms | 0.36x (2.8x inside) |
+| 250-seed sweep | **434,738 ms** | inherited ceiling 2,400,000 ms | 0.18x (5.5x inside) |
+| 250-seed sweep | **434,738 ms** | `rising-sweep-250-ai-before` payload wall-clock, 226,831 ms (907.3 ms/match, pre-retune ruleset) | 1.92x |
+| whole file | 495.9 s | 2026-11-29 table above: 470.2 s for **4** tests (two 250-seed sweeps plus two determinism tests) | 2.11x per test |
+
+Host context: 16 vCPU, load average 5.95 / 7.18 / 10.20 at launch, with a
+sibling session's full unit suite (its own four workers) running for the first
+~4 minutes. The file now holds two tests, so its 495.9 s against the earlier
+470.2 s for four tests is ~2.11x per test — the same order as the ~2x load
+ratio, i.e. host contention rather than a slower match (normalised per sweep,
+the earlier run implies ~206 s for a 250-seed sweep, i.e. ~0.82 s/seed).
+Extrapolated to the recorded failure's load of 31.4, the same per-seed cost
+lands at ~2,290 s — above the retired 1,200,000 ms budget and inside the
+inherited 2,400,000 ms ceiling, which is exactly the observed failure and its
+fix. The spec's earlier `~0.4–0.5 s/seed` estimate was stale (the measured
+figure is 1.74 s/seed under contention, ~0.82 s/seed inferred from the quieter
+2026-11-29 run); the comment beside the sweep now cites the measured figure.
+
 ## Exclude list (the `fast` project in `vite.config.ts`)
 
 The canonical copy of this list is the `fast` project's `exclude` array in

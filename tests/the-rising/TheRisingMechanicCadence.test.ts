@@ -180,14 +180,19 @@ const TERMINAL_END_REASONS = {
   instantFaceOff: ['deck-exhausted', 'timeline-control'],
 } as const;
 
-// Measured sweep cost is ~0.4–0.5 s/seed on the shared host (250 seeds ≈
-// 100–135 s; the progressive conveyor mechanic is the more expensive of the
-// two), comfortably inside the unit project's `testTimeout` ceiling
-// (2_400_000 ms in `vite.config.ts`), which this spec inherits: a per-test
-// sweep budget must never sit below that ceiling (RISE-0MXHND0V5004I7CN). The
-// stale 1_200_000 ms override undercut it and would abort a contended run on a
-// timeout artifact. The harness's own turn cap, not this budget, bounds a
-// genuine deadlock.
+// Measured sweep cost on the shared 16-vCPU host (RISE-0MXHPHO4T00641J8,
+// 2026-12-10, load ~6–10 with a sibling full unit suite running): this 250-seed
+// progressive sweep took 434.7 s — 1.74 s/seed, 2.8x inside the retired
+// 1_200_000 ms budget and 5.5x inside the unit project's `testTimeout` ceiling
+// (2_400_000 ms in `vite.config.ts`), which this spec inherits. All 250 seeds
+// passed, so a 1_200_000 ms abort on this spec is a host-contention artifact
+// (the recorded failure ran at load 31.4), never an assertion. The comparison
+// against the committed evidence is recorded in `docs/dev/unit-test-timings.md`.
+//
+// A per-test sweep budget must never sit below the unit ceiling
+// (RISE-0MXHND0V5004I7CN): the stale 1_200_000 ms override did, and aborted a
+// contended run on a timeout artifact. The harness's own turn cap, not this
+// budget, bounds a genuine deadlock.
 
 /**
  * The AC1 whole-batch verdict: a clean sweep of the full committed seed batch.
