@@ -2293,10 +2293,18 @@ function settleProgressivePhase(
  * so the harness cannot disagree with the turn controller about when the
  * conveyor mechanic ends: either a side can make no legal action at all (empty
  * hand and empty deck — the `deck-exhausted` end) or a single side has
- * completed the whole-timeline wall (the `timeline-control` end, Q2=A,
- * RISE-0MW7V58ZP0058NMI). The retired last-slot trigger is gone.
+ * completed the whole-timeline wall **and the opponent cannot answer it** (the
+ * `timeline-control` end). A completed wall whose opponent can still act grants
+ * the opponent its single final chance instead, and the chance settles at the
+ * end of that turn (RISE-0MX1TBYQ4005NWI3). The retired last-slot trigger is
+ * gone.
+ *
+ * Exported for the final-chance flow suite
+ * (`TheRisingFinalChanceFlow.test.ts`, RISE-0MXM2152N007MH0G): this is the exact
+ * settle / break / grant decision every headless match takes, so a test can pin
+ * it on an explicit fixture instead of hunting a seed that reaches it.
  */
-function checkProgressiveEnd(state: RisingState): {
+export function checkProgressiveEnd(state: RisingState): {
   readonly state: RisingState;
   readonly over: boolean;
   readonly endReason: HeadlessEndReason | null;
