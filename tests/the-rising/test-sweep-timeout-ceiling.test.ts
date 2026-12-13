@@ -113,10 +113,11 @@ const COMMITTED_BATCH_SPECS = [
  *
  * Isolated measurements through the test skill on a contended host
  * (RISE-0MXIX7D8K002QF65, 2026-12-11): 744.5 s for the cadence batch, ~860 s
- * per legacy batch. The suite command cap is 5400 s
- * (`.pi/test-config.json`), so a per-test budget can never usefully exceed
- * that; 3,600,000 ms sits at ~4.2x the measured batch and at two thirds of
- * the command cap.
+ * per legacy batch. The suite command cap is 9000 s
+ * (`.pi/test-config.json`, raised from 5400 s by RISE-0MX0HVOMS0079JFA so the
+ * browser stage fits on a contended host), so a per-test budget can never
+ * usefully exceed that; 3,600,000 ms sits at ~4.2x the measured batch and well
+ * inside the command cap.
  */
 const SWEEP_BUDGET_FLOOR_MS = 3_600_000;
 
