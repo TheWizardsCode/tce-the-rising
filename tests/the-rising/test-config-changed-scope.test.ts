@@ -52,16 +52,27 @@ const REPO_ROOT = path.resolve(__dirname, '../..');
  * `--project browser` suite, executed through the core retry runner
  * (RISE-0MX4QPZJN0053X0S). A bare `npx vitest run --project browser` skips the
  * retry-once recovery that makes a dropped browser socket survivable.
+ *
+ * **Bound sizing (RISE-0MX0HVOMS0079JFA).** The browser project measures ~1,650 s
+ * of test time on this host when it has the machine to itself (the recorded
+ * green full run: 3 files, 279 tests, 1,645.84 s), so the previous 2,400 s bound
+ * left only ~1.5× headroom: on a shared host (load 14–35 on 16 cores, the
+ * contended regime the retry runner documents) the stage needs more than 2,400 s
+ * of wall clock while still making progress, and the bound aborted it as a
+ * "hang" (`exit 124`, `[hang-timeout] browser did not complete within 2400s`) —
+ * a false negative that made the dev-push gate unreachable. 4,800 s (80 min) is
+ * ~2.9× the measured green runtime, which absorbs the contended case while still
+ * bounding a **true** stall to a diagnosable failure.
  */
 const BROWSER_GROUP_COMMAND =
-  'npx tsx core/scripts/vitest-run-with-retry.ts --project browser --timeout-ms 2400000';
+  'npx tsx core/scripts/vitest-run-with-retry.ts --project browser --timeout-ms 4800000';
 
 /** The full-suite command list the dev-push gate executes verbatim. */
 const FULL_SUITE_COMMANDS = [
   'npm --silent test',
   // The whole browser project, not a hand-picked file list: a new browser
   // spec must be gated by the dev-push suite automatically (RISE-0MXHG3T32005V1FY).
-  'npx tsx core/scripts/vitest-run-with-retry.ts --project browser --timeout-ms 2400000',
+  'npx tsx core/scripts/vitest-run-with-retry.ts --project browser --timeout-ms 4800000',
 ];
 
 const CONFIG = JSON.parse(
