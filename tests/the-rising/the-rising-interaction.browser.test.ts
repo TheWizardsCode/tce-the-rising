@@ -30,6 +30,7 @@ import { waitForScene } from '@core-tests/helpers/waitForScene';
 import {
   dragGesture,
   moveDragPointer,
+  nextFrame,
   releaseDragGesture,
   startDragGesture,
 } from './dragGestures';
@@ -6507,31 +6508,24 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
     const handCard = renderer.handView.getSprites()[0] as Phaser.GameObjects.Container;
     const from = cardFacePoint(handCard, { x: 0, y: 0 });
 
-    // Start a real drag from the hand row; it owns depth while in flight.
-    // Move the pointer onto the card first, then press and drag in small
-    // steps the way a real gesture arrives (Phaser's drag manager needs the
-    // pressed object and a pointer movement across frames).
-    await movePointerTo(scene, from.x, from.y);
-    dispatchPointerAt(scene, 'mousedown', from.x, from.y);
-    await settlePointer();
-    for (let step = 1; step <= 4; step += 1) {
-      dispatchPointerAt(scene, 'mousemove', from.x + step * 8, from.y + step * 4);
-      await settlePointer();
-    }
-    expect(
-      await waitForCondition(() => scene.turnController.isCardDragInFlight, 2_000),
-      'the hand drag must be in flight before the suppression check',
-    ).toBe(true);
-
-    // Hovering the covered member's sliver during the drag must not raise it.
+    // Start a real drag from the hand row; it owns depth while in flight. The
+    // shared helper presses on the card face, drives the pointer past the drag
+    // threshold until the controller reports the drag in flight, then releases
+    // and waits for the gesture to settle — no beat is paced by a fixed sleep
+    // (RISE-0MXHG3T32005V1FY).
     const sliver = visibleSliverPoint(covered!);
-    dispatchPointerAt(scene, 'mousemove', sliver.x, sliver.y);
-    await settlePointer();
-    expect(covered!.depth).toBe(0);
-    expect(covered!.x).toBeCloseTo(restX, 9);
-
-    dispatchPointerAt(scene, 'mouseup', sliver.x, sliver.y);
-    await settlePointer();
+    await dragGesture(scene, from, sliver, {
+      // Hovering the covered member's sliver during the drag must not raise it:
+      // the hook runs with the pointer over the sliver and the drop pending.
+      midDrag: () => {
+        expect(
+          scene.turnController.isCardDragInFlight,
+          'the hand drag must be in flight before the suppression check',
+        ).toBe(true);
+        expect(covered!.depth).toBe(0);
+        expect(covered!.x).toBeCloseTo(restX, 9);
+      },
+    });
     expect(scene.turnController.isCardDragInFlight).toBe(false);
   });
 
@@ -8545,7 +8539,14 @@ describe('TheRisingScene multi-card selection and drag landing (RISE-0MVSRUFHX00
       .map((toast) => toast.text);
   }
 
-  /** Drag from (sx,sy) and pause before release, so the fan can be inspected. */
+  /**
+   * Drag from (sx,sy) and pause before release, so the fan can be inspected.
+   *
+   * Split gesture built from the shared completion-driven beats: the press
+   * waits until the controller reports a drag in flight and the release waits
+   * for the drag to end and the pressed card's tween to settle, so no beat is
+   * paced by a fixed sleep (RISE-0MXHG3T32005V1FY).
+   */
   async function dragAndHold(
     scene: TheRisingScene,
     sx: number,
@@ -8553,23 +8554,10 @@ describe('TheRisingScene multi-card selection and drag landing (RISE-0MVSRUFHX00
     dx: number,
     dy: number,
   ): Promise<() => Promise<void>> {
-    const canvas = document.querySelector('#game-container canvas') as HTMLCanvasElement;
-    const rect = canvas.getBoundingClientRect();
-    const at = (type: string, x: number, y: number) =>
-      canvas.dispatchEvent(new MouseEvent(type, {
-        clientX: rect.left + (x / scene.scale.width) * rect.width,
-        clientY: rect.top + (y / scene.scale.height) * rect.height,
-        bubbles: true, cancelable: true, view: window, button: 0,
-      }));
-    at('mousedown', sx, sy);
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    at('mousemove', sx + 6, sy);
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    at('mousemove', dx, dy);
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await startDragGesture(scene, { x: sx, y: sy });
+    await moveDragPointer(scene, { x: dx, y: dy });
     return async () => {
-      at('mouseup', dx, dy);
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      await releaseDragGesture(scene, { x: sx, y: sy }, { x: dx, y: dy });
     };
   }
 
@@ -14205,7 +14193,11 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
     expect(scene.turnController.selectedTimelineSlot).toBeNull();
     expect(scene.risingState).toBe(before);
 
-    // A right-button drag to a slot never becomes a play/discard drag.
+    // A right-button drag to a slot never becomes a play/discard drag. This is
+    // deliberately the one gesture that does **not** use the shared helper: its
+    // press contract is "a drag must never start", and `startDragGesture`
+    // exists to prove the opposite. Its beats are still frame-driven rather
+    // than fixed sleeps (RISE-0MXHG3T32005V1FY).
     const second = handClickPoint(scene, 1);
     const emptySlot = scene.boardRenderer.boardSlots()[1]!;
     const start = clientPointFor(scene, second.x, second.y);
@@ -14214,17 +14206,17 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
       clientX: start.clientX, clientY: start.clientY, button: 2, buttons: 2,
       bubbles: true, cancelable: true, view: window,
     }));
-    await settlePointer();
+    await nextFrame();
     start.canvas.dispatchEvent(new MouseEvent('mousemove', {
       clientX: end.clientX, clientY: end.clientY, button: 2, buttons: 2,
       bubbles: true, cancelable: true, view: window,
     }));
-    await settlePointer();
+    await nextFrame();
     start.canvas.dispatchEvent(new MouseEvent('mouseup', {
       clientX: end.clientX, clientY: end.clientY, button: 2, buttons: 0,
       bubbles: true, cancelable: true, view: window,
     }));
-    await settlePointer();
+    await nextFrame();
     expect(scene.turnController.selectedHandIndex).toBe(0);
     expect(scene.risingState).toBe(before);
     expect(scene.turnController.undoRedo.undoSize).toBe(undoBefore);
