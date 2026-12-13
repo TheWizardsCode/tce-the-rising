@@ -107,6 +107,11 @@ import {
 // non-immediate mechanic at the single read point the gate actually consumes.
 import * as progressionModule from '../../src/TheRisingProgression';
 import { RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_FACE_OFF_RESULT_DEPTH, RISING_HAND_TURN_DEPTH, THERISING_AUDIO_NAMESPACE, THERISING_SFX_KEYS, THERISING_AUDIO_FILES } from '../../src/scenes/TheRisingConstants';
+import {
+  captureFaceOffPresentation,
+  countPaintedAt,
+  faceOffMarkerDepths,
+} from './faceOffPresentationCapture';
 import { preloadRisingSfx, risingSfxAssetKey } from '../../src/scenes/TheRisingSfx';
 import {
   RISING_ARENA_BACKDROP_DEPTH,
@@ -1841,6 +1846,9 @@ describe('duelExchange (AC3/AC5/AC6)', () => {
     expect(RISING_TIE_CLASH_DURATION).toBe(RISING_EXCHANGE_DURATION_FIRST);
 
     const scene = makeScene();
+    // AC2: the shared capture helper measures every staged depth and every
+    // tween the step schedules (RISE-0MX0HVOMS0079JFA child RISE-0MX0ONWEH002F399).
+    const facts = captureFaceOffPresentation(scene as never);
     const animator = new TheRisingAnimator(scene as never, makeSoundManager());
     const onComplete = vi.fn();
     animator.duelExchange({
@@ -1856,10 +1864,10 @@ describe('duelExchange (AC3/AC5/AC6)', () => {
     let guard = 0;
     while (!onComplete.mock.calls.length && guard < 200) {
       guard += 1;
-      const calls = scene.tweens.add.mock.calls;
+      const calls = facts.tweens;
       let fired = false;
       for (let i = calls.length - 1; i >= 0; i -= 1) {
-        const candidate = calls[i]?.[0] as
+        const candidate = calls[i]?.config as
           | { onComplete?: () => void; _fired?: boolean }
           | undefined;
         if (candidate && typeof candidate.onComplete === 'function' && !candidate._fired) {
@@ -1871,15 +1879,21 @@ describe('duelExchange (AC3/AC5/AC6)', () => {
       }
       if (!fired) break;
     }
+    facts.restore();
 
     // A draw strikes with two visible strokes (the attacker's blow and the
     // defender's counter), each drawn above the arena backdrop and the row
     // cards so the clash is never hidden behind the opaque stage (AC2).
-    const strokes = scene.add.graphics.mock.results.map((result) => result.value);
-    expect(strokes.length).toBeGreaterThanOrEqual(2);
-    for (const stroke of strokes) {
-      expect(stroke.setDepth).toHaveBeenCalledWith(RISING_FACE_OFF_RESULT_DEPTH);
-    }
+    expect(countPaintedAt(facts, RISING_FACE_OFF_RESULT_DEPTH)).toBeGreaterThanOrEqual(2);
+    expect(faceOffMarkerDepths().slash).toBeGreaterThan(faceOffMarkerDepths().backdrop);
+    expect(faceOffMarkerDepths().slash).toBeGreaterThan(faceOffMarkerDepths().row);
+
+    // The clash is a real motion beat, not a bare alpha fade: lunge, slash,
+    // return and the two card exits are all scheduled inside the beat (AC1).
+    expect(facts.tweens.length).toBeGreaterThanOrEqual(5);
+    const clashSegment = Math.round(RISING_TIE_CLASH_DURATION * 0.35);
+    expect(facts.tweenDurations).toContain(clashSegment);
+    expect(facts.tweens.some((tween) => tween.duration === null)).toBe(false);
   });
 
   it('keeps a strong draw inside the step budget — one mutual clash, not a series', () => {

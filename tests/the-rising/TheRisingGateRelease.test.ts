@@ -52,7 +52,11 @@ import {
   resetSlot0ShiftOverride,
   setSlot0ShiftOverride,
 } from '../../src/TheRisingSlot0Shift';
-import { ARENA_FIXTURE_SLOT, arenaWonState } from './arenaStandOffFixtures';
+import {
+  ARENA_FIXTURE_SLOT,
+  arenaTieState,
+  arenaWonState,
+} from './arenaStandOffFixtures';
 
 const EMPTY_SLOT = { player: [], adversary: [] } as const;
 
@@ -428,6 +432,35 @@ describe('resolution gate release follows the arena tail (RISE-0MXAV59A5008X14P)
     expect(harness.controller.isResolutionSequencePlaying).toBe(true);
 
     // The derived offset releases the gate on the static path.
+    expect(harness.fireOffset(cascadeReleaseOffset(1)), 'the static release fires').toBe(true);
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+    expect(harness.gateReleaseCount()).toBe(1);
+  });
+
+  it('settles a drawn step statically and releases the gate when there is no arena (draw AC)', () => {
+    // RISE-0MX0HVOMS0079JFA (child RISE-0MX0ONWEH002F399): a **draw** must keep
+    // the headless/replay settlement — no arena beat, no new travel — and still
+    // release the resolution gate on the derived offset. The decided fixture
+    // covers the shape; this pins the tie's own record.
+    const harness = makeHarness(arenaTieState(), { arena: false });
+    landContestedPlay(harness);
+
+    // The drawn step paints the settled board and stages nothing: no reveal, no
+    // duel, no clear — so the gate stays held until the derived offset.
+    expect(harness.fireOffset(0), 'the drawn step paints the settled board').toBe(true);
+    expect(harness.animator.stageReveal).not.toHaveBeenCalled();
+    expect(harness.animator.duelPairs).not.toHaveBeenCalled();
+    expect(harness.animator.stageClear).not.toHaveBeenCalled();
+    expect(harness.pendingStageClearCount()).toBe(0);
+    expect(harness.controller.isResolutionSequencePlaying).toBe(true);
+
+    // The draw settles both tied stacks and awards no VP…
+    expect(harness.current.board[ARENA_FIXTURE_SLOT]?.player ?? []).toEqual([]);
+    expect(harness.current.board[ARENA_FIXTURE_SLOT]?.adversary ?? []).toEqual([]);
+    expect(harness.current.playerVp).toBe(0);
+    expect(harness.current.adversaryVp).toBe(0);
+
+    // …and the derived offset releases the gate exactly once.
     expect(harness.fireOffset(cascadeReleaseOffset(1)), 'the static release fires').toBe(true);
     expect(harness.controller.isResolutionSequencePlaying).toBe(false);
     expect(harness.gateReleaseCount()).toBe(1);

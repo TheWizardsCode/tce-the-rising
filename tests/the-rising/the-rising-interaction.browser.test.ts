@@ -218,6 +218,10 @@ import {
   arenaTieWithSupportState,
   arenaWonState,
 } from './arenaStandOffFixtures';
+import {
+  captureFaceOffPresentation,
+  countPaintedAt,
+} from './faceOffPresentationCapture';
 
 // The support-sweep ruleset (RISE-0MW0VQ6NL0017E5T) defaults **on**, but its
 // immediate-path fold lands in RISE-0MW3FPMTK004KAT5 (state layer), so this
@@ -12211,68 +12215,112 @@ describe('TheRisingScene instantFaceOff disposal flights (parent AC7, slice RISE
     expect(await waitUntil(() => !scene.turnController.isResolutionSequencePlaying)).toBe(true);
   });
 
-  it('AC2/AC5 — a drawn step paints its result markers above the arena backdrop', async () => {
-    const scene = await bootScene();
-    setState(scene, tiedStepState());
+  /**
+   * RISE-0MX0HVOMS0079JFA AC2/AC5 — **every** named tie archetype, driven through
+   * the real scene, paints its result markers above the staged arena and settles
+   * its rules outcome unchanged.
+   *
+   * The three tie fixtures the coverage item names (`arenaTieState`,
+   * `arenaTieWithSupportState`, `arenaRoleTieSlotZeroState`) each play an exact
+   * 3:3 tie — at slot 2 for the first two, at slot 0 for the role tie — so this
+   * roster drives all three through the scene rather than one representative.
+   * The presentation facts come from the shared capture helper
+   * (`faceOffPresentationCapture`), which records every staged depth and every
+   * tween the beat schedules; the rules facts come from the state and the
+   * transcript.
+   */
+  const DRAWN_ARENA_ROSTER = [
+    { fixture: arenaTieState, archetype: 'single slot / draw', slotIndex: ARENA_FIXTURE_SLOT as number },
+    { fixture: arenaTieWithSupportState, archetype: 'both supports / draw', slotIndex: ARENA_FIXTURE_SLOT as number },
+    { fixture: arenaRoleTieSlotZeroState, archetype: 'role tie / slot 0', slotIndex: 0 },
+  ] as const;
 
-    // Snapshot every `setDepth` the animator paints, so a slash stroke's depth
-    // is still known after the stroke is destroyed at the end of its beat. The
-    // renderer/animator resolve `scene.add.graphics` at call time, so wrapping
-    // the factory intercepts the strokes.
-    const paintedDepths: number[] = [];
-    const realGraphics = scene.add.graphics.bind(scene.add);
-    (scene.add as unknown as { graphics: (...a: unknown[]) => Phaser.GameObjects.Graphics })
-      .graphics = (...args: unknown[]) => {
-        const graphics = (realGraphics as (...a: unknown[]) => Phaser.GameObjects.Graphics)(...args);
-        const realSetDepth = graphics.setDepth.bind(graphics);
-        graphics.setDepth = (value: number): Phaser.GameObjects.Graphics => {
-          paintedDepths.push(value);
-          return realSetDepth(value);
-        };
-        return graphics;
+  it.each(DRAWN_ARENA_ROSTER)(
+    'AC2/AC5 — $archetype paints its result markers above the staged arena',
+    async ({ fixture, archetype, slotIndex }) => {
+      const scene = await bootScene();
+      setState(scene, fixture());
+
+      // Capture every staged depth and tween: a slash stroke is destroyed at the
+      // end of its beat, so the recorded fact is the surviving evidence.
+      const facts = captureFaceOffPresentation(scene as never);
+
+      // Prove the drawn step actually runs the arena beats (AC1/AC5).
+      let arenaRevealed = false;
+      const renderer = scene.boardRenderer as unknown as {
+        revealArenaBackdrop: (cb?: () => void) => void;
+      };
+      const realReveal = renderer.revealArenaBackdrop.bind(renderer);
+      renderer.revealArenaBackdrop = (cb?: () => void) => {
+        arenaRevealed = true;
+        realReveal(cb);
       };
 
-    // Prove the drawn step actually runs the arena beats (AC1/AC5).
-    let arenaRevealed = false;
-    const renderer = scene.boardRenderer as unknown as {
-      revealArenaBackdrop: (cb?: () => void) => void;
-    };
-    const realReveal = renderer.revealArenaBackdrop.bind(renderer);
-    renderer.revealArenaBackdrop = (cb?: () => void) => {
-      arenaRevealed = true;
-      realReveal(cb);
-    };
+      expect(scene.turnController.handleHandCardClick(0).legal, archetype).toBe(true);
+      expect(scene.turnController.handleBoardSlotClick(slotIndex).legal, archetype).toBe(true);
 
-    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
-    expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
+      // The tied slot's `DRAWN` panel is a result marker: it must sit above the
+      // opaque backdrop and the row cards or the draw reads as "the cards
+      // silently vanished" (AC2).
+      let panel: Phaser.GameObjects.Container | undefined;
+      expect(await waitUntil(() => {
+        panel = scene.children.list.find(
+          (child) => child.name === `face-off-indicator-${slotIndex}`,
+        ) as Phaser.GameObjects.Container | undefined;
+        return Boolean(panel);
+      }), `${archetype} — the DRAWN panel is staged`).toBe(true);
+      expect(RISING_ARENA_BACKDROP_DEPTH).toBeLessThan(RISING_FACE_OFF_RESULT_DEPTH);
+      expect(RISING_ARENA_ROW_DEPTH).toBeLessThan(RISING_FACE_OFF_RESULT_DEPTH);
+      expect(panel!.depth, `${archetype} — panel at the result layer`)
+        .toBe(RISING_FACE_OFF_RESULT_DEPTH);
 
-    // The tied slot's `DRAWN` panel is a result marker: it must sit above the
-    // opaque backdrop and the row cards or the draw reads as "the cards silently
-    // vanished" (RISE-0MX0HVOMS0079JFA AC2).
-    let panel: Phaser.GameObjects.Container | undefined;
-    expect(await waitUntil(() => {
-      panel = scene.children.list.find(
-        (child) => child.name === 'face-off-indicator-2',
-      ) as Phaser.GameObjects.Container | undefined;
-      return Boolean(panel);
-    })).toBe(true);
-    expect(RISING_ARENA_BACKDROP_DEPTH).toBeLessThan(RISING_FACE_OFF_RESULT_DEPTH);
-    expect(RISING_ARENA_ROW_DEPTH).toBeLessThan(RISING_FACE_OFF_RESULT_DEPTH);
-    expect(panel!.depth).toBe(RISING_FACE_OFF_RESULT_DEPTH);
+      // The mutual clash paints a slash stroke per tied card at the same result
+      // depth, so both strikes are visible on the stage (AC1/AC2).
+      expect(await waitUntil(
+        () => countPaintedAt(facts, RISING_FACE_OFF_RESULT_DEPTH) >= 2,
+      ), `${archetype} — a stroke per tied card`).toBe(true);
+      expect(await waitUntil(() => arenaRevealed), `${archetype} — the arena stages`).toBe(true);
 
-    // The mutual clash paints a slash stroke at the same result depth, so the
-    // strike is visible on the stage too — not hidden behind the backdrop.
-    expect(await waitUntil(() => paintedDepths.includes(RISING_FACE_OFF_RESULT_DEPTH)))
-      .toBe(true);
-    expect(await waitUntil(() => arenaRevealed)).toBe(true);
+      // Both tied cards leave the board and neither side scores (AC3/AC4): the
+      // settled rules state is what the record says, not a re-derivation.
+      expect(await waitUntil(() => scene.risingState.playerDiscard.includes('john-de-courcy')),
+        `${archetype} — the tied player card is discarded`).toBe(true);
+      expect(await waitUntil(
+        () => scene.risingState.adversaryDiscard.includes('william-de-burgh'),
+      ), `${archetype} — the tied adversary card is discarded`).toBe(true);
+      expect(scene.risingState.playerVp, archetype).toBe(0);
+      expect(scene.risingState.adversaryVp, archetype).toBe(0);
+      expect(await waitUntil(() => !scene.turnController.isResolutionSequencePlaying),
+        `${archetype} — the gate released`).toBe(true);
 
-    // A draw still awards no VP and settles both tied stacks.
-    expect(await waitUntil(() => scene.risingState.playerDiscard.includes('john-de-courcy')))
-      .toBe(true);
-    expect(scene.risingState.playerVp).toBe(0);
-    expect(scene.risingState.adversaryVp).toBe(0);
-    expect(await waitUntil(() => !scene.turnController.isResolutionSequencePlaying)).toBe(true);
-  });
+      // The transcript is unchanged: one immediate-face-off event recorded as a
+      // tie — neither side won, nothing was awarded — and presentation never
+      // rewrites the record.
+      const faceOffs = scene.transcriptRecorder.getTranscript().events.filter(
+        (event) => event.type === 'immediate-face-off',
+      ) as ReadonlyArray<{
+        tie?: boolean;
+        outcome?: string;
+        winner?: string | null;
+        loser?: string | null;
+        playerVp?: number;
+        adversaryVp?: number;
+      }>;
+      expect(faceOffs, `${archetype} — one face-off recorded`).toHaveLength(1);
+      expect(faceOffs[0], `${archetype} — recorded as a tie`).toMatchObject({ tie: true });
+      expect(faceOffs[0]!.winner ?? null, `${archetype} — no winner recorded`).toBeNull();
+      expect(faceOffs[0]!.loser ?? null, `${archetype} — no loser recorded`).toBeNull();
+      // No VP is awarded on a draw, so no `vp-awarded` event is recorded at all.
+      expect(
+        scene.transcriptRecorder.getTranscript().events.filter(
+          (event) => event.type === 'vp-awarded',
+        ),
+        `${archetype} — no VP award event`,
+      ).toEqual([]);
+
+      facts.restore();
+    },
+  );
 
   /**
    * A slot-0 play that resolves a **two-step decided** cascade under
