@@ -97,14 +97,23 @@ and every fullness trigger — five occupied slots, not five cards per side.
 
 ## What the slot year span means
 
-Every **occupied** slot displays one short line of text on its **player's half**:
-the years in which a further card could legally join or contest it. It is the
-**running intersection of every occupant's adult window** — `from = max(all
-window.from)`, `to = min(all window.to)` over the slot's cards (both sides'
-cards when the slot is contested) — so it names the handful of years in which
-**every** card there was an adult at once. A slot whose occupants share a year
-reads `YYYY–YYYY` with a UK-English en dash (U+2013) and inclusive years, for
-example `1850–1867`; the label is plain text.
+Every **occupied** slot displays one large line of text — the years in which a
+further card could legally join or contest it. It is the **running intersection
+of every occupant's adult window** — `from = max(all window.from)`, `to = min(all
+window.to)` over the slot's cards (both sides' cards when the slot is contested)
+— so it names the handful of years in which **every** card there was an adult at
+once. A slot whose occupants share a year reads `YYYY–YYYY` with a UK-English en
+dash (U+2013) and inclusive years, for example `1850–1867`; the label is plain
+text.
+
+The label is painted on the **empty half** of the slot: the adversary half (above
+the slot's centre line) when the player's stack is there, and the player half
+(below it) when only the adversary's stack is. That keeps a large, legible span
+out of the artwork of whichever side holds cards — it reads inside the slot
+rather than in the thin band above the hand. A **contested** slot fills both
+halves, so there is no empty space; the label then keeps the adversary half so
+the player's own stack — the cards they are matching a hand card against — is
+never covered.
 
 The value is computed **once**, by the shared helper
 (`src/TheRisingSlotYearSpan.ts`): `slotAdultWindowSpan` resolves the running

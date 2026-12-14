@@ -128,7 +128,7 @@ import {
   RISING_SLOT_YEAR_SPAN_DEPTH,
   RISING_SLOT_YEAR_SPAN_FONT_SIZE,
   RISING_SLOT_YEAR_SPAN_NAME_PREFIX,
-  RISING_SLOT_YEAR_SPAN_OFFSET,
+  RISING_SLOT_YEAR_SPAN_SIDE_OFFSET,
   RISING_SLOT_YEAR_SPAN_STROKE_COLOUR,
   RISING_SLOT_YEAR_SPAN_STROKE_WIDTH,
   THERISING_SFX_KEYS,
@@ -14903,6 +14903,9 @@ describe('TheRisingScene slot year span (RISE-0MX0I5F5N009L4KR)', () => {
         expect(object!.name, name).toBe(slotYearSpanObjectName(expectation.slotIndex));
         expect(object!.text, name).toBe(expectation.label);
         expect(object!.getData('slotIndex'), name).toBe(expectation.slotIndex);
+        // The label sits on the half of the slot its fixture declares: the side
+        // holding no card (the adversary half for a contested slot).
+        expect(object!.getData('spanSide'), name).toBe(expectation.side);
       }
 
       // The dedicated list is in slot-index order, like `getBoardSlotRects`.
@@ -14939,58 +14942,109 @@ describe('TheRisingScene slot year span (RISE-0MX0I5F5N009L4KR)', () => {
     expect(noContemporaries.text).not.toMatch(/\d/);
   });
 
-  it('AC5/AC7/AC11 — the label sits below the slot centre line in the free band, styled and layered for legibility', async () => {
+  it('AC5/AC7/AC11 — the label is large and centred in the slot half that holds no card', async () => {
     const scene = await bootScene();
-    setState(scene, sessionState({ board: SLOT_YEAR_SPAN_FIXTURES.bothSides.board }));
     const renderer = scene.boardRenderer;
-    const slot = 2;
-    const label = assertSlotYearSpanObject<Phaser.GameObjects.Text>(lookup(scene), slot);
 
-    // The damage-readout text convention, never a coloured band (producer Q1).
-    expect(label.style.fontFamily).toBe(FONT_FAMILY);
-    expect(label.style.fontStyle).toBe('bold');
-    expect(label.style.fontSize).toBe(`${RISING_SLOT_YEAR_SPAN_FONT_SIZE}px`);
-    expect(label.style.color).toBe(RISING_SLOT_YEAR_SPAN_COLOUR);
-    expect(label.style.stroke).toBe(RISING_SLOT_YEAR_SPAN_STROKE_COLOUR);
-    expect(label.style.strokeThickness).toBe(RISING_SLOT_YEAR_SPAN_STROKE_WIDTH);
+    // Noticeably larger than the original 11 px readout, so the span reads from
+    // across the table (producer review, 2026-12-14).
+    expect(RISING_SLOT_YEAR_SPAN_FONT_SIZE).toBeGreaterThanOrEqual(18);
 
-    // Explicit depth: above the slot fill, below the legal-target chevrons and
-    // the face-off panel.
-    expect(label.depth).toBe(RISING_SLOT_YEAR_SPAN_DEPTH);
-    expect(label.depth).toBeGreaterThan(RISING_SLOT_DEPTH);
-    expect(label.depth).toBeLessThan(RISING_SLOT_TARGET_CHEVRON_DEPTH);
-    expect(label.depth).toBeLessThan(RISING_FACE_OFF_DEPTH);
+    // The damage-readout text convention, never a coloured band (producer Q1),
+    // and the shared depth contract: above the slot fill, below the
+    // legal-target chevrons and the face-off panel.
+    const expectStyledAndLayered = (label: Phaser.GameObjects.Text): void => {
+      expect(label.style.fontFamily).toBe(FONT_FAMILY);
+      expect(label.style.fontStyle).toBe('bold');
+      expect(label.style.fontSize).toBe(`${RISING_SLOT_YEAR_SPAN_FONT_SIZE}px`);
+      expect(label.style.color).toBe(RISING_SLOT_YEAR_SPAN_COLOUR);
+      expect(label.style.stroke).toBe(RISING_SLOT_YEAR_SPAN_STROKE_COLOUR);
+      expect(label.style.strokeThickness).toBe(RISING_SLOT_YEAR_SPAN_STROKE_WIDTH);
+      expect(label.depth).toBe(RISING_SLOT_YEAR_SPAN_DEPTH);
+      expect(label.depth).toBeGreaterThan(RISING_SLOT_DEPTH);
+      expect(label.depth).toBeLessThan(RISING_SLOT_TARGET_CHEVRON_DEPTH);
+      expect(label.depth).toBeLessThan(RISING_FACE_OFF_DEPTH);
+    };
 
-    // Placement: on the player's half, below the slot centre line, inside the
-    // free frame-to-frame band above the hand row.
-    const centre = renderer.boardSlots()[slot]!;
-    const bounds = label.getBounds();
-    expect(bounds.centerY).toBeGreaterThan(centre.y);
+    /** The slot's centre line and the two halves of its card-face-tall rect. */
+    const slotHalves = (slot: number) => {
+      const centre = renderer.boardSlots()[slot]!;
+      return {
+        centreY: centre.y,
+        top: centre.y - RISING_CARD_H / 2,
+        bottom: centre.y + RISING_CARD_H / 2,
+        halfHeight: RISING_SLOT_YEAR_SPAN_SIDE_OFFSET * 2,
+      };
+    };
 
-    const handTop = renderer.getLayout().hand.center.y - RISING_CARD_H / 2;
-    expect(bounds.bottom).toBeLessThanOrEqual(handTop + 1e-6);
+    /** A card face's bounds from its sprite's centre (the pinned face metrics). */
+    const faceBounds = (sprite: { x: number; y: number }): Phaser.Geom.Rectangle =>
+      new Phaser.Geom.Rectangle(
+        sprite.x - RISING_CARD_W / 2,
+        sprite.y - RISING_CARD_H / 2,
+        RISING_CARD_W,
+        RISING_CARD_H,
+      );
 
-    const playerCard = renderer.findBoardCard('player', slot);
+    const overlaps = (a: Phaser.Geom.Rectangle, b: Phaser.Geom.Rectangle): boolean =>
+      a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
+
+    // A player-only slot: the player's half holds the stack, so the label takes
+    // the empty adversary half, above the centre line.
+    setState(scene, sessionState({ board: SLOT_YEAR_SPAN_FIXTURES.playerOnly.board }));
+    const playerOnly = assertSlotYearSpanObject<Phaser.GameObjects.Text>(lookup(scene), 0);
+    expectStyledAndLayered(playerOnly);
+    expect(playerOnly.getData('spanSide')).toBe('adversary');
+    const playerOnlySlot = slotHalves(0);
+    const playerOnlyBounds = playerOnly.getBounds();
+    expect(playerOnlyBounds.centerY).toBeLessThan(playerOnlySlot.centreY);
+    expect(playerOnlyBounds.top).toBeGreaterThanOrEqual(playerOnlySlot.top - 1e-6);
+    expect(playerOnlyBounds.bottom).toBeLessThanOrEqual(playerOnlySlot.centreY);
+    // Half a slot is the offset, so the label is centred in the whole half.
+    expect(
+      Math.abs(playerOnlyBounds.centerY - (playerOnlySlot.centreY - playerOnlySlot.halfHeight / 2)),
+    ).toBeLessThanOrEqual(1e-6);
+    const playerCard = renderer.findBoardCard('player', 0);
     expect(playerCard).toBeTruthy();
-    const datesBottom =
-      playerCard!.y - RISING_CARD_H / 2 + CARD_DATES_REGION.y + CARD_DATES_REGION.height;
-    expect(bounds.top).toBeGreaterThanOrEqual(datesBottom - 1e-6);
+    expect(overlaps(playerOnlyBounds, faceBounds(playerCard!))).toBe(false);
 
-    // A legal-target chevron never overlaps the label.
-    renderer.setBoardSlotHighlights([slot]);
+    // A legal-target chevron never overlaps the label, though both occupy the
+    // adversary half of a player-only slot.
+    renderer.setBoardSlotHighlights([0]);
     const chevrons = renderer
       .getBoardTargetIndicators()
       .filter((child) => child instanceof Phaser.GameObjects.Polygon);
     expect(chevrons.length).toBeGreaterThan(0);
     for (const chevron of chevrons) {
-      const chevronBounds = chevron.getBounds();
-      const overlaps =
-        bounds.right > chevronBounds.left
-        && bounds.left < chevronBounds.right
-        && bounds.bottom > chevronBounds.top
-        && bounds.top < chevronBounds.bottom;
-      expect(overlaps).toBe(false);
+      expect(overlaps(playerOnlyBounds, chevron.getBounds())).toBe(false);
     }
+
+    // An adversary-only slot: the player's half is empty, so the label goes
+    // below the centre line and never covers the adversary card.
+    setState(scene, sessionState({ board: SLOT_YEAR_SPAN_FIXTURES.adversaryOnly.board }));
+    const adversaryOnly = assertSlotYearSpanObject<Phaser.GameObjects.Text>(lookup(scene), 1);
+    expectStyledAndLayered(adversaryOnly);
+    expect(adversaryOnly.getData('spanSide')).toBe('player');
+    const adversaryOnlySlot = slotHalves(1);
+    const adversaryOnlyBounds = adversaryOnly.getBounds();
+    expect(adversaryOnlyBounds.centerY).toBeGreaterThan(adversaryOnlySlot.centreY);
+    expect(adversaryOnlyBounds.top).toBeGreaterThanOrEqual(adversaryOnlySlot.centreY);
+    expect(adversaryOnlyBounds.bottom).toBeLessThanOrEqual(adversaryOnlySlot.bottom + 1e-6);
+    const adversaryCard = renderer.findBoardCard('adversary', 1);
+    expect(adversaryCard).toBeTruthy();
+    expect(overlaps(adversaryOnlyBounds, faceBounds(adversaryCard!))).toBe(false);
+
+    // A contested slot fills both halves. The label keeps the adversary half so
+    // the player's own stack — the cards they are matching a hand card against
+    // — always stays uncovered.
+    setState(scene, sessionState({ board: SLOT_YEAR_SPAN_FIXTURES.bothSides.board }));
+    const contested = assertSlotYearSpanObject<Phaser.GameObjects.Text>(lookup(scene), 2);
+    expectStyledAndLayered(contested);
+    expect(contested.getData('spanSide')).toBe('adversary');
+    expect(contested.getBounds().centerY).toBeLessThan(slotHalves(2).centreY);
+    const contestedPlayerCard = renderer.findBoardCard('player', 2);
+    expect(contestedPlayerCard).toBeTruthy();
+    expect(overlaps(contested.getBounds(), faceBounds(contestedPlayerCard!))).toBe(false);
   });
 
   it('AC4/AC8 — a placement, a face-off, a tie and a timeline shift leave the labels matching the new occupancy with no stale or duplicated object', async () => {

@@ -29,6 +29,7 @@ import {
   SLOT_YEAR_SPAN_EMPTY_OVERLAP_LABEL,
   formatSlotYearSpanLabel,
   slotAdultWindowSpan,
+  slotYearSpanLabelSide,
   type SlotAdultWindowResolver,
 } from '../../src/TheRisingSlotYearSpan';
 import {
@@ -165,5 +166,46 @@ describe('TheRisingSlotYearSpan — formatSlotYearSpanLabel', () => {
       SLOT_YEAR_SPAN_EMPTY_OVERLAP_LABEL,
     );
     expect(SLOT_YEAR_SPAN_EMPTY_OVERLAP_LABEL).toBe('No contemporaries');
+  });
+});
+
+describe('TheRisingSlotYearSpan — slotYearSpanLabelSide', () => {
+  it('AC1/AC3 — an empty slot has no label side (so nothing is painted)', () => {
+    expect(slotYearSpanLabelSide(boardWith({}), 0)).toBeNull();
+  });
+
+  it('AC1/AC3 — an out-of-range slot index has no label side rather than throwing', () => {
+    const board = boardWith({ 0: { player: [spirit('diarmait-mac-murchada')] } });
+    expect(slotYearSpanLabelSide(board, BOARD_SLOT_COUNT)).toBeNull();
+    expect(slotYearSpanLabelSide(board, -1)).toBeNull();
+  });
+
+  it('AC7 — a player-only slot puts the label on the empty adversary half', () => {
+    const board = boardWith({ 2: { player: [spirit('diarmait-mac-murchada')] } });
+    expect(slotYearSpanLabelSide(board, 2)).toBe('adversary');
+  });
+
+  it('AC7 — an adversary-only slot puts the label on the empty player half', () => {
+    const board = boardWith({ 3: { adversary: [adversary('henry-ii')] } });
+    expect(slotYearSpanLabelSide(board, 3)).toBe('player');
+  });
+
+  it('AC7 — a contested slot keeps the adversary half, so the player stack stays clear', () => {
+    const board = boardWith({
+      1: {
+        player: [spirit('diarmait-mac-murchada')],
+        adversary: [adversary('henry-ii')],
+      },
+    });
+    expect(slotYearSpanLabelSide(board, 1)).toBe('adversary');
+  });
+
+  it('AC7 — a stack of several occupants on one side still only fills that half', () => {
+    const board = boardWith({
+      4: {
+        player: [spirit('diarmait-mac-murchada'), spirit('ruaidri-ua-conchobair')],
+      },
+    });
+    expect(slotYearSpanLabelSide(board, 4)).toBe('adversary');
   });
 });

@@ -31,7 +31,7 @@
  */
 
 import { adultWindow, type AdultWindow } from './TheRisingContent';
-import { stackMembers, type BoardSlot } from './TheRisingState';
+import { stackDepth, stackMembers, type BoardSlot } from './TheRisingState';
 
 /**
  * The label a slot shows when its occupants share no adult year — the
@@ -45,6 +45,15 @@ export const SLOT_YEAR_SPAN_EMPTY_OVERLAP_LABEL = 'No contemporaries';
 
 /** The separator between the two years of a span: an en dash (U+2013). */
 const YEAR_SPAN_SEPARATOR = '\u2013';
+
+/**
+ * The half of a board slot a year-span label is painted on.
+ *
+ * `player` is the half **below** the slot's centre line (where the player's
+ * stack sits); `adversary` is the half **above** it (where the adversary's
+ * stack sits).
+ */
+export type SlotYearSpanSide = 'player' | 'adversary';
 
 /**
  * Resolve a figure id to its inclusive adult window, or `null` when the id is
@@ -122,6 +131,40 @@ export function slotAdultWindowSpan(
   }
 
   return found ? { from, to } : null;
+}
+
+/**
+ * Which half of a slot its year-span label belongs on, or `null` when the slot
+ * is empty (parent AC1/AC3; producer review 2026-12-14).
+ *
+ * The label is painted on the **empty** half of the slot: the adversary half
+ * when the player's stack occupies the player half, and the player half when
+ * only the adversary's stack is there. That keeps a large, legible label out of
+ * the artwork of whichever side holds cards while still annotating the slot the
+ * player is judging.
+ *
+ * A **contested** slot fills both halves, so there is no empty space to use; it
+ * keeps the **adversary** half (above the centre line) so the player's own stack
+ * — the cards the player is comparing their hand against — is never covered.
+ *
+ * Occupancy is read only through the state's {@link stackDepth} accessor, so
+ * this answer can never disagree with the stacks the renderer paints.
+ *
+ * @param board     The board to read (state shape, ids only).
+ * @param slotIndex The slot whose label side to resolve.
+ * @returns `'adversary'` (above the centre line), `'player'` (below it), or
+ *   `null` for an empty slot or an out-of-range slot index.
+ */
+export function slotYearSpanLabelSide(
+  board: readonly BoardSlot[],
+  slotIndex: number,
+): SlotYearSpanSide | null {
+  const playerOccupied = stackDepth(board, slotIndex, 'player') > 0;
+  const adversaryOccupied = stackDepth(board, slotIndex, 'adversary') > 0;
+  if (!playerOccupied && !adversaryOccupied) {
+    return null;
+  }
+  return playerOccupied ? 'adversary' : 'player';
 }
 
 /**

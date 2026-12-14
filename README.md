@@ -18,9 +18,9 @@ in order** — the card's death year keeps the **whole shared timeline**, player
 **and** adversary cards together, in **non-decreasing order left → right** —
 while a slot the **other side already holds** is a **face-off**, legal whenever
 the two figures' adult lifetimes overlap, even when that leaves the combined row
-out of date order. Every **occupied slot** shows the years every one of its
-occupants shares as an adult — `YYYY–YYYY`, or `No contemporaries` when a legal
-contest leaves no single common year. The **discard** action is the escape hatch
+out of date order. Every **occupied slot** shows, in its **empty half**, the
+years every one of its occupants shares as an adult — `YYYY–YYYY`, or
+`No contemporaries` when a legal contest leaves no single common year. The **discard** action is the escape hatch
 when no card in hand can be legally placed: **selecting several cards and
 discarding discards them all as one action**, via a pile click or by dragging any
 selected card onto the pile — the drag carries the selection exactly as it does

@@ -39,6 +39,7 @@ import { adultWindowFromYears, type AdultWindow } from '../../src/TheRisingConte
 import {
   SLOT_YEAR_SPAN_EMPTY_OVERLAP_LABEL,
   type SlotAdultWindowResolver,
+  type SlotYearSpanSide,
 } from '../../src/TheRisingSlotYearSpan';
 import {
   BOARD_SLOT_COUNT,
@@ -110,6 +111,14 @@ export interface SlotYearSpanExpectation {
   readonly span: AdultWindow | null;
   /** The expected label text for `span`. */
   readonly label: string;
+  /**
+   * The half of the slot the label is painted on: `null` for an empty slot,
+   * otherwise the half holding **no** card (`adversary` when the player's stack
+   * is occupied, `player` when only the adversary's is). A contested slot fills
+   * both halves and keeps the `adversary` half, so the player's own stack is
+   * never covered.
+   */
+  readonly side: SlotYearSpanSide | null;
 }
 
 /** The name the renderer must give a slot's year-span object. */
@@ -303,9 +312,9 @@ function buildFixture(slots: readonly { slotIndex: number; occupation: SlotOccup
     { length: BOARD_SLOT_COUNT },
     (_, slotIndex) => {
       const occupation = occupationByIndex.get(slotIndex);
-      const occupants = occupation
-        ? [...(occupation.player ?? []), ...(occupation.adversary ?? [])]
-        : [];
+      const playerOccupants = occupation?.player ?? [];
+      const adversaryOccupants = occupation?.adversary ?? [];
+      const occupants = [...playerOccupants, ...adversaryOccupants];
       let from = Number.NEGATIVE_INFINITY;
       let to = Number.POSITIVE_INFINITY;
       for (const occupant of occupants) {
@@ -320,7 +329,9 @@ function buildFixture(slots: readonly { slotIndex: number; occupation: SlotOccup
           : span.from > span.to
             ? SLOT_YEAR_SPAN_EMPTY_OVERLAP_LABEL
             : `${span.from}\u2013${span.to}`;
-      return { slotIndex, span, label };
+      const side: SlotYearSpanSide | null =
+        occupants.length === 0 ? null : playerOccupants.length > 0 ? 'adversary' : 'player';
+      return { slotIndex, span, label, side };
     },
   );
 

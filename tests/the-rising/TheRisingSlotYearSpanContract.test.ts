@@ -15,6 +15,7 @@ import {
   SLOT_YEAR_SPAN_EMPTY_OVERLAP_LABEL,
   formatSlotYearSpanLabel,
   slotAdultWindowSpan,
+  slotYearSpanLabelSide,
 } from '../../src/TheRisingSlotYearSpan';
 import { BOARD_SLOT_COUNT } from '../../src/TheRisingState';
 import {
@@ -161,6 +162,24 @@ describe('slotAdultWindowSpan — pinned over every case', () => {
         ).toEqual(declared.span);
       }
     }
+  });
+
+  it('AC1/AC7 — every slot of every case declares the label side the helper resolves', () => {
+    for (const [name, fixture] of CASES) {
+      for (let slotIndex = 0; slotIndex < BOARD_SLOT_COUNT; slotIndex += 1) {
+        const declared = fixture.expectations[slotIndex]!;
+        expect(slotYearSpanLabelSide(fixture.board, slotIndex), `${name} slot ${slotIndex}`).toBe(
+          declared.side,
+        );
+      }
+    }
+    // The three sides of the contract, spelled out so the fixture declaration
+    // cannot drift: empty → no label, player-only → empty adversary half,
+    // adversary-only → empty player half, contested → the adversary half.
+    expect(emptySlotBoard().expectations[0]!.side).toBeNull();
+    expect(playerOnlyBoard(DIARMAIT).expectations[0]!.side).toBe('adversary');
+    expect(adversaryOnlyBoard(HENRY_II).expectations[1]!.side).toBe('player');
+    expect(contestedBoard([DIARMAIT], [HENRY_II]).expectations[2]!.side).toBe('adversary');
   });
 
   it('AC2 — a fixture resolves each boundaryOverlap id to the window its years imply', () => {

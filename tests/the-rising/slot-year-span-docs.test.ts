@@ -59,8 +59,9 @@ function readmeSummary(): string {
 describe('slot year span docs — the design page states the contract (AC1/AC2/AC4)', () => {
   it("states the value is the running intersection of every occupant's adult window", () => {
     const section = slotYearSpanSection();
+    // Whitespace-insensitive: the prose may be re-wrapped freely.
     expect(section).toMatch(
-      /running\s+intersection of every occupant's adult window/i,
+      /running\s+intersection\s+of\s+every\s+occupant's\s+adult\s+window/i,
     );
   });
 
@@ -74,8 +75,14 @@ describe('slot year span docs — the design page states the contract (AC1/AC2/A
     expect(section).toMatch(/re-derives no arithmetic/i);
   });
 
-  it("places the label on the player's half of the slot", () => {
-    expect(slotYearSpanSection()).toMatch(/player's half/i);
+  it("places the label in the slot's empty half, keeping the player stack clear", () => {
+    const section = slotYearSpanSection();
+    expect(section).toMatch(/empty half/i);
+    expect(section).toMatch(/adversary half/i);
+    expect(section).toMatch(/player half/i);
+    // A contested slot has no empty half; the player's own stack stays clear.
+    expect(section).toMatch(/contested.*fills both\s+halves/is);
+    expect(section).toMatch(/player's own stack/i);
   });
 
   it('explains the No contemporaries case through the contested-slot relaxation', () => {
@@ -92,7 +99,7 @@ describe('slot year span docs — the design page states the contract (AC1/AC2/A
     const section = slotYearSpanSection();
     // The format is the UK-English en dash (U+2013), inclusive years.
     expect(section).toContain('YYYY–YYYY');
-    expect(section).toMatch(/en dash \(U\+2013\)/i);
+    expect(section).toMatch(/en\s+dash\s+\(U\+2013\)/i);
     expect(section).not.toMatch(/colou?r band/i);
     expect(section).not.toMatch(/decorative treatment/i);
   });

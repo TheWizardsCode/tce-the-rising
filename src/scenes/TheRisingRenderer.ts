@@ -68,7 +68,12 @@ import {
   type SpiritPlacement,
 } from '../TheRisingState';
 import type { BoardSide, SlotFaceOff } from '../TheRisingRules';
-import { formatSlotYearSpanLabel, slotAdultWindowSpan } from '../TheRisingSlotYearSpan';
+import {
+  formatSlotYearSpanLabel,
+  slotAdultWindowSpan,
+  slotYearSpanLabelSide,
+  type SlotYearSpanSide,
+} from '../TheRisingSlotYearSpan';
 import { evaluateMatchOutcome, evaluateProgressiveEndCondition } from '../TheRisingRules';
 import {
   buildBoardStackMenu,
@@ -172,7 +177,7 @@ import {
   RISING_SLOT_YEAR_SPAN_DEPTH,
   RISING_SLOT_YEAR_SPAN_FONT_SIZE,
   RISING_SLOT_YEAR_SPAN_NAME_PREFIX,
-  RISING_SLOT_YEAR_SPAN_OFFSET,
+  RISING_SLOT_YEAR_SPAN_SIDE_OFFSET,
   RISING_SLOT_YEAR_SPAN_STROKE_COLOUR,
   RISING_SLOT_YEAR_SPAN_STROKE_WIDTH,
   RISING_SLOT_TARGET_GLOW_DEPTH,
@@ -3900,7 +3905,7 @@ export class TheRisingRenderer {
   }
 
   /**
-   * Paint slot `slot`'s year-span label on the player's half of the slot, or
+   * Paint slot `slot`'s year-span label on the **empty half** of the slot, or
    * paint nothing when the slot is empty (`RISE-0MX0I5F5N009L4KR`).
    *
    * The text is the shared formatter's answer for the slot's running adult
@@ -3909,44 +3914,51 @@ export class TheRisingRenderer {
    * empty string is the "nothing to show" case, so an empty slot is untouched
    * (parent AC3).
    *
-   * The label is a plain text overlay (producer Q1 = A): the small bold
-   * damage-readout face, a dark outline for contrast and never a coloured band.
-   * It is bottom-aligned to the hand row's top edge so it sits in the free band
-   * between the player card's date band and the hand (see
-   * {@link RISING_SLOT_YEAR_SPAN_OFFSET} for the placement contract), and it is
+   * The label is a plain text overlay (producer Q1 = A): a large bold face, a
+   * dark outline for contrast and never a coloured band. Its half comes from
+   * {@link slotYearSpanLabelSide}: the adversary half above the centre line when
+   * the player's stack is there, the player half below it when only the
+   * adversary's is, and the adversary half for a contested slot — so the large
+   * span never covers the player's own cards (producer review 2026-12-14). It is
    * tracked in {@link boardYearSpans} so {@link clearBoard} can destroy it with
    * the board it annotates.
    */
   private paintSlotYearSpan(slot: number): void {
+    const side = slotYearSpanLabelSide(this.state.board, slot);
+    if (side === null) return;
     const label = formatSlotYearSpanLabel(slotAdultWindowSpan(this.state.board, slot));
     if (label === '') return;
 
     const centre = this.boardSlotPosition(slot);
     const text = this.scene.add
-      .text(centre.x, this.slotYearSpanBottomY(), label, {
+      .text(centre.x, this.slotYearSpanY(centre.y, side), label, {
         fontSize: `${RISING_SLOT_YEAR_SPAN_FONT_SIZE}px`,
         fontStyle: 'bold',
         color: RISING_SLOT_YEAR_SPAN_COLOUR,
         fontFamily: FONT_FAMILY,
       })
-      .setOrigin(0.5, 1);
+      .setOrigin(0.5, 0.5);
     text.setStroke(RISING_SLOT_YEAR_SPAN_STROKE_COLOUR, RISING_SLOT_YEAR_SPAN_STROKE_WIDTH);
     text.setDepth(RISING_SLOT_YEAR_SPAN_DEPTH);
     text.setName(`${RISING_SLOT_YEAR_SPAN_NAME_PREFIX}-${slot}`);
     text.setData('slotIndex', slot);
+    text.setData('spanSide', side);
     this.boardYearSpans.push(text);
   }
 
   /**
-   * The y a slot's year-span label is bottom-aligned to: the hand row's top
-   * edge, lifted by {@link RISING_SLOT_YEAR_SPAN_OFFSET}.
+   * The y a slot's year-span label is centred on: the centre of the slot half
+   * named by `side`, a quarter of a card face either side of the slot's centre
+   * line ({@link RISING_SLOT_YEAR_SPAN_SIDE_OFFSET}).
    *
-   * Derived from the resolved hand band and the card face, never an absolute
-   * pixel position, so a re-sized or re-themed layout keeps the label in the
-   * band between the player card and the hand.
+   * Derived from the resolved slot centre and the card face, never an absolute
+   * pixel position, so a re-sized or re-themed layout keeps the label centred
+   * in the slot's empty half.
    */
-  private slotYearSpanBottomY(): number {
-    return this.layout.hand.center.y - RISING_CARD_H / 2 - RISING_SLOT_YEAR_SPAN_OFFSET;
+  private slotYearSpanY(centreY: number, side: SlotYearSpanSide): number {
+    return side === 'player'
+      ? centreY + RISING_SLOT_YEAR_SPAN_SIDE_OFFSET
+      : centreY - RISING_SLOT_YEAR_SPAN_SIDE_OFFSET;
   }
 
   /**

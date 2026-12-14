@@ -283,17 +283,22 @@ export const RISING_SLOT_TARGET_CHEVRON_DEPTH = RISING_FACE_OFF_DEPTH - 1;
 // paints the formatter's text — it never re-derives the arithmetic (parent AC2).
 // Presentation only: no save, state or rules change.
 //
-// **Placement.** The label is bottom-aligned to the player hand row's top edge,
-// so it occupies the free band between the player card's date band and the hand
-// row. At the canonical 1280×720 layout the two card *frames* leave only
-// ~5.3 px between them (player card bottom 546.8 px, hand top 552.1 px) —
-// narrower than this label — so the label necessarily overhangs the player
-// card's plain bottom border. It overlaps no card **content** (portrait, era
-// band, name, dates, strength badge), no hand card and no legal-target chevron,
-// which is the obstruction the parent AC forbids.
+// **Placement.** The label is centred on the **empty half** of the slot: the
+// adversary half (above the slot's centre line) when the player's stack is
+// occupied, and the player half (below it) when only the adversary's stack is
+// there. A large, legible span therefore never covers the artwork of a card in
+// the slot, and it reads inside the slot rather than in the thin band above the
+// hand. A **contested** slot fills both halves, so the label keeps the
+// adversary half — the player's own stack always stays clear.
 
-/** Font size of a slot's year-span label, in pixels (the damage-readout size). */
-export const RISING_SLOT_YEAR_SPAN_FONT_SIZE = 11;
+/**
+ * Font size of a slot's year-span label, in pixels.
+ *
+ * Deliberately larger than the damage readout so the span is readable at the
+ * canonical 1280×720 layout without leaning in — the producer rejected the
+ * original 11 px label as too small to notice (review 2026-12-14).
+ */
+export const RISING_SLOT_YEAR_SPAN_FONT_SIZE = 20;
 
 /** Colour of the year-span text — the HUD's light parchment. */
 export const RISING_SLOT_YEAR_SPAN_COLOUR = '#e8e2d0';
@@ -307,19 +312,22 @@ export const RISING_SLOT_YEAR_SPAN_COLOUR = '#e8e2d0';
 export const RISING_SLOT_YEAR_SPAN_STROKE_COLOUR = '#10141d';
 
 /** Width of the year-span text outline, in pixels. */
-export const RISING_SLOT_YEAR_SPAN_STROKE_WIDTH = 2;
+export const RISING_SLOT_YEAR_SPAN_STROKE_WIDTH = 3;
 
 /**
- * Gap, in pixels, kept between the label's lower edge and the hand row's top
- * edge.
+ * Distance, in pixels, from a slot's centre line to the centre of either half
+ * of the slot.
  *
- * The label is bottom-aligned to the hand row ({@link RISING_CARD_H} above the
- * hand band's centre) and lifted by this gap. `0` puts the label's box exactly
- * on the hand row's top edge — touching, never overlapping it — so the whole
- * box fits the free band above the player card's printed dates; a larger gap
- * would push it into the dates band.
+ * The slot placeholder is one card face tall (`RISING_CARD_H`), and the two
+ * card faces tile either side of its centre line: the adversary face fills the
+ * half above it and the player face the half below. Each half is therefore
+ * `RISING_CARD_H / 2` tall and its centre sits a quarter of a face from the
+ * centre line — the point a year-span label is centred on.
+ *
+ * Derived from the card face rather than an absolute pixel position, so a
+ * re-sized layout keeps the label centred in the slot's empty half.
  */
-export const RISING_SLOT_YEAR_SPAN_OFFSET = 0;
+export const RISING_SLOT_YEAR_SPAN_SIDE_OFFSET = RISING_CARD_H / 4;
 
 /**
  * Depth of a slot's year-span label.
