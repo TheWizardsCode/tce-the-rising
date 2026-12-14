@@ -202,16 +202,16 @@ turn**: once the card settles you may play or discard, and only that follow-up
    moment the selection does; it is presentation only and never changes where
    a play is legal.
 3. **Discard** — select one or more hand cards and click your **discard pile**
-   (beside your deck), or drag **any selected card** onto it: **selecting several
-   cards and discarding discards them all as one action**, and the drag carries
-   the selection exactly as it does for a play. A discard does **not** consume
-   your turn: the cards move face-up to your discard pile, where they stay —
-   never reshuffled into the deck and never counted towards deck exhaustion — so
-   your next turn can draw normally, including after discarding from the hand
-   cap. After each discard you may discard again (spirits or moments) before
-   ending your turn. The discard is the escape hatch when no card in hand can be
-   legally placed; a single-card discard is the one-card case of the same action,
-   and each card is **animated** to the pile (see
+   (to the right of your hand), or drag **any selected card** onto it: **selecting
+   several cards and discarding discards them all as one action**, and the drag
+   carries the selection exactly as it does for a play. A discard does **not**
+   consume your turn: the cards move face-up to your discard pile, where they
+   stay — never reshuffled into the deck and never counted towards deck
+   exhaustion — so your next turn can draw normally, including after discarding
+   from the hand cap. After each discard you may discard again (spirits or
+   moments) before ending your turn. The discard is the escape hatch when no card
+   in hand can be legally placed; a single-card discard is the one-card case of
+   the same action, and each card is **animated** to the pile (see
    [Card animations](#card-animations)), so the discard is seen and heard.
 4. **Retire** — with no hand card selected, click the **card face** of one of
    your own timeline stacks to select the **whole** stack, then click your

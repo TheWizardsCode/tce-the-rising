@@ -9,6 +9,9 @@
  * timeline/market bands and the conversation overlay (AC4): the layout carries
  * the HUD (clock/VP), the shared board, both draw decks and both hands.
  */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
 import {
   THE_RISING_LAYOUT,
@@ -634,6 +637,58 @@ describe('TheRisingLayoutAdapter — discard piles (AC1)', () => {
       expect(bounds.width).toBe(VIEWPORT.width);
       expect(bounds.height).toBeGreaterThan(0);
     }
+  });
+});
+
+// ── Discard pile documentation (RISE-0MX5UZAX4001TQ8K AC6) ──────
+//
+// The layout move is only complete when the player-facing prose agrees with the
+// shipped geometry: each pile sits to the **right of its own hand**, never
+// "beside the deck" in the old left-hand deck column. The reference README and
+// the in-game help copy are read here so a later layout change cannot leave the
+// prose describing the arrangement the move replaced.
+
+function readRepoFile(relativePath: string): string {
+  return readFileSync(
+    fileURLToPath(new URL(`../../${relativePath}`, import.meta.url)),
+    'utf8',
+  );
+}
+
+const README = readRepoFile('README.md');
+const HELP_COPY = readRepoFile('src/help-content.json');
+
+/** Every string value in the in-game help document, joined for phrase matching. */
+function helpCopyText(): string {
+  const parsed = JSON.parse(HELP_COPY) as { sections?: { heading?: string; body?: string }[] };
+  return (parsed.sections ?? [])
+    .map((section) => `${section.heading ?? ''}\n${section.body ?? ''}`)
+    .join('\n');
+}
+
+describe('TheRisingLayoutAdapter — discard pile documentation (AC6)', () => {
+  it('never describes a discard pile as sitting beside the deck', () => {
+    for (const [source, text] of [
+      ['README.md', README],
+      ['src/help-content.json', helpCopyText()],
+    ] as const) {
+      // The piles left the left-hand deck column, so any surviving "beside the
+      // deck" phrasing contradicts the shipped anchors (AC1/AC3).
+      expect(text, source).not.toMatch(/discard pile[^.\n]{0,40}beside (?:your|the) deck/i);
+    }
+  });
+
+  it('describes the player discard pile as sitting right of the hand', () => {
+    // The README's turn-step prose and the in-game help glossary both named the
+    // old arrangement; both now name the new one.
+    expect(README).toMatch(/click your \*\*discard pile\*\*\s*\(to the right of your hand\)/);
+    expect(README).toMatch(
+      /Each side's face-up discard pile sits to the \*\*right\*\* of its own hand/,
+    );
+    expect(helpCopyText()).toMatch(/click your discard pile to the right of your hand/);
+    expect(helpCopyText()).toMatch(
+      /\[ Discard pile \]: Your face-up discard pile to the right of your hand\./,
+    );
   });
 });
 
