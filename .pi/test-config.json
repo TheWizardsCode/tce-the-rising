@@ -2,12 +2,12 @@
   "timeoutPerCommand": 9000,
   "suiteCommands": [
     "npm --silent test",
-    "npx tsx core/scripts/vitest-run-with-retry.ts --project browser --timeout-ms 4800000"
+    "npx tsx core/scripts/vitest-run-with-retry.ts --expect-project-coverage --project browser --timeout-ms 4800000"
   ],
   "groups": {
     "browser": {
       "commands": [
-        "npx tsx core/scripts/vitest-run-with-retry.ts --project browser --timeout-ms 4800000"
+        "npx tsx core/scripts/vitest-run-with-retry.ts --expect-project-coverage --project browser --timeout-ms 4800000"
       ],
       "paths": [
         "tests/the-rising/*.browser.test.ts"

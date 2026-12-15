@@ -16,7 +16,10 @@
  *
  * 1. **Config shape** (pure TypeScript, always runs) — the `browser` group's
  *    `paths` cover the browser tests and its `commands` carry `--project
- *    browser` (through the core retry runner, RISE-0MX4QPZJN0053X0S); the
+ *    browser` (through the core retry runner, RISE-0MX4QPZJN0053X0S), and both
+ *    that command and the full-suite browser stage pass
+ *    `--expect-project-coverage` so a hang's `[hang-locator]` block can name
+ *    the never-reported specs (RISE-0MXM672SW004AN17); the
  *    `unit` group is absent so a changed unit test file falls
  *    through to the convention mapping instead of the static whole-suite
  *    command; `suiteCommands` keeps the same two stages so the dev-push
@@ -65,14 +68,14 @@ const REPO_ROOT = path.resolve(__dirname, '../..');
  * bounding a **true** stall to a diagnosable failure.
  */
 const BROWSER_GROUP_COMMAND =
-  'npx tsx core/scripts/vitest-run-with-retry.ts --project browser --timeout-ms 4800000';
+  'npx tsx core/scripts/vitest-run-with-retry.ts --expect-project-coverage --project browser --timeout-ms 4800000';
 
 /** The full-suite command list the dev-push gate executes verbatim. */
 const FULL_SUITE_COMMANDS = [
   'npm --silent test',
   // The whole browser project, not a hand-picked file list: a new browser
   // spec must be gated by the dev-push suite automatically (RISE-0MXHG3T32005V1FY).
-  'npx tsx core/scripts/vitest-run-with-retry.ts --project browser --timeout-ms 4800000',
+  'npx tsx core/scripts/vitest-run-with-retry.ts --expect-project-coverage --project browser --timeout-ms 4800000',
 ];
 
 const CONFIG = JSON.parse(
