@@ -15,14 +15,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import Phaser from 'phaser';
 import { TheRisingScene, THERISING_SCENE_KEY } from '../../src/scenes/TheRisingScene';
-import { waitForScene } from '@core-tests/helpers/waitForScene';
+import { waitForSceneBounded } from '../helpers/sceneBoot';
+import { destroyPhaserGame } from '@core-tests/helpers/phaserCanvasPool';
 import { dragGesture } from './dragGestures';
 
 describe('dragGestures — failure path', () => {
   let game: Phaser.Game | null = null;
 
   afterEach(() => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -41,7 +42,7 @@ describe('dragGestures — failure path', () => {
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 

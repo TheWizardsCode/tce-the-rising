@@ -26,7 +26,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Phaser from 'phaser';
 import { page } from 'vitest/browser';
 import { TheRisingScene, THERISING_SCENE_KEY } from '../../src/scenes/TheRisingScene';
-import { waitForScene } from '@core-tests/helpers/waitForScene';
+import { waitForSceneBounded } from '../helpers/sceneBoot';
+import { destroyPhaserGame } from '@core-tests/helpers/phaserCanvasPool';
+import { waitForSceneFrames } from '../helpers/sceneFrames';
 import {
   dragGesture,
   moveDragPointer,
@@ -529,10 +531,11 @@ const FACE_PROBES: ReadonlyArray<{ readonly label: string; readonly local: { x: 
 /**
  * The scene's DOM tooltip overlay (the shared TooltipManager's node).
  *
- * Each scene appends its own overlay, and `game.destroy()` in this suite's
- * teardown does not run the scene shutdown hook that would remove it, so an
- * earlier spec can leave a stale (hidden) overlay in `document.body`. The
- * newest matching node therefore belongs to the scene under test.
+ * Each scene appends its own overlay and `destroyPhaserGame()` runs the
+ * deferred teardown synchronously, but the shared TooltipManager keeps the
+ * overlay node; an earlier spec can leave a stale (hidden) overlay in
+ * `document.body`. The newest matching node therefore belongs to the scene
+ * under test.
  */
 function tooltipNode(): HTMLElement | null {
   const overlays = Array.from(document.querySelectorAll('body > div')).filter((el) => {
@@ -671,7 +674,7 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -695,7 +698,7 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
     });
 
     // The scene preloads all 132 portrait assets; allow generous CI headroom.
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
     expect(scene).toBeTruthy();
     return scene;
@@ -1149,7 +1152,7 @@ describe('TheRisingScene retired mechanics (F9, AC5)', () => {
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -1171,7 +1174,7 @@ describe('TheRisingScene retired mechanics (F9, AC5)', () => {
       scene: [TheRisingScene],
     });
     // The scene preloads all 132 portrait assets; allow generous CI headroom.
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -1207,7 +1210,7 @@ describe('TheRisingScene animated draw (RISE-0MVCFRD8I007Z1W3)', () => {
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -1229,7 +1232,7 @@ describe('TheRisingScene animated draw (RISE-0MVCFRD8I007Z1W3)', () => {
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -1457,7 +1460,7 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -1479,7 +1482,7 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -1728,7 +1731,7 @@ describe('TheRisingScene player placement flight (parent RISE-0MWMCVM1E005MS54)'
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -1750,7 +1753,7 @@ describe('TheRisingScene player placement flight (parent RISE-0MWMCVM1E005MS54)'
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -2075,7 +2078,7 @@ describe('TheRisingScene ordered-placement highlights (AC4, RISE-0MVLJDUTM006NQI
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -2096,7 +2099,7 @@ describe('TheRisingScene ordered-placement highlights (AC4, RISE-0MVLJDUTM006NQI
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -2266,7 +2269,7 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -2287,7 +2290,7 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -2637,7 +2640,7 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
         }
         expect(renderer.playerDiscardPile.getCountText().text).toBe(String(batchSize));
       } finally {
-        game?.destroy(true, false);
+        destroyPhaserGame(game);
         game = null;
         document.getElementById('game-container')?.remove();
         await clearTurnCheckpoint(new SaveLoadStore());
@@ -2926,7 +2929,7 @@ describe('TheRisingScene retire interaction (RISE-0MWKLL251002V7K8)', () => {
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -2947,7 +2950,7 @@ describe('TheRisingScene retire interaction (RISE-0MWKLL251002V7K8)', () => {
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -3277,7 +3280,7 @@ describe('TheRisingScene hand reorder drag (RISE-0MWCQA5VB003H029)', () => {
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -3298,7 +3301,7 @@ describe('TheRisingScene hand reorder drag (RISE-0MWCQA5VB003H029)', () => {
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -3487,7 +3490,7 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -3510,7 +3513,7 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
       scene: [TheRisingScene],
     });
     // The scene preloads all 132 portrait assets; allow generous CI headroom.
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -3809,7 +3812,7 @@ describe('TheRisingScene arena backdrop and stage reveal (parent AC1, RISE-0MWGQ
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -3832,7 +3835,7 @@ describe('TheRisingScene arena backdrop and stage reveal (parent AC1, RISE-0MWGQ
       scene: [TheRisingScene],
     });
     // The scene preloads all 132 portrait assets; allow generous CI headroom.
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -4191,7 +4194,7 @@ describe('TheRisingScene arena row composition (parent AC2, RISE-0MWGQIML5000BN3
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -4213,7 +4216,7 @@ describe('TheRisingScene arena row composition (parent AC2, RISE-0MWGQIML5000BN3
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -4466,7 +4469,7 @@ describe('TheRisingScene arena badge truthfulness (parent AC3, RISE-0MWGQIYRE002
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -4488,7 +4491,7 @@ describe('TheRisingScene arena badge truthfulness (parent AC3, RISE-0MWGQIYRE002
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -4585,7 +4588,7 @@ describe('TheRisingScene face-off entry badge (parent RISE-0MWNE4ZH3008AACX, RIS
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -4607,7 +4610,7 @@ describe('TheRisingScene face-off entry badge (parent RISE-0MWNE4ZH3008AACX, RIS
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -4777,7 +4780,7 @@ describe('TheRisingScene reduced-motion arena (parent AC5, RISE-0MWGQJA1E003X3FN
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -4799,7 +4802,7 @@ describe('TheRisingScene reduced-motion arena (parent AC5, RISE-0MWGQJA1E003X3FN
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -4933,7 +4936,7 @@ describe('TheRisingScene progressive duel flow (RISE-0MWC4BGC8000KMCG)', () => {
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -4955,7 +4958,7 @@ describe('TheRisingScene progressive duel flow (RISE-0MWC4BGC8000KMCG)', () => {
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -5119,7 +5122,7 @@ describe('TheRisingScene immediate-resolution disposal (instantFaceOff)', () => 
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -5141,7 +5144,7 @@ describe('TheRisingScene immediate-resolution disposal (instantFaceOff)', () => 
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -5279,7 +5282,7 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -5308,7 +5311,7 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
       scene: [TheRisingScene],
     });
     // The scene preloads all 132 portrait assets; allow generous CI headroom.
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -5888,7 +5891,7 @@ describe('TheRisingScene hand z-layer (RISE-0MW7VDIAG0066NDK)', () => {
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -5910,7 +5913,7 @@ describe('TheRisingScene hand z-layer (RISE-0MW7VDIAG0066NDK)', () => {
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -6096,7 +6099,7 @@ describe('TheRisingScene at-rest z-order contract (RISE-0MWBXMJXW0089NDF)', () =
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -6118,7 +6121,7 @@ describe('TheRisingScene at-rest z-order contract (RISE-0MWBXMJXW0089NDF)', () =
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -6287,7 +6290,7 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -6309,7 +6312,7 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -6619,13 +6622,14 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
    * per-frame update, so a frame-driven wait — never a fixed wall-clock sleep —
    * is the only deterministic way to observe it: on a starved host a sleep can
    * expire before a single frame runs (RISE-0MW6M69LE004Z0QG AC5).
+   *
+   * The wait is bounded (`SCENE_FRAMES_CEILING_MS`, below the browser project's
+   * 60 s `testTimeout`): a bare `scene.events.once(UPDATE)` never settles when
+   * the frame loop is starved or the scene is destroyed, which hung the whole
+   * browser stage (RISE-0MXM676ZB005RKO5).
    */
   async function settleFrames(scene: TheRisingScene, frames = 3): Promise<void> {
-    for (let index = 0; index < frames; index += 1) {
-      await new Promise<void>((resolve) => {
-        scene.events.once(Phaser.Scenes.Events.UPDATE, () => resolve());
-      });
-    }
+    await waitForSceneFrames(scene, frames);
   }
 
   /** Dispatch the canvas' `mouseout` — the real DOM event behind GAME_OUT. */
@@ -6811,7 +6815,7 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
     // this boot opts touch in explicitly (RISE-0MVRM9RQA00247DK AC1). A fresh
     // game keeps the sequence mouse-free: interleaving a mouse move before the
     // touch events stops the release reaching the scene in this harness.
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     const container = document.createElement('div');
     container.id = 'game-container';
     document.body.appendChild(container);
@@ -6825,7 +6829,7 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
       input: { touch: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
     const renderer = scene.boardRenderer;
     setStack(scene, 'player', 2, 2);
@@ -7167,7 +7171,7 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     localStorage.removeItem('tce-ui-reduced-motion');
     const container = document.getElementById('game-container');
@@ -7189,7 +7193,7 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -7513,7 +7517,7 @@ describe('TheRisingScene timeline drop guidance (RISE-0MVN2GP71001C6M5)', () => 
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -7534,7 +7538,7 @@ describe('TheRisingScene timeline drop guidance (RISE-0MVN2GP71001C6M5)', () => 
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -7845,7 +7849,7 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -7866,7 +7870,7 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -8288,7 +8292,7 @@ describe('TheRisingScene hand row presentation (RISE-0MVTTFYF900241LO)', () => {
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -8310,7 +8314,7 @@ describe('TheRisingScene hand row presentation (RISE-0MVTTFYF900241LO)', () => {
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -8433,7 +8437,7 @@ describe('TheRisingScene multi-card selection and drag landing (RISE-0MVSRUFHX00
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     localStorage.removeItem('tce-ui-reduced-motion');
     const container = document.getElementById('game-container');
@@ -8455,7 +8459,7 @@ describe('TheRisingScene multi-card selection and drag landing (RISE-0MVSRUFHX00
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -8909,7 +8913,7 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     localStorage.removeItem('tce-ui-reduced-motion');
     const container = document.getElementById('game-container');
@@ -8931,7 +8935,7 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -9341,7 +9345,7 @@ describe('TheRisingScene timeline stack repositioning (RISE-0MWJNMYZ4002CK5V)', 
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     localStorage.removeItem('tce-ui-reduced-motion');
     const container = document.getElementById('game-container');
@@ -9363,7 +9367,7 @@ describe('TheRisingScene timeline stack repositioning (RISE-0MWJNMYZ4002CK5V)', 
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -9558,7 +9562,7 @@ describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007R
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -9581,7 +9585,7 @@ describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007R
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -9935,7 +9939,7 @@ describe('TheRisingScene empty-slot highlight baseline (RISE-0MVWNYW66003SMNL)',
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -9956,7 +9960,7 @@ describe('TheRisingScene empty-slot highlight baseline (RISE-0MVWNYW66003SMNL)',
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -10330,7 +10334,7 @@ describe('TheRisingScene occupied-slot target glow (RISE-0MVWNYZBI002LA5P)', () 
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -10351,7 +10355,7 @@ describe('TheRisingScene occupied-slot target glow (RISE-0MVWNYZBI002LA5P)', () 
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -10640,7 +10644,7 @@ describe('TheRisingScene occupied-slot target chevron (RISE-0MVWNZ21U003TK8S)', 
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -10661,7 +10665,7 @@ describe('TheRisingScene occupied-slot target chevron (RISE-0MVWNZ21U003TK8S)', 
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -10905,7 +10909,7 @@ describe('TheRisingScene indicator lifecycle (RISE-0MVWNZ5UK005K20M)', () => {
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -10926,7 +10930,7 @@ describe('TheRisingScene indicator lifecycle (RISE-0MVWNZ5UK005K20M)', () => {
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -11129,7 +11133,7 @@ describe('TheRisingScene indicator legibility sweep (RISE-0MVWNZ6RR008N3KW)', ()
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -11150,7 +11154,7 @@ describe('TheRisingScene indicator legibility sweep (RISE-0MVWNZ6RR008N3KW)', ()
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -11317,7 +11321,7 @@ describe('TheRisingScene era timeline strip (RISE-0MVPX79RN004Y01L)', () => {
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -11338,7 +11342,7 @@ describe('TheRisingScene era timeline strip (RISE-0MVPX79RN004Y01L)', () => {
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -11453,7 +11457,7 @@ describe('TheRisingScene discard flights (parent AC1–AC7, slice RISE-0MW3MFGSF
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -11475,7 +11479,7 @@ describe('TheRisingScene discard flights (parent AC1–AC7, slice RISE-0MW3MFGSF
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -11679,7 +11683,7 @@ describe('TheRisingScene adversary discard flight (parent AC2/AC6, slice RISE-0M
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -11701,7 +11705,7 @@ describe('TheRisingScene adversary discard flight (parent AC2/AC6, slice RISE-0M
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -11842,7 +11846,7 @@ describe('TheRisingScene reduced-motion discard (parent AC5, slice RISE-0MW3MFGS
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -11864,7 +11868,7 @@ describe('TheRisingScene reduced-motion discard (parent AC5, slice RISE-0MW3MFGS
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -11997,7 +12001,7 @@ describe('TheRisingScene instantFaceOff disposal flights (parent AC7, slice RISE
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -12020,7 +12024,7 @@ describe('TheRisingScene instantFaceOff disposal flights (parent AC7, slice RISE
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -12364,7 +12368,7 @@ describe('TheRisingScene — hand compatibility highlight (RISE-0MWBXAM3N004S0ZJ
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -12387,7 +12391,7 @@ describe('TheRisingScene — hand compatibility highlight (RISE-0MWBXAM3N004S0ZJ
       scene: [TheRisingScene],
     });
 
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
     expect(scene).toBeTruthy();
     return scene;
@@ -12611,7 +12615,7 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -12634,7 +12638,7 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -13376,9 +13380,9 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
-    // `game.destroy()` does not always run the scene shutdown hook (the tooltip
+    // The synchronous teardown still leaves the scene's menu overlay behind (the tooltip
     // specs note the same), so remove any surviving overlay to keep every spec
     // observing only its own scene's menu.
     for (const node of Array.from(
@@ -13406,7 +13410,7 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
       scene: [TheRisingScene],
     });
     // The scene preloads all 132 portrait assets; allow generous CI headroom.
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -14462,7 +14466,7 @@ describe('TheRisingScene reported stacked face-off scenario (parent AC6, RISE-0M
 
   afterEach(async () => {
     resetSlot0ShiftOverride();
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -14484,7 +14488,7 @@ describe('TheRisingScene reported stacked face-off scenario (parent AC6, RISE-0M
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 
@@ -14797,7 +14801,7 @@ describe('TheRisingScene slot year span (RISE-0MX0I5F5N009L4KR)', () => {
   });
 
   afterEach(async () => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -14818,7 +14822,7 @@ describe('TheRisingScene slot year span (RISE-0MX0I5F5N009L4KR)', () => {
       audio: { noAudio: true },
       scene: [TheRisingScene],
     });
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
   }
 

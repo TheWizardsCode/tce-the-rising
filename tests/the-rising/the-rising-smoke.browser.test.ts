@@ -40,7 +40,8 @@ import { resolveZoneBounds } from '../../src/scenes/TheRisingLayoutAdapter';
 import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
 import { portraitTextureKey } from '../../src/TheRisingPortraits';
 import { ensurePortraitTextureFallbacks } from '../../src/scenes/TheRisingPortraitAssets';
-import { waitForScene } from '@core-tests/helpers/waitForScene';
+import { waitForSceneBounded } from '../helpers/sceneBoot';
+import { destroyPhaserGame } from '@core-tests/helpers/phaserCanvasPool';
 
 /**
  * Ceiling for the arena-backdrop fade to report completion.
@@ -57,7 +58,7 @@ describe('TheRisingScene smoke', () => {
   let game: Phaser.Game | null = null;
 
   afterEach(() => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -79,7 +80,7 @@ describe('TheRisingScene smoke', () => {
 
     // The scene preloads the shared deck plus all 132 portrait assets, so
     // allow generous headroom under headless CI load.
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
     expect(scene).toBeTruthy();
     expect(scene.sys.isActive()).toBe(true);
