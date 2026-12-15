@@ -110,6 +110,28 @@ interface ImportMetaEnv {
    * this variable anywhere else.
    */
   readonly VITE_RISING_DRAW_AND_PLAY?: string;
+
+
+  /**
+   * Whether this build plays the **turn-draw** ruleset.
+   *
+   * A standalone boolean build-time flag deciding how a turn opens: `true` —
+   * and every unset, blank or unrecognised value — plays the turn-draw
+   * ruleset, in which the turn opens with the draw already done and an **End
+   * turn** pass is available; `false` plays the established manual-draw
+   * ruleset, in which the player draws by hand and no End turn button exists.
+   * The value is trimmed and matched case-insensitively; a fallback is
+   * reported once as a diagnostic and parsing never throws.
+   *
+   * It is orthogonal to `VITE_RISING_PROGRESSION_MECHANIC`,
+   * `VITE_RISING_TIMELINE_VICTORY`, `VITE_RISING_FACE_OFF_SUPPORT_SWEEP`,
+   * `VITE_RISING_SLOT0_SHIFT` and `VITE_RISING_DRAW_AND_PLAY`, so it composes
+   * with the shipped progression mechanic and the other rulesets. There is no
+   * Settings entry and no runtime toggle (a build-time decision only). Read
+   * through `src/TheRisingTurnDraw.ts` (via `getTurnDraw`) — never parse this
+   * variable anywhere else.
+   */
+  readonly VITE_RISING_TURN_DRAW?: string;
 }
 
 /**
