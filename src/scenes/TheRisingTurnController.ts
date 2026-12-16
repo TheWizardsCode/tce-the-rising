@@ -2899,6 +2899,12 @@ export class TheRisingTurnController {
    */
   private settleProgressivePhase(state: RisingState): RisingState {
     const next = state;
+    // Under draw-and-play a drawn turn is never auto-settled here — the side
+    // continues with a follow-up action (RISE-0MX1UKVAG0091C9L). The turn-draw
+    // pass now accepts `end-turn` from the `draw` phase
+    // (RISE-0MXN5P2Q100756OO), so the draw phase is settled only while the
+    // draw-and-play rule itself allows a draw to be a standalone turn.
+    if (next.phase === 'draw' && getDrawAndPlay()) return next;
     if (next.phase === 'draw' || next.phase === 'place' || next.phase === 'discard') {
       const ended = transition(next, { type: 'end-turn' });
       if (ended.result.legal) return ended.state;

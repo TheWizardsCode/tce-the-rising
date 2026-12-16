@@ -60,6 +60,10 @@ import {
   setDrawAndPlayOverride,
 } from '../../src/TheRisingDrawAndPlay';
 import {
+  resetTurnDrawOverride,
+  setTurnDrawOverride,
+} from '../../src/TheRisingTurnDraw';
+import {
   THERISING_SAVE_SCHEMA_VERSION,
   deserializeRisingStateVersioned,
   migrateRisingSerializedState,
@@ -193,6 +197,7 @@ function legacyFaceOffRecord(overrides: Record<string, unknown> = {}): Record<st
 // this hook clears it again.
 afterEach(() => {
   resetDrawAndPlayOverride();
+  resetTurnDrawOverride();
 });
 
 describe('TheRisingState — v5 initial state (AC1)', () => {
@@ -774,6 +779,10 @@ describe('TheRisingState — ordered adversary placement (RISE-0MVLJDVY600636W9 
 });
 
   it('rejects out-of-phase events with a structured LegalityResult', () => {
+    // Pin the turn-draw pass OFF: this spec locks the pre-pass phase matrix,
+    // where `end-turn` from `idle` is refused. With the pass on
+    // (RISE-0MXN5P2Q100756OO) a pass from every live phase is legal.
+    setTurnDrawOverride(false);
     const idle = createInitialState();
     const badCases: Array<Parameters<typeof transition>[1]> = [
       { type: 'end-turn' },
@@ -1341,9 +1350,12 @@ describe('TheRisingState — discard hand-cap escape (AC3)', () => {
 
     // Under draw-and-play the draw is not a standalone turn: it must be
     // followed by a play or a discard, so the side discards directly from the
-    // `draw` phase (RISE-0MX1UKVAG0091C9L).
+    // `draw` phase (RISE-0MX1UKVAG0091C9L). Pin the turn-draw pass OFF: with
+    // the pass on (RISE-0MXN5P2Q100756OO) the drawn turn settles instead.
+    setTurnDrawOverride(false);
     const prematureEnd = transition(drawn.state, { type: 'end-turn' });
     expect(prematureEnd.result.legal).toBe(false);
+    resetTurnDrawOverride();
     const discarded = transition(drawn.state, { type: 'discard-spirit', spiritId: 'cap-1' });
     expect(discarded.result.legal).toBe(true);
     const idle = transition(discarded.state, { type: 'end-turn' }).state;
@@ -3722,6 +3734,10 @@ describe('TheRisingState — draw-then-act under the draw-and-play flag (RISE-0M
     });
 
     it('refuses end-turn straight after a draw (AC1)', () => {
+      // Pin the turn-draw pass OFF: this spec locks draw-and-play's own
+      // refusal. With the pass on (RISE-0MXN5P2Q100756OO) `end-turn` is the
+      // deliberate general pass from the drawn turn's `draw` phase.
+      setTurnDrawOverride(false);
       setDrawAndPlayOverride(true);
       const state = afterDraw();
 

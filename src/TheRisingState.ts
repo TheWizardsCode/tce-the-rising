@@ -105,6 +105,7 @@ import {
   moveStackOnTimeline,
 } from './TheRisingTimelineMove';
 import { getDrawAndPlay } from './TheRisingDrawAndPlay';
+import { getTurnDraw } from './TheRisingTurnDraw';
 
 /**
  * Version tag persisted alongside a serialised state.
@@ -2201,6 +2202,16 @@ export function retireRejection(
  * play/discard after a draw is refused. Draw legality (hand cap, empty deck)
  * is unchanged either way.
  *
+ * Turn-draw pass (`getTurnDraw`, on by default, RISE-0MXN5P2Q100756OO;
+ * parent RISE-0MXN027SG002QVJ9 AC4/AC5, Q1=A general pass): while the flag is
+ * on `end-turn` is a **general pass** — it is legal from every live phase
+ * (`idle`, `draw`, `place`, `discard`), including the `draw` phase that
+ * draw-and-play parks a drawn turn in, so a side can always settle a turn
+ * without a play or a discard. The pass never draws: only `phase` and `turn`
+ * change. `game-over` (and any other non-live phase) keeps the existing
+ * refusal and wording. With the flag off the draw-and-play matrix above is
+ * untouched.
+ *
  * Immediate-resolution cadence (`progressiveFaceOff`, RISE-0MVM8CQ6B002KMAZ):
  * `resolve-slot` folds one rules-computed {@link SlotResolution} (removals,
  * VP, `lastFaceOff`) into the state, and `shift-timeline` compacts the
@@ -2711,6 +2722,25 @@ export function transition(
     }
 
     case 'end-turn': {
+      // Turn-draw ruleset (RISE-0MXN5P2Q100756OO, parent
+      // RISE-0MXN027SG002QVJ9 AC4/AC5, Q1=A general pass): with the flag on,
+      // `end-turn` is a **general pass** from every live phase — including the
+      // `draw` phase draw-and-play parks a drawn turn in — so a side can always
+      // settle without a play or a discard. The state spread below changes
+      // only `phase` and `turn`, so the pass never draws. `game-over` and any
+      // other non-live phase keep the existing refusal and wording. With the
+      // flag off the draw-and-play matrix below is untouched.
+      if (getTurnDraw()) {
+        if (
+          state.phase === 'idle' ||
+          state.phase === 'draw' ||
+          state.phase === 'place' ||
+          state.phase === 'discard'
+        ) {
+          return accept({ ...state, phase: 'idle', turn: state.turn + 1 });
+        }
+        return reject(state, `Cannot end a turn while in phase "${state.phase}".`);
+      }
       // Under the draw-and-play flag a draw is never a standalone turn: the
       // side must follow it with a play or a discard before settling
       // (RISE-0MX1UKVAG0091C9L). With the flag off a draw still ends the turn.
