@@ -161,6 +161,51 @@ export { DiscardSpiritCommand, EndTurnCommand, MoveTimelineStackCommand, PlaceSp
 /** The UI interaction mode (separate from the pure state-machine phase). */
 export type RisingUiPhase = 'idle' | 'placing';
 
+/**
+ * The inputs to the HUD End turn button's enable gate
+ * (RISE-0MXN5P81T0097O33 AC3).
+ */
+export interface EndTurnGateInput {
+  readonly phase: RisingState['phase'];
+  readonly gameOver: boolean;
+  readonly uiPhase: RisingUiPhase;
+  readonly resolutionSequenceActive: boolean;
+  readonly drawPresentationActive: boolean;
+  readonly discardPresentationActive: boolean;
+  readonly retirePresentationActive: boolean;
+}
+
+/**
+ * Whether the End turn button is enabled: the player's turn (phase `idle` or
+ * `draw`, not game over), no non-idle UI phase, and no draw/discard/retire
+ * presentation or end-of-round resolution sequence in flight.
+ */
+export function isEndTurnGateOpen(input: EndTurnGateInput): boolean {
+  if (input.gameOver) return false;
+  if (input.phase !== 'idle' && input.phase !== 'draw') return false;
+  if (input.uiPhase !== 'idle') return false;
+  if (input.resolutionSequenceActive) return false;
+  if (input.drawPresentationActive) return false;
+  if (input.discardPresentationActive) return false;
+  if (input.retirePresentationActive) return false;
+  return true;
+}
+
+/**
+ * Build the End turn button's press handler: dispatch the controller's
+ * `handleEndTurn()` exactly once, then refresh the button's gated state
+ * (RISE-0MXN5P81T0097O33 AC5).
+ */
+export function createEndTurnPressHandler(
+  controller: { handleEndTurn: () => unknown } | null | undefined,
+  refresh: () => void,
+): () => void {
+  return () => {
+    controller?.handleEndTurn();
+    refresh();
+  };
+}
+
 /** Distance (px) a selected hand card is raised out of the hand row. */
 export const HAND_SELECTION_LIFT = 20;
 
@@ -785,6 +830,30 @@ export class TheRisingTurnController {
    */
   public get isResolutionSequencePlaying(): boolean {
     return this.resolutionSequenceActive;
+  }
+
+  /**
+   * Whether the HUD End turn button should be enabled
+   * (RISE-0MXN5P81T0097O33 AC3/AC7).
+   *
+   * Enabled exactly when the turn-draw flag is on and it is the player's turn
+   * (`idle` or `draw`, not game over) with an idle UI phase and no draw,
+   * discard or retire presentation or end-of-round resolution sequence in
+   * flight. It does not depend on whether a placement or discard is legal —
+   * the player may always pass.
+   */
+  public get isEndTurnEnabled(): boolean {
+    if (!getTurnDraw()) return false;
+    const state = this.getState();
+    return isEndTurnGateOpen({
+      phase: state.phase,
+      gameOver: state.gameOver,
+      uiPhase: this.uiPhase,
+      resolutionSequenceActive: this.resolutionSequenceActive,
+      drawPresentationActive: this.drawPresentationActive,
+      discardPresentationActive: this.discardPresentationActive,
+      retirePresentationActive: this.retirePresentationActive,
+    });
   }
 
   /**

@@ -80,7 +80,11 @@ import {
   createFreshSessionState,
   type RisingState,
 } from '../TheRisingState';
-import { TheRisingTurnController } from './TheRisingTurnController';
+import {
+  TheRisingTurnController,
+  createEndTurnPressHandler,
+} from './TheRisingTurnController';
+import { getTurnDraw } from '../TheRisingTurnDraw';
 // The shared context menu is imported from the engine's precise module path
 // (`@ui/ContextMenu`), not the `@ui` barrel: the engine's own node-safety note
 // keeps the component off the barrel (its graph reaches the Phaser-bearing
@@ -430,6 +434,7 @@ export class TheRisingScene extends CardGameScene {
       state,
       this.risingLayout,
       this.soundManager,
+      { createEndTurnButton: getTurnDraw() },
     );
     this.boardRenderer.refreshAll();
 
@@ -464,6 +469,7 @@ export class TheRisingScene extends CardGameScene {
         // disabled (AC4/Q1A).
         this.autosaveSettledSession();
         this.refreshUndoRedoButtonState();
+        this.refreshEndTurnButtonState();
         this.emitStateSettled(turn, 'playing');
       },
       // AC1: the auto adversary turn starts only after the gated end-of-round
@@ -481,6 +487,7 @@ export class TheRisingScene extends CardGameScene {
         // `ResolveBoardCommand` redo — which replays the gate without a queued
         // continuation — also re-enables the buttons.
         this.refreshUndoRedoButtonState();
+        this.refreshEndTurnButtonState();
       },
       onGameEnd: (state) => {
         // AC2: `onGameEnd` fires from the release beat of a match-ending
@@ -495,7 +502,15 @@ export class TheRisingScene extends CardGameScene {
     });
     this.turnController.attach();
 
+    // Wire the HUD End turn button to the controller's pass (when the flag
+    // created one) and initialise both HUD buttons from the settled state.
+    this.boardRenderer.setEndTurnPressHandler(
+      createEndTurnPressHandler(this.turnController, () =>
+        this.refreshEndTurnButtonState(),
+      ),
+    );
     this.refreshUndoRedoButtonState();
+    this.refreshEndTurnButtonState();
     this.emitStateSettled(this.risingState.turn, 'setup');
     this.sessionStarted = true;
   }
@@ -840,6 +855,25 @@ export class TheRisingScene extends CardGameScene {
       );
     } catch {
       // Ignore — buttons may not exist in replay mode.
+    }
+  }
+
+  /**
+   * Sync the HUD End turn button's enabled state with the controller gate
+   * (RISE-0MXN5P81T0097O33 AC3).
+   *
+   * Enabled exactly when the turn-draw flag is on and the controller reports
+   * the player's turn idle with no action or presentation in flight. Safe to
+   * call before the button or controller exists (does nothing).
+   */
+  private refreshEndTurnButtonState(): void {
+    if (!this.boardRenderer || !this.turnController) return;
+    try {
+      this.boardRenderer.setEndTurnEnabled(
+        getTurnDraw() && this.turnController.isEndTurnEnabled,
+      );
+    } catch {
+      // Ignore — the button may not exist (replay mode / flag off).
     }
   }
 }

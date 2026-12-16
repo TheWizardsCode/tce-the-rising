@@ -102,6 +102,7 @@ const FALLBACK_ANCHORS: Readonly<Record<string, Readonly<Record<string, PixelPoi
     left: { x: 0.02, y: 0.05 },
     playerVp: { x: 0.28, y: 0.05 },
     adversaryVp: { x: 0.68, y: 0.05 },
+    endTurn: { x: 0.5, y: 0.05 },
     right: { x: 0.98, y: 0.05 },
   },
   adversaryDeck: {
@@ -322,6 +323,8 @@ export interface TheRisingLayout {
     readonly left: PixelPoint;
     readonly playerVp: PixelPoint;
     readonly adversaryVp: PixelPoint;
+    /** Centre anchor of the HUD End turn button (RISE-0MXN5P81T0097O33). */
+    readonly endTurn: PixelPoint;
     readonly right: PixelPoint;
   };
   readonly adversaryDeck: {
@@ -499,6 +502,7 @@ export function createTheRisingLayout(
       left: resolveAnchor('hud', 'left', viewport, layout),
       playerVp: resolveAnchor('hud', 'playerVp', viewport, layout),
       adversaryVp: resolveAnchor('hud', 'adversaryVp', viewport, layout),
+      endTurn: resolveAnchor('hud', 'endTurn', viewport, layout),
       right: resolveAnchor('hud', 'right', viewport, layout),
     },
     adversaryDeck: {

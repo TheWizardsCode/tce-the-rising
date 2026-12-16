@@ -143,6 +143,58 @@ describe('TheRisingLayoutAdapter', () => {
     }
   });
 
+  describe('hud.endTurn anchor (RISE-0MXN5P81T0097O33 AC1/AC6)', () => {
+    it('ships a normalised hud.endTurn anchor in the documented HUD anchor style', () => {
+      const anchor = THE_RISING_LAYOUT.zones.hud?.anchors?.endTurn;
+      expect(anchor).toBeDefined();
+      expect(anchor!.x).toBeGreaterThanOrEqual(0);
+      expect(anchor!.x).toBeLessThanOrEqual(1);
+      expect(anchor!.y).toBeGreaterThanOrEqual(0);
+      expect(anchor!.y).toBeLessThanOrEqual(1);
+    });
+
+    for (const size of [
+      { name: 'canonical 1280×720', width: 1280, height: 720 },
+      { name: 'wide 1920×1080', width: 1920, height: 1080 },
+    ]) {
+      it(`resolves hud.endTurn from the document anchor at ${size.name}`, () => {
+        const viewport = { width: size.width, height: size.height };
+        const resolved = resolveHudAnchor('endTurn', viewport);
+        const layout = createTheRisingLayout(THE_RISING_LAYOUT, viewport);
+
+        // Positioned from the normalised document anchor, never a pixel constant.
+        expect(resolved).toEqual({
+          x: 0.5 * viewport.width,
+          y: 0.05 * viewport.height,
+        });
+        expect(layout.hud.endTurn).toEqual(resolved);
+
+        // The anchor sits inside the HUD band the button is parented to.
+        const bounds = resolveZoneBounds('hud', viewport);
+        expect(resolved.x).toBeGreaterThan(bounds.x ?? 0);
+        expect(resolved.x).toBeLessThan((bounds.x ?? 0) + (bounds.width ?? 0));
+        expect(resolved.y).toBeGreaterThan(bounds.y ?? 0);
+        expect(resolved.y).toBeLessThan((bounds.y ?? 0) + (bounds.height ?? 0));
+      });
+    }
+
+    it('falls back to the viewport-relative anchor when the document omits endTurn', () => {
+      const hud = THE_RISING_LAYOUT.zones.hud!;
+      const { endTurn: _omitted, ...anchors } = hud.anchors ?? {};
+      const stripped: typeof THE_RISING_LAYOUT = {
+        ...THE_RISING_LAYOUT,
+        zones: {
+          ...THE_RISING_LAYOUT.zones,
+          hud: { ...hud, anchors },
+        },
+      };
+      expect(createTheRisingLayout(stripped, VIEWPORT).hud.endTurn).toEqual({
+        x: 0.5 * VIEWPORT.width,
+        y: 0.05 * VIEWPORT.height,
+      });
+    });
+  });
+
   it('resolves the band anchors with left < center < right', () => {
     for (const resolve of [
       resolveDrawDeckAnchor,

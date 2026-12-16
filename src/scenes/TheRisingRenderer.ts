@@ -38,7 +38,13 @@
  */
 
 import Phaser from 'phaser';
-import { FONT_FAMILY, HandView, PileView } from '@ui';
+import {
+  FONT_FAMILY,
+  HandView,
+  PileView,
+  attachHudTooltipZone,
+  createActionButton,
+} from '@ui';
 import type { TooltipInputType, TooltipManager } from '@ui';
 import type { Card } from '@card-system/Card';
 import type { SoundManager } from '@core-engine';
@@ -47,6 +53,7 @@ import {
   RISING_PLAYER_BACK_KEY,
   deckBackKey,
 } from './TheRisingDeckAssets';
+import { getTurnDraw } from '../TheRisingTurnDraw';
 import { ADVERSARIES, ROSTER, type Adversary, type MomentCard, type Spirit, figureNameById, figureSideById, findMomentById, isMomentId } from '../TheRisingContent';
 import {
   ERA_BAND_DIVIDER_WIDTH,
@@ -824,6 +831,26 @@ export function discardMomentFaceName(side: BoardSide, momentId: string): string
   return `discard-moment-${side}-${momentId}`;
 }
 
+/** The stable name of the HUD End turn button container. */
+export const RISING_END_TURN_BUTTON_NAME = 'rising-end-turn-button';
+/** The visible label and accessible name of the HUD End turn button. */
+export const RISING_END_TURN_BUTTON_LABEL = 'End turn';
+/** The tooltip copy explaining the End turn button's action. */
+export const RISING_END_TURN_BUTTON_TOOLTIP =
+  'End the current turn and pass the round to the adversary.';
+/** The button's fixed dimensions, centred on the layout anchor. */
+export const RISING_END_TURN_BUTTON_WIDTH = 96;
+export const RISING_END_TURN_BUTTON_HEIGHT = 28;
+
+/** Optional construction overrides for {@link TheRisingRenderer}. */
+export interface TheRisingRendererOptions {
+  /**
+   * Whether to build the HUD End turn button. Defaults to the turn-draw flag
+   * ({@link getTurnDraw}); the scene supplies the same value explicitly.
+   */
+  readonly createEndTurnButton?: boolean;
+}
+
 /**
  * Renders the The Rising board and HUD.
  *
@@ -881,6 +908,17 @@ export class TheRisingRenderer {
    * fade/show it without reaching into presentation internals.
    */
   public readonly arenaBackdrop: Phaser.GameObjects.Container;
+
+  /**
+   * The HUD End turn button (RISE-0MXN5P81T0097O33), or `null` when the
+   * turn-draw flag is off. Created through the shared `createActionButton`
+   * helper and parented to the scene's HUD container.
+   */
+  private endTurnButton: Phaser.GameObjects.Container | null = null;
+  /** Whether the End turn button is currently enabled (accepts a press). */
+  private endTurnEnabled = false;
+  /** The scene-supplied press handler invoked when the button is enabled. */
+  private endTurnPressHandler: (() => void) | null = null;
 
   private readonly scene: Phaser.Scene;
   private readonly layout: TheRisingLayout;
@@ -1183,6 +1221,7 @@ export class TheRisingRenderer {
     state: RisingState,
     layout: TheRisingLayout,
     soundManager: SoundManager | null = null,
+    options: TheRisingRendererOptions = {},
   ) {
     this.scene = scene;
     this.state = state;
@@ -1195,6 +1234,13 @@ export class TheRisingRenderer {
 
     this.playerVpText = this.createHudText(layout.hud.playerVp, 'rising-player-vp');
     this.adversaryVpText = this.createHudText(layout.hud.adversaryVp, 'rising-adversary-vp');
+
+    // The HUD End turn button (RISE-0MXN5P81T0097O33): the visible pass
+    // affordance, built only when the turn-draw flag is on. With the flag off
+    // no button exists at all (AC4).
+    if (options.createEndTurnButton ?? getTurnDraw()) {
+      this.createEndTurnButton(layout.hud.endTurn);
+    }
 
     // The player pile paints the game's green back and a bare-numeral count
     // (the "Draw Deck" caption is gone, AC4). The texture is registered during
@@ -1268,6 +1314,47 @@ export class TheRisingRenderer {
   /** Update the state the renderer paints from. */
   setState(state: RisingState): void {
     this.state = state;
+  }
+
+  /**
+   * The HUD End turn button container, or `null` when the turn-draw flag is
+   * off (RISE-0MXN5P81T0097O33 AC2/AC4).
+   */
+  getEndTurnButton(): Phaser.GameObjects.Container | null {
+    return this.endTurnButton;
+  }
+
+  /**
+   * Set whether the HUD End turn button is enabled. Disabled dims the button
+   * and switches its background non-interactive; the press callback also
+   * refuses while disabled, so a press can never dispatch (AC3).
+   */
+  setEndTurnEnabled(enabled: boolean): void {
+    const next = enabled === true;
+    this.endTurnEnabled = next;
+    const button = this.endTurnButton;
+    if (!button) return;
+    button.setAlpha(next ? 1 : 0.5);
+    const background = button.list?.[0] as
+      | (Phaser.GameObjects.Rectangle & {
+          setInteractive?: (config?: { useHandCursor?: boolean }) => unknown;
+          disableInteractive?: () => unknown;
+        })
+      | undefined;
+    if (!background) return;
+    if (next) {
+      background.setInteractive?.({ useHandCursor: true });
+    } else {
+      background.disableInteractive?.();
+    }
+  }
+
+  /**
+   * Register the scene's press handler for the HUD End turn button (AC5).
+   * Passing `null` clears it.
+   */
+  setEndTurnPressHandler(handler: (() => void) | null): void {
+    this.endTurnPressHandler = handler;
   }
 
   /** Expose the current layout (used by tests and the turn controller). */
@@ -1850,6 +1937,65 @@ export class TheRisingRenderer {
         onComplete?.();
       },
     });
+  }
+
+  /**
+   * Build, name, parent and wire the HUD End turn button
+   * (RISE-0MXN5P81T0097O33 AC1/AC2/AC5).
+   *
+   * Centred on the resolved `hud.endTurn` anchor, built through the shared
+   * `createActionButton` helper and added to the scene's HUD container. The
+   * press callback refuses while disabled and otherwise delegates to the
+   * scene-supplied handler.
+   */
+  private createEndTurnButton(anchor: { x: number; y: number }): void {
+    const width = RISING_END_TURN_BUTTON_WIDTH;
+    const height = RISING_END_TURN_BUTTON_HEIGHT;
+    const button = createActionButton(
+      this.scene,
+      anchor.x - width / 2,
+      anchor.y - height / 2,
+      width,
+      RISING_END_TURN_BUTTON_LABEL,
+      () => {
+        if (!this.endTurnEnabled) return;
+        this.endTurnPressHandler?.();
+      },
+      { height },
+    );
+    button.setName(RISING_END_TURN_BUTTON_NAME);
+    this.endTurnButton = button;
+
+    // Parent into the scene's HUD container so the button shares the HUD
+    // layer and is torn down with the renderer.
+    const hudContainer = (
+      this.scene as unknown as {
+        hudContainer?: Phaser.GameObjects.Container;
+      }
+    ).hudContainer;
+    if (hudContainer) {
+      try {
+        hudContainer.add(button);
+      } catch {
+        // Headless / asset-less scenes may not expose a HUD container.
+      }
+    }
+
+    // Accessible name + hover tooltip (AC5), attached to the background so the
+    // hint tracks the button's hit area.
+    const background = button.list?.[0] as Phaser.GameObjects.Rectangle | undefined;
+    if (background) {
+      attachHudTooltipZone(
+        this.scene,
+        background,
+        RISING_END_TURN_BUTTON_LABEL,
+        () => RISING_END_TURN_BUTTON_TOOLTIP,
+        { tapToggle: false, alreadyInteractive: true },
+      );
+    }
+
+    // Start dimmed and non-interactive until the scene's first gate refresh.
+    this.setEndTurnEnabled(false);
   }
 
   private createHudText(
@@ -5310,6 +5456,9 @@ export class TheRisingRenderer {
     this.adversaryHandView.destroy();
     this.playerVpText.destroy();
     this.adversaryVpText.destroy();
+    this.endTurnButton?.destroy();
+    this.endTurnButton = null;
+    this.endTurnPressHandler = null;
   }
 }
 
