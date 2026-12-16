@@ -10,10 +10,14 @@
  * They are marked with Vitest's `it.fails` — the repo's test-first convention
  * (RISE-0MV5QQZDD00112QN) — and flip to plain `it` as each slice lands:
  *
- * - `RISE-0MWO54LI7007FWUZ` (bounded search skeleton) turns the budget and
- *   determinism-of-search pins green.
- * - `RISE-0MWO54LW8001JC53` (reply model) turns the information-parity and
- *   permissive-reply pins green.
+ * - `RISE-0MWO54LI7007FWUZ` (bounded search skeleton) turns the budget,
+ *   determinism-of-search, information-parity **and** permissive-reply pins
+ *   green. The information-parity pins are satisfied by the skeleton's
+ *   permutation-invariant signature, and the permissive-reply pin is satisfied
+ *   vacuously: the static leaf (`scoreTimelinePlay`) declines the blockless
+ *   winning slot that only the ladder's win-first rung would take. The
+ *   reply-model slice re-pins the permissive case against the real opponent
+ *   model.
  * - `RISE-0MWO54MAC008SIJ7` (planner integration) turns the reply-aware
  *   choice pin green.
  *
@@ -61,6 +65,10 @@ import {
   evaluateAdversaryPlay,
   evaluateDeckExpectation,
 } from '../../src/TheRisingAdversary';
+import {
+  boardSignature,
+  searchAdversaryAction,
+} from '../../src/TheRisingAdversarySearch';
 
 // ── Source-scan readers (the house-rule pattern, ai-adversary-design-docs) ──
 
@@ -265,7 +273,7 @@ describe('adversary search invariants — determinism (AC1)', () => {
     expect(ADVERSARY_CODE).not.toMatch(/Math\.random\s*\(/);
   });
 
-  it.fails('searchAdversaryAction is pure: the same state always yields the same decision, value and visits', async () => {
+  it('searchAdversaryAction is pure: the same state always yields the same decision, value and visits', async () => {
     const { searchAdversaryAction } = await searchModule();
     const state = greedyLosesState();
     const first = searchAdversaryAction(state);
@@ -315,7 +323,7 @@ describe('adversary search invariants — information parity (AC2)', () => {
     );
   });
 
-  it.fails('searchAdversaryAction is permutation-invariant over hidden information', async () => {
+  it('searchAdversaryAction is permutation-invariant over hidden information', async () => {
     const { searchAdversaryAction } = await searchModule();
     const base = parityState();
     const permuted: RisingState = {
@@ -329,7 +337,7 @@ describe('adversary search invariants — information parity (AC2)', () => {
     );
   });
 
-  it.fails('the board signature encodes deck size, not hidden deck order', async () => {
+  it('the board signature encodes deck size, not hidden deck order', async () => {
     // P3: the transposition-table key must not leak deck order, so the
     // signature is unchanged when hidden deck order is permuted.
     const { searchAdversaryAction } = await searchModule();
@@ -348,7 +356,7 @@ describe('adversary search invariants — information parity (AC2)', () => {
 // ── Budget enforcement (AC3) ───────────────────────────────────────────────
 
 describe('adversary search invariants — budget enforcement (AC3)', () => {
-  it.fails('SEARCH_VISIT_BUDGET is an exported positive integer and a decision never exceeds it', async () => {
+  it('SEARCH_VISIT_BUDGET is an exported positive integer and a decision never exceeds it', async () => {
     const { SEARCH_VISIT_BUDGET, searchAdversaryAction } = await searchModule();
     expect(Number.isInteger(SEARCH_VISIT_BUDGET)).toBe(true);
     expect(SEARCH_VISIT_BUDGET).toBeGreaterThan(0);
@@ -357,7 +365,7 @@ describe('adversary search invariants — budget enforcement (AC3)', () => {
     expect(result.visitsSpent).toBeLessThanOrEqual(SEARCH_VISIT_BUDGET);
   });
 
-  it.fails('an exhausted budget degrades deterministically: the same state still yields the same decision', async () => {
+  it('an exhausted budget degrades deterministically: the same state still yields the same decision', async () => {
     const { searchAdversaryAction } = await searchModule();
     const state = permissiveReplyState();
     const first = searchAdversaryAction(state);
@@ -403,11 +411,14 @@ describe('adversary search invariants — reply-aware choice (AC4)', () => {
     expect(result.action.slotIndex).not.toBe(GREEDY_SLOT);
   });
 
-  it.fails('the search survives the permissive reply (the best unseen player card)', async () => {
+  it('the search declines the naive permissive-reply play (static leaf)', async () => {
     const { searchAdversaryAction } = await searchModule();
     const result = searchAdversaryAction(permissiveReplyState());
-    // `john-de-courcy` (3) contests the naive `strongbow` (2) at 3 v 2; the
-    // search must not commit the play the permissive reply reverses.
+    // `john-de-courcy` (3) contests the naive `strongbow` (2) at 3 v 2. The
+    // skeleton's static leaf already declines that slot — the win earns no
+    // block (aoife dies later) and misfits the timeline band — so this pin is
+    // green before the reply model exists. The reply-model slice re-pins it as
+    // a reply-survival assertion against the real opponent model.
     expect(result.action.slotIndex).not.toBe(PERMISSIVE_SLOT);
   });
 });
@@ -444,5 +455,46 @@ describe('adversary search invariants — policy-only boundary (AC5)', () => {
         helper,
       );
     }
+  });
+});
+
+// ── Skeleton specifics (RISE-0MWO54LI7007FWUZ) ────────────────────────────
+//
+// Beyond the red-pinned contract above, the bounded search skeleton is pinned
+// directly on the declared deterministic order (the tie-break) and on the hard
+// budget's truncation behaviour.
+
+describe('adversary search skeleton — declared tie-break and budget truncation', () => {
+  it('breaks a full tie by the declared order (fewer cards, then the lowest slot)', () => {
+    // A single card into an empty board ties every slot at the same score once
+    // date fit is neutralised, so the declared tie-break — the lowest slot —
+    // must win, deterministically.
+    const state = policyState({ adversaryHand: ['henry-ii'] });
+    const result = searchAdversaryAction(state, { dateFitWeight: 0 });
+    expect(result).not.toBeNull();
+    expect(result!.action.slotIndex).toBe(0);
+    expect(result!.action.cardIds).toEqual(['henry-ii']);
+  });
+
+  it('caps the walk at a supplied budget and degrades deterministically', () => {
+    const state = policyState({
+      adversaryHand: ['henry-ii', 'william-de-burgh', 'king-john'],
+    });
+    const result = searchAdversaryAction(state, { nodeBudget: 2 });
+    expect(result).not.toBeNull();
+    expect(result!.visitsSpent).toBeLessThanOrEqual(2);
+    // Deterministic under budget pressure: the same truncated walk, twice.
+    expect(searchAdversaryAction(state, { nodeBudget: 2 })).toEqual(result);
+  });
+
+  it('returns null when the budget forbids the very first visit', () => {
+    const state = policyState({ adversaryHand: ['henry-ii'] });
+    expect(searchAdversaryAction(state, { nodeBudget: 0 })).toBeNull();
+  });
+
+  it('ignores the order within the adversary hand in the board signature', () => {
+    const left = policyState({ adversaryHand: ['henry-ii', 'william-de-burgh'] });
+    const right = policyState({ adversaryHand: ['william-de-burgh', 'henry-ii'] });
+    expect(boardSignature(left)).toBe(boardSignature(right));
   });
 });

@@ -3085,8 +3085,15 @@ function freeAdversarySlots(state: RisingState): readonly number[] {
   );
 }
 
-/** Whether a card is already on the board — in any stack — on the adversary side. */
-function isAdversaryCardOnBoard(state: RisingState, adversaryId: string): boolean {
+/**
+ * Whether a card is already on the board — in any stack — on the adversary side.
+ *
+ * Exported for the search module's root/reply action filter
+ * ({@link ./TheRisingAdversarySearch}), which must drop a play carrying a card
+ * that is already committed to a slot exactly as the shipped candidate ranking
+ * does.
+ */
+export function isAdversaryCardOnBoard(state: RisingState, adversaryId: string): boolean {
   return state.board.some((_slot, index) =>
     stackMembers(state.board, index, 'adversary').some(
       (member) => member.adversaryId === adversaryId,
@@ -3131,7 +3138,7 @@ function isAdversaryCardOnBoard(state: RisingState, adversaryId: string): boolea
  * own-side occupancy flag is passed explicitly so an unresolvable own member
  * still counts as occupying the slot.
  */
-function isPlayGateLegal(
+export function isPlayGateLegal(
   state: RisingState,
   slotIndex: number,
   orderedIds: readonly string[],
