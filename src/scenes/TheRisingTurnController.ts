@@ -109,6 +109,7 @@ import {
 } from '../TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
+  canDraw,
   reorderHand,
   stackDepth,
   stackMembers,
@@ -120,6 +121,7 @@ import {
 import type { ContextMenuRequest } from '../TheRisingContextMenu';
 import { drawCard } from '../TheRisingEconomy';
 import { getDrawAndPlay } from '../TheRisingDrawAndPlay';
+import { getTurnDraw } from '../TheRisingTurnDraw';
 import { playAdversaryRound, type AdversaryRoundResult, type MomentPlayScore } from '../TheRisingAdversary';
 import {
   RISING_BOARD_CARD_OFFSET, RISING_CARD_H, RISING_CARD_W,
@@ -640,6 +642,37 @@ export function compatibleHandIndexes(
 }
 
 /**
+ * How one legal free draw is applied and presented (RISE-0MXN5P4SS004IK3H).
+ *
+ * The click path and the turn-start automatic draw share one implementation, so
+ * the two can never drift on what a draw does: the rules transition, the
+ * recorded `draw` event, the deal presentation and the settle cadence are one
+ * path. Only the two caller-specific choices are parameters.
+ */
+export interface PerformDrawOptions {
+  /**
+   * Report a boundary refusal (hand at `HAND_CAP`, empty deck) through the
+   * rejection toast instead of staying silent.
+   *
+   * `false` for the manual deck click, whose refusal must be audible (a silent
+   * click reads as a dead deck). `true` for the automatic turn-start draw,
+   * where the cap and the empty deck are ordinary states: the turn simply opens
+   * without a card (parent A3), so nothing is refused and nothing is toasted.
+   */
+  readonly silentAtBoundaries: boolean;
+  /**
+   * Park the drawn state in the `draw` phase and keep the turn open, rather
+   * than letting the draw settle the round.
+   *
+   * Defaults to {@link getDrawAndPlay} — the draw-and-play rule. The turn-draw
+   * ruleset passes `true` so a turn opens as **draw, then act or pass**
+   * (parent RISE-0MXN027SG002QVJ9 AC5: turn-draw on parks a drawn turn in the
+   * `draw` phase even with draw-and-play off).
+   */
+  readonly parkDrawnTurn?: boolean;
+}
+
+/**
  * Drives every interactive action in 1916: The Rising.
  *
  * Construct once per scene; call {@link attach} to install the input wiring,
@@ -789,6 +822,17 @@ export class TheRisingTurnController {
    * interaction tests rely on. Presentation-only: no rules state is touched.
    */
   private drawPresentationActive = false;
+
+  /**
+   * The rules turn number {@link autoDrawForTurn} last drew for, or `null`
+   * before the first automatic draw.
+   *
+   * The idempotence key of the turn-start draw (RISE-0MXN5P4SS004IK3H AC3): a
+   * draw never advances `turn`, so a repeated call, a repaint, a resumed
+   * checkpoint or two turn-boundary callbacks in one frame all see the same
+   * key and draw nothing a second time.
+   */
+  private autoDrawnTurn: number | null = null;
 
   /**
    * True while a discarded card's flight to the player's discard pile is
@@ -1475,16 +1519,47 @@ export class TheRisingTurnController {
     // a follow-up play or discard, never a second draw. The applied draw state
     // sits in the `draw` phase, so a repeat draw is refused here rather than
     // silently drawing a second card.
-    if (getDrawAndPlay() && state.phase === 'draw') {
+    // The turn-draw ruleset (RISE-0MXN5P4SS004IK3H, parent A4) parks the
+    // automatic turn-start draw in the same phase, so the same refusal
+    // supersedes the manual deck click: no new toast path, one reason.
+    if ((getDrawAndPlay() || getTurnDraw()) && state.phase === 'draw') {
       const reason = 'You have already drawn this turn — play a card or discard.';
       this.animator.rejectPlacement(null, reason);
       return illegalAction(reason);
     }
+    return this.performDraw({ silentAtBoundaries: false });
+  }
+
+  /**
+   * Draw the front card of the deck into the hand for free and present it —
+   * the one implementation behind both the manual click and
+   * {@link autoDrawForTurn}.
+   *
+   * Assumes the caller has cleared the interaction gates (resolution
+   * sequence, draw presentation, UI phase) and that {@link drawCard} decides
+   * legality: a refused draw returns the rules' own refusal, toasted unless
+   * {@link PerformDrawOptions.silentAtBoundaries} is set.
+   *
+   * The `draw` game event is emitted through the shared record-and-emit helper
+   * at the **commit point** — immediately after the rules transition and
+   * before the deal animation — never from the animation's completion callback
+   * (parent AC3). With no transcript recorder attached the event is still
+   * emitted, so the dev feed works without transcript recording (parent AC2).
+   *
+   * @param options how the boundary refusals are reported and whether the
+   *        drawn turn stays open (see {@link PerformDrawOptions}).
+   */
+  private performDraw(options: PerformDrawOptions): LegalityResult {
+    const state = this.getState();
     const drawn = drawCard(state);
     if (!drawn.result.legal) {
       // A refused draw is explained too: the shared routine renders the toast
-      // even with no card to shake (RISE-0MVPXGMQD0001DUI).
-      this.animator.rejectPlacement(null, drawn.result.reason);
+      // even with no card to shake (RISE-0MVPXGMQD0001DUI). The automatic
+      // turn-start draw stays silent — its boundary is not a refusal
+      // (RISE-0MXN5P4SS004IK3H AC2/A3).
+      if (!options.silentAtBoundaries) {
+        this.animator.rejectPlacement(null, drawn.result.reason);
+      }
       return drawn.result;
     }
     const drawnId = drawn.drawnId;
@@ -1493,7 +1568,9 @@ export class TheRisingTurnController {
       // unreachable — but a contradiction must still be audible rather than a
       // silent no-op (AC2), so it is refused through the toast, not discarded.
       const reason = 'The draw deck is empty.';
-      this.animator.rejectPlacement(null, reason);
+      if (!options.silentAtBoundaries) {
+        this.animator.rejectPlacement(null, reason);
+      }
       return illegalAction(reason);
     }
     // The drawn card's display name: a spirit's name, or a moment's title.
@@ -1504,7 +1581,11 @@ export class TheRisingTurnController {
     // discard), the controller refuses a second draw, and the turn does **not**
     // settle until that follow-up lands. With the flag off the draw keeps the
     // legacy idle phase and settles via `notifyTurnSettled` below.
-    const drawnState = getDrawAndPlay()
+    //
+    // The turn-draw ruleset (RISE-0MXN5P4SS004IK3H AC4) parks the same way, so
+    // a turn is draw-then-act-or-pass whatever draw-and-play says.
+    const parkDrawnTurn = options.parkDrawnTurn ?? getDrawAndPlay();
+    const drawnState = parkDrawnTurn
       ? { ...drawn.state, phase: 'draw' as const }
       : drawn.state;
 
@@ -1534,13 +1615,17 @@ export class TheRisingTurnController {
       // A draw can push the drawing side's hand to the cap while the
       // opponent holds the wall, so the end condition (immobility or a
       // completed wall) is re-evaluated after the draw settles.
-      const checked = this.applyProgressiveEndCheck(drawnState, !getDrawAndPlay());
+      const checked = this.applyProgressiveEndCheck(
+        drawnState,
+        !parkDrawnTurn,
+        parkDrawnTurn,
+      );
       this.applyState(checked.state);
       if (checked.over) {
         this.finishProgressiveGame(checked.state);
         return;
       }
-      if (getDrawAndPlay()) {
+      if (parkDrawnTurn) {
         // Keep the turn active: the player may now play card(s) or discard, and
         // that follow-up action settles the round (`commitPlay` /
         // `commitDiscard`). A drawn turn is never settled on the draw alone.
@@ -1549,6 +1634,51 @@ export class TheRisingTurnController {
       this.notifyTurnSettled(checked.state, checked.state.phase);
     });
     return legalAction();
+  }
+
+  /**
+   * The turn's automatic draw: open a player turn already holding the new card
+   * (RISE-0MXN5P4SS004IK3H, parent RISE-0MXN027SG002QVJ9 AC2/AC3/A3/A4).
+   *
+   * The scene calls this at the start of a player turn (after a fresh session's
+   * setup and after the adversary's round settles). It is the **same draw** as a
+   * manual deck click — the same rules gate, the same deal presentation and the
+   * same recorded `draw` event — because it runs the very same
+   * {@link performDraw} body.
+   *
+   * Every guard is a **silent** legal no-op: with no state change and no toast,
+   * a boundary here is never a refusal the player caused. That covers the flag
+   * being off, an end-of-round resolution playing, a draw presentation still in
+   * flight, a non-idle UI phase, a game over, a turn already in progress (any
+   * phase other than `idle`) and the two draw boundaries — the hand at
+   * `HAND_CAP` or an empty deck, where the turn simply opens normally (A3).
+   *
+   * Idempotence is keyed on the state's own `turn` number, so a repeated call,
+   * a repaint, a resumed checkpoint or two turn-boundary callbacks in one frame
+   * can never draw a second card for the same turn (AC3).
+   *
+   * @returns a legal result on every path — a draw when the turn could open
+   *          with a card, and a legal no-op otherwise.
+   */
+  autoDrawForTurn(): LegalityResult {
+    // The ruleset switch: with the flag off the manual deck click stays the
+    // player's only draw path (AC5), so nothing happens here.
+    if (!getTurnDraw()) return legalAction();
+
+    const state = this.getState();
+    if (this.resolutionSequenceActive) return legalAction();
+    if (this.drawPresentationActive) return legalAction();
+    if (this.uiPhase !== 'idle') return legalAction();
+    if (state.phase === 'game-over' || state.phase !== 'idle') return legalAction();
+    // One draw per turn: the key is the rules' own turn number, which a draw
+    // never advances, so a repeat call in the same turn is inert.
+    if (this.autoDrawnTurn === state.turn) return legalAction();
+    // The draw boundaries are ordinary states, not refusals: at the cap or with
+    // an empty deck the turn opens normally and nothing is toasted (A3).
+    if (!canDraw(state.hand, state.drawDeck).legal) return legalAction();
+
+    this.autoDrawnTurn = state.turn;
+    return this.performDraw({ silentAtBoundaries: true, parkDrawnTurn: true });
   }
 
   // ── Hand interaction ────────────────────────────────────
@@ -2897,14 +3027,18 @@ export class TheRisingTurnController {
    * A placement (or discard) leaves the pure state in `draw` / `place` /
    * `discard`; an `end-turn` transition normalises it.
    */
-  private settleProgressivePhase(state: RisingState): RisingState {
+  private settleProgressivePhase(
+    state: RisingState,
+    parkDrawnTurn = false,
+  ): RisingState {
     const next = state;
     // Under draw-and-play a drawn turn is never auto-settled here — the side
     // continues with a follow-up action (RISE-0MX1UKVAG0091C9L). The turn-draw
-    // pass now accepts `end-turn` from the `draw` phase
-    // (RISE-0MXN5P2Q100756OO), so the draw phase is settled only while the
-    // draw-and-play rule itself allows a draw to be a standalone turn.
-    if (next.phase === 'draw' && getDrawAndPlay()) return next;
+    // ruleset parks a drawn turn the same way so the player acts or passes
+    // (RISE-0MXN5P4SS004IK3H AC4, RISE-0MXN5P2Q100756OO AC5). `parkDrawnTurn` is
+    // set only by that automatic turn-start draw, so the manual-draw path under
+    // the draw-and-play ruleset is untouched.
+    if (next.phase === 'draw' && (getDrawAndPlay() || parkDrawnTurn)) return next;
     if (next.phase === 'draw' || next.phase === 'place' || next.phase === 'discard') {
       const ended = transition(next, { type: 'end-turn' });
       if (ended.result.legal) return ended.state;
@@ -2921,7 +3055,11 @@ export class TheRisingTurnController {
    * `instantFaceOff` (parent AC6). The wall ends a match the moment a single
    * side completes it.
    */
-  private applyProgressiveEndCheck(state: RisingState, turnEnded = true): {
+  private applyProgressiveEndCheck(
+    state: RisingState,
+    turnEnded = true,
+    parkDrawnTurn = false,
+  ): {
     readonly state: RisingState;
     readonly over: boolean;
     readonly evaluation: ProgressiveEndConditionEvaluation;
@@ -2945,7 +3083,11 @@ export class TheRisingTurnController {
             evaluation: after,
           };
         }
-        return { state: this.settleProgressivePhase(next), over: false, evaluation: after };
+        return {
+          state: this.settleProgressivePhase(next, parkDrawnTurn),
+          over: false,
+          evaluation: after,
+        };
       }
       if (settlement.settle) {
         this.presentFinalChanceBanner({ ...state, phase: 'game-over', gameOver: true });
@@ -2975,10 +3117,14 @@ export class TheRisingTurnController {
       });
       const next = granted.result.legal ? granted.state : state;
       this.presentFinalChanceBanner(next);
-      return { state: this.settleProgressivePhase(next), over: false, evaluation };
+      return { state: this.settleProgressivePhase(next, parkDrawnTurn), over: false, evaluation };
     }
     this.presentFinalChanceBanner(state);
-    return { state: this.settleProgressivePhase(state), over: false, evaluation };
+    return {
+      state: this.settleProgressivePhase(state, parkDrawnTurn),
+      over: false,
+      evaluation,
+    };
   }
 
   /**
