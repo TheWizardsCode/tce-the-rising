@@ -25,6 +25,12 @@
  * retire **and** its settle — the board, the whole retired stack in the pile,
  * and the phase all come back together.
  *
+ * An **end turn** pass (RISE-0MXN5P6F0006N1CQ) is the same whole-state swap:
+ * {@link EndTurnCommand} carries the `end-turn` transition's before/after state
+ * with a {@link EndTurnCommand.foldSettle | foldSettle} for the end check, so
+ * one undo restores the previous turn number, phase and every card position —
+ * and the pass never moves a card in the first place.
+ *
  * This module is deliberately renderer-free: it depends only on the `Command`
  * contract and a minimal {@link RisingCommandHost}, so it can be unit-tested in
  * Node without a Phaser scene.
@@ -258,6 +264,64 @@ export class DiscardSpiritCommand implements Command {
    * the round: `execute()` (a redo) then reapplies the settled state, so redo
    * still leaves the game in the phase the player saw — never stranded in the
    * transient `discard` phase.
+   */
+  foldSettle(settled: RisingState): void {
+    this.after = settled;
+  }
+
+  execute(): void {
+    this.host.applyState(this.after);
+  }
+
+  undo(): void {
+    this.host.applyState(this.before);
+  }
+}
+
+/**
+ * A reversible end-turn (pass) command (RISE-0MXN5P6F0006N1CQ AC3).
+ *
+ * Swaps the whole {@link RisingState} before/after the turn-draw ruleset's
+ * `end-turn` pass: `execute()` reapplies the pass (the phase back to `idle`
+ * and the completed-round `turn` count) and `undo()` restores the previous
+ * turn number, phase and every card position exactly. The pass never draws and
+ * never mutates the hand, the deck, the piles or the board — the whole-state
+ * swap carries them unchanged — and it repaints through
+ * {@link RisingCommandHost.applyState}, so the hand and pile views rebuild from
+ * the restored state.
+ *
+ * As with the discard and retire, the settle is folded into this same undo
+ * step through {@link foldSettle}: the controller runs the shared progressive
+ * end check and folds its settled state in, so one redo reapplies the state the
+ * player saw — never the transient pre-check state.
+ */
+export class EndTurnCommand implements Command {
+  readonly description: string;
+
+  /**
+   * The state `execute()` applies.
+   *
+   * Starts as the `end-turn` pass result and is replaced by the settled state
+   * once the end check has run ({@link foldSettle}).
+   */
+  private after: RisingState;
+
+  constructor(
+    private readonly host: RisingCommandHost,
+    private readonly before: RisingState,
+    after: RisingState,
+  ) {
+    this.after = after;
+    this.description = `End turn (round ${after.turn})`;
+  }
+
+  /**
+   * Fold the post-pass end-check settle into this undo step.
+   *
+   * Called once the shared progressive end check has settled the round (a
+   * final-chance grant/clear or a settled match): `execute()` (a redo) then
+   * reapplies the settled state, so redo leaves the game exactly as the player
+   * saw it.
    */
   foldSettle(settled: RisingState): void {
     this.after = settled;

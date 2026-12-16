@@ -151,12 +151,12 @@ import {
 import type { TheRisingTranscriptRecorder } from '../TheRisingTranscript';
 import { TheRisingEventLog } from '../TheRisingEvents';
 import type { GameEventEmitter } from '@core-engine/GameEventEmitter';
-import { DiscardSpiritCommand, MoveTimelineStackCommand, PlaceSpiritCommand, PlayMomentCommand, ReorderHandCommand, RetireSpiritCommand } from './TheRisingCommands';
+import { DiscardSpiritCommand, EndTurnCommand, MoveTimelineStackCommand, PlaceSpiritCommand, PlayMomentCommand, ReorderHandCommand, RetireSpiritCommand } from './TheRisingCommands';
 
 // The turn's undo/redo commands live in a Phaser-free module
 // (`TheRisingCommands.ts`) so they can be unit-tested in Node; they are
 // re-exported here for callers that referenced them on the controller.
-export { DiscardSpiritCommand, MoveTimelineStackCommand, PlaceSpiritCommand, PlayMomentCommand, ReorderHandCommand, RetireSpiritCommand } from './TheRisingCommands';
+export { DiscardSpiritCommand, EndTurnCommand, MoveTimelineStackCommand, PlaceSpiritCommand, PlayMomentCommand, ReorderHandCommand, RetireSpiritCommand } from './TheRisingCommands';
 
 /** The UI interaction mode (separate from the pure state-machine phase). */
 export type RisingUiPhase = 'idle' | 'placing';
@@ -1986,6 +1986,84 @@ export class TheRisingTurnController {
       this.notifyTurnSettled(settled, settled.phase);
     });
     return legalAction();
+  }
+
+  // ── End turn (turn-draw pass) ───────────────────────────
+
+  /**
+   * Handle the End turn pass
+   * (RISE-0MXN5P6F0006N1CQ, parent RISE-0MXN027SG002QVJ9 AC4/AC5/A6).
+   *
+   * Under the turn-draw ruleset (`VITE_RISING_TURN_DRAW`, see
+   * {@link getTurnDraw}) a player turn opens with the draw already done, so
+   * the player always has a way to settle the round without acting. Pressing
+   * End turn applies the pure `end-turn` pass, re-evaluates the end condition
+   * through the shared progressive end check, and hands the round to the
+   * adversary exactly once (`onSpiritTurnSettled`). A settled match finalises
+   * through {@link finishProgressiveGame}, never a silent stall (AC1).
+   *
+   * The pass is **one undo step** ({@link EndTurnCommand}): one undo restores
+   * the previous turn number, phase and every card position (AC3). It never
+   * draws and never moves a card: the `end-turn` transition changes only
+   * `phase` and `turn`, so the hand, the draw deck, both discard piles and the
+   * board are untouched (AC4/AC6).
+   *
+   * Every refusal is reported through the one toast choke point
+   * ({@link TheRisingAnimator.rejectPlacement}), never a silent
+   * `illegalAction`: while a resolution sequence is playing, while a
+   * draw/discard/retire presentation is in flight, while `uiPhase` is not
+   * `idle`, at `game-over`, and when the pure transition refuses (AC2). With
+   * the flag off no End turn button exists, so a direct call is a silent no-op
+   * that never applies the transition and leaves the state untouched.
+   */
+  handleEndTurn(): LegalityResult {
+    if (!getTurnDraw()) {
+      // Flag off: the manual-draw ruleset has no End turn action. A direct
+      // call must not apply the transition or change state.
+      return illegalAction('End turn is not available in this build.');
+    }
+    if (this.resolutionSequenceActive) {
+      return this.rejectEndTurn('The end-of-round resolution is still playing.');
+    }
+    if (this.drawPresentationActive) {
+      return this.rejectEndTurn('The drawn card is still settling.');
+    }
+    if (this.discardPresentationActive) {
+      return this.rejectEndTurn('The discarded card is still settling.');
+    }
+    if (this.retirePresentationActive) {
+      return this.rejectEndTurn('The retired stack is still settling.');
+    }
+    if (this.uiPhase !== 'idle') {
+      return this.rejectEndTurn('A turn is already in progress.');
+    }
+    const state = this.getState();
+    if (state.phase === 'game-over') {
+      return this.rejectEndTurn('The game is over.');
+    }
+    const ended = transition(state, { type: 'end-turn' });
+    if (!ended.result.legal) {
+      return this.rejectEndTurn(ended.result.reason);
+    }
+    // Re-evaluate the end condition before the single settled apply, so the
+    // one undo step carries the final state (a final-chance grant/clear or a
+    // settled match) and the round is never painted twice.
+    const checked = this.applyProgressiveEndCheck(ended.state);
+    const command = new EndTurnCommand(this, state, ended.state);
+    command.foldSettle(checked.state);
+    this.undoRedo.execute(command);
+    if (checked.over) {
+      this.finishProgressiveGame(checked.state);
+      return legalAction();
+    }
+    this.notifyTurnSettled(checked.state, checked.state.phase);
+    return legalAction();
+  }
+
+  /** Refuse the End turn pass through the one toast choke point (AC2). */
+  private rejectEndTurn(reason: string): LegalityResult {
+    this.animator.rejectPlacement(null, reason);
+    return illegalAction(reason);
   }
 
   // ── Discard / retire interaction (RISE-0MVLJDY46000S9I7, AC3) ──────
