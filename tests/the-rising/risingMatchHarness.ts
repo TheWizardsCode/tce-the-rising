@@ -109,6 +109,10 @@ import {
   setDrawAndPlayOverride,
 } from '../../src/TheRisingDrawAndPlay';
 import {
+  getTurnDraw,
+  setTurnDrawOverride,
+} from '../../src/TheRisingTurnDraw';
+import {
   evaluateConfirmedMatchOutcome,
   evaluateMatchOutcome,
   type ConfirmedMatchOutcome,
@@ -869,6 +873,27 @@ export interface MatchSearchCostRecord {
   readonly visits: readonly number[];
 }
 
+/**
+ * One side's per-turn draw accounting under the turn-draw ruleset
+ * (RISE-0MXN5PCUM002CM9Y AC3).
+ *
+ * One entry per side turn: whether the shared draw gate (`canDraw`) was open
+ * when the turn opened, and how many cards the side actually drew during the
+ * turn, measured from the draw itself rather than assumed from the predicate.
+ * The sweep asserts `draws === (canDraw ? 1 : 0)` for every entry — exactly one
+ * automatic draw per player turn when the deck and hand allow it, zero at the
+ * hand cap or with an empty deck, and the adversary's single draw per round
+ * kept intact (parent AC6 parity).
+ */
+export interface TurnDrawAccount {
+  /** The rules `turn` number the side's turn opened on. */
+  readonly turn: number;
+  /** Whether `canDraw` allowed a draw when the turn opened. */
+  readonly canDraw: boolean;
+  /** Cards the side drew during the turn (0 or 1). */
+  readonly draws: number;
+}
+
 /** A complete, inspectable summary of one headless match. */
 export interface HeadlessMatchSummary {
   /** The seed the match was created with. */
@@ -938,6 +963,22 @@ export interface HeadlessMatchSummary {
   readonly faceOffs: readonly HarnessFaceOffRecord[];
   /** Player turns taken (the state machine's `turn` counter). */
   readonly turns: number;
+  /**
+   * Per-turn draw accounting under the turn-draw ruleset
+   * (RISE-0MXN5PCUM002CM9Y AC3): one entry per player turn and one per
+   * adversary round, in play order. Both lists are empty when the turn-draw
+   * ruleset is off, so the historical flag-off sweep is unchanged.
+   */
+  readonly turnDraws: Readonly<{
+    readonly player: readonly TurnDrawAccount[];
+    readonly adversary: readonly TurnDrawAccount[];
+  }>;
+  /**
+   * How many player turns the harness settled through its explicit **pass**
+   * action — the `end-turn` transition (RISE-0MXN5PCUM002CM9Y AC1). Zero when
+   * the turn-draw ruleset is off and whenever no turn needed a pass.
+   */
+  readonly playerPasses: number;
   /** The player's accumulated victory points. */
   readonly playerVp: number;
   /** The adversary's accumulated victory points. */
@@ -1315,6 +1356,18 @@ export interface HeadlessMatchOptions {
    */
   readonly drawAndPlay?: boolean;
   /**
+   * Whether the harness models the turn-draw ruleset (RISE-0MXN5PCUM002CM9Y;
+   * `VITE_RISING_TURN_DRAW`): every player turn opens with one automatic draw
+   * when `canDraw` allows it, and the player may settle the turn through an
+   * explicit **pass** (the pure `end-turn` transition).
+   *
+   * Defaults to `false`: every committed headless baseline (cadence, evidence,
+   * legacy) was measured before the ruleset existed, so the historical
+   * reproduction pins it off and keeps those figures byte-for-byte stable. The
+   * turn-draw harness sweep opts in with `turnDraw: true`.
+   */
+  readonly turnDraw?: boolean;
+  /**
    * An optional transcript recorder the harness drives exactly as the turn
    * controller does (RISE-0MVPWP59I0039SCW, parent AC5): a `progressiveFaceOff`
    * cascade records its `immediate-face-off` steps (which carry the support
@@ -1464,6 +1517,63 @@ function playerDecision(
     return 'stuck';
   }
   return retireSlot !== null ? 'retire' : 'discard';
+}
+
+/**
+ * The harness's explicit player **pass** action (RISE-0MXN5PCUM002CM9Y AC1):
+ * settle the current turn through the pure `end-turn` transition.
+ *
+ * Under the turn-draw ruleset the player can decline to act; the pass changes
+ * only `phase` (back to `idle`) and `turn` (plus one), so it is one undo step
+ * — the same `end-turn` transition the controller's `EndTurnCommand` wraps.
+ * A rejected pass returns the input state and the rules' own refusal, exactly
+ * like {@link playHandCards}.
+ */
+export function passPlayerTurn(state: RisingState): TransitionResult {
+  return transition(state, { type: 'end-turn' });
+}
+
+/**
+ * The deterministic player decision under the turn-draw ruleset
+ * (RISE-0MXN5PCUM002CM9Y; `VITE_RISING_TURN_DRAW`), called **after** the
+ * automatic turn-start draw.
+ *
+ * The ruleset replaces the legacy "draw instead of acting" rung — the turn
+ * already drew once when `canDraw` allowed it — with act-or-pass:
+ *
+ * - a gate-legal placement is played immediately (the placement probe is the
+ *   policy's own, exactly as {@link playerDecision} receives it);
+ * - an unblocking own-stack retire is taken when the policy models retire;
+ * - otherwise the player **passes** while the next turn's automatic draw is
+ *   still available (hand below the cap, deck non-empty), keeping the held
+ *   cards instead of burning one to the discard pile;
+ * - at the hand cap or with an empty deck a pass would leave the hand and deck
+ *   unchanged, so the player takes the discard escape instead — the discard
+ *   opens a hand slot for the next automatic draw, and with an empty deck it
+ *   drains the hand to the immobility end;
+ * - an empty hand with an empty deck has no action left: the pass is legal from
+ *   `idle` under the flag (the general pass) and the progressive end check
+ *   settles the match as a rule-driven `deck-exhausted` end — never a `stuck`
+ *   outcome and never a masked stall.
+ */
+function turnDrawPlayerDecision(
+  state: RisingState,
+  hasLegalPlacement: boolean = hasOrderedLegalPlayerPlacement(state),
+  retireSlot: { readonly slotIndex: number } | null = null,
+): 'place' | 'discard' | 'retire' | 'pass' {
+  if (hasLegalPlacement) {
+    return 'place';
+  }
+  if (retireSlot !== null) {
+    return 'retire';
+  }
+  if (canDraw(state.hand, state.drawDeck).legal) {
+    return 'pass';
+  }
+  if (state.hand.length > 0) {
+    return 'discard';
+  }
+  return 'pass';
 }
 
 /**
@@ -2391,6 +2501,11 @@ function runProgressiveMatch(
   // a typo can never silently measure a different opponent.
   const policy = resolvePlayerPolicy(options.playerPolicy);
   const weights = resolvePlayerWeights(options.playerWeights);
+  // The turn-draw ruleset (RISE-0MXN5PCUM002CM9Y): `runHeadlessMatch` pins the
+  // resolver to the caller's `turnDraw` option (off by default so the committed
+  // baselines reproduce byte-for-byte), so this single read is the ruleset
+  // switch for the whole match.
+  const turnDraw = getTurnDraw();
   // Measurement-only retune overrides (RISE-0MWXFK94X0035KEA child 2). They
   // are threaded into every resolver call and every strategic-player
   // simulation, so the match and the chooser judge plays under the same rules.
@@ -2420,6 +2535,12 @@ function runProgressiveMatch(
   });
   const illegalTransitions: string[] = [];
   const maskedStalls: MaskedStallRecord[] = [];
+  // Turn-draw draw accounting (RISE-0MXN5PCUM002CM9Y AC3): one entry per player
+  // turn and one per adversary round, in play order. Both stay empty under the
+  // flag-off legacy policy so those figures are unchanged.
+  const playerTurnDraws: TurnDrawAccount[] = [];
+  const adversaryRoundDraws: TurnDrawAccount[] = [];
+  let playerPasses = 0;
   // Final-chance outcome counters (RISE-0MX1TBYQ4005NWI3): how many chances were
   // granted, how many the opponent broke, and how many the wall survived.
   const finalChanceCounts = { granted: 0, broken: 0, survived: 0 };
@@ -2539,6 +2660,32 @@ function runProgressiveMatch(
       state = options.checkpoint(state);
     }
 
+    // ── Turn-draw automatic draw (RISE-0MXN5PCUM002CM9Y AC1/AC3) ──
+    // Under the turn-draw ruleset a player turn opens with the front card of the
+    // deck already in hand when `canDraw` allows it — the controller's
+    // `autoDrawForTurn` gate, once per turn and zero at the hand cap or with an
+    // empty deck. The account records what actually moved (the draw's own
+    // result), so the sweep audits an observation rather than the predicate.
+    if (turnDraw && state.phase === 'idle') {
+      const turnAtStart = state.turn;
+      const canDrawAtStart = canDraw(state.hand, state.drawDeck).legal;
+      let drew = 0;
+      if (canDrawAtStart) {
+        const drawn = drawCard(state);
+        if (!drawn.result.legal || drawn.drawnId === null) {
+          const reason = drawn.result.legal
+            ? 'no card returned'
+            : drawn.result.reason ?? 'unknown';
+          illegalTransitions.push(`player turn-start draw rejected: ${reason}`);
+          endReason = 'stuck';
+          break;
+        }
+        state = drawn.state;
+        drew = 1;
+      }
+      playerTurnDraws.push({ turn: turnAtStart, canDraw: canDrawAtStart, draws: drew });
+    }
+
     // ── Player action: draw, place or discard (one action) ──
     // The placement probe is the active policy's own candidate space
     // (computed once per turn and reused by the placement branch), so the
@@ -2550,11 +2697,17 @@ function runProgressiveMatch(
     // the shipped policies take the symmetric escape exactly where they used to
     // discard.
     const retireChoice = retireParity ? playerChooseRetire(state) : null;
-    const decision = playerDecision(
-      state,
-      candidates === null ? undefined : candidates.length > 0,
-      retireChoice,
-    );
+    const decision = turnDraw
+      ? turnDrawPlayerDecision(
+          state,
+          candidates === null ? undefined : candidates.length > 0,
+          retireChoice,
+        )
+      : playerDecision(
+          state,
+          candidates === null ? undefined : candidates.length > 0,
+          retireChoice,
+        );
     // Gated reference player moment play (RISE-0MWJ74OJI001RR53). Off by
     // default; only the strategic policy plays moments, and only when no
     // placement wins its slot's VP (win-first, mirroring the adversary rung).
@@ -2653,6 +2806,19 @@ function runProgressiveMatch(
         break;
       }
       state = discarded.state;
+    } else if (decision === 'pass') {
+      // The explicit turn-draw pass (RISE-0MXN5PCUM002CM9Y AC1): settle the turn
+      // through `end-turn`. It never draws or moves a card, and the progressive
+      // end check below still runs after every action, so an empty hand with an
+      // empty deck settles as a rule-driven `deck-exhausted` end.
+      const passed = passPlayerTurn(state);
+      if (!passed.result.legal) {
+        illegalTransitions.push(`player pass rejected: ${passed.result.reason ?? 'unknown'}`);
+        endReason = 'stuck';
+        break;
+      }
+      playerPasses += 1;
+      state = passed.state;
     } else if (policy === 'legacy-single') {
       // Today's constructive player, byte for byte: earliest-dated card into the
       // lowest gate-legal player-free slot, one card through the single-card
@@ -2733,6 +2899,20 @@ function runProgressiveMatch(
 
     // ── Adversary round: one deterministic draw, place or discard ──
     const adversaryTurnState = state;
+    const adversaryDeckAtStart = state.adversaryDeck.length;
+    const adversaryCanDrawAtStart = canDraw(state.adversaryHand, state.adversaryDeck).legal;
+    // Record the round's draw with the same observation discipline as the
+    // player account: the deck shrinks by the cards the round actually drew
+    // (at most one; nothing returns to the deck inside `playAdversaryRound`, so
+    // this is measured before the caller's cascade runs).
+    const recordAdversaryDraw = (after: RisingState): void => {
+      if (!turnDraw) return;
+      adversaryRoundDraws.push({
+        turn: adversaryTurnState.turn,
+        canDraw: adversaryCanDrawAtStart,
+        draws: Math.max(0, adversaryDeckAtStart - after.adversaryDeck.length),
+      });
+    };
     // The retire rung is part of the harness's parity with the shipped adversary
     // (PD7, RISE-0MWKLL5IN007W3M1): both sides model the action, so the sweep's
     // statistics count it instead of hiding it inside a discard pile. The
@@ -2778,6 +2958,7 @@ function runProgressiveMatch(
         const roundEnd = checkProgressiveEnd(state);
         noteFinalChance(roundEnd.finalChanceEvent);
         state = roundEnd.state;
+        recordAdversaryDraw(state);
         if (roundEnd.over) {
           endReason = roundEnd.endReason ?? 'deck-exhausted';
           break;
@@ -2799,6 +2980,7 @@ function runProgressiveMatch(
       break;
     }
     state = round.state;
+    recordAdversaryDraw(state);
 
     // Record the retire — the whole stack it moved — for the adversary side, so
     // the summary's per-side retire counter is read off the action rather than a
@@ -2957,6 +3139,11 @@ function runProgressiveMatch(
     endReason,
     boardsResolved: 0,
     turns: state.turn,
+    turnDraws: {
+      player: playerTurnDraws,
+      adversary: adversaryRoundDraws,
+    },
+    playerPasses,
     playerVp: state.playerVp,
     adversaryVp: state.adversaryVp,
     cardsRemoved,
@@ -3027,11 +3214,20 @@ export function runHeadlessMatch(
   // re-balancing item recorded on that work item).
   const requestedDrawAndPlay = options.drawAndPlay ?? false;
   const previousDrawAndPlay = getDrawAndPlay();
+  // The committed cadence/evidence/legacy baselines were measured before the
+  // turn-draw ruleset existed, so this historical-reproduction harness pins the
+  // turn-draw resolver off unless the caller opts in with `turnDraw: true`
+  // (RISE-0MXN5PCUM002CM9Y). Restore whatever the caller had pinned, never
+  // unconditionally clear it.
+  const requestedTurnDraw = options.turnDraw ?? false;
+  const previousTurnDraw = getTurnDraw();
   setProgressionMechanicOverride(requested);
   setDrawAndPlayOverride(requestedDrawAndPlay);
+  setTurnDrawOverride(requestedTurnDraw);
   try {
     return runProgressiveMatch(seed, options, requested);
   } finally {
+    setTurnDrawOverride(previousTurnDraw);
     setDrawAndPlayOverride(previousDrawAndPlay);
     setProgressionMechanicOverride(previous);
   }
