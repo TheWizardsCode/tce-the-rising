@@ -190,6 +190,11 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // not a rewrite of a historical figure.
   'docs/balance/rising-sweep-250-ai-before/confirmed-clock-cadence.json':
     '3ff7fc7577069da7f32ee4f2a5b303568ebea14a2151901303ea48c3eac27eb2',
+  // RISE-0MWO54MO6002FTJP: the accepted AI-strength retune sweep — the
+  // draw-while-legal precedence restored and the search cost recorded.
+  // Deliberate corpus growth (a new payload), not a rewrite of history.
+  'docs/balance/rising-sweep-250-ai-retune/confirmed-clock-cadence.json':
+    '32d04981ff88e468a4c349e179a130b8cc36d20ba0fa9d2548df75f2300ebba4',
   'docs/balance/rising-sweep-250-attrition-first-occupied-shift/confirmed-clock-cadence.json':
     '2e8e6539aa27cbfa23850cf60e6585e541ff20e0e4159797d1c1c11ddd3c2a83',
   'docs/balance/rising-sweep-250-attrition/confirmed-clock-cadence.json':
