@@ -66,9 +66,16 @@ import {
   evaluateDeckExpectation,
 } from '../../src/TheRisingAdversary';
 import {
+  REPLY_CANDIDATE_BOUND,
+  REPLY_PLAYER_WEIGHTS,
+  SEARCH_VISIT_BUDGET,
   boardSignature,
+  choosePlayerReply,
+  enumeratePlayerReplies,
+  scorePlayerReply,
   searchAdversaryAction,
 } from '../../src/TheRisingAdversarySearch';
+import { scorePlayerPlay, strategicPlayerChoice } from './risingMatchHarness';
 
 // ── Source-scan readers (the house-rule pattern, ai-adversary-design-docs) ──
 
@@ -95,6 +102,12 @@ function stripComments(source: string): string {
 
 /** The policy source with comments removed, for code-only scans. */
 const ADVERSARY_CODE = stripComments(ADVERSARY_SOURCE);
+
+/** The search module (bounded search + reply model), read once. */
+const SEARCH_SOURCE = readRepoFile('src/TheRisingAdversarySearch.ts');
+
+/** The search module with comments removed, for code-only parity scans. */
+const SEARCH_CODE = stripComments(SEARCH_SOURCE);
 
 /**
  * The policy modules a behavioural change may touch (parent AC5, the recycle
@@ -496,5 +509,228 @@ describe('adversary search skeleton — declared tie-break and budget truncation
     const left = policyState({ adversaryHand: ['henry-ii', 'william-de-burgh'] });
     const right = policyState({ adversaryHand: ['william-de-burgh', 'henry-ii'] });
     expect(boardSignature(left)).toBe(boardSignature(right));
+  });
+});
+
+// ── Deterministic player reply model (RISE-0MWO54LW8001JC53) ──────────────
+//
+// The reply model is the search's candidate generator for the player's
+// response: a pure, policy-local scorer over single-card replies drawn from the
+// public unseen roster (roster spirits minus board-visible player cards),
+// ranked by the declared `REPLY_PLAYER_WEIGHTS` and returned by a total order.
+// These tests pin determinism (AC1), information parity (AC2), fidelity against
+// the harness's `strategicPlayerChoice` (AC3), helper reuse (AC4), the exported
+// overridable weights (AC5) and the cost bound (AC6).
+
+/** The slot the fidelity fixtures contest. */
+const FIDELITY_SLOT = 0;
+
+/**
+ * **fidelity-win.** The player holds the single strongest coexisting spirit
+ * `john-de-courcy` (3) and slot 0 holds the adversary `strongbow` (2). The best
+ * single-card reply — harness and model alike — is `john-de-courcy` into slot 0,
+ * which wins 3 v 2 (adversary strength removed = 2 VP). The model's pessimistic
+ * pool adds one other coexisting strength-3 candidate
+ * (`richard-de-clare-strongbow`), which ties the score and loses the card-id
+ * tie-break, so the model still names `john-de-courcy`.
+ */
+function fidelityWinState(): RisingState {
+  return policyState({
+    playerHand: ['john-de-courcy'],
+    board: boardWith([[FIDELITY_SLOT, { adversary: ['strongbow'] }]]),
+  });
+}
+
+/**
+ * **fidelity-stack.** The player already holds the weak `aoife-mac-murrough`
+ * (1) and stacks `john-de-courcy` (3) onto it to win the contest. The claim
+ * term is `0` here (the slot is already player-held), so the fidelity does not
+ * rest on the pool-vs-hand "row still playable" approximation.
+ */
+function fidelityStackState(): RisingState {
+  return policyState({
+    playerHand: ['john-de-courcy'],
+    board: boardWith([[
+      FIDELITY_SLOT,
+      { player: ['aoife-mac-murrough'], adversary: ['strongbow'] },
+    ]]),
+  });
+}
+
+// ── Determinism and total order (AC1) ──────────────────────────────────────
+
+describe('adversary search reply model — determinism (AC1)', () => {
+  it('choosePlayerReply is pure: the same state yields the same reply', () => {
+    const state = fidelityWinState();
+    const first = choosePlayerReply(state);
+    const second = choosePlayerReply(state);
+    expect(second).toEqual(first);
+  });
+
+  it('breaks a score tie by the declared total order (card id)', () => {
+    // john-de-courcy and richard-de-clare-strongbow both win the contest 3 v 2
+    // with identical terms, so the card-id tie-break settles the choice.
+    const state = fidelityWinState();
+    const john = scorePlayerReply(state, FIDELITY_SLOT, 'john-de-courcy');
+    const strongbow = scorePlayerReply(state, FIDELITY_SLOT, 'richard-de-clare-strongbow');
+    expect(john).not.toBeNull();
+    expect(strongbow).not.toBeNull();
+    expect(strongbow!.score).toBe(john!.score);
+    expect(choosePlayerReply(state)!.cardId).toBe('john-de-courcy');
+  });
+
+  it('the reply model contains no Math.random() (house rule)', () => {
+    expect(SEARCH_CODE).not.toMatch(/Math\.random\s*\(/);
+  });
+});
+
+// ── Information parity (AC2) ───────────────────────────────────────────────
+
+describe('adversary search reply model — information parity (AC2)', () => {
+  it('the reply model never reads the player hand (source scan)', () => {
+    // P1: the candidate pool is the public unseen roster, never `state.hand`.
+    expect(SEARCH_CODE).not.toContain('state.hand');
+    expect(SEARCH_CODE).not.toContain('.playerHand');
+  });
+
+  it('the reply model is permutation-invariant over hidden information', () => {
+    const base = parityState();
+    const permuted: RisingState = {
+      ...base,
+      hand: [...base.hand].reverse(),
+      drawDeck: [...base.drawDeck].reverse(),
+      adversaryDeck: [...base.adversaryDeck].reverse(),
+    };
+    const baseReply = choosePlayerReply(base);
+    const permutedReply = choosePlayerReply(permuted);
+    expect(baseReply).not.toBeNull();
+    expect(permutedReply?.slotIndex).toBe(baseReply!.slotIndex);
+    expect(permutedReply?.cardId).toBe(baseReply!.cardId);
+    expect(permutedReply?.score).toBe(baseReply!.score);
+  });
+});
+
+// ── Fidelity against the harness (AC3) ─────────────────────────────────────
+
+describe('adversary search reply model — fidelity (AC3)', () => {
+  it('selects the same play as strategicPlayerChoice on the winning contest', () => {
+    const state = fidelityWinState();
+    const harness = strategicPlayerChoice(state);
+    const model = choosePlayerReply(state);
+    expect(harness).not.toBeNull();
+    expect(model).not.toBeNull();
+    expect(model!.slotIndex).toBe(harness!.slotIndex);
+    expect(model!.cardId).toBe(harness!.cardIds[0]);
+  });
+
+  it('documents the pool-superset divergence on a stacking contest', () => {
+    // The player's hand holds only john-de-courcy, so the harness stacks it onto
+    // aoife to win the contest. The model's pool also offers cheaper strength-2
+    // cards (e.g. cathal-crobhdearg) that win the **same** contest at an
+    // identical score, so the card-id tie-break names a card the player may not
+    // hold. That is the documented "over-prices the player's options" divergence
+    // — a tie-break artefact, not a scoring error: the model's reply ties the
+    // held card's score at the same slot.
+    const state = fidelityStackState();
+    const harness = strategicPlayerChoice(state);
+    const model = choosePlayerReply(state);
+    expect(harness).not.toBeNull();
+    expect(model).not.toBeNull();
+    expect(model!.slotIndex).toBe(harness!.slotIndex);
+    expect(model!.score).toBe(
+      scorePlayerReply(state, harness!.slotIndex, 'john-de-courcy')!.score,
+    );
+  });
+
+  it('reproduces the harness terms for the winning single-card reply', () => {
+    const state = fidelityWinState();
+    const harness = scorePlayerPlay(state, {
+      slotIndex: FIDELITY_SLOT,
+      cardIds: ['john-de-courcy'],
+      handIndexes: [0],
+    });
+    const model = scorePlayerReply(state, FIDELITY_SLOT, 'john-de-courcy');
+    expect(harness).not.toBeNull();
+    expect(model).not.toBeNull();
+    expect(model!.terms.vpSwing).toBe(harness!.terms.vpSwing);
+    expect(model!.terms.denial).toBe(harness!.terms.denial);
+    expect(model!.terms.ownLoss).toBe(harness!.terms.ownLoss);
+    expect(model!.terms.claim).toBe(harness!.terms.claim);
+    expect(model!.terms.hold).toBe(harness!.terms.hold);
+    expect(model!.terms.supportDelta).toBe(harness!.terms.supportDelta);
+    expect(model!.terms.tempo).toBe(harness!.terms.tempo);
+  });
+
+  it('documents the pessimistic-pool divergence: an unseen card is a candidate', () => {
+    // The player's hand holds only john-de-courcy, yet richard-de-clare-strongbow
+    // (a card the adversary has not seen) is still a scored reply — the model
+    // deliberately over-prices the player's options rather than reading the hand.
+    const state = fidelityWinState();
+    const reply = scorePlayerReply(state, FIDELITY_SLOT, 'richard-de-clare-strongbow');
+    expect(reply).not.toBeNull();
+    expect(reply!.score).toBe(
+      scorePlayerReply(state, FIDELITY_SLOT, 'john-de-courcy')!.score,
+    );
+  });
+
+  it('documents the single-card divergence: the model emits no multi-card replies', () => {
+    // Every candidate the reply model offers is a single card (one cardId); a
+    // player who stacks is deliberately under-priced, as recorded in the header.
+    const state = fidelityWinState();
+    const replies = enumeratePlayerReplies(state);
+    expect(replies.length).toBeGreaterThan(0);
+    for (const reply of replies) {
+      expect(reply.cardId).toBeTruthy();
+    }
+  });
+});
+
+// ── Helper reuse (AC4) ─────────────────────────────────────────────────────
+
+describe('adversary search reply model — helper reuse (AC4)', () => {
+  it('reuses the shared gate, resolver and support helpers (no second arithmetic path)', () => {
+    for (const helper of ['evaluatePlacementGate', 'resolveImmediateFaceOffs', 'evaluateSupportBonus']) {
+      expect(SEARCH_SOURCE, `the reply model must reuse ${helper}`).toContain(helper);
+    }
+  });
+});
+
+// ── Exported, overridable weights (AC5) ────────────────────────────────────
+
+describe('adversary search reply model — exported weights (AC5)', () => {
+  it('exports REPLY_PLAYER_WEIGHTS defaulting to the strategic reference calibration', () => {
+    expect(REPLY_PLAYER_WEIGHTS).toEqual({
+      vpSwing: 1,
+      denial: 0.5,
+      ownLoss: 0.5,
+      claim: 1,
+      hold: 0.25,
+      supportDelta: 0.5,
+      tempo: 0.5,
+    });
+  });
+
+  it('a weight override changes the scored value (overridable)', () => {
+    const state = fidelityWinState();
+    const base = scorePlayerReply(state, FIDELITY_SLOT, 'john-de-courcy');
+    const doubled = scorePlayerReply(state, FIDELITY_SLOT, 'john-de-courcy', {
+      weights: { vpSwing: 2 },
+    });
+    expect(base).not.toBeNull();
+    expect(doubled).not.toBeNull();
+    // Weight 1 → 2 on a vpSwing of 2 adds one further vpSwing term.
+    expect(doubled!.score).toBe(base!.score + base!.terms.vpSwing);
+  });
+});
+
+// ── Cost bound (AC6) ───────────────────────────────────────────────────────
+
+describe('adversary search reply model — cost bound (AC6)', () => {
+  it('a single reply evaluation scores at most REPLY_CANDIDATE_BOUND candidates', () => {
+    const state = parityState();
+    const replies = enumeratePlayerReplies(state);
+    expect(replies.length).toBeGreaterThan(0);
+    expect(replies.length).toBeLessThanOrEqual(REPLY_CANDIDATE_BOUND);
+    expect(REPLY_CANDIDATE_BOUND).toBeLessThanOrEqual(SEARCH_VISIT_BUDGET);
   });
 });

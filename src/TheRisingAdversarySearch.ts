@@ -47,6 +47,24 @@
  * split mechanical so that contract can be tightened without touching the
  * search.
  *
+ * **Player reply model** ({@link choosePlayerReply}, {@link enumeratePlayerReplies},
+ * {@link REPLY_PLAYER_WEIGHTS}). The policy-local, deterministic opponent model
+ * that scores the player's best **single-card** reply from public information
+ * only — the visible board, the shared resolver and a declared weight set — and
+ * returns the best reply by a total order (score desc, then lowest slot, then
+ * card id). It reproduces the harness's `scorePlayerPlay` terms `vpSwing`,
+ * `denial`, `ownLoss`, `claim`, `hold` and `supportDelta` verbatim through the
+ * shared resolver, and deliberately diverges in four documented, bounded ways:
+ * (1) multi-card (stacked) replies are excluded; (2) the candidate pool is the
+ * public unseen roster — a superset of the real hand, so the model over-prices
+ * the player's options; (3) `tempo` is a constant `0` and the harness's
+ * `handScarcity` term is omitted (both constant for a single-card reply, so
+ * neither changes the ordering); (4) `claim`'s "row still playable" probe uses
+ * the pool rather than the hidden hand; (5) `hold` targets the shipped
+ * `progressiveFaceOff` mechanic (winner-stays), so the retired mechanic's
+ * winner-disposal gating is not re-derived. See the reply-model section below
+ * for the full contract.
+ *
  * The module is deliberately pure and renderer-free. It changes **no** decision
  * the shipped game makes yet: it is the first code slice of the planner, and
  * the wiring into {@link ./TheRisingAdversary.adversaryDecision} is a later
@@ -55,7 +73,14 @@
  * @module TheRisingAdversarySearch
  */
 
-import { ADVERSARIES, isMomentId, type AdversaryDeck } from './TheRisingContent';
+import {
+  ADVERSARIES,
+  MAX_ADVERSARY_STRENGTH,
+  ROSTER,
+  isMomentId,
+  type AdversaryDeck,
+  type Spirit,
+} from './TheRisingContent';
 import { enumerateHandPlays } from './TheRisingPlays';
 import {
   evaluateAdversaryPlay,
@@ -65,7 +90,23 @@ import {
   scoreTimelinePlay,
   type AdversaryTurnOptions,
 } from './TheRisingAdversary';
-import type { RisingState } from './TheRisingState';
+import {
+  BOARD_SLOT_COUNT,
+  stackDepth,
+  stackMembers,
+  topOfStack,
+  type RisingState,
+} from './TheRisingState';
+import {
+  FACE_OFF_VP_PER_STRENGTH,
+  evaluatePlacementGate,
+  evaluateSupportBonus,
+  loopBoardToStateBoard,
+  resolveImmediateFaceOffs,
+  stateBoardToLoopBoard,
+  type BoardSide,
+  type LoopBoard,
+} from './TheRisingRules';
 
 /**
  * The hard per-decision visit budget. One visit is one adversary action fully
@@ -427,4 +468,407 @@ export function searchAdversaryAction(
     depthReached: progress.depthReached,
     boardSignature: boardSignature(state),
   };
+}
+
+// ── Deterministic player reply model (RISE-0MWO54LW8001JC53) ──────────────
+//
+// The search's **candidate generator for the player's response**: a pure,
+// deterministic, policy-local scorer that enumerates the player's plausible
+// single-card replies from **public information only** and ranks them by a
+// declared weight set. It never imports the test harness, and the harness's
+// `strategicPlayerChoice` / `scorePlayerPlay` stay read-only test references.
+
+/**
+ * The reply model's declared weight set.
+ *
+ * These mirror the reference player's documented terms, but are **separate**
+ * constants from both the harness's `DEFAULT_STRATEGIC_PLAYER_WEIGHTS` and the
+ * search's leaf weights: the instrument's calibration is never mistaken for the
+ * policy's own (parent AC2/AC3). Defaults reproduce the calibrated `strategic`
+ * reference behaviour so the retune child can measure them.
+ */
+export interface ReplyPlayerWeights {
+  /** VP won by the face-off the reply triggers, minus VP conceded if it loses. */
+  readonly vpSwing: number;
+  /** Enemy stack value removed: base strength plus the support it lends its neighbours. */
+  readonly denial: number;
+  /** Own cards disposed by a modelled losing/tie resolution, at VP-per-strength. */
+  readonly ownLoss: number;
+  /** The reply leaves the slot player-held where the player held nothing. */
+  readonly claim: number;
+  /** Durability of a held slot the opponent cannot beat with a single card. */
+  readonly hold: number;
+  /** Change in the support the resulting stack lends its own neighbours. */
+  readonly supportDelta: number;
+  /** Cards placed per action (constant for the single-card model). */
+  readonly tempo: number;
+}
+
+/**
+ * The default reply-model weights, matching the strategic reference player's
+ * calibration. See the harness's `DEFAULT_STRATEGIC_PLAYER_WEIGHTS` rationale;
+ * the reply model omits the reference's `handScarcity` term (constant for a
+ * single-card reply, so it never changes the ordering).
+ */
+export const REPLY_PLAYER_WEIGHTS: Readonly<ReplyPlayerWeights> = {
+  vpSwing: 1,
+  denial: 0.5,
+  ownLoss: 0.5,
+  claim: 1,
+  hold: 0.25,
+  supportDelta: 0.5,
+  tempo: 0.5,
+};
+
+/**
+ * The support allowance the reply model's durability heuristic grants a
+ * hypothetical single opponent card in the `hold` term.
+ *
+ * A **modelling constant, not a rules value** (the symmetric damage exchange
+ * removed the old per-slot support cap, so there is no ruleset figure to read):
+ * it mirrors the harness's own `OPPONENT_SUPPORT_ALLOWANCE` so the fidelity
+ * test's `hold` read agrees with the reference instrument.
+ */
+export const REPLY_OPPONENT_SUPPORT_ALLOWANCE = 2;
+
+/**
+ * The maximum number of single-card candidate replies one evaluation
+ * enumerates: every unseen roster spirit × every board slot. This is the
+ * documented per-decision share of the reply model's cost, and it sits below
+ * {@link SEARCH_VISIT_BUDGET} (the search's own hard cap).
+ */
+export const REPLY_CANDIDATE_BOUND = ROSTER.spirits.length * BOARD_SLOT_COUNT;
+
+/** Scores within this distance are treated as tied by the reply tie-break. */
+const REPLY_SCORE_TIE_EPSILON = 1e-9;
+
+/** The unweighted term values of one scored reply, for explanation/re-weighting. */
+export interface ReplyTermValues {
+  /** VP won minus VP conceded (the rules' own step arithmetic). */
+  readonly vpSwing: number;
+  /** Enemy base strength removed plus the enemy support lost beside the slot. */
+  readonly denial: number;
+  /** Own base strength disposed by a modelled losing/tie resolution, at VP-per-strength. */
+  readonly ownLoss: number;
+  /** `1` when the reply leaves the slot player-held where the player held nothing, else `0`. */
+  readonly claim: number;
+  /** `1` when the surviving stack cannot be beaten by one opponent card, else `0`. */
+  readonly hold: number;
+  /** Support the resulting stack lends its neighbours, after minus before. */
+  readonly supportDelta: number;
+  /** Cards committed beyond the first (`0` for the single-card model). */
+  readonly tempo: number;
+}
+
+/** One scored candidate reply — the chosen single card plus its term read-out. */
+export interface ScoredPlayerReply {
+  /** The slot the reply lands in. */
+  readonly slotIndex: number;
+  /** The reply's single spirit id. */
+  readonly cardId: string;
+  /** The weighted score (higher is a better reply for the player). */
+  readonly score: number;
+  /** The unweighted term values. */
+  readonly terms: ReplyTermValues;
+}
+
+/** Options accepted by the reply model's enumeration and chooser. */
+export interface ReplyModelOptions {
+  /** Per-term weight overrides (defaults to {@link REPLY_PLAYER_WEIGHTS}). */
+  readonly weights?: Partial<ReplyPlayerWeights>;
+  /** VP-per-strength override for the resolution read (defaults to {@link FACE_OFF_VP_PER_STRENGTH}). */
+  readonly faceOffVpPerStrength?: number;
+}
+
+/**
+ * The public unseen player pool: every roster spirit id minus every player
+ * card visible on the board.
+ *
+ * The pool is deliberately a **superset** of the player's real hand (the hand
+ * and the player's deck are hidden, so the adversary assumes the player can
+ * play its best unseen card). That pessimism is what makes the model
+ * parity-safe: it never reads `state.hand` or either deck order.
+ */
+function replyPool(state: RisingState): readonly string[] {
+  const onBoard = new Set<string>();
+  for (const slot of state.board) {
+    for (const member of slot.player) {
+      onBoard.add(member.spiritId);
+    }
+  }
+  return ROSTER.spirits.map((spirit) => spirit.id).filter((id) => !onBoard.has(id));
+}
+
+/**
+ * Whether a single-card player placement is accepted by the shared placement
+ * gate — the **same** gate every other consumer uses, never a second legality
+ * path. The candidate spirit is resolved from the roster; an unknown id is
+ * refused (it cannot be gate-checked).
+ */
+function replyGateLegal(
+  state: RisingState,
+  board: LoopBoard,
+  slotIndex: number,
+  cardId: string,
+): boolean {
+  const spirit = ROSTER.spirits.find((candidate) => candidate.id === cardId);
+  if (!spirit) {
+    return false;
+  }
+  const ownMembers = stackMembers(state.board, slotIndex, 'player')
+    .map((member) => ROSTER.spirits.find((candidate) => candidate.id === member.spiritId))
+    .filter((member): member is Spirit => member !== undefined);
+  const adversaryId = topOfStack(state.board, slotIndex, 'adversary')?.adversaryId;
+  const opposing = adversaryId
+    ? ADVERSARIES.find((candidate) => candidate.id === adversaryId) ?? null
+    : null;
+  return evaluatePlacementGate({
+    board,
+    slotIndex,
+    candidate: spirit,
+    contested: adversaryId !== undefined,
+    ownOccupied: stackDepth(state.board, slotIndex, 'player') > 0,
+    opposing,
+    ownMembers,
+  }).legal;
+}
+
+/** The summed base strength of a side's stack at a slot, read off the rules' board. */
+function boardStackStrength(board: LoopBoard, side: BoardSide, slotIndex: number): number {
+  return board.cards
+    .filter((card) => card.side === side && card.slotIndex === slotIndex)
+    .reduce((total, card) => total + card.strength, 0);
+}
+
+/** The support the stack at `slotIndex` lends its own neighbours (the rules' own helper). */
+function lentSupport(board: LoopBoard, side: BoardSide, slotIndex: number): number {
+  let total = 0;
+  for (const neighbour of [slotIndex - 1, slotIndex + 1]) {
+    if (neighbour < 0 || neighbour >= BOARD_SLOT_COUNT) {
+      continue;
+    }
+    total += evaluateSupportBonus(board, side, neighbour).bonus;
+  }
+  return total;
+}
+
+/** Whether `pool` still holds any single-card play the shared gate accepts on `board`. */
+function poolHasLegalPlay(
+  state: RisingState,
+  board: LoopBoard,
+  pool: readonly string[],
+): boolean {
+  for (let slotIndex = 0; slotIndex < BOARD_SLOT_COUNT; slotIndex += 1) {
+    for (const cardId of pool) {
+      if (replyGateLegal(state, board, slotIndex, cardId)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Score one gate-legal single-card reply.
+ *
+ * The arithmetic is the rules' own wherever the rules have an answer: the play
+ * is projected onto the board, then wins, losses and removals come from one
+ * {@link resolveImmediateFaceOffs} call on the post-play board, and support from
+ * {@link evaluateSupportBonus}. The reproduced terms are `vpSwing`, `denial`,
+ * `ownLoss`, `claim`, `hold` and `supportDelta`, each mirroring the harness's
+ * `scorePlayerPlay` read-out; `tempo` is kept in the weight set but is a
+ * constant `0` (a single-card play commits one card).
+ *
+ * Returns `null` for an unknown card id (never a roster member of the pool).
+ */
+export function scorePlayerReply(
+  state: RisingState,
+  slotIndex: number,
+  cardId: string,
+  options: ReplyModelOptions = {},
+): ScoredPlayerReply | null {
+  const weights = options.weights === undefined
+    ? REPLY_PLAYER_WEIGHTS
+    : { ...REPLY_PLAYER_WEIGHTS, ...options.weights };
+  const spirit = ROSTER.spirits.find((candidate) => candidate.id === cardId);
+  if (!spirit) {
+    return null;
+  }
+
+  // Project the single-card placement onto the state's board, then read the
+  // before/placed loop boards through the shared converter.
+  const board = state.board.map((slot, index) =>
+    index === slotIndex
+      ? {
+        ...slot,
+        player: [
+          ...slot.player,
+          { spiritId: cardId, eraId: spirit.eraId, year: spirit.dateRange.from },
+        ],
+      }
+      : slot,
+  );
+  const placedState: RisingState = { ...state, board };
+  const boardBefore = stateBoardToLoopBoard(state);
+  const boardPlaced = stateBoardToLoopBoard(placedState);
+
+  // The shipped mechanic (`progressiveFaceOff`, winner-stays) is the model's
+  // target: the resolver derives its own disposal policy, so the reply model
+  // names no mechanic literal and never re-derives the retired mechanic's
+  // disposal rule.
+  const resolution = resolveImmediateFaceOffs(
+    boardPlaced,
+    { side: 'player', slotIndex },
+    {
+      seed: state.seed,
+      ...(options.faceOffVpPerStrength === undefined
+        ? {}
+        : { faceOffVpPerStrength: options.faceOffVpPerStrength }),
+    },
+  );
+  const boardAfter = resolution.board;
+
+  // VP won minus VP conceded, straight from the resolver's per-step awards.
+  const vpSwing = resolution.playerVpGained - resolution.adversaryVpGained;
+
+  let ownLoss = 0;
+  let denialStrength = 0;
+  for (const step of resolution.steps) {
+    const adversaryRemoved = step.adversaryMembers
+      .filter((member) => step.removedCardIds.includes(member.cardId))
+      .reduce((total, member) => total + member.strength, 0);
+    denialStrength += adversaryRemoved;
+    if (step.loser === 'player' || step.tie) {
+      ownLoss += step.playerMembers
+        .filter((member) => step.removedCardIds.includes(member.cardId))
+        .reduce((total, member) => total + member.strength, 0);
+    }
+  }
+  ownLoss *= options.faceOffVpPerStrength ?? FACE_OFF_VP_PER_STRENGTH;
+  // Enemy stack value = its removed base strength plus the support it no longer
+  // lends its neighbours (a marginal read-out, so the cap is honoured).
+  const denial =
+    (denialStrength
+      + (lentSupport(boardBefore, 'adversary', slotIndex)
+        - lentSupport(boardAfter, 'adversary', slotIndex)))
+    * (options.faceOffVpPerStrength ?? FACE_OFF_VP_PER_STRENGTH);
+
+  const playerHeldBefore = boardStackStrength(boardBefore, 'player', slotIndex) > 0;
+  const playerHeldAfter = boardStackStrength(boardAfter, 'player', slotIndex) > 0;
+  // Claim = the slot is newly player-held and the row remains playable. The
+  // "row playable" probe uses the public pool (a superset of the real hand), a
+  // documented, bounded approximation of the harness's real-hand probe.
+  const remainingPool = replyPool(placedState);
+  const postResolutionState: RisingState = {
+    ...placedState,
+    board: loopBoardToStateBoard(boardAfter, placedState.board),
+  };
+  const claim =
+    !playerHeldBefore
+    && playerHeldAfter
+    && (remainingPool.length === 0
+      || poolHasLegalPlay(postResolutionState, boardAfter, remainingPool))
+    ? 1
+    : 0;
+
+  const playerTotalAfter =
+    boardStackStrength(boardAfter, 'player', slotIndex)
+    + evaluateSupportBonus(boardAfter, 'player', slotIndex).bonus;
+  const unbeatableByOneCard =
+    playerHeldAfter
+    && playerTotalAfter > MAX_ADVERSARY_STRENGTH + REPLY_OPPONENT_SUPPORT_ALLOWANCE;
+  // The shipped mechanic keeps the winner's stack on the board, so a held slot
+  // is priced when the surviving stack cannot be beaten by one opponent card.
+  const hold = unbeatableByOneCard ? 1 : 0;
+
+  const supportDelta =
+    lentSupport(boardAfter, 'player', slotIndex) - lentSupport(boardBefore, 'player', slotIndex);
+
+  // Single-card model: exactly one card committed, so `tempo` is a constant 0.
+  const tempo = 0;
+
+  const score =
+    vpSwing * weights.vpSwing
+    + denial * weights.denial
+    + claim * weights.claim
+    + hold * weights.hold
+    + supportDelta * weights.supportDelta
+    + tempo * weights.tempo
+    - ownLoss * weights.ownLoss;
+
+  return {
+    slotIndex,
+    cardId,
+    score,
+    terms: { vpSwing, denial, ownLoss, claim, hold, supportDelta, tempo },
+  };
+}
+
+/**
+ * The documented total order over replies: higher score first, then the lowest
+ * slot, then the lowest card id (no hand order — the pool is a set of ids).
+ */
+function compareReplies(left: ScoredPlayerReply, right: ScoredPlayerReply): number {
+  const difference = right.score - left.score;
+  if (Math.abs(difference) > REPLY_SCORE_TIE_EPSILON) {
+    return difference;
+  }
+  if (left.slotIndex !== right.slotIndex) {
+    return left.slotIndex - right.slotIndex;
+  }
+  if (left.cardId < right.cardId) {
+    return -1;
+  }
+  if (left.cardId > right.cardId) {
+    return 1;
+  }
+  return 0;
+}
+
+/**
+ * Every gate-legal, scored single-card reply, ordered by {@link compareReplies}
+ * (score desc, then lowest slot, then card id).
+ *
+ * This is the reply model's candidate set: the integration child beams it
+ * (taking the top `SEARCH_REPLY_BEAM` replies) and lets the adversary's own
+ * value choose the worst. A single evaluation scores at most
+ * {@link REPLY_CANDIDATE_BOUND} candidates — the documented per-decision share
+ * of the budget.
+ */
+export function enumeratePlayerReplies(
+  state: RisingState,
+  options: ReplyModelOptions = {},
+): readonly ScoredPlayerReply[] {
+  const pool = replyPool(state);
+  const board = stateBoardToLoopBoard(state);
+  const replies: ScoredPlayerReply[] = [];
+  for (const cardId of pool) {
+    // Derive the single-card candidate plays from the shipped enumeration
+    // (one card → one play per slot), never a hand-rolled legality path.
+    for (const play of enumerateHandPlays([cardId])) {
+      if (!replyGateLegal(state, board, play.slotIndex, cardId)) {
+        continue;
+      }
+      const scored = scorePlayerReply(state, play.slotIndex, cardId, options);
+      if (scored !== null) {
+        replies.push(scored);
+      }
+    }
+  }
+  return replies.sort(compareReplies);
+}
+
+/**
+ * The player's best reply by the declared total order, or `null` when no
+ * single-card reply is gate-legal.
+ *
+ * The best reply is the highest-scoring candidate by {@link compareReplies};
+ * the search's minimising node applies its own value over the beam, so this
+ * chooser only orders (and breaks ties on) the candidate set.
+ */
+export function choosePlayerReply(
+  state: RisingState,
+  options: ReplyModelOptions = {},
+): ScoredPlayerReply | null {
+  return enumeratePlayerReplies(state, options)[0] ?? null;
 }
