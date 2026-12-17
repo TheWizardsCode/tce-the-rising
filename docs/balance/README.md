@@ -769,6 +769,19 @@ records **zeros** for the search (never a missing figure) and a real wall-clock.
   regenerated (see
   [the retired mechanic](#the-retired-mechanic--breach-resolved-by-retirement)).
 
+### AI-strength retune — draw-while-legal restored, search retained (RISE-0MWO54MO6002FTJP)
+
+- [`ai-strength-retune-decision.md`](./ai-strength-retune-decision.md) — the
+  retune child's record: the integration child's draw-while-legal retirement
+  collapsed the shipped mechanic to a **0.983** player win rate (the search does
+  not model the draw), so the retune **restores** the precedence and retains the
+  search and reply-model weights at their measured defaults.
+- [`rising-sweep-250-ai-retune/`](./rising-sweep-250-ai-retune/confirmed-clock-cadence.md)
+  — the accepted `progressiveFaceOff` sweep (base `aed067f8`): **0.540** win rate,
+  **18.12 / 17.79** VP (spread **0.33**), search configured (5,616 decisions,
+  mean 18.68 visits, max 240, never at the 512-visit budget), wall-clock
+  recorded.
+
 ## Contested-stack rule — measured, inert on the accepted cadence, accepted (RISE-0MVXY5DBT008L75K)
 
 - [`contested-stack-rule-balance-decision.md`](./contested-stack-rule-balance-decision.md)
