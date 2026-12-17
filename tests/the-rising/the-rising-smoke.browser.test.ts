@@ -156,8 +156,9 @@ describe('TheRisingScene smoke', () => {
     const scene = await bootScene();
 
     // The Spirit Row market is retired: the draw deck is a pile and the hand
-    // holds the starting hand of three.
-    expect(scene.risingState.hand).toHaveLength(3);
+    // holds the starting hand of three plus the session-boundary auto-draw's
+    // card (RISE-0MXN5P9N400284LC).
+    expect(scene.risingState.hand).toHaveLength(4);
     const handSprites = scene.boardRenderer.handView.getSprites();
     expect(handSprites.length).toBeGreaterThan(0);
     expect(scene.boardRenderer.drawDeckPile).toBeTruthy();

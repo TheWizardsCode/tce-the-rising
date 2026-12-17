@@ -204,6 +204,7 @@ import {
 } from '../../src/TheRisingSupportSweep';
 import type { ArenaDuelSequence } from '../../src/scenes/TheRisingAnimator';
 import { pinLegacySlotZeroShift } from './slot0ShiftConditioning';
+import { pinLegacyTurnDraw } from './turnDrawConditioning';
 import {
   resetSlot0ShiftOverride,
   setSlot0ShiftOverride,
@@ -236,6 +237,12 @@ pinLegacySupportSweep();
 // behaviour, so the whole suite runs behind the slot-0 shift flag override
 // (RISE-0MWJ8K6TZ006UY94 AC3).
 pinLegacySlotZeroShift();
+// The turn-draw ruleset (RISE-0MXN5P9N400284LC) defaults on and rewrites the
+// start of every player turn (hand already drawn, deck click refused), while
+// the specs in this file characterise the manual-draw interaction ruleset:
+// pin the legacy flag-off behaviour here. The shipped flag-on boundaries are
+// covered by the-rising-turn-draw.browser.test.ts.
+pinLegacyTurnDraw();
 // The controller and scene in this file are not yet wired for the draw-and-play
 // two-step turn (RISE-0MX1TETZA009I0AG), so pin the legacy one-action turn: the
 // `draw`-phase specs below assert that a discard straight after a draw is

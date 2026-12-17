@@ -189,6 +189,23 @@ export class TheRisingScene extends CardGameScene {
   /** Whether {@link startSession} has built the current session's objects. */
   private sessionStarted = false;
   /**
+   * Settle notifications still owed to the session-boundary auto-draw inside
+   * {@link startSession}, or `-1` when no session-boundary draw is in flight
+   * (RISE-0MXN5P9N400284LC).
+   *
+   * A successful automatic draw settles **twice**: once at the commit (the
+   * drawn state is applied) and again when the deal presentation completes
+   * (which can land asynchronously under normal motion). Neither is a settled
+   * player action, so both settles must skip the autosave — otherwise the
+   * draw would overwrite the checkpoint the resume check is about to read,
+   * and seed a brand-new session with one the overlay offers to "resume".
+   * Counting the settles swallows both without suppressing a later real
+   * action; a no-op auto-draw (flag off, mid-turn checkpoint, ...) settles
+   * nothing and the finally block disarms the counter at once. The
+   * round-boundary draw is never counted and autosaves normally.
+   */
+  private sessionBoundaryAutoDrawSettleCount = -1;
+  /**
    * The event-time menu request the open menu was painted from.
    *
    * The engine retains the request for its own routing, but hands the host only
@@ -480,6 +497,11 @@ export class TheRisingScene extends CardGameScene {
       onRoundCompleted: () => {
         // AC3 (Q2A): no autosave here — this fires at the *delayed* release,
         // after the settle event already persisted the resolved state.
+        // AC1 (RISE-0MXN5P9N400284LC): the adversary's round has settled, so
+        // this is the player-turn boundary — open the new turn with the
+        // automatic draw (the controller's guard matrix decides whether it
+        // draws; the seam skips replay mode).
+        this.autoDrawForTurnBoundary();
       },
       onResolutionSequenceReleased: () => {
         // AC4 (Q1A): re-enable the undo/redo buttons once the gate releases.
@@ -512,7 +534,40 @@ export class TheRisingScene extends CardGameScene {
     this.refreshUndoRedoButtonState();
     this.refreshEndTurnButtonState();
     this.emitStateSettled(this.risingState.turn, 'setup');
+    // AC1/AC2 (RISE-0MXN5P9N400284LC): every session start — a fresh match, a
+    // resumed checkpoint and Play Again — opens its first player turn with the
+    // draw already done. The controller's guard matrix is the single source of
+    // truth (the flag, the resolution gate, the phase, the per-turn key): a
+    // resumed turn already parked in `draw` or a mid-turn checkpoint draws
+    // nothing, and the seam skips replay mode. The session-boundary draw does
+    // not autosave — see {@link sessionBoundaryAutoDrawSettleCount}.
+    this.sessionBoundaryAutoDrawSettleCount = 0;
+    try {
+      this.autoDrawForTurnBoundary();
+    } finally {
+      if (this.sessionBoundaryAutoDrawSettleCount === 0) {
+        // Nothing drew, so no settle is owed: disarm immediately.
+        this.sessionBoundaryAutoDrawSettleCount = -1;
+      }
+    }
     this.sessionStarted = true;
+  }
+
+  /**
+   * The one seam that asks the controller to open the current player turn
+   * with its automatic draw (RISE-0MXN5P9N400284LC AC1–AC3).
+   *
+   * Called from a session start ({@link startSession}: a fresh match, a
+   * resumed checkpoint and Play Again) and from the controller's
+   * `onRoundCompleted` player-turn boundary. The controller's
+   * `autoDrawForTurn` owns every rule — the turn-draw flag, the resolution
+   * gate, in-flight presentations, the UI phase, game over, any non-idle phase
+   * and the per-turn idempotence key — so the scene adds only the one rule it
+   * owns: replay mode renders silently and never draws.
+   */
+  private autoDrawForTurnBoundary(): void {
+    if (this.replayMode) return;
+    this.turnController?.autoDrawForTurn();
   }
 
   /**
@@ -744,6 +799,18 @@ export class TheRisingScene extends CardGameScene {
    */
   private autosaveSettledSession(): void {
     if (this.replayMode) return;
+    // A session-boundary auto-draw (RISE-0MXN5P9N400284LC) is not a settled
+    // player action: saving it would overwrite the checkpoint the resume check
+    // is about to read (and seed a fresh game with one the overlay offers to
+    // "resume"). Swallow its commit settle and its presentation-completion
+    // settle; once both are counted the next settle autosaves normally again.
+    if (this.sessionBoundaryAutoDrawSettleCount >= 0) {
+      this.sessionBoundaryAutoDrawSettleCount += 1;
+      if (this.sessionBoundaryAutoDrawSettleCount >= 2) {
+        this.sessionBoundaryAutoDrawSettleCount = -1;
+      }
+      return;
+    }
     requestRisingAutosave(this.saveStore, this.risingState);
   }
 
