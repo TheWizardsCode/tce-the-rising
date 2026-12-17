@@ -114,6 +114,20 @@ cards away outranks a win that merely denies one of them, which in turn
 outranks an unblocking placement. The four weights are exported, documented
 constants that balance tooling can override without touching policy code.
 
+Where none of the win-first, moment, denial or `instantFaceOff` sacrifice rungs
+applies, the adversary no longer settles for a one-ply static ranking: its
+fallback placement is chosen by a **bounded, deterministic, reply-aware search**
+(`src/TheRisingAdversarySearch.ts`) that walks the adversary's play, the
+player's best reply and the adversary's follow-up under a hard per-decision
+visit budget, pricing the reply before it commits. The search sees only public
+information (it never reads the player's hand or either deck order), stays pure
+and deterministic (no `Math.random()`), and reuses the shared face-off
+arithmetic and placement gate, so the rules themselves are unchanged. The
+design record — analysis, algorithm, cost and fairness contract — lives in
+[`docs/ai-adversary-design.md`](docs/ai-adversary-design.md), with the
+before/after figures recorded in
+[`docs/balance/ai-strength-2026-12-17.md`](docs/balance/ai-strength-2026-12-17.md).
+
 ### Core loop
 
 The ordered steps below are the **shipped loop**. One progression mechanic,

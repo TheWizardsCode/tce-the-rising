@@ -777,10 +777,20 @@ records **zeros** for the search (never a missing figure) and a real wall-clock.
   not model the draw), so the retune **restores** the precedence and retains the
   search and reply-model weights at their measured defaults.
 - [`rising-sweep-250-ai-retune/`](./rising-sweep-250-ai-retune/confirmed-clock-cadence.md)
-  — the accepted `progressiveFaceOff` sweep (base `aed067f8`): **0.540** win rate,
+  — the accepted `progressiveFaceOff` sweep (base `a2c47e05`): **0.540** win rate,
   **18.12 / 17.79** VP (spread **0.33**), search configured (5,616 decisions,
   mean 18.68 visits, max 240, never at the 512-visit budget), wall-clock
   recorded.
+
+### AI-strength re-baseline — accepted evidence and handoff (RISE-0MWO54N2P001MV2D)
+
+- [`ai-strength-2026-12-17.md`](./ai-strength-2026-12-17.md) — the epic's final
+  decision note: the before/after figures on the shipped mechanic, the numeric
+  envelope check (win rate ≥ 0.38, VP spread ≤ 1.9, unchanged), the
+  `instantFaceOff` retirement recorded plainly, and the policy-only diff audit
+  (the epic's source changes are `TheRisingAdversary.ts`,
+  `TheRisingAdversarySearch.ts` and `rising-cadence-report.ts` — no rule,
+  resolver, gate, state, progression or card-data edit).
 
 ## Contested-stack rule — measured, inert on the accepted cadence, accepted (RISE-0MVXY5DBT008L75K)
 

@@ -11,8 +11,10 @@
  * one-action ladder is kept when the flag is off.
  *
  * **The decision is a bounded, reply-aware search, not a one-ply ladder**
- * (RISE-0MWO54MAC008SIJ7, parent RISE-0MWNER7RZ0052BCO). The place-selection
- * path consults {@link ./TheRisingAdversarySearch.searchAdversaryAction}, which
+ * (RISE-0MWO54MAC008SIJ7, parent RISE-0MWNER7RZ0052BCO; the analysis, algorithm,
+ * cost and fairness contract live in `docs/ai-adversary-design.md`). The
+ * place-selection path consults
+ * {@link ./TheRisingAdversarySearch.searchAdversaryAction}, which
  * walks two adversary plies — adversary play → the player's best reply →
  * adversary follow-up — under a hard per-decision visit budget
  * ({@link ./TheRisingAdversarySearch.SEARCH_VISIT_BUDGET}) and prices the

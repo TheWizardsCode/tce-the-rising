@@ -50,12 +50,13 @@ measurement.
 | `docs/ai-adversary-design.md` | 21 | Design record for the reply-aware planner (RISE-0MWNER7RZ0052BCO) — names the retired mechanic only as measurement-only history and as the priced split the plan stays mechanic-aware for; never as selectable. |
 | `docs/balance/ai-contest-stacking-decision.md` | 44 | Historical decision record of its own era — figures kept; framing annotated. |
 | `docs/balance/ai-strength-retune-decision.md` | 2 | AI-strength retune decision record (RISE-0MWO54MO6002FTJP) — names the retired mechanic only as the superseded acceptance target and its recorded breach, never as selectable. |
+| `docs/balance/ai-strength-2026-12-17.md` | 5 | AI-strength re-baseline decision note (RISE-0MWO54N2P001MV2D) — records the retired mechanic as retired history (not a re-baseline) and never as selectable. |
 | `docs/balance/coexistence-discard-cadence-decision.md` | 4 | Historical decision record of its own era — figures kept; framing annotated. |
 | `docs/balance/contested-slot-gate-cadence-decision.md` | 20 | Historical decision record of its own era — figures kept; framing annotated. |
 | `docs/balance/face-off-damage-exchange-decision.md` | 4 | Historical decision record of its own era — figures kept; framing annotated. |
 | `docs/balance/instantFaceOff-retirement-decision.md` | 31 | Retirement decision record — names the retired mechanic by design; links this sweep. |
 | `docs/balance/instantFaceOff-retune-candidates.md` | 18 | Measurement-only lever frontier — history showing why retuning was abandoned. |
-| `docs/balance/README.md` | 68 | Balance index — quotes the breach as retired history; states the value is not selectable. |
+| `docs/balance/README.md` | 70 | Balance index — quotes the breach as retired history; states the value is not selectable. |
 | `docs/balance/retire-cadence-decision.md` | 15 | Historical decision record of its own era — figures kept; framing annotated. |
 | `docs/balance/retire-advantage-decision.md` | 5 | Retire-advantage decision record — names the retired mechanic only to state that its evidence was removed as retired history (RISE-0MX0IGODG009WP74). |
 | `docs/dev/unit-test-timings.json` | 2 | Per-file unit-suite timing measurement (RISE-0MX1XWSN8006SR3A) — the literal appears only inside the two measured test-file paths in the file list; measurement-only, never a selectable mechanic. |
@@ -176,7 +177,7 @@ measurement.
 | `docs/card-stacking-design.md` | 10 | Design arithmetic — annotated as the retired mechanic's measurement-only path. |
 | `docs/story-arc-design.md` | 10 | Design proposal — reproduction command and follow-up annotated as retired history. |
 | `env.d.ts` | 1 | Build-config type — marks the value retired and documents the fallback to the default. |
-| `README.md` | 13 | Player/build documentation — names the retirement and the measurement-only path. |
+| `README.md` | 14 | Player/build documentation — names the retirement and the measurement-only path. |
 | `scripts/rising-cadence-report.ts` | 17 | Measurement tooling — can still measure the retained disposal path for evidence. |
 | `src/scenes/TheRisingAnimator.ts` | 6 | Retained internal measurement-only code — not reachable from a shipped build (module docs + decision record). |
 | `src/scenes/TheRisingRenderer.ts` | 4 | Retained internal measurement-only code — not reachable from a shipped build (module docs + decision record). |

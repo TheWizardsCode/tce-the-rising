@@ -380,6 +380,128 @@ describe('the retire-parity re-baseline (RISE-0MWKLL5IN007W3M1)', () => {
 });
 
 /**
+ * The AI-strength re-baseline (RISE-0MWO54N2P001MV2D).
+ *
+ * The *Improve AI* epic's accepted evidence is the before/after pair of
+ * generated reports under `docs/balance/rising-sweep-250-ai-{before,retune}/`.
+ * This block registers both directories so the docs-payload assertions read
+ * them, and pins the properties the parent's AC1/AC5 require of that evidence:
+ *
+ * - both twins are committed on a clean base commit, on the committed batch and
+ *   the strategic reference opponent, for the shipped `progressiveFaceOff`;
+ * - the "before" payload records the unchanged one-ply policy — search cost
+ *   **zero**, never a missing figure — and the "after" payload records the
+ *   configured search: a real visit budget, searched decisions, and a max visit
+ *   count that never reaches the hard budget (`atBudget` 0);
+ * - the accepted "after" payload sits inside the **unchanged** balance envelope
+ *   (player win rate ≥ 0.38, VP spread ≤ 1.9) — no envelope constant is
+ *   relaxed by the epic — and the decision note
+ *   (`docs/balance/ai-strength-2026-12-17.md`) quotes those figures.
+ */
+interface AiStrengthReport {
+  readonly baseCommit: string;
+  readonly mechanic: ProgressionMechanic;
+  readonly seeds: number;
+  readonly seedPrefix: string;
+  readonly player: { readonly policy: PlayerPolicy };
+  readonly outcomes: {
+    readonly winRate: number;
+    readonly averagePlayerVp: number;
+    readonly averageAdversaryVp: number;
+  };
+  readonly searchCost: {
+    readonly configured: boolean;
+    readonly visitBudget: number | null;
+    readonly decisions: number;
+    readonly nodesVisited: { readonly max: number; readonly atBudget: number };
+  };
+}
+
+/** The accepted envelope the epic may not relax (producer ruling A). */
+const AI_STRENGTH_WIN_FLOOR = 0.38;
+const AI_STRENGTH_VP_CEILING = 1.9;
+
+const AI_STRENGTH_EVIDENCE: readonly {
+  readonly dir: string;
+  readonly searchConfigured: boolean;
+}[] = [
+  { dir: 'rising-sweep-250-ai-before', searchConfigured: false },
+  { dir: 'rising-sweep-250-ai-retune', searchConfigured: true },
+];
+
+function readAiStrength(dir: string): AiStrengthReport {
+  return JSON.parse(readEvidence(`${dir}/confirmed-clock-cadence.json`)) as AiStrengthReport;
+}
+
+function aiStrengthSpread(report: AiStrengthReport): number {
+  return Math.abs(report.outcomes.averagePlayerVp - report.outcomes.averageAdversaryVp);
+}
+
+describe('the AI-strength re-baseline (RISE-0MWO54N2P001MV2D)', () => {
+  for (const { dir, searchConfigured } of AI_STRENGTH_EVIDENCE) {
+    describe(`${dir}`, () => {
+      it('commits both twins on a clean base, on the committed batch and opponent', () => {
+        const report = readAiStrength(dir);
+        expect(readEvidence(`${dir}/confirmed-clock-cadence.json`).length).toBeGreaterThan(0);
+        const markdown = readEvidence(`${dir}/confirmed-clock-cadence.md`);
+        expect(markdown.length).toBeGreaterThan(0);
+        expect(report.baseCommit).not.toMatch(/-dirty$/);
+        expect(markdown).toContain(`from base commit \`${report.baseCommit}\``);
+        expect(report.mechanic).toBe('progressiveFaceOff');
+        expect(report.seeds).toBe(250);
+        expect(report.seedPrefix).toBe('rising-sweep');
+        expect(report.player.policy).toBe('strategic');
+      });
+
+      it('records the search-cost block as a real instrument, never a missing figure', () => {
+        const report = readAiStrength(dir);
+        const { searchCost } = report;
+        if (searchConfigured) {
+          // The accepted after payload: the search ran inside its hard budget.
+          expect(searchCost.configured).toBe(true);
+          expect(searchCost.visitBudget).toBe(512);
+          expect(searchCost.decisions).toBeGreaterThan(0);
+          expect(searchCost.nodesVisited.max).toBeGreaterThan(0);
+          expect(searchCost.nodesVisited.max).toBeLessThanOrEqual(
+            searchCost.visitBudget ?? Number.POSITIVE_INFINITY,
+          );
+          expect(searchCost.nodesVisited.atBudget).toBe(0);
+        } else {
+          // The unchanged one-ply policy takes no searched decision: zeros, not
+          // an absent block.
+          expect(searchCost.configured).toBe(false);
+          expect(searchCost.decisions).toBe(0);
+          expect(searchCost.nodesVisited.max).toBe(0);
+        }
+      });
+    });
+  }
+
+  it('the accepted after payload sits inside the unchanged balance envelope', () => {
+    const report = readAiStrength('rising-sweep-250-ai-retune');
+    expect(report.outcomes.winRate).toBeGreaterThanOrEqual(AI_STRENGTH_WIN_FLOOR);
+    expect(aiStrengthSpread(report)).toBeLessThanOrEqual(AI_STRENGTH_VP_CEILING);
+  });
+
+  it('the decision note quotes the before/after figures and the envelope bounds', () => {
+    const before = readAiStrength('rising-sweep-250-ai-before');
+    const after = readAiStrength('rising-sweep-250-ai-retune');
+    const note = readEvidence('ai-strength-2026-12-17.md');
+    // The before/after win rates and the after VP spread are quoted from the
+    // payloads, not re-derived in prose.
+    expect(note).toContain(before.outcomes.winRate.toFixed(3));
+    expect(note).toContain(after.outcomes.winRate.toFixed(3));
+    expect(note).toContain(aiStrengthSpread(after).toFixed(2));
+    // The unchanged envelope is named numerically, and no constant is relaxed.
+    expect(note).toContain(String(AI_STRENGTH_WIN_FLOOR));
+    expect(note).toContain(String(AI_STRENGTH_VP_CEILING));
+    expect(note).toMatch(/no envelope constant is relaxed/i);
+    // The retired mechanic is recorded plainly, never re-baselined.
+    expect(note).toMatch(/retired, not re-baselined/i);
+  });
+});
+
+/**
  * The current-configuration balance verdict (RISE-0MWAVDPYP009O77V).
  * The item's title cites a **5.81** VP spread measured on a *non-shipped*
  * calibration ruleset (attrition off, loser attenuation off). This block pins
