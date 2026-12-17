@@ -105,16 +105,17 @@ describe('The Rising — adversary hand and cap (F8 AC1)', () => {
 });
 
 describe('The Rising — deterministic draw-or-play policy (F8 AC2)', () => {
-  it('places rather than draws while a legal placement exists (draw-while-legal retired)', () => {
+  it('draws while a legal draw exists and no winning play forces a placement (draw-while-legal restored)', () => {
     // Five slots to fill, a hand of two and a deck of three. The draw-while-legal
-    // precedence is retired (RISE-0MWO54MAC008SIJ7 AC2): a legal placement now
-    // outranks a legal draw, so the adversary places instead of drawing.
+    // precedence is restored (RISE-0MWO54MO6002FTJP): a legal draw outranks a
+    // fallback placement, so the adversary draws to build its hand instead of
+    // committing a card it could still play later.
     const state = adversarySession(
       ['a-card', 'b-card', 'c-card', 'd-card', 'e-card'],
       { adversaryHand: ['a-card', 'b-card'] },
     );
     expect(state.adversaryDeck).toEqual(['c-card', 'd-card', 'e-card']);
-    expect(adversaryDecision(state)).toBe('place');
+    expect(adversaryDecision(state)).toBe('draw');
 
     // A hand at the cap cannot draw any further: place.
     const enough = adversarySession(
@@ -216,19 +217,19 @@ describe('The Rising — face-off resolution and adversary win (F8 AC3)', () => 
 });
 
 describe('The Rising — whole adversary rounds (F8 AC5)', () => {
-  it('places rather than drawing while a legal placement exists', () => {
+  it('draws while a legal draw exists (draw-while-legal restored)', () => {
     // Hand of one, five slots to fill, deck of two: the draw-while-legal
-    // precedence is retired (RISE-0MWO54MAC008SIJ7 AC2), so the round places
-    // the hand card instead of drawing first.
+    // precedence is restored (RISE-0MWO54MO6002FTJP), so the round draws to
+    // grow the hand instead of placing the lone card first.
     const state = adversarySession(
       ['a-card', 'c-card', 'd-card'],
       { adversaryHand: ['a-card'] },
     );
     const round = playAdversaryRound(state);
-    expect(round.decision).toBe('place');
-    expect(round.draw).toBeNull();
-    expect(round.play.adversaryId).toBe('a-card');
-    expect(round.play.slotIndex).toBe(0);
+    expect(round.decision).toBe('draw');
+    expect(round.draw).not.toBeNull();
+    expect(round.play.adversaryId).toBeNull();
+    expect(round.play.slotIndex).toBeNull();
   });
 
   it('chooses the reply-aware placement when the hand can fill the board', () => {
@@ -935,14 +936,14 @@ describe('The Rising — the retire rung requires a clear advantage (RISE-0MX0NW
     }
   });
 
-  it('retires before drawing when no legal placement exists (draw no longer displaces retire)', () => {
+  it('draws before retiring when a legal draw exists (draw-while-legal restored)', () => {
     const intact = buildIntactWallState();
     // Deck non-empty and hand below the cap, but the board has no legal ordered
-    // placement: the draw-while-legal precedence is retired
-    // (RISE-0MWO54MAC008SIJ7 AC2), so the retire rung now fires before the
-    // fallback draw.
+    // placement: the draw-while-legal precedence is restored
+    // (RISE-0MWO54MO6002FTJP), so a legal draw outranks the retire rung. The
+    // retire chooser still names the unblocking slot, but the draw fires first.
     expect(adversaryChooseRetire(intact)).toEqual({ slotIndex: 3 });
-    expect(adversaryDecision(intact)).toBe('retire');
+    expect(adversaryDecision(intact)).toBe('draw');
   });
 
   it('keeps the placement rungs above retire (no legal placement is displaced)', () => {

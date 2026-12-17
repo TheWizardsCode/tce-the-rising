@@ -1012,7 +1012,11 @@ describe('search cost and sweep wall-clock (RISE-0MWO54L3Z008CRAN)', () => {
   it('renders zeros, never NaN or undefined, while the policy takes no searched decision (AC5)', () => {
     const options = parseArgs(['--seeds', '2']);
     const report = buildReport(
-      runHeadlessSweep(sweepSeeds(options.seeds, options.seedPrefix)),
+      runHeadlessSweep(sweepSeeds(options.seeds, options.seedPrefix), {
+        // The search is wired to record its cost (RISE-0MWO54MO6002FTJP AC4),
+        // so pin the one-ply policy to exercise the no-search rendering path.
+        adversaryOptions: { searched: false },
+      }),
       options,
       [],
     );

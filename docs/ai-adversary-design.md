@@ -520,7 +520,7 @@ deleted before the measurement that replaces it lands.
 
 | Shipped lever | Why the search may make it redundant | Disposition |
 | --- | --- | --- |
-| **Draw-while-legal precedence** (`adversaryDecision` rung 6, `playAdversaryDrawAndActRound`) | with a searched action set, drawing is a candidate valued by the hand and board it leads to, not an unconditional step | **retire first** (named in the parent); the draw rung survives only as the fallback when no legal play exists |
+| **Draw-while-legal precedence** (`adversaryDecision` rung 6, `playAdversaryDrawAndActRound`) | with a searched action set, drawing is a candidate valued by the hand and board it leads to, not an unconditional step | **restored** (RISE-0MWO54MO6002FTJP): the search enumerates placements only and does not model the draw, so the integration child's retirement collapsed `progressiveFaceOff` to 0.98; a legal draw outranks a fallback placement again |
 | The **lexicographic rung order** itself (win → moment → denial → sacrifice → draw → retire → discard → place) | one comparable unit (`V`) replaces the ordering of heterogeneous rungs; the short-circuits survive only where the measurement still justifies them | re-measure rung by rung; keep the win-first short-circuit only if it is value-equivalent |
 | `DENIAL_NET_THRESHOLD` = 4 | the denial price becomes a position term; a static net threshold is a one-ply substitute for it | re-measure; the `scoreDenialAttack` / `evaluateFollowUpPlan` helpers stay as candidate generators |
 | `DEEP_STACK_THRESHOLD` = 2 | the appetite's justification is a *measured* balance setting, not a rule; a searched contest needs no stack-depth admission at all | re-measure as a policy appetite; the rules and the gate are untouched either way |

@@ -468,16 +468,16 @@ describe('The Rising — the adversary’s moment decision rule (RISE-0MWJHQYEI0
     expect(adversaryDecision(state, fxOptions(NO_MOMENT_RUNG))).toBe('place');
     expect(adversaryChoosePlacement(state, fxOptions(NO_MOMENT_RUNG))).not.toBeNull();
 
-    // …and the placement rung where a legal placement exists (the same state,
-    // one card left to draw) — the draw-while-legal precedence is retired
-    // (RISE-0MWO54MAC008SIJ7 AC2), so the ladder places rather than draws.
+    // …and the draw rung where a legal draw exists (the same state, one card
+    // left to draw) — the draw-while-legal precedence is restored
+    // (RISE-0MWO54MO6002FTJP), so the ladder draws rather than places.
     const withDraw = momentPolicyState({
       board: state.board,
       hand: [FX_MIRROR_A.id, 'fx-adversary-3'],
       deck: ['fx-adversary-4'],
     });
     expect(canDraw(withDraw.adversaryHand, withDraw.adversaryDeck).legal).toBe(true);
-    expect(adversaryDecision(withDraw, fxOptions(NO_MOMENT_RUNG))).toBe('place');
+    expect(adversaryDecision(withDraw, fxOptions(NO_MOMENT_RUNG))).toBe('draw');
 
     // With the moment rung on, the moment pre-empts **both** — the rung sits
     // directly below the winning placement and above every other rung (the

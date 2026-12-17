@@ -21,9 +21,12 @@
  * rungs still short-circuit first, so their existing semantics survive; the
  * fallback placement is then chosen by the search rather than the retired
  * static {@link scoreTimelinePlay} ranking. The **draw-while-legal precedence
- * is retired** (RISE-0MWO54MAC008SIJ7 AC2): a legal draw no longer displaces a
- * legal placement — the draw rung survives only as the fallback when no
- * gate-legal ordered placement exists. The policy stays pure and deterministic
+ * is restored** (RISE-0MWO54MO6002FTJP, the retune child's re-measurement of
+ * the integration child's retirement): the search does not model the draw as a
+ * candidate action, so retiring the precedence collapsed `progressiveFaceOff`
+ * to a ~0.98 player win rate; a legal draw therefore outranks a fallback
+ * placement again, with `drawWhileLegal: false` keeping the retired place-first
+ * switch as the documented opt-out. The policy stays pure and deterministic
  * — the same state yields the same decision, with no `Math.random()` and no
  * read of the player's hand or either deck order (the information-parity
  * contract in {@link ./TheRisingAdversarySearch}).
@@ -494,11 +497,17 @@ export interface AdversaryTurnOptions {
    */
   readonly searched?: boolean;
   /**
-   * Whether the retired **draw-while-legal** precedence is restored (defaults
-   * to `false`). The committed before-baseline sweeps drew while a draw was
-   * legal, so their reproduction tests pass `drawWhileLegal: true` alongside
-   * `searched: false` to replay those figures exactly; the interactive game and
-   * the retune child leave it off.
+   * Whether the **draw-while-legal** precedence is in force (defaults to
+   * `true`). The retune child's re-measurement
+   * (RISE-0MWO54MO6002FTJP) found the precedence load-bearing: the search
+   * does not model the draw as a candidate action, so retiring it (the
+   * integration child's place-first switch) collapsed `progressiveFaceOff` to
+   * a ~0.98 player win rate on the committed batch. The draw rung therefore
+   * outranks a fallback placement again by default. Pass `drawWhileLegal:
+   * false` to opt into the retired place-first precedence, which the
+   * before-baseline reproduction tests do not need (they pass
+   * `drawWhileLegal: true` / `searched: false` to replay those figures
+   * exactly).
    */
   readonly drawWhileLegal?: boolean;
   /**
@@ -3031,10 +3040,15 @@ export function adversaryDecision(
   if (adversaryChooseSacrifice(state, options) !== null) {
     return 'place';
   }
-  // The before-baseline reproduction switch (RISE-0MWO54MAC008SIJ7): with
-  // `drawWhileLegal: true` the retired draw-while-legal precedence is restored
-  // byte-for-byte, so the committed pre-search sweeps replay exactly.
-  if (options.drawWhileLegal === true) {
+  // The draw-while-legal precedence is **restored** (RISE-0MWO54MO6002FTJP, the
+  // retune child's re-measurement): the search does not model the draw as a
+  // candidate action, so the precedence is load-bearing — retiring it collapsed
+  // `progressiveFaceOff` to a ~0.98 player win rate on the committed batch. A
+  // legal draw therefore outranks a fallback placement again, byte-for-byte as
+  // the committed before-baseline sweeps played it. The winning, final-chance,
+  // moment, denial and sacrifice rungs above are unchanged; the discard escape
+  // below is unchanged too.
+  if (options.drawWhileLegal !== false) {
     if (
       allowDraw
       && state.adversaryDeck.length > 0
@@ -3050,12 +3064,12 @@ export function adversaryDecision(
     }
     return discardBeatsBestPlay(state, options) ? 'discard' : 'place';
   }
-  // Retire the draw-while-legal precedence (RISE-0MWO54MAC008SIJ7 AC2): a
-  // legal draw no longer displaces a legal placement. The draw rung survives
-  // only as the fallback when no gate-legal ordered placement exists (and no
-  // retire is available), so the adversary places what it can and draws only
-  // when it cannot. The winning, final-chance, moment, denial and sacrifice
-  // rungs above are unchanged; the discard escape below is unchanged too.
+  // `drawWhileLegal: false` keeps the retired place-first precedence
+  // (RISE-0MWO54MAC008SIJ7 AC2) as the documented opt-out: a legal draw no
+  // longer displaces a legal placement. The draw rung survives only as the
+  // fallback when no gate-legal ordered placement exists (and no retire is
+  // available), so the adversary places what it can and draws only when it
+  // cannot.
   const hasLegalPlacement =
     state.adversaryHand.length > 0 && hasLegalOrderedAdversaryPlacement(state, options);
   if (hasLegalPlacement) {
@@ -3721,6 +3735,22 @@ export interface AdversaryChoice {
 }
 
 /**
+ * The per-decision cost one searched fallback placement spent
+ * (RISE-0MWO54MO6002FTJP AC4). Surfaced from
+ * {@link ./TheRisingAdversarySearch.searchAdversaryAction} so the headless
+ * harness can fold the node/visit budget into the committed payload's
+ * `searchCost` block instead of timing the policy a second time. It is carried
+ * on the play/round result, never on {@link AdversaryChoice}, so the chooser's
+ * public return stays the existing `{adversaryId, slotIndex}` shape.
+ */
+export interface AdversarySearchCost {
+  /** How many visits the search consumed before deciding (the node count). */
+  readonly visits: number;
+  /** The deepest adversary ply actually walked. */
+  readonly depthReached: number;
+}
+
+/**
  * The result of {@link evaluateSlotRetakeExpectation} — an inspectable record
  * of *why* a freed slot is (or is not) worth retiring for.
  *
@@ -4197,6 +4227,25 @@ export function adversaryChoosePlacement(
   state: RisingState,
   options: AdversaryTurnOptions = {},
 ): AdversaryChoice | null {
+  return choosePlacement(state, options).choice;
+}
+
+/** The chooser's placement plus any search cost it spent (internal, AC4). */
+interface ChoosePlacementResult {
+  readonly choice: AdversaryChoice | null;
+  readonly searchCost: AdversarySearchCost | null;
+}
+
+/**
+ * The placement chooser's full ladder, returning both the choice and the search
+ * cost (when the reply-aware fallback rung fired) so {@link beginAdversaryTurn}
+ * can carry the cost to the harness without changing the public
+ * {@link adversaryChoosePlacement} return shape.
+ */
+function choosePlacement(
+  state: RisingState,
+  options: AdversaryTurnOptions = {},
+): ChoosePlacementResult {
   // The chooser's candidate set: gate-legal plays with no-op stacks suppressed
   // ({@link keptCandidates}). `adversaryDecision`'s advantage comparison reads
   // the same view, so the two can never disagree.
@@ -4210,7 +4259,7 @@ export function adversaryChoosePlacement(
     'winning',
   );
   if (bestWin !== null) {
-    return choiceOf(bestWin);
+    return { choice: choiceOf(bestWin), searchCost: null };
   }
 
   // The final-chance wall-breaking tie rung (RISE-0MX1TBYQ4005NWI3 AC7): a tie
@@ -4220,7 +4269,7 @@ export function adversaryChoosePlacement(
   // never passed over on the final turn.
   const finalChanceTie = finalChanceWallBreakingTiePlay(state, options, candidates);
   if (finalChanceTie !== null) {
-    return choiceOf(finalChanceTie);
+    return { choice: choiceOf(finalChanceTie), searchCost: null };
   }
 
   // The denial rung (producer Q2 = A, RISE-0MW3GUQKX004W74K): sits between the
@@ -4235,7 +4284,7 @@ export function adversaryChoosePlacement(
   // twice.
   const bestDenial = bestDenialPlay(state, options, candidates);
   if (bestDenial !== null) {
-    return choiceOf(bestDenial);
+    return { choice: choiceOf(bestDenial), searchCost: null };
   }
 
   // The deliberate-sacrifice rung (`instantFaceOff` only,
@@ -4246,7 +4295,10 @@ export function adversaryChoosePlacement(
   // single-card form (stacking a losing slot never improves a removal).
   const sacrifice = adversaryChooseSacrifice(state, options);
   if (sacrifice !== null) {
-    return { adversaryId: sacrifice.adversaryId, slotIndex: sacrifice.slotIndex };
+    return {
+      choice: { adversaryId: sacrifice.adversaryId, slotIndex: sacrifice.slotIndex },
+      searchCost: null,
+    };
   }
 
   // The reply-aware search replaces the no-win fallback ladder
@@ -4260,7 +4312,10 @@ export function adversaryChoosePlacement(
   if (options.searched !== false) {
     const searched = searchAdversaryAction(state, options);
     if (searched !== null) {
-      return choiceOfSearchAction(searched.action, options.deck ?? ADVERSARIES);
+      return {
+        choice: choiceOfSearchAction(searched.action, options.deck ?? ADVERSARIES),
+        searchCost: { visits: searched.visitsSpent, depthReached: searched.depthReached },
+      };
     }
   }
 
@@ -4270,7 +4325,7 @@ export function adversaryChoosePlacement(
   // reachable placement.
   const bestFallback = bestFallbackPlay(candidates);
   if (bestFallback !== null) {
-    return choiceOf(bestFallback);
+    return { choice: choiceOf(bestFallback), searchCost: null };
   }
 
   // Legacy escape: hand cards **outside the deck** cannot be scored (their date
@@ -4281,7 +4336,7 @@ export function adversaryChoosePlacement(
   // one. Candidates still pass the shared gate — never an illegal slot
   // (RISE-0MVLJDVY600636W9 AC2) and never a non-coexisting contested slot
   // (RISE-0MVLFQGU7002K8KY).
-  return legacyPlacementChoice(state, options);
+  return { choice: legacyPlacementChoice(state, options), searchCost: null };
 }
 
 /**
@@ -4772,6 +4827,12 @@ export interface AdversaryPlayResult {
   readonly faceOff: FaceOffResolution | null;
   /** Adversary victory points gained from a won face-off. */
   readonly faceOffVpGained: number;
+  /**
+   * The per-decision search cost, present only when the reply-aware search chose
+   * the play (the no-win fallback, RISE-0MWO54MO6002FTJP AC4). Absent for every
+   * short-circuit rung and the legacy escape.
+   */
+  readonly searchCost?: AdversarySearchCost;
 }
 
 /**
@@ -4793,7 +4854,7 @@ export function beginAdversaryTurn(
   state: RisingState,
   options: AdversaryTurnOptions = {},
 ): AdversaryPlayResult {
-  const choice = adversaryChoosePlacement(state, options);
+  const { choice, searchCost } = choosePlacement(state, options);
   if (choice === null) {
     return {
       state,
@@ -4836,6 +4897,7 @@ export function beginAdversaryTurn(
     adversaryVpGained: 0,
     faceOff: null,
     faceOffVpGained: 0,
+    ...(searchCost !== null ? { searchCost } : {}),
   };
   return cardIds.length > 1 ? { ...result, adversaryIds: cardIds } : result;
 }
@@ -4919,6 +4981,12 @@ export interface AdversaryRoundResult {
    * `play-moment` transition from this play (RISE-0MWJHR4IQ000MHPU).
    */
   readonly moment: MomentPlayScore | null;
+  /**
+   * The per-decision search cost, present only when the turn's placement was
+   * chosen by the reply-aware search (RISE-0MWO54MO6002FTJP AC4). Absent for
+   * draw, discard, retire and moment turns and for short-circuit placements.
+   */
+  readonly searchCost?: AdversarySearchCost;
 }
 
 /** A play-shaped result for a draw turn (no card was placed). */
@@ -5104,5 +5172,6 @@ function playAdversaryOneActionRound(
     discard: null,
     retire: null,
     moment: null,
+    ...(play.searchCost !== undefined ? { searchCost: play.searchCost } : {}),
   };
 }

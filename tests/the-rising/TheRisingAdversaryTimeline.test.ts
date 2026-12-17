@@ -736,13 +736,13 @@ describe('final-chance wall-breaking preference (AC7)', () => {
     expect(adversaryDecision(noPlacements)).toBe('draw');
   });
 
-  it('only fires on the final chance — an ordinary turn places when a legal play exists', () => {
+  it('only fires on the final chance — an ordinary turn draws when a legal draw exists', () => {
     const state = finalChanceTieState();
     const ordinary: RisingState = { ...state, finalChance: null };
 
     // Without the grant the tie rung is inert; the draw-while-legal precedence
-    // is retired (RISE-0MWO54MAC008SIJ7 AC2), so the ordinary ladder places the
-    // legal tie placement rather than drawing.
-    expect(adversaryDecision(ordinary)).toBe('place');
+    // is restored (RISE-0MWO54MO6002FTJP), so the ordinary ladder draws rather
+    // than placing the legal tie placement.
+    expect(adversaryDecision(ordinary)).toBe('draw');
   });
 });

@@ -73,6 +73,7 @@ import {
   scoreTimelinePlay,
   type AdversaryTurnOptions,
 } from '../../src/TheRisingAdversary';
+import { SEARCH_VISIT_BUDGET } from '../../src/TheRisingAdversarySearch';
 import {
   FACE_OFF_VP_PER_STRENGTH,
   canPlaceInOrder,
@@ -2434,6 +2435,12 @@ function runProgressiveMatch(
   /** The player's moment plays (RISE-0MWJ74OJI001RR53); empty unless `playerMoments` is on. */
   const playerMomentPlays: MomentPlayRecord[] = [];
   /**
+   * The per-decision node counts the adversary's searched fallback placements
+   * spent (RISE-0MWO54MO6002FTJP AC4). One entry per searched decision, in
+   * decision order; folded into the summary's `searchCost` record.
+   */
+  const searchVisits: number[] = [];
+  /**
    * The `instantFaceOff` winners currently sitting at the bottom of their
    * owner's draw deck, keyed `<side>:<cardId>` and mapped to the index of the
    * face-off they won (RISE-0MVPXOHUW0084KDL AC1). A replay deletes the entry,
@@ -2736,6 +2743,9 @@ function runProgressiveMatch(
       retire: retireParity,
       ...options.adversaryOptions,
     });
+    if (round.searchCost !== undefined) {
+      searchVisits.push(round.searchCost.visits);
+    }
     if (!round.result.legal) {
       if (adversarySideFull(round.state)) {
         // A full adversary side has no placement; drawing or discarding is the
@@ -2978,6 +2988,12 @@ function runProgressiveMatch(
     playerMomentPlays,
     immediateFaceOffs,
     timelineShifts,
+    // The search cost record is present whenever the match ran at least one
+    // searched fallback placement; absent (undefined) on a one-ply match, so
+    // the report's `configured` folds stay honest (RISE-0MWO54MO6002FTJP AC4).
+    ...(searchVisits.length > 0
+      ? { searchCost: { visitBudget: SEARCH_VISIT_BUDGET, decisions: searchVisits.length, visits: searchVisits } }
+      : {}),
   };
 }
 

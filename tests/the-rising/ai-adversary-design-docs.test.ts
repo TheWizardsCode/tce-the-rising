@@ -206,7 +206,10 @@ describe('adversary design record — policy-only boundary', () => {
   it('marks the redundant levers as measured, not assumed', () => {
     const redundancy = section('What the search is expected to make redundant');
     expect(redundancy).toMatch(/Measured, not assumed/i);
-    expect(redundancy).toMatch(/retire first/i);
+    // The retune child re-measured the draw-while-legal precedence and restored
+    // it; the table records that disposition, not the integration child's
+    // superseded "retire first".
+    expect(redundancy).toMatch(/restored/i);
     expect(redundancy).toContain('RISE-0MWO54MO6002FTJP');
   });
 });
