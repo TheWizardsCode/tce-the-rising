@@ -1488,7 +1488,7 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
 
   /**
    * A state whose adversary round must **place**: its deck is empty and its
-   * hand holds two cards, so the policy plays the stronger one into slot 0
+   * hand holds two cards, so the reply-aware search plays henry-ii into slot 1 (it holds the stronger card back from the reply)
    * (an empty slot, so the placement resolves nothing and keeps its flight).
    */
   function adversaryPlaceState(): RisingState {
@@ -1521,11 +1521,11 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
     const scene = await bootScene();
     setState(scene, adversaryPlaceState());
     const layout = scene.boardRenderer.getLayout();
-    const slotCentre = scene.boardRenderer.boardSlots()[0];
+    const slotCentre = scene.boardRenderer.boardSlots()[1];
     const expected = { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET };
 
     // The hand position the player just saw, captured before the repaint.
-    const handSprite = adversaryHandSprite(scene, 'strongbow') as unknown as {
+    const handSprite = adversaryHandSprite(scene, 'henry-ii') as unknown as {
       x: number;
       y: number;
     };
@@ -1546,8 +1546,8 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
     expect(placeSpy).toHaveBeenCalledTimes(1);
     // The flight targets the freshly painted board sprite, starting at the
     // hand slot rather than teleporting into place.
-    const painted = boardCardOf(scene, 'strongbow');
-    expect(painted?.slotIndex).toBe(0);
+    const painted = boardCardOf(scene, 'henry-ii');
+    expect(painted?.slotIndex).toBe(1);
     const card = painted!.sprite as unknown as {
       x: number;
       y: number;
@@ -1566,7 +1566,7 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
     // The card is face-down in the hand while it turns over: the adversary's
     // orange deck back sits over the painted face (the same back its hand and
     // deck paint).
-    const overlay = card.getByName('card-back-overlay-strongbow') as
+    const overlay = card.getByName('card-back-overlay-henry-ii') as
       | Phaser.GameObjects.Image
       | null;
     expect(overlay).toBeTruthy();
@@ -1587,9 +1587,9 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
       placeOnBoardSpy.mock.invocationCallOrder[0]!,
     );
     expect(
-      (boardCardOf(scene, 'strongbow')!.sprite as unknown as {
+      (boardCardOf(scene, 'henry-ii')!.sprite as unknown as {
         getByName(name: string): Phaser.GameObjects.GameObject | null;
-      }).getByName('card-back-overlay-strongbow'),
+      }).getByName('card-back-overlay-henry-ii'),
     ).toBeFalsy();
 
     // Once the slide lands the card rests exactly on its slot centre and the
@@ -1600,7 +1600,7 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
     const REST_TOLERANCE_PX = 0.05;
     const deadline = Date.now() + RISING_PLACE_REVEAL_MS + 8000;
     while (Date.now() < deadline) {
-      const live = boardCardOf(scene, 'strongbow');
+      const live = boardCardOf(scene, 'henry-ii');
       const sprite = live?.sprite as unknown as
         | { x: number; y: number; depth: number }
         | undefined;
@@ -1614,10 +1614,10 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
       }
       await waitMs(25);
     }
-    const landed = boardCardOf(scene, 'strongbow');
+    const landed = boardCardOf(scene, 'henry-ii');
     expect(landed).toBeTruthy();
     const settled = landed!.sprite as unknown as { x: number; y: number; depth: number; getByName(n: string): unknown };
-    expect(settled.getByName('card-back-overlay-strongbow')).toBeFalsy();
+    expect(settled.getByName('card-back-overlay-henry-ii')).toBeFalsy();
     expect(settled.x).toBeCloseTo(expected.x, 0);
     expect(settled.y).toBeCloseTo(expected.y, 0);
     // Exactly one flip — the in-hand turn-over — and no landing flip.
@@ -1640,18 +1640,18 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
 
     expect(placeSpy).toHaveBeenCalledTimes(1);
     expect(placeSpy.mock.calls[0][0].reveal).toBe(false);
-    const card = boardCardOf(scene, 'strongbow')!.sprite as unknown as {
+    const card = boardCardOf(scene, 'henry-ii')!.sprite as unknown as {
       getByName(name: string): Phaser.GameObjects.GameObject | null;
     };
     // Never forced back to a card back: the flight is face-up from the start.
-    expect(card.getByName('card-back-overlay-strongbow')).toBeNull();
+    expect(card.getByName('card-back-overlay-henry-ii')).toBeNull();
 
     await waitMs(RISING_PLACE_REVEAL_MS + 400);
     expect(flipSpy).not.toHaveBeenCalled();
     expect(
-      (boardCardOf(scene, 'strongbow')!.sprite as unknown as {
+      (boardCardOf(scene, 'henry-ii')!.sprite as unknown as {
         getByName(name: string): Phaser.GameObjects.GameObject | null;
-      }).getByName('card-back-overlay-strongbow'),
+      }).getByName('card-back-overlay-henry-ii'),
     ).toBeNull();
   });
 
@@ -1659,7 +1659,7 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
     localStorage.setItem('tce-ui-reduced-motion', 'true');
     const scene = await bootScene();
     setState(scene, adversaryPlaceState());
-    const slotCentre = scene.boardRenderer.boardSlots()[0];
+    const slotCentre = scene.boardRenderer.boardSlots()[1];
     const expected = { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET };
     const animator = scene.turnController.animator as unknown as { reducedMotion: boolean };
     expect(animator.reducedMotion).toBe(true);
@@ -1672,14 +1672,14 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
     // the card is already at rest with its face showing on the same tick.
     expect(placeSpy).toHaveBeenCalledTimes(1);
     expect(flipSpy).not.toHaveBeenCalled();
-    const settled = boardCardOf(scene, 'strongbow')!.sprite as unknown as {
+    const settled = boardCardOf(scene, 'henry-ii')!.sprite as unknown as {
       x: number;
       y: number;
       getByName(name: string): Phaser.GameObjects.GameObject | null;
     };
     expect(settled.x).toBeCloseTo(expected.x, 0);
     expect(settled.y).toBeCloseTo(expected.y, 0);
-    expect(settled.getByName('card-back-overlay-strongbow')).toBeNull();
+    expect(settled.getByName('card-back-overlay-henry-ii')).toBeNull();
   });
 
   // ── Contested attack (RISE-0MVXBSQS9006OLMS) ─────────────────────────

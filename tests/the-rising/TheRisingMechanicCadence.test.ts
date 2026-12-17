@@ -226,6 +226,9 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
     const sweep = runHeadlessSweep(SWEEP_SEEDS, {
       mechanic: 'progressiveFaceOff',
       playerPolicy: 'strategic',
+      // Frozen before-baseline reproduction (RISE-0MWO54MAC008SIJ7): the
+      // committed cadence figures were measured with the one-ply fallback.
+      adversaryOptions: { searched: false, drawWhileLegal: true },
     });
     assertCleanSweep(sweep);
     expectMatchesCommittedBaseline('progressiveFaceOff', sweep);

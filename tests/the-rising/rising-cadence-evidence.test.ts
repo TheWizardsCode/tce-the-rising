@@ -237,6 +237,10 @@ describe('committed strategic-opponent cadence evidence (RISE-0MW3N3LMI0081XZ7)'
             // (RISE-0MX1TBYQ4005NWI3).
             adversaryOptions: {
               deepStackThreshold: report.reproduction.armed.deepStackThreshold,
+              // The committed figures were measured with the one-ply fallback,
+              // before the reply-aware search landed (RISE-0MWO54MAC008SIJ7);
+              // freeze the before-baseline for this reproduction.
+              searched: false, drawWhileLegal: true,
             },
           });
           expect(matchDigest(summary), `armed ${mechanic} seed ${committed.seed}`).toEqual(
@@ -254,6 +258,8 @@ describe('committed strategic-opponent cadence evidence (RISE-0MW3N3LMI0081XZ7)'
             // gate), as in the armed loop above (RISE-0MX1TBYQ4005NWI3).
             adversaryOptions: {
               deepStackThreshold: disarmed?.deepStackThreshold ?? 0,
+              // Frozen before-baseline reproduction (see the armed loop above).
+              searched: false, drawWhileLegal: true,
             },
           });
           expect(matchDigest(summary), `disarmed ${mechanic} seed ${committed.seed}`).toEqual(
@@ -927,6 +933,8 @@ describe('the final-chance wall survival/break measurement (RISE-0MXDQLJRM005PFF
             playerPolicy: reproduction.policy,
             adversaryOptions: {
               deepStackThreshold: reproduction.armed.deepStackThreshold,
+              // Frozen before-baseline reproduction (RISE-0MWO54MAC008SIJ7).
+              searched: false, drawWhileLegal: true,
             },
           });
           expect(matchDigest(summary), `${arm.dir} seed ${committed.seed}`).toEqual(committed);

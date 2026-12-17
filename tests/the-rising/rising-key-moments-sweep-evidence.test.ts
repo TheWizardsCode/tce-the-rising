@@ -285,7 +285,7 @@ describe('committed key-moments 1–2 balance sweep evidence (RISE-0MWJ74OJI001R
         // retire **advantage gate** (RISE-0MX0IGODG009WP74); pin the gate off so
         // the pre-gate per-match figures stay reproducible. The gate-on baseline
         // is the fresh `rising-sweep-250-retire-advantage` twin.
-        adversaryOptions: { retireAdvantageThreshold: 0 },
+        adversaryOptions: { retireAdvantageThreshold: 0, searched: false, drawWhileLegal: true },
       });
       expect(
         sweepMatchDigest(committed.arm, summary),

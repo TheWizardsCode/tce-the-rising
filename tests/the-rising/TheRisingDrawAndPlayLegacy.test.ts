@@ -73,7 +73,7 @@ describe('The Rising — flag-off legacy one-action turn (RISE-0MX1ULHRU006VXUJ)
     ).toBe(false);
   });
 
-  it('the adversary takes exactly one action: it draws and does not act again', () => {
+  it('the adversary takes exactly one action: it places rather than drawing while a legal play exists', () => {
     const state = createInitialState({
       seed: 'flag-off-adversary',
       drawDeck: [],
@@ -84,8 +84,11 @@ describe('The Rising — flag-off legacy one-action turn (RISE-0MX1ULHRU006VXUJ)
 
     const round = playAdversaryRound(state);
 
-    expect(round.decision).toBe('draw');
-    expect(round.draw?.drawn).toBe('c-card');
-    expect(round.play.adversaryId).toBeNull();
+    // The draw-while-legal precedence is retired (RISE-0MWO54MAC008SIJ7 AC2):
+    // a legal placement outranks a legal draw, so the flag-off turn places the
+    // hand card instead of drawing.
+    expect(round.decision).toBe('place');
+    expect(round.draw).toBeNull();
+    expect(round.play.adversaryId).toBe('a-card');
   });
 });

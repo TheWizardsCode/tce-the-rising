@@ -82,6 +82,10 @@ const SWEEP_SEEDS = sweepSeeds(SWEEP_SEED_COUNT);
 const SWEEP_OPTIONS = {
   mechanic: 'progressiveFaceOff',
   playerPolicy: 'legacy-single',
+  // Frozen before-baseline reproduction (RISE-0MWO54MAC008SIJ7): the committed
+  // cadence bands were measured with the one-ply fallback, before the
+  // reply-aware search landed.
+  adversaryOptions: { searched: false, drawWhileLegal: true },
 } as const;
 
 /**
@@ -282,6 +286,7 @@ describe('The Rising — the pinned 250-seed cadence bands (RISE-0MWX1XQJH001NUU
     expect(SWEEP_OPTIONS).toEqual({
       mechanic: 'progressiveFaceOff',
       playerPolicy: 'legacy-single',
+      adversaryOptions: { searched: false, drawWhileLegal: true },
     });
     expect(sweep.cadence.mechanic).toBe('progressiveFaceOff');
     for (const summary of sweep.summaries) {

@@ -101,6 +101,7 @@ import {
   FACE_OFF_VP_PER_STRENGTH,
   evaluatePlacementGate,
   evaluateSupportBonus,
+  evaluateTimelineControl,
   loopBoardToStateBoard,
   resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
@@ -160,7 +161,7 @@ export const PASSIVE_REPLY_MODEL: AdversaryReplyModel = {
 export interface AdversarySearchOptions extends AdversaryTurnOptions {
   /** The per-decision visit budget (defaults to {@link SEARCH_VISIT_BUDGET}). */
   readonly nodeBudget?: number;
-  /** The player reply model (defaults to {@link PASSIVE_REPLY_MODEL}). */
+  /** The player reply model (defaults to {@link REPLY_MODEL}). */
   readonly replyModel?: AdversaryReplyModel;
 }
 
@@ -267,6 +268,15 @@ function enumerateSearchActions(
   const hand = state.adversaryHand.filter((id) => !isMomentId(id));
   const actions: AdversarySearchAction[] = [];
   for (const play of enumerateHandPlays(hand)) {
+    // The integration constrains the searched fallback to **single-card** plays
+    // (RISE-0MWO54MAC008SIJ7). The reply model prices single-card replies, the
+    // short-circuit rungs (win/denial) still admit their multi-card plays, and
+    // the measured one-champion-per-duel appetite (RISE-0MVUWCAMF006KGWH) stays
+    // in force for the fallback. Extending the search to multi-card root
+    // actions is the retune child's re-measurement, never an implicit change.
+    if (play.cardIds.length !== 1) {
+      continue;
+    }
     const ordered = orderAdversaryPlay(play.cardIds, deck);
     if (ordered.some((id) => isAdversaryCardOnBoard(state, id))) {
       continue;
@@ -318,11 +328,93 @@ function leafScore(
   return timeline === null ? null : timeline.score;
 }
 
+// ── Position term (the design record's leaf `POSITION(s)`) ────────────────
+//
+// The shipped `scoreTimelinePlay` prices the placement in isolation — date fit,
+// order, block, slot-0, coverage and attrition — but never the standing position
+// the play leaves behind. A greedy winning placement that the player's reply
+// reverses is therefore indistinguishable from one that survives, and the
+// search cannot punish the play it invites. The position term closes that gap
+// from the same public information the search already reads: the two VP totals,
+// each side's wall coverage, which side holds more board force per slot (with
+// the uncapped support bonus, the resolver's own totals) and the support each
+// side lends its neighbours. The weights are the design record's declared
+// defaults, exported so the retune child can measure them.
+
+/** Value of one victory-point of standing margin ({@link VP_MARGIN_WEIGHT}). */
+export const VP_MARGIN_WEIGHT = 1;
+/** Value of one slot of wall-coverage advantage ({@link WALL_WEIGHT}). */
+export const WALL_WEIGHT = 2;
+/** Value of one board slot of force advantage ({@link SLOT_FORCE_WEIGHT}). */
+export const SLOT_FORCE_WEIGHT = 0.5;
+/** Value of one point of support lent ({@link SUPPORT_WEIGHT}). */
+export const SUPPORT_WEIGHT = 0.25;
+
+/**
+ * The adversary's standing value of `state` — the `POSITION(s)` half of the
+ * design record's leaf. Pure and deterministic; reads only the visible board,
+ * the two VP totals and the shared coverage/support helpers, never a hidden
+ * hand or deck order.
+ */
+export function positionValue(state: RisingState, options: AdversarySearchOptions = {}): number {
+  const board = stateBoardToLoopBoard(
+    state,
+    options.roster ?? ROSTER,
+    options.deck ?? ADVERSARIES,
+  );
+  const vpMargin = state.adversaryVp - state.playerVp;
+  const control = evaluateTimelineControl(state);
+  const wall = control.adversaryCoverage - control.playerCoverage;
+  let wonSlots = 0;
+  let lostSlots = 0;
+  let ownSupport = 0;
+  let playerSupport = 0;
+  for (let slotIndex = 0; slotIndex < BOARD_SLOT_COUNT; slotIndex += 1) {
+    const adversarySupport = evaluateSupportBonus(board, 'adversary', slotIndex).bonus;
+    const playerSupportBonus = evaluateSupportBonus(board, 'player', slotIndex).bonus;
+    ownSupport += adversarySupport;
+    playerSupport += playerSupportBonus;
+    const adversaryTotal = boardStackStrength(board, 'adversary', slotIndex) + adversarySupport;
+    const playerTotal = boardStackStrength(board, 'player', slotIndex) + playerSupportBonus;
+    if (adversaryTotal > playerTotal) {
+      wonSlots += 1;
+    } else if (playerTotal > adversaryTotal) {
+      lostSlots += 1;
+    }
+  }
+  const slotForce = wonSlots - lostSlots;
+  const support = ownSupport - playerSupport;
+  return (
+    VP_MARGIN_WEIGHT * vpMargin
+    + WALL_WEIGHT * wall
+    + SLOT_FORCE_WEIGHT * slotForce
+    + SUPPORT_WEIGHT * support
+  );
+}
+
+/**
+ * The leaf value of `action` from `state`: its placement score plus the
+ * standing position the play leaves behind (`scoreTimelinePlay` +
+ * {@link positionValue}), or `null` when the play cannot be scored.
+ */
+function leafValue(
+  state: RisingState,
+  action: AdversarySearchAction,
+  options: AdversarySearchOptions,
+): number | null {
+  const placement = leafScore(state, action, options);
+  if (placement === null) {
+    return null;
+  }
+  return placement + positionValue(applyAdversaryAction(state, action, options), options);
+}
+
 /**
  * The state after the adversary's play `action` is projected onto the board:
  * the play's cards appended to the target slot's adversary stack (in stack
  * order) and removed from hand. Pure — the face-off is **not** resolved here;
- * resolution is the reply model's (and the next child's) parity work.
+ * the reply model and the leaf's position term read the half-resolved board,
+ * matching the skeleton's parity contract.
  */
 function applyAdversaryAction(
   state: RisingState,
@@ -368,6 +460,14 @@ function evaluatePosition(
     return cached;
   }
   const actions = enumerateSearchActions(state, options);
+  if (actions.length === 0) {
+    // A terminal position: no legal adversary action. The value is the
+    // standing position, never `null` — a reply that empties the adversary's
+    // hand must still price the board it leaves behind.
+    const terminal = positionValue(state, options);
+    cache.set(key, terminal);
+    return terminal;
+  }
   let best: number | null = null;
   for (const action of actions) {
     if (!visit(progress)) {
@@ -399,13 +499,13 @@ function evaluateAction(
   cache: Map<string, number | null>,
 ): number | null {
   if (depth <= 1) {
-    return leafScore(state, action, options);
+    return leafValue(state, action, options);
   }
   const afterAdversary = applyAdversaryAction(state, action, options);
   const afterReply = replyModel.reply(afterAdversary, options);
   if (afterReply === null) {
     // No reply modelled: the position is a leaf (greedy one-ply behaviour).
-    return leafScore(state, action, options);
+    return leafValue(state, action, options);
   }
   progress.depthReached = Math.max(progress.depthReached, depth);
   return evaluatePosition(afterReply, depth - 1, progress, options, replyModel, cache);
@@ -436,7 +536,7 @@ export function searchAdversaryAction(
     typeof options.nodeBudget === 'number' && Number.isFinite(options.nodeBudget)
       ? options.nodeBudget
       : SEARCH_VISIT_BUDGET;
-  const replyModel = options.replyModel ?? PASSIVE_REPLY_MODEL;
+  const replyModel = options.replyModel ?? REPLY_MODEL;
   const progress: SearchProgress = { limit: budget, visits: 0, depthReached: 1 };
   const cache = new Map<string, number | null>();
   const rootActions = enumerateSearchActions(state, options);
@@ -872,3 +972,76 @@ export function choosePlayerReply(
 ): ScoredPlayerReply | null {
   return enumeratePlayerReplies(state, options)[0] ?? null;
 }
+
+// ── Reply-model integration (RISE-0MWO54MAC008SIJ7) ────────────────────────
+//
+// The search's default opponent model is the policy-local reply scorer above,
+// not the passive `PASSIVE_REPLY_MODEL` the skeleton shipped. A reply-aware
+// search prices the player's best reply before the adversary's play is
+// committed, so a greedy winning placement that hands the player a stronger
+// answer is ranked below a play that survives it.
+
+/**
+ * The state after the player's chosen single-card reply is applied and its
+ * face-off resolved, or `null` when the reply has no resolvable card.
+ *
+ * This is the reply model's projection half: it lays the chosen spirit at the
+ * reply's slot (the same projection {@link scorePlayerReply} reads), resolves
+ * the resulting immediate face-off through the shared resolver and rebuilds the
+ * board with {@link loopBoardToStateBoard}. The adversary's own cards and hand
+ * are carried through untouched, so the search's follow-up ply evaluates the
+ * position the adversary actually faces. Pure and deterministic.
+ */
+function applyPlayerReply(
+  state: RisingState,
+  slotIndex: number,
+  cardId: string,
+): RisingState | null {
+  const spirit = ROSTER.spirits.find((candidate) => candidate.id === cardId);
+  if (!spirit) {
+    return null;
+  }
+  const board = state.board.map((slot, index) =>
+    index === slotIndex
+      ? {
+        ...slot,
+        player: [
+          ...slot.player,
+          { spiritId: cardId, eraId: spirit.eraId, year: spirit.dateRange.from },
+        ],
+      }
+      : slot,
+  );
+  const placedState: RisingState = { ...state, board };
+  const boardPlaced = stateBoardToLoopBoard(placedState);
+  const resolution = resolveImmediateFaceOffs(
+    boardPlaced,
+    { side: 'player', slotIndex },
+    { seed: state.seed },
+  );
+  return {
+    ...placedState,
+    board: loopBoardToStateBoard(resolution.board, placedState.board),
+    playerVp: state.playerVp + resolution.playerVpGained,
+    adversaryVp: state.adversaryVp + resolution.adversaryVpGained,
+  };
+}
+
+/**
+ * The shipped reply model: the player answers with its single best reply from
+ * the public unseen roster, priced and applied exactly as the reply scorer
+ * prices it.
+ *
+ * {@link choosePlayerReply} returns the best reply or `null` when the player
+ * has no gate-legal single-card reply; a `null` reply leaves the search's
+ * greedy one-ply behaviour (the position is scored as a leaf).
+ */
+export const REPLY_MODEL: AdversaryReplyModel = {
+  reply: (state) => {
+    const reply = choosePlayerReply(state);
+    if (reply === null) {
+      return null;
+    }
+    return applyPlayerReply(state, reply.slotIndex, reply.cardId);
+  },
+};

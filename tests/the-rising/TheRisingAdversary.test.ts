@@ -105,14 +105,16 @@ describe('The Rising — adversary hand and cap (F8 AC1)', () => {
 });
 
 describe('The Rising — deterministic draw-or-play policy (F8 AC2)', () => {
-  it('draws while the hand cannot fill every unfilled adversary slot', () => {
-    // Five slots to fill, a hand of two and a deck of three: draw.
+  it('places rather than draws while a legal placement exists (draw-while-legal retired)', () => {
+    // Five slots to fill, a hand of two and a deck of three. The draw-while-legal
+    // precedence is retired (RISE-0MWO54MAC008SIJ7 AC2): a legal placement now
+    // outranks a legal draw, so the adversary places instead of drawing.
     const state = adversarySession(
       ['a-card', 'b-card', 'c-card', 'd-card', 'e-card'],
       { adversaryHand: ['a-card', 'b-card'] },
     );
     expect(state.adversaryDeck).toEqual(['c-card', 'd-card', 'e-card']);
-    expect(adversaryDecision(state)).toBe('draw');
+    expect(adversaryDecision(state)).toBe('place');
 
     // A hand at the cap cannot draw any further: place.
     const enough = adversarySession(
@@ -122,19 +124,29 @@ describe('The Rising — deterministic draw-or-play policy (F8 AC2)', () => {
     expect(adversaryDecision(enough)).toBe('place');
   });
 
+  it('draws only when no legal placement exists (the draw rung is a fallback)', () => {
+    // An empty hand has no card to place, so the draw rung survives as the
+    // fallback: the deck is non-empty and the hand is below the cap.
+    const state = adversarySession(['a-card', 'c-card'], { adversaryHand: [] });
+    expect(adversaryDecision(state)).toBe('draw');
+  });
+
   it('places when the deck is empty even if the hand is short', () => {
     const state = adversarySession([], { adversaryHand: ['henry-ii'] });
     expect(adversaryDecision(state)).toBe('place');
   });
 
-  it('places the strongest hand card into the lowest free slot', () => {
+  it('chooses the reply-aware placement rather than exposing the strongest card', () => {
     // strongbow (2) beats henry-ii (1 since the balance pass,
-    // RISE-0MVPZ33MJ002CRJC); both are in hand, slot 0 is free.
+    // RISE-0MVPZ33MJ002CRJC); both are in hand. The reply-aware search
+    // (RISE-0MWO54MAC008SIJ7 AC1) no longer plays the strongest card into the
+    // lowest free slot: it prices the player's best reply and holds strongbow
+    // back, playing henry-ii first.
     const state = adversarySession([], {
       adversaryHand: ['strongbow', 'henry-ii'],
     });
     const choice = adversaryChoosePlacement(state);
-    expect(choice).toEqual({ adversaryId: 'strongbow', slotIndex: 0 });
+    expect(choice).toEqual({ adversaryId: 'henry-ii', slotIndex: 1 });
   });
 
   it('skips occupied slots and fills the lowest free one', () => {
@@ -204,30 +216,33 @@ describe('The Rising — face-off resolution and adversary win (F8 AC3)', () => 
 });
 
 describe('The Rising — whole adversary rounds (F8 AC5)', () => {
-  it('draws a card on the turn instead of placing when the policy says so', () => {
-    // Hand of one, five slots to fill, deck of two: the first round draws.
+  it('places rather than drawing while a legal placement exists', () => {
+    // Hand of one, five slots to fill, deck of two: the draw-while-legal
+    // precedence is retired (RISE-0MWO54MAC008SIJ7 AC2), so the round places
+    // the hand card instead of drawing first.
     const state = adversarySession(
       ['a-card', 'c-card', 'd-card'],
       { adversaryHand: ['a-card'] },
     );
     const round = playAdversaryRound(state);
-    expect(round.decision).toBe('draw');
-    expect(round.draw?.drawn).toBe('c-card');
-    expect(round.state.adversaryHand).toEqual(['a-card', 'c-card']);
-    expect(round.play.adversaryId).toBeNull();
+    expect(round.decision).toBe('place');
+    expect(round.draw).toBeNull();
+    expect(round.play.adversaryId).toBe('a-card');
+    expect(round.play.slotIndex).toBe(0);
   });
 
-  it('places the strongest hand card when the hand can fill the board', () => {
+  it('chooses the reply-aware placement when the hand can fill the board', () => {
     // Hand of five already fills the five slots: the round places immediately.
     const state = adversarySession([], {
       adversaryHand: ['strongbow', 'henry-ii', 'a2', 'a3', 'a4'],
     });
     const round = playAdversaryRound(state);
     expect(round.decision).toBe('place');
-    // strongbow (2) is the strongest of the known hand cards: henry-ii fell to
-    // strength 1 in the balance pass (RISE-0MVPZ33MJ002CRJC).
-    expect(round.play.adversaryId).toBe('strongbow');
-    expect(round.play.slotIndex).toBe(0);
+    // The reply-aware search holds the strongest card back from the player's
+    // reply and plays henry-ii first (RISE-0MWO54MAC008SIJ7 AC1), instead of
+    // the retired strongest-into-lowest-slot fallback.
+    expect(round.play.adversaryId).toBe('henry-ii');
+    expect(round.play.slotIndex).toBe(1);
     // The placement never scores on its own; scores are settled by the
     // immediate face-off the placement forms (confirmed loop: no on-play
     // face-off for an uncontested play, no band advance).
@@ -920,12 +935,14 @@ describe('The Rising — the retire rung requires a clear advantage (RISE-0MX0NW
     }
   });
 
-  it('keeps the draw rung above retire (a legal draw is never displaced)', () => {
+  it('retires before drawing when no legal placement exists (draw no longer displaces retire)', () => {
     const intact = buildIntactWallState();
-    // Deck non-empty and hand below the cap: the chooser can still see the
-    // retire, but the ladder draws first, exactly as it did before the gate.
+    // Deck non-empty and hand below the cap, but the board has no legal ordered
+    // placement: the draw-while-legal precedence is retired
+    // (RISE-0MWO54MAC008SIJ7 AC2), so the retire rung now fires before the
+    // fallback draw.
     expect(adversaryChooseRetire(intact)).toEqual({ slotIndex: 3 });
-    expect(adversaryDecision(intact)).toBe('draw');
+    expect(adversaryDecision(intact)).toBe('retire');
   });
 
   it('keeps the placement rungs above retire (no legal placement is displaced)', () => {

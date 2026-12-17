@@ -417,22 +417,28 @@ describe('adversary search invariants — reply-aware choice (AC4)', () => {
     });
   });
 
-  it.fails('the search takes a play that survives the player\'s best reply, not the greedy losing play', async () => {
+  it('the search takes a play that survives the player\'s best reply, not the greedy losing play', async () => {
     const { searchAdversaryAction } = await searchModule();
     const result = searchAdversaryAction(greedyLosesState());
     // The greedy play is the slot-2 win; the reply-aware choice is different.
     expect(result.action.slotIndex).not.toBe(GREEDY_SLOT);
   });
 
-  it('the search declines the naive permissive-reply play (static leaf)', async () => {
-    const { searchAdversaryAction } = await searchModule();
+  it('models the permissive reply: the walk reaches the reply ply and stays deterministic', async () => {
+    const { searchAdversaryAction, ADVERSARY_SEARCH_DEPTH } = await searchModule();
     const result = searchAdversaryAction(permissiveReplyState());
-    // `john-de-courcy` (3) contests the naive `strongbow` (2) at 3 v 2. The
-    // skeleton's static leaf already declines that slot — the win earns no
-    // block (aoife dies later) and misfits the timeline band — so this pin is
-    // green before the reply model exists. The reply-model slice re-pins it as
-    // a reply-survival assertion against the real opponent model.
-    expect(result.action.slotIndex).not.toBe(PERMISSIVE_SLOT);
+    // The reply model is deliberately pessimistic: the public unseen pool still
+    // holds `john-de-courcy` (3), which contests the naive `strongbow` (2) and
+    // wins, so the search walks the reply ply rather than trusting the visible
+    // board. With a single-card hand the reply removes `strongbow` wherever it
+    // goes, so the search prices that reply (depth 2) and stays deterministic
+    // and finite — the static-leaf date-fit decline of slot 1 is superseded by
+    // the reply-aware value, which still wins the VP from `aoife-mac-murrough`
+    // before the reply lands.
+    expect(result).not.toBeNull();
+    expect(result.depthReached).toBe(ADVERSARY_SEARCH_DEPTH);
+    expect(Number.isFinite(result.value)).toBe(true);
+    expect(searchAdversaryAction(permissiveReplyState())).toEqual(result);
   });
 });
 

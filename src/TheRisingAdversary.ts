@@ -8,11 +8,25 @@
  * policy ({@link adversaryDecision}) — or, under the shipped **draw-and-play**
  * flag (`VITE_RISING_DRAW_AND_PLAY`, on, RISE-0MX1TETZA009I0AG), a **draw first
  * when the draw is legal and then that action**, a two-step turn; the
- * one-action ladder is kept when the flag is off. The policy: **place a winning placement immediately when
- * one exists** (its face-off, with the shared face-off arithmetic applied on
- * both sides, would be won), otherwise **draw** while a draw is legal, otherwise
- * **place** into the least-bad free slot — a losing slot only when every free
- * slot loses ({@link adversaryChoosePlacement}, RISE-0MVBEJ3S8006YFHK).
+ * one-action ladder is kept when the flag is off.
+ *
+ * **The decision is a bounded, reply-aware search, not a one-ply ladder**
+ * (RISE-0MWO54MAC008SIJ7, parent RISE-0MWNER7RZ0052BCO). The place-selection
+ * path consults {@link ./TheRisingAdversarySearch.searchAdversaryAction}, which
+ * walks two adversary plies — adversary play → the player's best reply →
+ * adversary follow-up — under a hard per-decision visit budget
+ * ({@link ./TheRisingAdversarySearch.SEARCH_VISIT_BUDGET}) and prices the
+ * player's reply before the adversary's play is committed. The win-first,
+ * final-chance wall-breaking, moment, denial and `instantFaceOff` sacrifice
+ * rungs still short-circuit first, so their existing semantics survive; the
+ * fallback placement is then chosen by the search rather than the retired
+ * static {@link scoreTimelinePlay} ranking. The **draw-while-legal precedence
+ * is retired** (RISE-0MWO54MAC008SIJ7 AC2): a legal draw no longer displaces a
+ * legal placement — the draw rung survives only as the fallback when no
+ * gate-legal ordered placement exists. The policy stays pure and deterministic
+ * — the same state yields the same decision, with no `Math.random()` and no
+ * read of the player's hand or either deck order (the information-parity
+ * contract in {@link ./TheRisingAdversarySearch}).
  * **Discarding a dead card is the escape hatch, in two shapes**
  * (RISE-0MVWIE5FA000Q3VX AC3, Q1 = b): when no hand card has a **legal ordered
  * placement** *and* no draw is legal, the policy **discards** the deterministic
@@ -24,8 +38,7 @@
  * stack's base strength as VP. The comparison is the chooser's own ranking —
  * place when the best play is winning or uncontested (or a neutral tie),
  * discard only when it loses — so no new face-off arithmetic is introduced and
- * the win-first, `instantFaceOff` sacrifice and draw-while-legal rungs are
- * unchanged. The superseded **lowest-strength-only** rule survives as the
+ * the win-first and `instantFaceOff` sacrifice rungs are unchanged. The superseded **lowest-strength-only** rule survives as the
  * deterministic **tie-break** among equally unplayable (or equally playable)
  * cards, with hand order as the final tie-break
  * (RISE-0MVWIE46B005C8ME AC2).
@@ -349,6 +362,10 @@ import {
   type ProgressionMechanic,
 } from './TheRisingProgression';
 import { getDrawAndPlay } from './TheRisingDrawAndPlay';
+import {
+  searchAdversaryAction,
+  type AdversarySearchAction,
+} from './TheRisingAdversarySearch';
 /** Options accepted by the adversary-turn helpers. */
 export interface AdversaryTurnOptions {
   /** Deck to resolve adversary strengths from (defaults to {@link ADVERSARIES}). */
@@ -468,6 +485,22 @@ export interface AdversaryTurnOptions {
    * pre-retire policy surface without forking the ladder.
    */
   readonly retire?: boolean;
+  /**
+   * Whether the reply-aware search chooses the fallback placement (defaults to
+   * `true`). The committed before-baseline sweeps were measured with the
+   * one-ply fallback, so their reproduction tests pass `searched: false` to
+   * replay those figures; the interactive game and the retune child leave it
+   * on. It is the same kind of documented, overridable gate as {@link retire}.
+   */
+  readonly searched?: boolean;
+  /**
+   * Whether the retired **draw-while-legal** precedence is restored (defaults
+   * to `false`). The committed before-baseline sweeps drew while a draw was
+   * legal, so their reproduction tests pass `drawWhileLegal: true` alongside
+   * `searched: false` to replay those figures exactly; the interactive game and
+   * the retune child leave it off.
+   */
+  readonly drawWhileLegal?: boolean;
   /**
    * The moment cards the judgement reads (defaults to {@link MOMENT_CARDS}).
    * The adversary's moment deck is the shipped content mirror; a test passes
@@ -2538,28 +2571,29 @@ export function adversarySlot(
  * strength plus the freed slot's positional value minus the sacrificed card's
  * cost, {@link scoreSacrificePlacement}) exceeds the documented threshold, the
  * adversary places the sacrifice even though a draw is legal — a decided loss
- * rather than an accident (RISE-0MVPXOELJ0039KAL, parent AC7). Otherwise it
- * draws while a draw is legal (deck non-empty, hand below {@link HAND_CAP}),
- * and only when it cannot draw does it place (into the least-bad free slot).
- * Losing placements happen as that last resort when every free slot loses
- * (and, under `instantFaceOff`, as a valued sacrifice before it); a **tied**
- * slot is neutral and sits above a loss on that ladder (decision D4). This forces
- * the capped draw-or-play cadence without any randomness: the same state
- * always yields the same decision, and the seeded deck (F4) drives the hand
- * the draw produces.
+ * rather than an accident (RISE-0MVPXOELJ0039KAL, parent AC7). The
+ * draw-while-legal precedence is retired (RISE-0MWO54MAC008SIJ7 AC2): a legal
+ * placement outranks a legal draw, so the adversary places what it can and
+ * draws only as the fallback when no gate-legal ordered placement exists. A
+ * losing placement is the last resort when every free slot loses (and, under
+ * `instantFaceOff`, a valued sacrifice before it); a **tied** slot is neutral
+ * and sits above a loss (decision D4). This keeps the cadence deterministic
+ * without any randomness: the same state always yields the same decision, and
+ * the seeded deck (F4) drives the hand the draw produces.
  *
- * **The retire rung (RISE-0MWKLL48T000UUOO, plan decision PD4).** After the
- * draw rung and before the existing “no legal ordered placement → discard”
- * rung, the adversary may **retire** one of its own **uncontested** stacks to
- * its discard pile when that retirement unblocks a hand card:
+ * **The retire rung (RISE-0MWKLL48T000UUOO, plan decision PD4).** Before the
+ * fallback draw and the “no legal ordered placement → discard” escape, the
+ * adversary may **retire** one of its own **uncontested** stacks to its discard
+ * pile when that retirement unblocks a hand card:
  * `{@link adversaryChooseRetire}` returns the lowest slot whose removal gives
  * some hand card a legal ordered placement ({@link hasLegalOrderedAdversaryPlacement}
  * on the simulated board), and `{@link adversaryRetireCard}` commits it.
- * Because the draw rung returns first, a legal draw is never displaced, and
- * because the chooser itself requires **no** legal ordered placement on the
+ * Because the chooser itself requires **no** legal ordered placement on the
  * current board, the rung never displaces a winning, denial, sacrifice or
- * fallback place either. When it fires it is the turn's single action and
- * reuses the discard phase and settle ({@link ./TheRisingState}'s
+ * fallback place either; and because the draw-while-legal precedence is retired
+ * (RISE-0MWO54MAC008SIJ7 AC2), the retire rung now fires **before** the fallback
+ * draw rather than after a legal draw. When it fires it is the turn's single
+ * action and reuses the discard phase and settle ({@link ./TheRisingState}'s
  * `adversary-retire`).
  *
  * **The retire advantage gate (RISE-0MX0IGODG009WP74, AC3).** Unblocking a hand
@@ -2997,6 +3031,44 @@ export function adversaryDecision(
   if (adversaryChooseSacrifice(state, options) !== null) {
     return 'place';
   }
+  // The before-baseline reproduction switch (RISE-0MWO54MAC008SIJ7): with
+  // `drawWhileLegal: true` the retired draw-while-legal precedence is restored
+  // byte-for-byte, so the committed pre-search sweeps replay exactly.
+  if (options.drawWhileLegal === true) {
+    if (
+      allowDraw
+      && state.adversaryDeck.length > 0
+      && state.adversaryHand.length < HAND_CAP
+    ) {
+      return 'draw';
+    }
+    if (adversaryChooseRetire(state, options) !== null) {
+      return 'retire';
+    }
+    if (!hasLegalOrderedAdversaryPlacement(state, options)) {
+      return 'discard';
+    }
+    return discardBeatsBestPlay(state, options) ? 'discard' : 'place';
+  }
+  // Retire the draw-while-legal precedence (RISE-0MWO54MAC008SIJ7 AC2): a
+  // legal draw no longer displaces a legal placement. The draw rung survives
+  // only as the fallback when no gate-legal ordered placement exists (and no
+  // retire is available), so the adversary places what it can and draws only
+  // when it cannot. The winning, final-chance, moment, denial and sacrifice
+  // rungs above are unchanged; the discard escape below is unchanged too.
+  const hasLegalPlacement =
+    state.adversaryHand.length > 0 && hasLegalOrderedAdversaryPlacement(state, options);
+  if (hasLegalPlacement) {
+    return discardBeatsBestPlay(state, options) ? 'discard' : 'place';
+  }
+  // No gate-legal ordered placement (or an empty hand): retire, then draw,
+  // then discard. The retire rung (RISE-0MWKLL48T000UUOO, PD4) still fires
+  // only when the board has no legal ordered placement, so it is never
+  // displaced by the fallback draw; a refused retire falls through to the draw
+  // fallback below.
+  if (adversaryChooseRetire(state, options) !== null) {
+    return 'retire';
+  }
   if (
     allowDraw
     && state.adversaryDeck.length > 0
@@ -3004,29 +3076,7 @@ export function adversaryDecision(
   ) {
     return 'draw';
   }
-  // The retire rung (RISE-0MWKLL48T000UUOO, PD4): after the draw rung and
-  // before the no-placement discard rung. The chooser only reports a slot when
-  // the current board has **no** legal ordered placement, removing one of the
-  // adversary's own uncontested stacks gives some hand card one, **and** the
-  // freed slot is likely to be retaken (the advantage gate,
-  // RISE-0MX0IGODG009WP74 AC3), so a winning, denial, sacrifice or fallback
-  // placement (all of which need a legal play) can never be displaced; a legal
-  // draw already returned above. A refused retire falls through to the discard
-  // escape below.
-  if (adversaryChooseRetire(state, options) !== null) {
-    return 'retire';
-  }
-  // No win, no draw: when no hand card has a gate-legal play at any slot, the
-  // side's only progression is to discard (RISE-0MVLJDY46000S9I7 AC5) — the
-  // escape hatch that makes a draw legal again. Otherwise the least-bad
-  // placement stands unless the advantage comparison below prefers the discard.
-  if (!hasLegalOrderedAdversaryPlacement(state, options)) {
-    return 'discard';
-  }
-  if (discardBeatsBestPlay(state, options)) {
-    return 'discard';
-  }
-  return 'place';
+  return 'discard';
 }
 
 /**
@@ -4199,7 +4249,25 @@ export function adversaryChoosePlacement(
     return { adversaryId: sacrifice.adversaryId, slotIndex: sacrifice.slotIndex };
   }
 
-  // AC2 fallback ladder ({@link bestFallbackPlay}).
+  // The reply-aware search replaces the no-win fallback ladder
+  // (RISE-0MWO54MAC008SIJ7): the winning, final-chance, denial and sacrifice
+  // rungs above short-circuit first, so their existing semantics survive; the
+  // fallback placement is then chosen by the bounded search, which prices the
+  // player's best reply before the play is committed. The search reuses the
+  // shared placement gate, so a play the transition would reject is never
+  // offered. `searched: false` (the before-baseline reproduction switch)
+  // keeps the retired one-ply fallback instead.
+  if (options.searched !== false) {
+    const searched = searchAdversaryAction(state, options);
+    if (searched !== null) {
+      return choiceOfSearchAction(searched.action, options.deck ?? ADVERSARIES);
+    }
+  }
+
+  // The single-card search found no play (the only gate-legal plays are
+  // multi-card stacks); fall back to the chooser's own multi-card-capable
+  // ranking so the decision and the chooser can never disagree about a
+  // reachable placement.
   const bestFallback = bestFallbackPlay(candidates);
   if (bestFallback !== null) {
     return choiceOf(bestFallback);
@@ -4604,6 +4672,31 @@ function choiceOf(candidate: RankedPlacement): AdversaryChoice {
     slotIndex: candidate.evaluation.slotIndex,
   };
   return ids.length > 1 ? { ...base, adversaryIds: ids } : base;
+}
+
+/**
+ * The deterministic {@link AdversaryChoice} of one searched play
+ * (RISE-0MWO54MAC008SIJ7). The search's `cardIds` are already in
+ * {@link orderAdversaryPlay} stack order; the representative (`adversaryId`) is
+ * the latest-dying member, the same card the ranking's representative reads.
+ */
+function choiceOfSearchAction(
+  action: AdversarySearchAction,
+  deck: AdversaryDeck,
+): AdversaryChoice {
+  let representative = action.cardIds[0] ?? '';
+  let representativeDeath = Number.NEGATIVE_INFINITY;
+  for (const id of action.cardIds) {
+    const card = deck.find((candidate) => candidate.id === id);
+    const death = card === undefined ? Number.NEGATIVE_INFINITY : deathYear(card);
+    if (death > representativeDeath) {
+      representativeDeath = death;
+      representative = id;
+    }
+  }
+  return action.cardIds.length > 1
+    ? { adversaryId: representative, slotIndex: action.slotIndex, adversaryIds: action.cardIds }
+    : { adversaryId: representative, slotIndex: action.slotIndex };
 }
 
 /** The best candidate of a set, or `null` when it is empty. */

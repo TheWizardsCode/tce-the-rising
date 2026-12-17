@@ -266,6 +266,8 @@ describe('committed weight sensitivity evidence (RISE-0MW3N3N95008SJ0O)', () => 
               adversaryOptions: {
                 deepStackThreshold: report.deepStackThreshold,
                 slotZeroContestWeight: report.slotZeroContestWeight,
+                // Frozen before-baseline reproduction (RISE-0MWO54MAC008SIJ7).
+                searched: false, drawWhileLegal: true,
               },
             });
             expect(

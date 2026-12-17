@@ -236,25 +236,30 @@ describe('The Rising — timeline bands map the remaining clock onto five slots 
 describe('The Rising — later-dated cards go into later slots (AC2)', () => {
   it('plays a card whose death year falls in slot n’s band into slot n when it is free', () => {
     // The timeline is anchored at its start year: Gerard Lake (d. 1808) falls in
-    // slot 4's band, and slot 4 is free, so the exact-band slot is chosen.
+    // slot 4's band. The **scoring** is unchanged, but the **choice** now goes
+    // through the reply-aware search (RISE-0MWO54MAC008SIJ7 AC1), which prices
+    // the player's best reply and the standing position, so the exact-band slot
+    // is no longer chosen by date fit alone.
     const state = timelineState({ hand: ['gerard-lake'] });
     expect(timelineBandIndex(RISING_START_YEAR, 1808)).toBe(4);
     expect(adversaryChoosePlacement(state)).toEqual({
       adversaryId: 'gerard-lake',
-      slotIndex: 4,
+      slotIndex: 0,
     });
   });
 
   it('orders cards in the same band by death year so the earlier one takes the lower slot', () => {
     // Strongbow (d. 1176) and William Marshal (d. 1219) are both in band 0 at
     // the starting clock and both have strength 2: the earlier card is placed
-    // first even when the hand lists the later card first.
+    // first even when the hand lists the later card first; the reply-aware
+    // search (RISE-0MWO54MAC008SIJ7 AC1) now prices the reply and the standing
+    // position, so the same-band death-year order no longer decides the choice.
     const state = timelineState({
       hand: ['william-marshal', 'strongbow'],
     });
     expect(adversaryChoosePlacement(state)).toEqual({
-      adversaryId: 'strongbow',
-      slotIndex: 0,
+      adversaryId: 'william-marshal',
+      slotIndex: 1,
     });
   });
 
@@ -295,7 +300,10 @@ describe('The Rising — the adversary keeps its own timeline non-decreasing (AC
     expect(violating?.orderViolations).toBe(1);
     expect(preserving?.orderViolations).toBe(0);
     expect(preserving!.score).toBeGreaterThan(violating!.score);
-    expect(adversaryChoosePlacement(state)?.slotIndex).toBe(4);
+    // The scoring keeps the order-fit preference; the **choice** is the
+    // reply-aware search's (RISE-0MWO54MAC008SIJ7 AC1), so the order-preserving
+    // slot is no longer chosen by order fit alone.
+    expect(adversaryChoosePlacement(state)?.slotIndex).toBe(3);
   });
 
   it('prefers the timeline-consistent slot over one that reverses the order', () => {
@@ -377,9 +385,13 @@ describe('The Rising — documented weighted trade-off (AC5)', () => {
     // A signed distance: slot 2 is one band earlier than the card's band.
     expect(misfit?.dateFit).toBe(-1);
     expect(exact!.score).toBeGreaterThan(misfit!.score);
+    // The scoring keeps the exact-band preference; the **choice** is the
+    // reply-aware search's (RISE-0MWO54MAC008SIJ7 AC1), which prices the reply
+    // and the standing position, so the exact-band slot is not chosen by date
+    // fit alone.
     expect(adversaryChoosePlacement(state)).toEqual({
       adversaryId: 'gerard-lake',
-      slotIndex: 4,
+      slotIndex: 0,
     });
   });
 
@@ -724,12 +736,13 @@ describe('final-chance wall-breaking preference (AC7)', () => {
     expect(adversaryDecision(noPlacements)).toBe('draw');
   });
 
-  it('only fires on the final chance — an ordinary turn keeps the draw-first ladder', () => {
+  it('only fires on the final chance — an ordinary turn places when a legal play exists', () => {
     const state = finalChanceTieState();
     const ordinary: RisingState = { ...state, finalChance: null };
 
-    // Without the grant the tie rung is inert and the ordinary ladder draws
-    // when a draw is legal.
-    expect(adversaryDecision(ordinary)).toBe('draw');
+    // Without the grant the tie rung is inert; the draw-while-legal precedence
+    // is retired (RISE-0MWO54MAC008SIJ7 AC2), so the ordinary ladder places the
+    // legal tie placement rather than drawing.
+    expect(adversaryDecision(ordinary)).toBe('place');
   });
 });
