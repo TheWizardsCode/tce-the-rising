@@ -7,6 +7,13 @@ history. This repository builds a launcher that contains exactly one playable
 example game — **1916: The Rising** — alongside the core-owned **Gym** (always
 present in the engine's game selector).
 
+A playable web build is published automatically to:
+
+**https://thewizardscode.github.io/tce-the-rising/**
+
+See [DEPLOYMENT.md](DEPLOYMENT.md) for how the Pages site is built, released and
+verified.
+
 You are a *seanchaí* — a keeper of memory. The spirits of Ireland's past will
 speak to someone who listens, but you do not face the Rising alone. An active
 **adversary**, drawn from the same 1169–1916 history, contests a **shared
