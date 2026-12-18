@@ -55,6 +55,81 @@ The committed declaration is pinned by
 `tests/infra/implement_extension_declaration.test.ts`, which fails if a
 declared path is no longer materialised (so the list cannot silently rot).
 
+## `core/node_modules` corruption and repair (`npm run core:deps`)
+
+The bootstrap links `<worktree>/core/node_modules` to the **main checkout's**
+`core/node_modules`. If that main-checkout tree is broken, every worktree
+inherits the breakage, and anything run with `cwd=core` fails to resolve core's
+own install (`vitest binary not found under .../core/node_modules`).
+
+### Corruption mode: `npm install` in a worktree's `core`
+
+**Never run `npm install` / `npm ci` inside a worktree's `core` directory.**
+The corruption it produces is a `core/node_modules` that holds only `.vite/`,
+`.vite-temp/` and a self-referential
+`node_modules -> <repo>/core/node_modules` symlink. The worktree bootstrap then
+propagates that broken tree to every worktree through the nested symlink.
+
+### The repair command
+
+From the **main checkout**:
+
+```bash
+npm run core:deps
+# equivalent to: node scripts/bootstrap-core-deps.mjs
+```
+
+The command (`scripts/bootstrap-core-deps.mjs`):
+
+- **detects** the broken shapes (self-referential `core/node_modules` symlink,
+the inner `node_modules/node_modules` self-link, an absent or incomplete
+tree) and **rebuilds** a per-entry link farm inside `<repo>/core/node_modules`;
+- **verifies** every dependency declared in `core/package.json` (dependencies,
+devDependencies and optionalDependencies) resolves afterwards and **fails
+closed** if any is missing;
+- is **idempotent**: a healthy tree is a no-op (exit 0, nothing touched);
+- **refuses to build inside a linked worktree**: the target is classified via
+`git rev-parse --git-common-dir`, and a worktree target exits non-zero with an
+actionable message naming the main-checkout command
+(`cd <main-checkout> && npm run core:deps`) without creating a `node_modules`
+there.
+
+The repair requires no network in the happy path and never runs an install
+itself. If no usable engine install is discoverable it exits non-zero with an
+actionable message naming the manual fallback: run `npm ci` in the main
+checkout's `core` directory (never in a worktree).
+
+### Engine-install discovery order
+
+1. **`CORE_DEPS_SOURCE`** environment variable (an engine checkout containing
+`node_modules`, or a `node_modules` directory directly). Explicit and
+authoritative: an incomplete explicit source fails closed instead of silently
+borrowing a different install.
+2. **`core`'s `origin` remote** when it is a `file://` URL (this machine:
+`file:///home/rgardler/projects/Tableau-Card-Engine`).
+3. **Sibling checkout** `<repo>/../Tableau-Card-Engine`.
+
+A candidate is accepted only when every declared dependency resolves in its
+`node_modules`.
+
+### Why the farm is per-entry (cache locality)
+
+The tree is materialised as individual entry symlinks (`.bin` linked as a
+whole directory, `@scope` directories created locally with per-package
+symlinks) rather than one whole-directory symlink to the engine's
+`node_modules`. That keeps the volatile cache directories (`core/node_modules/.vite`,
+`.vite-temp`) **local to this checkout**, so concurrent core runs in different
+worktrees never share a cache directory; cache directories are preserved
+across a repair. Because the entries are symlinks to the engine install, no
+second 800 MB dependency copy is needed (matching this checkout's existing
+root `node_modules` convention). A future `core` pin that adds a dependency is
+surfaced immediately by the fail-closed verification instead of at test time.
+
+The behaviour is pinned by `tests/infra/core-deps-bootstrap.test.ts` with
+temp-directory fixtures (broken self-link detection and repair, healthy no-op,
+worktree refusal, missing-dependency fail-closed, and all three discovery
+sources) — no real engine install or network is required.
+
 ## Manual verification
 
 Confirm the expected-dirty declaration works end-to-end:

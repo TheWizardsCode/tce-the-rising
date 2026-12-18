@@ -14,6 +14,7 @@
     "verify:runtime-plugin": "node scripts/verify-runtime-plugin-e2e.mjs",
     "preview": "vite preview --host",
     "test": "vitest run --project unit",
+    "core:deps": "node scripts/bootstrap-core-deps.mjs",
     "test:smoke": "bash scripts/run-smoke-tests.sh",
     "test:dev": "vitest run --project fast",
     "context:check": "bash scripts/refresh-context-thresholds.sh --check",
