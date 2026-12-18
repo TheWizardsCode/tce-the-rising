@@ -11,9 +11,11 @@ You are a *seanchaí* — a keeper of memory. The spirits of Ireland's past will
 speak to someone who listens, but you do not face the Rising alone. An active
 **adversary**, drawn from the same 1169–1916 history, contests a **shared
 five-slot board** with you. Both sides begin with a **hand of three** cards
-(cap five) and take a single **draw, play, discard or retire** action each turn —
-though a discard leaves the turn open, so you may discard again before ending
-it; placement splits on the slot you aim at: an **empty slot** must be **opened
+(cap five); with the shipped **turn-draw** default each turn opens with the
+front card already drawn (when the hand is below the cap and the deck is not
+empty), and a turn is settled by a **play, discard, retire or End turn**
+action — though a discard leaves the turn open, so you may discard again
+before ending it; placement splits on the slot you aim at: an **empty slot** must be **opened
 in order** — the card's death year keeps the **whole shared timeline**, player
 **and** adversary cards together, in **non-decreasing order left → right** —
 while a slot the **other side already holds** is a **face-off**, legal whenever
@@ -140,20 +142,31 @@ no saved preference (see
 turn and no end-of-board resolution. The
 [Progression mechanics](#progression-mechanics) section below states its rules.
 
-Each turn is one action — **play**, **discard** or **retire** — or, under the
-shipped **draw-and-play** default (`VITE_RISING_DRAW_AND_PLAY`, on), a **draw
-followed by a play or a discard**. The draw is optional and never a standalone
-turn while the flag is on: a drawn turn must be followed by a play or a discard.
-With the flag off the legacy one-action turn is kept, so a draw ends the turn.
-The actions are:
+Under the shipped **turn-draw** default (`VITE_RISING_TURN_DRAW`, on) a turn
+opens with the front card of the draw deck **already drawn** into your hand,
+whenever your hand is below the cap of five and the deck is not empty. A drawn
+turn is settled by a **play**, a **discard**, a **retire** or **End turn** (the
+HUD pass that hands the round to the adversary without acting), so a turn is
+never stuck after the draw and never spent clicking the deck. The turn-draw
+flag composes with — without depending on — the **draw-and-play** default
+(`VITE_RISING_DRAW_AND_PLAY`, on): each flag resolves independently, and the
+End turn pass is a general pass that always settles a live turn. The **legacy
+build** (`VITE_RISING_TURN_DRAW=false`) keeps the **manual deck click** and has
+no End turn button: the draw is a manual action again — under draw-and-play it
+does not end the turn, and with that flag off it settles the turn. The actions
+are:
 
-1. **Draw** — click the **draw deck** to draw the front card into your hand for
-   free. Drawing is gated only by the deck holding a card and your hand being
-   below the cap of five (a hand at five must play or discard before it can
-   draw again). Under the draw-and-play default the draw **does not end the
-turn**: once the card settles you may play or discard, and only that follow-up
-   action hands the round to the adversary. With the flag off the draw settles
-   the turn as before.
+1. **Draw** — under the shipped turn-draw default the front card is drawn into
+   your hand automatically when your turn opens, gated only by the deck holding
+   a card and your hand being below the cap of five (a hand at five must play
+   or discard before it can draw again; an empty deck draws nothing and the
+   turn opens normally). The deck click is superseded: after the automatic draw
+   a second draw in the same turn is refused with the reason that you have
+   already drawn this turn. The **legacy build** (`VITE_RISING_TURN_DRAW=false`)
+   keeps the **manual deck click** as the draw path: clicking the **draw deck**
+   draws the front card into your hand for free, and under the draw-and-play
+   default the draw does not end the turn so you may still play or discard
+   (with draw-and-play off the draw settles the turn as before).
 2. **Play** — select a hand card and click (or drag it onto) a **highlighted
    slot** on the shared board — an empty slot or one that already holds a card.
    What the slot accepts depends on what is already there:
@@ -239,12 +252,20 @@ turn**: once the card settles you may play or discard, and only that follow-up
    there; the hand selection and the timeline selection are mutually exclusive
    (see
    [Moving or retiring a stack on the timeline](#moving-or-retiring-a-stack-on-the-timeline)).
-5. **Adversary turn** — after your action settles, the adversary draws, plays or
+5. **End turn** — the HUD **End turn** button (top centre of the board) exists
+   when the turn-draw ruleset is on. It is a **general pass**: press it when
+   nothing in hand is worth placing and you do not want to discard a card you
+   want to keep, and your turn settles and the round passes to the adversary
+   without drawing or moving a card (one undo step restores the previous turn).
+   It is enabled whenever it is your turn and no draw, discard, retire or
+   face-off presentation is in flight, and a press while one of those is still
+   playing is refused with the reason. The legacy build has no End turn button.
+6. **Adversary turn** — after your action settles, the adversary draws, plays or
    discards by its deterministic policy, obeying the same hand cap and the same
    contested-vs-empty placement gate; it discards when no hand card has a legal
    placement and no draw is legal, or while it cannot draw and the best legal
    placement would lose its face-off.
-6. **Immediate resolution** — a contested slot resolves **the moment it is
+7. **Immediate resolution** — a contested slot resolves **the moment it is
    formed**, inside the same action and with no grace turn and no end-of-round
    beat: each side's **stack** compares **total strength** — the **summed base
    strength** of its members plus the **full base strength** of every
@@ -1048,6 +1069,7 @@ changing one requires a new build:
 | `VITE_RISING_TIMELINE_VICTORY` | `true`, `false` | `true` (on) |
 | `VITE_RISING_SLOT0_SHIFT` | `true`, `false` | `false` (off) |
 | `VITE_RISING_DRAW_AND_PLAY` | `true`, `false` | `true` (on) |
+| `VITE_RISING_TURN_DRAW` | `true`, `false` | `true` (on) |
 
 `progressiveFaceOff` resolves contested slots immediately; slot 0
 plays as an ordinary slot unless the **slot-0 shift** flag
@@ -1167,11 +1189,14 @@ VITE_RISING_SLOT0_SHIFT=true \
 
 **Draw and play (`VITE_RISING_DRAW_AND_PLAY`).** An independent boolean
 build-time flag — **on by default** — selects whether a side may **draw a card
-and then act** in the same turn. With the flag **on** (the shipped default) a
-turn is one play, one retire, one or more discards, **or** a draw followed by a
-play or one or more discards: the draw is optional, but a drawn turn must be
-followed by a play or a discard (a draw is never a standalone turn), and a side
-cannot draw twice.
+and then act** in the same turn. With the flag **on** a drawn turn may be
+followed by a play or by one or more discards: the manual draw remains a legal
+action, but a drawn turn must be followed by a play or a discard (a draw is
+never a standalone turn), and a side cannot draw twice. It composes with the
+shipped **turn-draw** default (`VITE_RISING_TURN_DRAW`, on): with both on, the
+turn opens with the draw already done and the drawn turn is settled by a play,
+a discard, a retire or **End turn** (the general pass that always settles a
+live turn).
 The existing draw legality is unchanged — a draw is refused while the hand is at
 the five-card cap or the deck is empty, so at the cap the turn is play or
 discard only. The adversary follows the same two-step turn: it draws first when
@@ -1201,6 +1226,48 @@ VITE_RISING_DRAW_AND_PLAY=false \
   VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff npm run build
 ```
 
+**Turn draw (`VITE_RISING_TURN_DRAW`).** An independent boolean build-time flag
+— **on by default** — decides how a turn opens. Both of its behaviours are
+gated by the one flag, never separately:
+
+- **On (the shipped default)** — the turn-draw ruleset. Your turn opens with
+the front card of the draw deck **already drawn** into your hand whenever your
+hand is below the cap of five and the deck is not empty (at the cap or with an
+empty deck the turn opens normally with no draw and no refusal), and a **HUD
+End turn** button is available as a **general pass** so you can settle a drawn
+turn without acting — the escape hatch for when nothing in hand is worth
+placing and you do not want to discard a card you want to keep. End turn never
+draws and never moves a card; it is one undo step. The manual deck click is
+superseded: no second draw is possible in a turn.
+- **Off (`VITE_RISING_TURN_DRAW=false`)** — the legacy **manual-draw** ruleset.
+The player clicks the draw deck to draw, no card is drawn automatically at the
+turn start, and **no End turn button exists**, so a turn settles only through
+a play, discard, retire or legacy draw.
+
+The flag is **orthogonal** to every other `VITE_RISING_*` variable and composes
+with — without depending on — the **draw-and-play** flag
+(`VITE_RISING_DRAW_AND_PLAY`): each resolves independently, so either flag can
+be set without the other (both on is the shipped default; `turn-draw` on with
+`draw-and-play` off still opens each turn with the automatic draw and the End
+turn pass, while `turn-draw` off restores the manual deck click whatever
+draw-and-play says). Accepted values are `true` and `false` (trimmed,
+case-insensitive); unset, blank and anything else resolve to **on** (the
+default) with one diagnostic and never throw, so a build that says nothing
+ships the turn-draw ruleset. There is no Settings Panel entry and no saved
+preference — changing it requires a new build. It is parsed by
+`src/TheRisingTurnDraw.ts` only (`getTurnDraw()` is the single read point, with
+`parseTurnDraw` for the pure parse); the rules, adversary and turn controller
+read it through that resolver, and a flag-off build restores the legacy
+manual-draw behaviour (pinned by a regression suite behind the override).
+
+```bash
+# Build the legacy manual-draw turn (manual deck click, no End turn button):
+VITE_RISING_TURN_DRAW=false npm run build
+# It composes with the other flags without depending on draw-and-play:
+VITE_RISING_TURN_DRAW=false \
+  VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff npm run build
+```
+
 ## Project layout
 
 | Path | Purpose |
@@ -1212,6 +1279,7 @@ VITE_RISING_DRAW_AND_PLAY=false \
 | `src/TheRisingProgression.ts` | The build-time progression-mechanic resolver: reads `VITE_RISING_PROGRESSION_MECHANIC` once and exposes `getProgressionMechanic()` as the single source of truth (see "Build-time gameplay configuration"). |
 | `src/TheRisingTimelineVictory.ts` | The build-time timeline-victory resolver: reads `VITE_RISING_TIMELINE_VICTORY` once and exposes `getTimelineVictory()` as the single source of truth for the second win condition (a completed whole-timeline wall grants the opponent one final turn; an unanswered wall wins the match on timeline control; see "Build-time gameplay configuration"). |
 | `src/TheRisingDrawAndPlay.ts` | The build-time draw-and-play resolver: reads `VITE_RISING_DRAW_AND_PLAY` once and exposes `getDrawAndPlay()` as the single source of truth for the two-step turn (a draw followed by a play or a discard; on by default — see "Build-time gameplay configuration"). |
+| `src/TheRisingTurnDraw.ts` | The build-time turn-draw resolver: reads `VITE_RISING_TURN_DRAW` once and exposes `getTurnDraw()` as the single source of truth for the turn-draw ruleset (the turn opens with the draw already done and the HUD End turn pass is available; off keeps the manual deck click and has no End turn button; on by default — see "Build-time gameplay configuration"). |
 | `src/TheRisingSlot0Shift.ts` | The build-time slot-0 shift resolver: reads `VITE_RISING_SLOT0_SHIFT` once and exposes `getSlot0Shift()` as the single source of truth for the legacy slot-0 "shift left" mechanic (both-stack removal, the left shift and the cascade; the award stays damage-based; off by default — see "Build-time gameplay configuration"). |
 | `src/TheRisingSupportSweep.ts` | The build-time support-sweep resolver: reads `VITE_RISING_FACE_OFF_SUPPORT_SWEEP` once and exposes `getFaceOffSupportSweep()` as the single source of truth for whether a defeat sweeps the losing side's contributing supporters (on by default — see "Build-time gameplay configuration"). |
 | `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row spread across the board band with a reserved end margin at each side (so an end slot's fanned, tilted stack stays clear of the band edge), a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands and both VP totals. The HUD also carries the `hud.endTurn` anchor (normalised `x` 0.5, `y` 0.05), which centres the **End turn** button inside the HUD band when `VITE_RISING_TURN_DRAW` is on (RISE-0MXN5P81T0097O33). Each side's face-up discard pile sits to the **right** of its own hand at the far right of its row (anchor `x` 0.8875), so each row reads `deck → hand → discard` (RISE-0MX5UZAX4001TQ8K). The board band is centred on the viewport (its `left`/`center`/`right` anchors are 0.1125/0.5/0.8875), so the timeline row's envelope midpoint sits at the viewport midpoint (RISE-0MW0UUYAT008JYDD). |

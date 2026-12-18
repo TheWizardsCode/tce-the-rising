@@ -34,6 +34,7 @@ import {
   buildRisingHelpSections,
   defaultRisingHelpValues,
 } from '../../src/TheRisingHelpContent';
+import { getTurnDraw } from '../../src/TheRisingTurnDraw';
 
 function readRepoFile(relativePath: string): string {
   return readFileSync(
@@ -183,5 +184,77 @@ describe('docs — the right-click path is documented with the gestures it reuse
     expect(TOOLTIP_TRIGGER_DESIGN).toMatch(/Right-click bypasses the dwell/);
     expect(TOOLTIP_TRIGGER_DESIGN).toMatch(/immediately/i);
     expect(TOOLTIP_TRIGGER_DESIGN).toMatch(/supersedes that card's tooltip/);
+  });
+});
+
+describe('docs — the turn-draw flag, draw step and End turn are documented (RISE-0MXN5PEA7004T4E8)', () => {
+  it('the README flag table lists VITE_RISING_TURN_DRAW with its default and rulesets', () => {
+    expect(README).toMatch(/\| `VITE_RISING_TURN_DRAW` \| `true`, `false` \| `true` \(on\) \|/);
+    // The prose beneath the table explains both rulesets gated by the one flag.
+    expect(README).toMatch(/\*\*Turn draw \(`VITE_RISING_TURN_DRAW`\)\.\*\*/);
+    expect(README).toMatch(/Both of its behaviours are\s+gated by the one flag/);
+    expect(README).toMatch(/the turn-draw ruleset[^]*?already drawn/);
+    expect(README).toMatch(/manual-draw[^]*?manual deck click/i);
+    // It composes with — without depending on — draw-and-play.
+    expect(README).toMatch(/without depending on[^]*?`VITE_RISING_DRAW_AND_PLAY`/);
+    expect(README).toContain('getTurnDraw()');
+  });
+
+  it('the README turn prose states the automatic opening draw, the settling actions and the legacy deck click', () => {
+    expect(README).toMatch(/turn-draw[^]*?opens with the front card of the draw deck \*\*already drawn\*\*/);
+    expect(README).toMatch(/below the cap of five and the deck is not empty/);
+    expect(README).toMatch(/settled by a \*\*play\*\*, a \*\*discard\*\*, a \*\*retire\*\* or \*\*End turn\*\*/);
+    expect(README).toMatch(/legacy\s+build[^]*?keeps the \*\*manual deck click\*\*/);
+    // The HUD pass is described as a general pass that never draws or moves a card.
+    expect(README).toMatch(/\*\*End turn\*\* — the HUD/);
+    expect(README).toMatch(/general pass/);
+    expect(README).toMatch(/without drawing or moving a card/);
+    // No stale "draw is optional" / mandatory deck click copy survives.
+    expect(README).not.toMatch(/draw is optional/i);
+  });
+
+  it('the README file inventory names the resolver and the layout row keeps the hud.endTurn anchor', () => {
+    expect(README).toMatch(/\| `src\/TheRisingTurnDraw\.ts` \|/);
+    expect(README).toMatch(/\| `src\/TheRisingTurnDraw\.ts` \|[^\n]*getTurnDraw\(\)[^\n]*single source of truth/);
+    expect(README).toMatch(/\| `src\/layouts\/rising\.layout\.json` \|[^\n]*hud\.endTurn/);
+  });
+
+  it('the help copy describes the draw step, the End turn reason and the quick-reference entry', () => {
+    const howToPlay = sectionBody('How to Play');
+    expect(howToPlay).toMatch(/turn-draw ruleset is enabled/);
+    expect(howToPlay).toMatch(/below the cap of five and the deck is not empty/);
+    expect(howToPlay).toMatch(/\*\*End turn\*\*[^]*?nothing is worth placing/);
+    expect(howToPlay).toMatch(/manual deck click/);
+
+    const controls = sectionBody('Controls');
+    expect(controls).toMatch(/^\[ Draw button \]:/m);
+    expect(controls).toMatch(/^\[ End turn \]:/m);
+    expect(controls).toMatch(/\[ End turn \][^\n]*general pass/);
+    expect(controls).toMatch(/nothing in your hand is worth placing/);
+    expect(controls).toMatch(/never draws and never moves a card/);
+    expect(controls).toMatch(/one undo restores the previous turn/);
+
+    const testPlan = sectionBody('Test Plan');
+    expect(testPlan).toMatch(/^13\. Press \*\*End turn\*\*/m);
+  });
+
+  it('the help copy interpolates the turn-draw ruleset this build plays', () => {
+    expect(defaultRisingHelpValues().turnDraw).toBe(getTurnDraw() ? 'enabled' : 'disabled');
+
+    const disabled = buildRisingHelpSections({
+      ...defaultRisingHelpValues(),
+      turnDraw: 'disabled',
+    })
+      .find((section) => section.heading === 'How to Play')
+      ?.body;
+    expect(disabled).toMatch(/turn-draw ruleset is disabled/);
+
+    const enabled = buildRisingHelpSections({
+      ...defaultRisingHelpValues(),
+      turnDraw: 'enabled',
+    })
+      .find((section) => section.heading === 'How to Play')
+      ?.body;
+    expect(enabled).toMatch(/turn-draw ruleset is enabled/);
   });
 });

@@ -163,6 +163,18 @@
  * `docs/balance/instantFaceOff-retirement-decision.md`, so the help copy can
  * never present the retired mechanic as a current one.
  *
+ * The **turn-draw** copy (parent RISE-0MXN027SG002QVJ9, docs slice
+ * RISE-0MXN5PEA7004T4E8) documents the shipped default from the parent epic's
+ * End turn button and automatic turn-start draw: each player turn opens with
+ * the front card already drawn when the hand is below the cap and the deck is
+ * not empty, a drawn turn is settled by a play, a discard, a retire or the HUD
+ * **End turn** pass (the "nothing worth placing" escape hatch, which never
+ * draws and never moves a card), and the legacy manual-draw ruleset keeps the
+ * deck click with no End turn button. The copy names the ruleset this build
+ * plays through `{{turnDraw}}` (interpolated from {@link getTurnDraw}),
+ * exactly as the timeline-victory and support-sweep copy names theirs, so it
+ * never describes a ruleset the build does not play.
+ *
  * The **Right-click Menu** section (RISE-0MWO84H4V000ESXO, parent
  * RISE-0MWNEC7QC003KN5W) documents the pointer menu the sibling items build:
  * right-clicking a hand card or a player timeline stack shows the same details
@@ -196,6 +208,7 @@ import { BOARD_SLOT_COUNT, HAND_CAP } from './TheRisingState';
 import { FACE_OFF_VP_PER_STRENGTH } from './TheRisingRules';
 import { getTimelineVictory } from './TheRisingTimelineVictory';
 import { getFaceOffSupportSweep } from './TheRisingSupportSweep';
+import { getTurnDraw } from './TheRisingTurnDraw';
 import {
   getProgressionMechanic,
   type ProgressionMechanic,
@@ -241,6 +254,17 @@ export interface RisingHelpValues {
    * the legacy ruleset keeps them.
    */
   readonly faceOffSupportSweep: 'enabled' | 'disabled';
+  /**
+   * Whether this build plays the turn-draw ruleset.
+   *
+   * Resolved from {@link getTurnDraw} so the copy names the draw ruleset the
+   * build actually plays (parent RISE-0MXN027SG002QVJ9, docs slice
+   * RISE-0MXN5PEA7004T4E8). With it on (the default) each player turn opens
+   * with the draw already done and the HUD **End turn** pass is available;
+   * with it off the legacy manual-draw ruleset keeps the deck click and has no
+   * End turn button.
+   */
+  readonly turnDraw: 'enabled' | 'disabled';
 }
 
 /** A value that can be interpolated into the help copy. */
@@ -268,6 +292,7 @@ export function defaultRisingHelpValues(): RisingHelpValues {
     progressionMechanic: getProgressionMechanic(),
     timelineVictory: getTimelineVictory() ? 'enabled' : 'disabled',
     faceOffSupportSweep: getFaceOffSupportSweep() ? 'enabled' : 'disabled',
+    turnDraw: getTurnDraw() ? 'enabled' : 'disabled',
   };
 }
 
