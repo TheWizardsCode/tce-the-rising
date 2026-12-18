@@ -54,7 +54,7 @@ import {
   deckBackKey,
 } from './TheRisingDeckAssets';
 import { getTurnDraw } from '../TheRisingTurnDraw';
-import { ADVERSARIES, ROSTER, type Adversary, type MomentCard, type Spirit, figureNameById, figureSideById, findMomentById, isMomentId } from '../TheRisingContent';
+import { ADVERSARIES, ROSTER, type Adversary, type MomentCard, type Spirit, figureNameById, figureSideById, findMomentById, isMomentId, momentSignedValueForCard } from '../TheRisingContent';
 import {
   ERA_BAND_DIVIDER_WIDTH,
   ERA_BAND_SEGMENT_COUNT,
@@ -118,7 +118,10 @@ import {
   CARD_NAME_REGION,
   CARD_MOMENT_TEXT_FONT_SIZE,
   CARD_MOMENT_TEXT_MAX_LINES,
+  CARD_MOMENT_ATTACHMENT_CHIP_REGION,
   CARD_MOMENT_TEXT_REGION,
+  MOMENT_BUBBLE_FONT_SIZE,
+  MOMENT_BUBBLE_RADIUS,
   MOMENT_SIDE_VALUE_FONT_SIZE,
   artFitScale,
   badgeStrengthValue,
@@ -127,6 +130,8 @@ import {
   formatStackCountLabel,
   formatStrengthLabel,
   momentBadgeLabel,
+  momentBubbleCentre,
+  momentBubbleLabel,
   momentFaceText,
   momentParticipantArtRegions,
   momentParticipantValueLabel,
@@ -556,6 +561,11 @@ export interface StrengthBadgeContainerLike {
  * existing objects, so calling it repeatedly is idempotent and never stacks
  * duplicate badge layers (AC4).
  *
+ * The mid-duel moment-contribution bubble
+ * (`moment-bubble-group-<cardId>`, RISE-0MXN08L9B000GJVM) is a **sibling**
+ * group of the strength badge group, so this repaint leaves it untouched:
+ * only the badge's own fill, stroke and numeral change.
+ *
  * Returns `true` when the badge group was found (whether or not each part was
  * present); `false` when the card has no badge group.
  *
@@ -799,6 +809,40 @@ export function cardFaceName(zone: 'hand' | 'board', cardId: string): string {
  */
 export function momentAttachmentChipName(momentId: string): string {
   return `moment-attachment-${momentId}`;
+}
+
+/**
+ * The display names a board figure's moment-contribution bubble carries
+ * (RISE-0MXN08L9B000GJVM AC6).
+ *
+ * The bubble is a named `group` holding a `circle` and its `numeral`, each
+ * named after the **card** the bubble is painted on (not the moment, because
+ * the bubble is part of the figure's face and the same moment could in
+ * principle decorate more than one face): `moment-bubble-group-<cardId>`,
+ * `moment-bubble-<cardId>` and `moment-bubble-numeral-<cardId>`, matching the
+ * `strength-badge-*` idiom beside it. The browser specs and the renderer both
+ * resolve these names through this one helper, so they can never drift.
+ */
+export interface MomentBubbleNames {
+  /** The bubble group added to the card-face container. */
+  readonly group: string;
+  /** The bubble circle. */
+  readonly circle: string;
+  /** The signed-value numeral painted inside the bubble. */
+  readonly numeral: string;
+}
+
+/**
+ * The display names of a board figure's moment-contribution bubble.
+ *
+ * @param cardId The figure card the bubble is painted on.
+ */
+export function momentBubbleNames(cardId: string): MomentBubbleNames {
+  return {
+    group: `moment-bubble-group-${cardId}`,
+    circle: `moment-bubble-${cardId}`,
+    numeral: `moment-bubble-numeral-${cardId}`,
+  };
 }
 
 /**
@@ -2169,6 +2213,8 @@ export class TheRisingRenderer {
       ),
     );
     container.add(this.createStrengthBadge(spirit.strength, spirit.id, surfacing));
+    const momentBubble = this.createMomentBubble(spirit.id, surfacing.momentId, 'spirit');
+    if (momentBubble) container.add(momentBubble);
     container.add(this.createMomentAttachmentChip(surfacing.momentId));
 
     this.attachCardTooltip(container, () =>
@@ -2270,6 +2316,8 @@ export class TheRisingRenderer {
       ),
     );
     container.add(this.createStrengthBadge(adversary.strength, adversary.id, surfacing));
+    const momentBubble = this.createMomentBubble(adversary.id, surfacing.momentId, 'adversary');
+    if (momentBubble) container.add(momentBubble);
     container.add(this.createMomentAttachmentChip(surfacing.momentId));
 
     this.attachCardTooltip(container, () =>
@@ -2295,7 +2343,11 @@ export class TheRisingRenderer {
    * board-attachment tests resolve.
    */
   private createMomentAttachmentChip(momentId: string | undefined): Phaser.GameObjects.Container {
-    const container = this.scene.add.container(0, RISING_CARD_H / 2 - 20);
+    // The chip geometry comes from the shared metrics region so the
+    // renderer-free non-overlap test pins the rectangle this method paints.
+    const chip = CARD_MOMENT_ATTACHMENT_CHIP_REGION;
+    const chipCentre = toCardRelative(regionCentre(chip));
+    const container = this.scene.add.container(chipCentre.x, chipCentre.y);
     if (!momentId) {
       container.setName('moment-attachment-none');
       container.setVisible(false);
@@ -2303,7 +2355,7 @@ export class TheRisingRenderer {
     }
     container.setName(momentAttachmentChipName(momentId));
     const moment = findMomentById(momentId);
-    const bg = this.scene.add.rectangle(0, 0, RISING_CARD_W - 16, 24, RISING_MOMENT_BG, 0.94);
+    const bg = this.scene.add.rectangle(0, 0, chip.width, chip.height, RISING_MOMENT_BG, 0.94);
     bg.setStrokeStyle(1, RISING_MOMENT_BORDER);
     bg.setName(`moment-attachment-bg-${momentId}`);
     const label = moment ? moment.title : momentId;
@@ -2320,6 +2372,69 @@ export class TheRisingRenderer {
     text.setName(`moment-attachment-label-${momentId}`);
     container.add([bg, text]);
     return container;
+  }
+
+  /**
+   * Paint the signed moment-contribution bubble a board figure carries when a
+   * key moment is attached (RISE-0MXN08L9B000GJVM).
+   *
+   * The bubble sits directly below the main strength badge in the free
+   * top-left stamp column (geometry in `momentBubbleCentre`) and shows the
+   * signed value of the attached moment **as this card's own side reads it** —
+   * the value comes from `momentSignedValueForCard` (the one helper the rules,
+   * the state layer and the adversary judgement use) and the numeral from
+   * `momentBubbleLabel` (delegating to the shared `formatSignedMomentValue`),
+   * so base strength and moment contribution read side by side on the face.
+   * The main badge deliberately excludes the moment (`cardBadgeStrength`,
+   * `authored − reduction`), so the two read together equal the total the rules
+   * fight at.
+   *
+   * Returns `null` when no moment is attached (or the id is unknown), so a
+   * figure with no moment paints no bubble at all. The bubble lives in its own
+   * `moment-bubble-group-<cardId>` group — a sibling of the strength-badge
+   * group, never a child of it — so the mid-duel in-place
+   * `repaintStrengthBadgeOn` never touches it. One bubble is painted today:
+   * the shipped one-moment-per-figure cap (RISE-0MWJH85S0002N6J3) leaves the
+   * placement's `momentId` a scalar, and the indexed `momentBubbleCentre`
+   * helper is ready for a future multi-moment figure.
+   */
+  private createMomentBubble(
+    cardId: string,
+    momentId: string | undefined,
+    side: 'spirit' | 'adversary',
+  ): Phaser.GameObjects.Container | null {
+    if (!momentId) return null;
+    const moment = findMomentById(momentId);
+    if (!moment) return null;
+    const names = momentBubbleNames(cardId);
+    const group = this.scene.add.container(0, 0, []);
+    group.setName(names.group);
+
+    const centre = toCardRelative(momentBubbleCentre(0));
+    // The moment palette (deep violet fill, violet-brown stroke, pale numeral)
+    // keeps the bubble visually distinct from the strength badge's green /
+    // amber / crimson fill, so it never reads as authored strength.
+    const circle = this.scene.add.circle(
+      centre.x,
+      centre.y,
+      MOMENT_BUBBLE_RADIUS,
+      RISING_MOMENT_BG,
+    );
+    circle.setStrokeStyle(1.5, RISING_MOMENT_BORDER, 1);
+    circle.setName(names.circle);
+
+    const numeral = this.scene.add
+      .text(centre.x, centre.y, momentBubbleLabel(momentSignedValueForCard(moment, side)), {
+        fontSize: `${MOMENT_BUBBLE_FONT_SIZE}px`,
+        fontStyle: 'bold',
+        color: '#efe6f7',
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5);
+    numeral.setName(names.numeral);
+
+    group.add([circle, numeral]);
+    return group;
   }
 
   /**

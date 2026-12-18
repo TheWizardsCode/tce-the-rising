@@ -562,6 +562,113 @@ export function momentSideValueAnchor(region: CardFaceRegion): { x: number; y: n
   return { x: region.x + region.width / 2, y: region.y + region.height - 2 };
 }
 
+// ── Board-figure moment bubble (RISE-0MXN08L9B000GJVM) ─────────────────────
+//
+// A board figure carrying an attached key moment paints a second, smaller
+// bubble **directly below** its main strength badge, in the free top-left
+// stamp column. The two bubbles split the arithmetic:
+//
+//   main badge    = authored − strengthReduction  (cardBadgeStrength)
+//   moment bubble = signed moment value           (momentSignedValueForCard)
+//   total the rules fight at = the two read together
+//
+// The bubble never folds the moment into the main badge, so a strength-2
+// spirit carrying a `+1` moment badges `2` and `+1`, and a damaged strength-2
+// spirit (reduction 1) carrying the same moment badges `1` and `+1` — which
+// sums to the rules total `max(0, 2 + 1 − 1) = 2`. The geometry below is
+// deliberately renderer-free so the non-overlap contract is a metrics test,
+// not an eyeball.
+
+/** Radius of the moment-contribution bubble, in card-local pixels (base: 7). */
+export const MOMENT_BUBBLE_RADIUS = 7 * CARD_FACE_SCALE_X;
+
+/**
+ * Vertical gap (card-local px) between the main strength badge, each moment
+ * bubble and the next bubble in the column.
+ */
+export const MOMENT_BUBBLE_GAP = 2.5;
+
+/**
+ * Font size (px) of the numeral painted in a moment bubble.
+ *
+ * Large enough to read a two-character signed value (`+1` / `−1`) inside the
+ * bubble, and smaller than the main badge numeral so the bubble never reads as
+ * authored strength.
+ */
+export const MOMENT_BUBBLE_FONT_SIZE = Math.round(9 * CARD_FACE_SCALE_X);
+
+/**
+ * The card-local centre of the `index`-th moment-contribution bubble.
+ *
+ * The bubble column is centred on the main strength badge's x
+ * ({@link BADGE_CENTRE}) and starts directly below the badge's bottom edge, so
+ * the bubble sits in the free top-left stamp column. The helper takes a
+ * **bubble index** so a figure carrying more than one moment lays out one
+ * bubble below another without redesign; the shipped one-moment-per-figure cap
+ * (RISE-0MWJH85S0002N6J3) means only index `0` is reachable today, and the
+ * metrics test pins both index `0` and index `1` so a future multi-moment
+ * figure (the v8 slot-moment model, RISE-0MX2DW63R0026YEP) can feed the same
+ * column without a redesigned layout.
+ *
+ * @param index The zero-based bubble index in the column.
+ */
+export function momentBubbleCentre(index: number): { x: number; y: number } {
+  const step = MOMENT_BUBBLE_RADIUS * 2 + MOMENT_BUBBLE_GAP;
+  return {
+    x: BADGE_CENTRE.x,
+    y: BADGE_CENTRE.y + BADGE_RADIUS + MOMENT_BUBBLE_GAP + MOMENT_BUBBLE_RADIUS + index * step,
+  };
+}
+
+/**
+ * The bounding box of the `index`-th moment-contribution bubble.
+ *
+ * Exposed as a region so the metrics test can assert containment and
+ * non-overlap against the badge, the era band, the portrait, the name band and
+ * the attachment chip without a renderer.
+ *
+ * @param index The zero-based bubble index in the column.
+ */
+export function momentBubbleRegion(index: number): CardFaceRegion {
+  const centre = momentBubbleCentre(index);
+  return {
+    x: centre.x - MOMENT_BUBBLE_RADIUS,
+    y: centre.y - MOMENT_BUBBLE_RADIUS,
+    width: MOMENT_BUBBLE_RADIUS * 2,
+    height: MOMENT_BUBBLE_RADIUS * 2,
+  };
+}
+
+/**
+ * The bounding box of the moment-attachment chip painted on the lower face.
+ *
+ * Mirrors `createMomentAttachmentChip` in the renderer (`RISING_CARD_W - 16`
+ * wide × 24 high, centred 20 px above the card's bottom edge), so the metrics
+ * test can assert the bubble column clears the chip rather than eyeballing it.
+ */
+export const CARD_MOMENT_ATTACHMENT_CHIP_REGION: CardFaceRegion = {
+  x: (CARD_FACE_WIDTH - (CARD_FACE_WIDTH - 16)) / 2,
+  y: CARD_FACE_HEIGHT - 20 - 12,
+  width: CARD_FACE_WIDTH - 16,
+  height: 24,
+};
+
+/**
+ * The signed-value label painted in a board figure's moment bubble.
+ *
+ * Delegates to {@link formatSignedMomentValue} — the one signed formatter the
+ * moment card face badge, the moment text and the tooltips all consume — so
+ * the bubble can never disagree with the moment face or the host's tooltip.
+ * The signed value itself comes from `momentSignedValueForCard` in
+ * `src/TheRisingContent.ts` (read for the card's own side); this helper only
+ * renders it: `+N` for a non-negative value, `−N` (U+2212) for a negative one.
+ *
+ * @param signedValue The moment's signed contribution to this card.
+ */
+export function momentBubbleLabel(signedValue: number): string {
+  return formatSignedMomentValue(Math.abs(signedValue), signedValue < 0);
+}
+
 /**
  * The numeral painted in a card face's strength badge.
  *

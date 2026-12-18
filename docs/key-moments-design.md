@@ -125,6 +125,43 @@ ones, produced by the three design forks the producer resolved:
   `src/TheRisingCardTooltip.ts` (`attachedMomentLines`); the renderer feeds it
   from the placement's `momentId` and the context menu repeats it, so the hover
   tooltip and the right-click detail block can never disagree.
+- **Board moment bubble (RISE-0MXN08L9B000GJVM).** A board figure that carries
+  an attached moment paints a second, smaller **moment bubble** directly below
+  its main strength badge, in the free top-left stamp column. The numeral is
+  the moment's **signed** value as that card's own side reads it (`+N` or `−N`,
+  U+2212), resolved through one source — `momentSignedValueForCard` in
+  `src/TheRisingContent.ts`, the helper the rules, the state layer and the
+  adversary judgement all read — and rendered through the shared
+  `formatSignedMomentValue` formatter, so the bubble can never disagree with
+  the moment card face or the tooltip. A figure with no moment paints no
+  bubble.
+  - **Arithmetic split (unchanged badge).** The main badge deliberately keeps
+    the shipped value `authored − strengthReduction` (`cardBadgeStrength`,
+    attrition damage only); the moment is **not** folded into it. The bubble is
+    the signed moment value, and the two bubbles read together equal the total
+    the rules fight at (`authored + moment − reduction`, shown in the face-off
+    panel and tooltip): a strength-2 spirit carrying a `+1` moment badges `2`
+    and `+1`, and a damaged strength-2 spirit (reduction 1) with the same
+    moment badges `1` and `+1`, which sums to the rules total `2`.
+  - **Geometry and names.** The geometry is renderer-free in
+    `src/scenes/TheRisingCardFace.ts` (`MOMENT_BUBBLE_RADIUS`,
+    `momentBubbleCentre(index)`, `momentBubbleRegion(index)`) and unit-tested
+    for containment and non-overlap with the badge, era band, portrait, name
+    band and attachment chip. The layout helper is indexed so a future
+    multi-moment figure lays one bubble per moment without redesign; the shipped
+    one-moment-per-figure cap means only the first bubble paints today. The
+    bubble group, circle and numeral carry the stable names
+    `moment-bubble-group-<cardId>`, `moment-bubble-<cardId>` and
+    `moment-bubble-numeral-<cardId>` (`momentBubbleNames`), and the moment
+    palette keeps the bubble visually distinct from authored strength; the
+    mid-duel in-place badge repaint (`repaintStrengthBadgeOn`) leaves the
+    sibling bubble group untouched.
+  - **Tooltip agreement.** The attached-moment tooltip block's value phrase and
+    the bubble route through the same signed formatter and are pinned to agree
+    per card side (`momentValuePhrase`, `attachedMomentLines`). On a mirrored
+    adversary two-person card the bubble follows the rules reading
+    (`momentSignedValueForCard`); the side-blind tooltip polarity copy for
+    those cards is tracked separately (RISE-0MXSTT9P7006MGNO).
 
 ## Deck sourcing
 
@@ -370,4 +407,5 @@ balance sweep.
 | Play-moment transition | The play action, polarity, one-moment cap and base-strength arithmetic (RISE-0MWJH85S0002N6J3) | Shipped |
 | Adversary (AI) moment policy | The win-first, deterministic moment judgement (RISE-0MWJHR4IQ000MHPU) | Shipped |
 | In-game Help → Key Moments copy | Player-facing help section mirroring this design (RISE-0MWJ74O1E009NYXW) | Shipped |
+| Board moment bubble | Signed `+N`/`−N` bubble under a figure's strength badge; badge keeps `authored − reduction` (RISE-0MXN08L9B000GJVM) | Shipped |
 | Balance sweeps for the 1–2 range | Measure ties, the damage exchange, VP inflation, removal rate and adversary fairness (RISE-0MWJ74OJI001RR53) | Shipped — [`rising-sweep-250-key-moments`](balance/rising-sweep-250-key-moments/key-moments.md) |

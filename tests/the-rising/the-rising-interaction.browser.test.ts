@@ -54,7 +54,13 @@ import {
   type BoardSlot,
   type RisingState,
 } from '../../src/TheRisingState';
-import { ADVERSARIES, MOMENT_CARDS, ROSTER, isMomentId } from '../../src/TheRisingContent';
+import {
+  ADVERSARIES,
+  MOMENT_CARDS,
+  ROSTER,
+  isMomentId,
+  momentSignedValueForCard,
+} from '../../src/TheRisingContent';
 import {
   applyPlay,
   resolveImmediateFaceOffs,
@@ -145,6 +151,8 @@ import {
   CARD_DATES_FONT_SIZE,
   CARD_DATES_REGION,
   CARD_NAME_REGION,
+  MOMENT_MINUS_SIGN,
+  momentBubbleLabel,
   regionCentre,
   toCardRelative,
 } from '../../src/scenes/TheRisingCardFace';
@@ -1134,6 +1142,123 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
     expect(scene.turnController.undo()).toBe(true);
     expect(scene.risingState.hand).toContain(SINGLE_MOMENT);
     expect(scene.risingState.board[0]!.player[0]!.momentId).toBeUndefined();
+  });
+
+  it('AC1/AC2/AC4 — a real moment play paints the +1 bubble, absent before, and the repaint leaves it intact', async () => {
+    const scene = await bootScene();
+    const board = sessionState().board.map((slot, index) =>
+      index === 0
+        ? { player: [placementOfSpirit(SINGLE_MOMENT_FIGURE)], adversary: [] }
+        : slot,
+    );
+    setState(
+      scene,
+      sessionState({
+        hand: [SINGLE_MOMENT],
+        drawDeck: [EARLIEST],
+        adversaryHand: [],
+        adversaryDeck: ['robert-fitzstephen'],
+        board,
+      }),
+    );
+
+    // Pre-play: the figure has its main strength badge but no moment bubble.
+    const prePlay = scene.boardRenderer.findBoardCard('player', 0) as Phaser.GameObjects.Container;
+    expect(prePlay).toBeTruthy();
+    expect(prePlay.getByName(`moment-bubble-group-${SINGLE_MOMENT_FIGURE}`)).toBeNull();
+    expect(prePlay.getByName(`moment-bubble-${SINGLE_MOMENT_FIGURE}`)).toBeNull();
+    expect(prePlay.getByName(`moment-bubble-numeral-${SINGLE_MOMENT_FIGURE}`)).toBeNull();
+
+    // Select the moment in hand and click the slot holding its participant.
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(0).legal).toBe(true);
+    expect(scene.risingState.board[0]!.player[0]!.momentId).toBe(SINGLE_MOMENT);
+
+    const face = scene.boardRenderer.findBoardCard('player', 0) as Phaser.GameObjects.Container;
+    const group = face.getByName(
+      `moment-bubble-group-${SINGLE_MOMENT_FIGURE}`,
+    ) as Phaser.GameObjects.Container;
+    expect(group).toBeTruthy();
+    expect(group.getByName(`moment-bubble-${SINGLE_MOMENT_FIGURE}`)).toBeTruthy();
+    const numeral = group.getByName(
+      `moment-bubble-numeral-${SINGLE_MOMENT_FIGURE}`,
+    ) as Phaser.GameObjects.Text;
+    const moment = MOMENT_CARDS.find((card) => card.id === SINGLE_MOMENT)!;
+    // The numeral is the signed value as this card's own side reads it, via
+    // momentSignedValueForCard (the single sign source the rules use).
+    expect(numeral.text).toBe(momentBubbleLabel(momentSignedValueForCard(moment, 'spirit')));
+    expect(numeral.text).toBe('+1');
+
+    // The main badge keeps the authored strength: the moment is not folded in.
+    const spirit = ROSTER.spirits.find((candidate) => candidate.id === SINGLE_MOMENT_FIGURE)!;
+    expect(visibleBadgeNumeral(face, SINGLE_MOMENT_FIGURE)).toBe(String(spirit.strength));
+    // The bubble coexists with the existing moment attachment chip.
+    expect(face.getByName(`moment-attachment-${SINGLE_MOMENT}`)).toBeTruthy();
+
+    // A mid-duel in-place badge repaint mutates only the strength badge: the
+    // damaged badge and the moment bubble coexist, and the bubble is untouched.
+    scene.boardRenderer.repaintCardStrength(SINGLE_MOMENT_FIGURE, 'player', 0, 1);
+    expect(visibleBadgeNumeral(face, SINGLE_MOMENT_FIGURE)).toBe('1');
+    const bubbleGroupAfter = face.getByName(
+      `moment-bubble-group-${SINGLE_MOMENT_FIGURE}`,
+    ) as Phaser.GameObjects.Container;
+    expect(bubbleGroupAfter).toBe(group);
+    const bubbleNumeralAfter = bubbleGroupAfter.getByName(
+      `moment-bubble-numeral-${SINGLE_MOMENT_FIGURE}`,
+    ) as Phaser.GameObjects.Text;
+    expect(bubbleNumeralAfter.text).toBe('+1');
+  });
+
+  it('AC2 — a real moment play on the adversary participant paints the −1 bubble, absent before', async () => {
+    const scene = await bootScene();
+    // moment-parnell-kilmainham is a spirit-side two-person moment: its
+    // adversary participant (william-ewart-gladstone, strength 3) reads the
+    // signed effect as negative and stays on the board after the −1.
+    const NEGATIVE_MOMENT = 'moment-parnell-kilmainham';
+    const opponent = ADVERSARIES.find(
+      (candidate) => candidate.id === 'william-ewart-gladstone',
+    )!;
+    const moment = MOMENT_CARDS.find((card) => card.id === NEGATIVE_MOMENT)!;
+    expect(momentSignedValueForCard(moment, 'adversary')).toBe(-1);
+    expect(opponent.strength).toBeGreaterThan(1);
+
+    const board = sessionState().board.map((slot, index) =>
+      index === 0
+        ? {
+            player: [],
+            adversary: [{ adversaryId: opponent.id, eraId: opponent.eraId }],
+          }
+        : slot,
+    );
+    setState(
+      scene,
+      sessionState({
+        hand: [NEGATIVE_MOMENT],
+        drawDeck: [EARLIEST],
+        adversaryHand: [],
+        adversaryDeck: ['robert-fitzstephen'],
+        board,
+      }),
+    );
+
+    const prePlay = scene.boardRenderer.findBoardCard('adversary', 0) as Phaser.GameObjects.Container;
+    expect(prePlay).toBeTruthy();
+    expect(prePlay.getByName(`moment-bubble-group-${opponent.id}`)).toBeNull();
+    expect(prePlay.getByName(`moment-bubble-numeral-${opponent.id}`)).toBeNull();
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(0).legal).toBe(true);
+    expect(scene.risingState.board[0]!.adversary[0]!.momentId).toBe(NEGATIVE_MOMENT);
+
+    const face = scene.boardRenderer.findBoardCard('adversary', 0) as Phaser.GameObjects.Container;
+    const group = face.getByName(`moment-bubble-group-${opponent.id}`) as Phaser.GameObjects.Container;
+    expect(group).toBeTruthy();
+    const numeral = group.getByName(`moment-bubble-numeral-${opponent.id}`) as Phaser.GameObjects.Text;
+    expect(numeral.text).toBe(momentBubbleLabel(momentSignedValueForCard(moment, 'adversary')));
+    expect(numeral.text).toBe(`${MOMENT_MINUS_SIGN}1`);
+    // The main badge keeps the adversary's authored strength (moment not folded in).
+    expect(visibleBadgeNumeral(face, opponent.id)).toBe(String(opponent.strength));
+    expect(face.getByName(`moment-attachment-${NEGATIVE_MOMENT}`)).toBeTruthy();
   });
 
   it('AC4 — a moment on a discard pile paints its face (the sibling item\'s surface)', async () => {

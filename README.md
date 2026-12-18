@@ -702,7 +702,12 @@ the same card while the pointer stays on it. Once the moment is played onto a
 board figure it attaches to that figure, and the figure's own tooltip carries
 the moment's details — appended after the figure's facts and, in a stack, after
 the stack summary — so a player can read what was played onto a figure without
-a separate surface (RISE-0MWTXTO86004BKXJ). The
+a separate surface (RISE-0MWTXTO86004BKXJ). A figure that carries a moment
+also paints a small signed `+N`/`−N` bubble directly below its strength badge:
+the main badge keeps the figure's own base strength (`authored − attrition
+damage`, the moment not folded in), the bubble shows the moment's signed
+contribution as that card's side reads it, and the two read together equal the
+strength the figure fights at. The
 shared metrics live in `src/scenes/TheRisingCardFace.ts` and the tooltip
 composition in `src/TheRisingCardTooltip.ts`.
 
