@@ -86,6 +86,17 @@ export const RISING_CARD_H = CARD_FACE_HEIGHT;
 export const RISING_FACE_OFF_DEPTH = 20;
 
 /**
+ * Horizontal spacing (px) between supporting cards staged at the contested
+ * slot while the player decides the `Initiate Face-Off?` confirmation gate
+ * (RISE-0MXUB0TD90093OOV).
+ *
+ * The preview fans every supporting card around the contested slot centre so
+ * all contributing members are visibly off their own slots; the return beat
+ * restores each card's captured home position exactly.
+ */
+export const RISING_SUPPORT_PREVIEW_FAN_STEP = 18;
+
+/**
  * Depth of a discarded card's flight to its owner's discard pile.
  *
  * Above the hand row and the board cards (both painted at
@@ -802,3 +813,4 @@ export const THERISING_AUDIO_FILES: Readonly<Record<keyof typeof THERISING_SFX_K
   // Generated with `tf generate --recipe card-combo-break --seed 48` (ToneForge).
   CRUMBLE_DEFEAT: 'crumble-defeat.wav',
 };
+

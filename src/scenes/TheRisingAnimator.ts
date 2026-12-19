@@ -2793,6 +2793,51 @@ export class TheRisingAnimator {
   }
 
   /**
+   * Stage the contributing supporting cards at the contested slot for the
+   * face-off confirmation preview (RISE-0MXUB0TD90093OOV).
+   *
+   * Presentation only: the caller supplies each card's captured home and
+   * contested-slot target; this is the existing slot-to-slot slide beat, which
+   * snaps under reduced motion so the staged information never depends on
+   * motion.
+   */
+  stageSupportPreview(moves: readonly TimelineShiftCardMove[]): void {
+    this.slideTimelineCards(moves);
+  }
+
+  /**
+   * Return every staged supporting card to its captured home slot after the
+   * player chooses `No` (or the confirmation is cancelled).
+   *
+   * Stops any in-flight preview tween on the same target first, so a quick
+   * cancel cannot leave two tweens fighting over one sprite. The completion
+   * callback runs once every card is home (synchronously under reduced
+   * motion).
+   */
+  returnSupportPreview(
+    moves: readonly TimelineShiftCardMove[],
+    onComplete?: () => void,
+  ): void {
+    this.cancelSupportPreview(moves);
+    this.slideTimelineCards(moves, onComplete);
+  }
+
+  /**
+   * Stop any in-flight staged-preview tweens for these targets (the player
+   * confirmed `Yes`, so the upcoming repaint destroys the staged sprites; a
+   * tween left running would update a destroyed target).
+   */
+  cancelSupportPreview(moves: readonly TimelineShiftCardMove[]): void {
+    const tweens = (this.scene as unknown as {
+      tweens?: { killTweensOf?: (target: object) => void };
+    }).tweens;
+    if (!tweens?.killTweensOf) return;
+    for (const move of moves) {
+      tweens.killTweensOf(move.target as unknown as object);
+    }
+  }
+
+  /**
    * Slide the surviving cards, for the mechanic that owns the shift.
    *
    * Split out of {@link TheRisingAnimator.shiftTimelineCards} so the owning

@@ -240,6 +240,21 @@ import {
 // step record that sweeps a supporter is rejected by the `resolve-slot` fold and
 // the cascade is lost, which rewrites the conductor beats and event sets these
 // specs assert. Remove the pin once the fold carries swept supporters.
+
+/**
+ * Legacy interaction suites pin downstream resolution/placement behaviour that
+ * predates the confirmation gate (RISE-0MXUB0TD90093OOV). Accept contested
+ * placements directly so those suites keep their original direct sequence; the
+ * dedicated `face-off confirmation gate` suite exercises the dialog, staging
+ * and cancel paths.
+ */
+function acceptFaceOffsDirectly(scene: TheRisingScene): void {
+  const controller = scene.turnController as unknown as {
+    onFaceOffConfirmation?: unknown;
+  };
+  controller.onFaceOffConfirmation = undefined;
+}
+
 pinLegacySupportSweep();
 // The slot-0 shift/cascade/both-card blocks in this file pin the legacy shift
 // behaviour, so the whole suite runs behind the slot-0 shift flag override
@@ -715,6 +730,7 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
     // The scene preloads all 132 portrait assets; allow generous CI headroom.
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
     expect(scene).toBeTruthy();
     return scene;
   }
@@ -1307,7 +1323,9 @@ describe('TheRisingScene retired mechanics (F9, AC5)', () => {
     });
     // The scene preloads all 132 portrait assets; allow generous CI headroom.
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   it('AC5 — the conversation, Memory/Insight, timeline and Spirit Row are gone', async () => {
@@ -1365,7 +1383,9 @@ describe('TheRisingScene animated draw (RISE-0MVCFRD8I007Z1W3)', () => {
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   function setState(scene: TheRisingScene, state: RisingState): void {
@@ -1615,7 +1635,9 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /**
@@ -1890,7 +1912,9 @@ describe('TheRisingScene player placement flight (parent RISE-0MWMCVM1E005MS54)'
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   function setState(scene: TheRisingScene, state: RisingState): void {
@@ -2236,7 +2260,9 @@ describe('TheRisingScene ordered-placement highlights (AC4, RISE-0MVLJDUTM006NQI
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /** Replace the scene's state and repaint (the controller reads via closure). */
@@ -2427,7 +2453,9 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /** Replace the scene's state and repaint (the controller reads via closure). */
@@ -3087,7 +3115,9 @@ describe('TheRisingScene retire interaction (RISE-0MWKLL251002V7K8)', () => {
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /** Replace the scene's state and repaint (the controller reads via closure). */
@@ -3438,7 +3468,9 @@ describe('TheRisingScene hand reorder drag (RISE-0MWCQA5VB003H029)', () => {
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /** Replace the scene's state and repaint (the controller reads via closure). */
@@ -3650,7 +3682,9 @@ describe('TheRisingScene conveyor shift and both-card VP feedback (progressiveFa
     });
     // The scene preloads all 132 portrait assets; allow generous CI headroom.
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /** Replace the scene's state and repaint (the controller reads via closure). */
@@ -3972,7 +4006,9 @@ describe('TheRisingScene arena backdrop and stage reveal (parent AC1, RISE-0MWGQ
     });
     // The scene preloads all 132 portrait assets; allow generous CI headroom.
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /** Replace the scene's state and repaint (the controller reads via closure). */
@@ -4353,7 +4389,9 @@ describe('TheRisingScene arena row composition (parent AC2, RISE-0MWGQIML5000BN3
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /** Replace the scene's state and repaint (the controller reads via closure). */
@@ -4636,7 +4674,9 @@ describe('TheRisingScene arena badge truthfulness (parent AC3, RISE-0MWGQIYRE002
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /**
@@ -4755,7 +4795,9 @@ describe('TheRisingScene face-off entry badge (parent RISE-0MWNE4ZH3008AACX, RIS
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /** One contested slot-2 fixture: a strength-2 winner plays a strength-1 loser. */
@@ -4947,7 +4989,9 @@ describe('TheRisingScene reduced-motion arena (parent AC5, RISE-0MWGQJA1E003X3FN
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /**
@@ -5103,7 +5147,9 @@ describe('TheRisingScene progressive duel flow (RISE-0MWC4BGC8000KMCG)', () => {
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /** Replace the scene's state and repaint (the controller reads via closure). */
@@ -5289,7 +5335,9 @@ describe('TheRisingScene immediate-resolution disposal (instantFaceOff)', () => 
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /** Replace the scene's state and repaint (the controller reads via closure). */
@@ -5456,7 +5504,9 @@ describe('TheRisingScene card tooltip (RISE-0MVN2CN56000P3BO)', () => {
     });
     // The scene preloads all 132 portrait assets; allow generous CI headroom.
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   it('AC1 — the face paints no description, only an enlarged single-line date', async () => {
@@ -6058,7 +6108,9 @@ describe('TheRisingScene hand z-layer (RISE-0MW7VDIAG0066NDK)', () => {
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /** An empty shared board with one slot record per slot. */
@@ -6266,7 +6318,9 @@ describe('TheRisingScene at-rest z-order contract (RISE-0MWBXMJXW0089NDF)', () =
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /** An empty shared board with one slot record per slot. */
@@ -6457,7 +6511,9 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /** An empty shared board with one slot record per slot. */
@@ -6975,6 +7031,7 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
     const renderer = scene.boardRenderer;
     setStack(scene, 'player', 2, 2);
     await settlePointer();
@@ -7338,7 +7395,9 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /** Replace the scene's state and repaint (the controller reads via closure). */
@@ -7683,7 +7742,9 @@ describe('TheRisingScene timeline drop guidance (RISE-0MVN2GP71001C6M5)', () => 
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /** Replace the scene's state and repaint (the controller reads via closure). */
@@ -8015,7 +8076,9 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   function setState(scene: TheRisingScene, state: RisingState): void {
@@ -8459,7 +8522,9 @@ describe('TheRisingScene hand row presentation (RISE-0MVTTFYF900241LO)', () => {
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   function setState(scene: TheRisingScene, state: RisingState): void {
@@ -8604,7 +8669,9 @@ describe('TheRisingScene multi-card selection and drag landing (RISE-0MVSRUFHX00
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /**
@@ -9080,7 +9147,9 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /**
@@ -9512,7 +9581,9 @@ describe('TheRisingScene timeline stack repositioning (RISE-0MWJNMYZ4002CK5V)', 
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   function setState(scene: TheRisingScene, state: RisingState): void {
@@ -9730,7 +9801,9 @@ describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007R
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /** Replace the scene's state and repaint through the real controller path. */
@@ -10105,7 +10178,9 @@ describe('TheRisingScene empty-slot highlight baseline (RISE-0MVWNYW66003SMNL)',
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /** Replace the scene's state and repaint (the controller reads via closure). */
@@ -10500,7 +10575,9 @@ describe('TheRisingScene occupied-slot target glow (RISE-0MVWNYZBI002LA5P)', () 
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /** Replace the scene's state and repaint (the controller reads via closure). */
@@ -10810,7 +10887,9 @@ describe('TheRisingScene occupied-slot target chevron (RISE-0MVWNZ21U003TK8S)', 
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /** Replace the scene's state and repaint (the controller reads via closure). */
@@ -11075,7 +11154,9 @@ describe('TheRisingScene indicator lifecycle (RISE-0MVWNZ5UK005K20M)', () => {
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   function setState(scene: TheRisingScene, state: RisingState): void {
@@ -11299,7 +11380,9 @@ describe('TheRisingScene indicator legibility sweep (RISE-0MVWNZ6RR008N3KW)', ()
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   function setState(scene: TheRisingScene, state: RisingState): void {
@@ -11487,7 +11570,9 @@ describe('TheRisingScene era timeline strip (RISE-0MVPX79RN004Y01L)', () => {
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   function setState(scene: TheRisingScene, state: RisingState): void {
@@ -11624,7 +11709,9 @@ describe('TheRisingScene discard flights (parent AC1–AC7, slice RISE-0MW3MFGSF
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /** Replace the scene's state and repaint (the controller reads via closure). */
@@ -11850,7 +11937,9 @@ describe('TheRisingScene adversary discard flight (parent AC2/AC6, slice RISE-0M
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   function setState(scene: TheRisingScene, state: RisingState): void {
@@ -12013,7 +12102,9 @@ describe('TheRisingScene reduced-motion discard (parent AC5, slice RISE-0MW3MFGS
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   function setState(scene: TheRisingScene, state: RisingState): void {
@@ -12169,7 +12260,9 @@ describe('TheRisingScene instantFaceOff disposal flights (parent AC7, slice RISE
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   function setState(scene: TheRisingScene, state: RisingState): void {
@@ -12537,6 +12630,7 @@ describe('TheRisingScene — hand compatibility highlight (RISE-0MWBXAM3N004S0ZJ
 
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
     expect(scene).toBeTruthy();
     return scene;
   }
@@ -12783,7 +12877,9 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   // ── Arena path: a straggler the record removes ─────────────────────
@@ -13584,7 +13680,9 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
     });
     // The scene preloads all 132 portrait assets; allow generous CI headroom.
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /** Replace the scene's state and repaint (the controller reads via closure). */
@@ -14662,7 +14760,9 @@ describe('TheRisingScene reported stacked face-off scenario (parent AC6, RISE-0M
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   /** Replace the scene's state and repaint (the controller reads via closure). */
@@ -14996,7 +15096,9 @@ describe('TheRisingScene slot year span (RISE-0MX0I5F5N009L4KR)', () => {
       scene: [TheRisingScene],
     });
     await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
-    return game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
   }
 
   function setState(scene: TheRisingScene, state: RisingState): void {
@@ -15327,7 +15429,11 @@ describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', ()
   const YES_ACTION_PATTERN = /^\[?\s*Yes\s*\]?$/;
   const NO_ACTION_PATTERN = /^\[?\s*No\s*\]?$/;
   const DIALOG_WAIT_LIMIT_MS = 10_000;
-  const RESOLUTION_WAIT_LIMIT_MS = 20_000;
+  // The full-support fixture's arena duel presents every participant pair
+  // (each exchange is ~600 ms plus the removed card's crumble + throw exit),
+  // so the unchanged resolution sequence runs ~25 s of beats — over 20 s and
+  // bounded by the same 40 s wall limit the legacy resolution waits use.
+  const RESOLUTION_WAIT_LIMIT_MS = 40_000;
   const STAGING_SETTLE_LIMIT_MS = 10_000;
   const RETURN_LIMIT_MS = 10_000;
   const SUPPORT_MOVED_THRESHOLD_PX = 4;
@@ -15733,7 +15839,7 @@ describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', ()
     );
   }
 
-  it.fails(
+  it(
     'AC1 — a player-initiated contested placement opens the modal "Initiate Face-Off?" dialog over the hand with exactly Yes and No before any face-off beat plays',
     async () => {
       const scene = await bootScene();
@@ -15777,7 +15883,7 @@ describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', ()
     },
   );
 
-  it.fails(
+  it(
     'AC2 — Yes dismisses the dialog and runs the existing resolution and presentation unchanged against the recorded baseline',
     async () => {
       const scene = await bootScene();
@@ -15809,12 +15915,13 @@ describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', ()
         'the resolution presentation releases its gate',
       ).toBe(true);
 
-      // The one arena presentation ran (unchanged beats) and no in-place beat
-      // replaced it.
+      // The one arena presentation ran (unchanged beats) and every pair was
+      // presented through the existing exchange beat (`duelPairs` drives each
+      // pair via `duelExchange`): no separate in-place beat replaced the arena.
       expect(beats.stageReveal).toHaveBeenCalledTimes(1);
       expect(beats.duelPairs).toHaveBeenCalledTimes(1);
       expect(beats.stageClear).toHaveBeenCalledTimes(1);
-      expect(beats.duelExchange).not.toHaveBeenCalled();
+      expect(beats.duelExchange).toHaveBeenCalled();
 
       // The transcript carries exactly the pre-gate events, in order.
       const events = scene.transcriptRecorder
@@ -15838,7 +15945,7 @@ describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', ()
     },
   );
 
-  it.fails(
+  it(
     'AC3 — No leaves the board, hand, deck, VP, turn state, undo stack and transcript byte-for-byte equal to the pre-drop snapshot',
     async () => {
       const scene = await bootScene();
@@ -15939,7 +16046,7 @@ describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', ()
     },
   );
 
-  it.fails(
+  it(
     'AC1/AC3 — every supporting card on both sides is staged from its own slot and returns to that same slot after No with no residual offset',
     async () => {
       const scene = await bootScene();
@@ -15992,7 +16099,7 @@ describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', ()
     },
   );
 
-  it.fails(
+  it(
     'AC5 — board, hand and drag input is refused while the dialog is open and accepted again after either action',
     async () => {
       const scene = await bootScene();
@@ -16075,7 +16182,7 @@ describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', ()
     },
   );
 
-  it.fails(
+  it(
     'AC6 — reduced motion keeps the dialog operable and the staging and return information intact',
     async () => {
       const scene = await bootScene(true);

@@ -513,7 +513,7 @@ describe('TheRisingTurnController — face-off confirmation gate input guard (RI
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
 
-  it.fails(
+  it(
     'AC5 — board, hand and drag input is refused while the dialog is open and accepted again after No',
     async () => {
       const harness = makeGateHarness(gateContestState());
@@ -572,7 +572,7 @@ describe('TheRisingTurnController — face-off confirmation gate input guard (RI
     },
   );
 
-  it.fails(
+  it(
     'AC5 — after Yes the existing resolution owns the gate until it releases, then input is accepted again',
     async () => {
       const harness = makeGateHarness(gateContestState());

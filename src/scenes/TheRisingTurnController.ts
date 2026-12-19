@@ -79,6 +79,7 @@ import {
   applyPlay,
   canMoveStackOnTimeline,
   evaluateMatchOutcome,
+  evaluateSupportBonus,
   evaluateFinalChanceSettlement,
   evaluateMoveStackOnTimeline,
   evaluateProgressiveEndCondition,
@@ -87,6 +88,8 @@ import {
   stateBoardToLoopBoard,
   type BoardSide,
   type CardDisposal,
+  type PlayResult,
+  type SupportBonus,
   type ImmediateFaceOffResolution,
   type ImmediateFaceOffStep,
   type ImmediatePlacement,
@@ -130,6 +133,7 @@ import {
 import {
   RISING_DISCARD_FLIGHT_DEPTH,
   RISING_SLOT_DROP_PADDING,
+  RISING_SUPPORT_PREVIEW_FAN_STEP,
 } from './TheRisingConstants';
 import {
   RISING_CASCADE_HOLD,
@@ -634,6 +638,30 @@ export interface RisingTurnControllerOptions {
    * inert — the scene-integration item installs it.
    */
   readonly onContextMenu?: (request: ContextMenuRequest) => void;
+  /**
+   * Ask the player to confirm a player-initiated contested placement before
+   * the play commits (RISE-0MXUB0TD90093OOV). Called with the rules-sourced
+   * contest request; resolves `true` for Yes and `false` for No. Without the
+   * hook the play proceeds directly (headless harnesses keep the existing
+   * direct sequence).
+   */
+  readonly onFaceOffConfirmation?: (
+    request: FaceOffConfirmationRequest,
+  ) => Promise<boolean> | boolean;
+}
+
+/**
+ * The rules-sourced request passed to {@link RisingTurnControllerOptions.onFaceOffConfirmation}.
+ */
+export interface FaceOffConfirmationRequest {
+  /** The contested board slot the play targets. */
+  readonly slotIndex: number;
+  /** The ids of the cards the player is placing. */
+  readonly playedCardIds: readonly string[];
+  /** The player's contributing support for the prospective contest. */
+  readonly playerSupport: SupportBonus;
+  /** The adversary's contributing support for the prospective contest. */
+  readonly adversarySupport: SupportBonus;
 }
 
 /**
@@ -978,6 +1006,10 @@ export class TheRisingTurnController {
   private readonly onGameEnd?: (state: RisingState) => void;
   /** The scene's menu sink for a resolved secondary-button press. */
   private readonly onContextMenu?: (request: ContextMenuRequest) => void;
+  /** The confirmation gate for player-initiated contested placements. */
+  private readonly onFaceOffConfirmation?: (
+    request: FaceOffConfirmationRequest,
+  ) => Promise<boolean> | boolean;
   private readonly transcript: TheRisingTranscriptRecorder | null;
   /**
    * The single record-and-emit path every significant action goes through
@@ -1128,6 +1160,7 @@ export class TheRisingTurnController {
     this.onResolutionSequenceReleased = options.onResolutionSequenceReleased;
     this.onGameEnd = options.onGameEnd;
     this.onContextMenu = options.onContextMenu;
+    this.onFaceOffConfirmation = options.onFaceOffConfirmation;
     this.transcript = options.transcript ?? null;
     this.eventLog = new TheRisingEventLog({
       recorder: this.transcript,
@@ -2811,6 +2844,163 @@ export class TheRisingTurnController {
       return played.result;
     }
 
+    // A prospective contest on a player-initiated placement opens the
+    // confirmation gate *before* any state, transcript, undo or presentation
+    // work: the provisional play is read for both sides' rules-sourced support
+    // and the gate awaits the player's choice (RISE-0MXUB0TD90093OOV).
+    if (
+      this.onFaceOffConfirmation
+      && this.isProspectiveContest(played, slotIndex)
+    ) {
+      return this.openFaceOffConfirmation(state, played, play, slotIndex, sources);
+    }
+
+    return this.commitLegalPlay(state, played, play, slotIndex, sources);
+  }
+
+  /**
+   * Whether the provisional play forms a contested slot: both sides occupy the
+   * target slot after the legal placement.
+   */
+  private isProspectiveContest(played: PlayResult, slotIndex: number): boolean {
+    const slot = played.state.board[slotIndex];
+    if (!slot) return false;
+    return slot.player.length > 0 && slot.adversary.length > 0;
+  }
+
+  /**
+   * Open the player-initiated face-off confirmation gate: stage both sides'
+   * supporting cards at the contested slot (presentation only), ask for the
+   * choice, and either continue through the existing commit path (Yes) or
+   * return the staged cards and leave every rules/transcript/undo surface
+   * untouched (No).
+   *
+   * Input stays gated from the moment the dialog opens: the shared
+   * resolution gate is held across the pending choice, then handed to the
+   * existing presented sequence on Yes or released after the return on No.
+   */
+  private openFaceOffConfirmation(
+    state: RisingState,
+    played: PlayResult,
+    play: readonly Spirit[],
+    slotIndex: number,
+    sources: ReadonlyMap<string, { x: number; y: number }>,
+  ): LegalityResult {
+    this.resolutionSequenceActive = true;
+    this.clearSelection();
+    // Drop the selected card's raised hover-lift back to its resting hand
+    // position now: on `No` there is no repaint, so the hand row must already
+    // match its pre-drop geometry (RISE-0MXUB0TD90093OOV AC3).
+    this.renderer.setHandSelection([], HAND_SELECTION_LIFT);
+    this.uiPhase = 'idle';
+
+    const board = stateBoardToLoopBoard(played.state);
+    const request: FaceOffConfirmationRequest = {
+      slotIndex,
+      playedCardIds: play.map((spirit) => spirit.id),
+      playerSupport: evaluateSupportBonus(board, 'player', slotIndex),
+      adversarySupport: evaluateSupportBonus(board, 'adversary', slotIndex),
+    };
+
+    const staging = this.buildSupportPreviewMoves(played.state, request, slotIndex);
+    this.animator.stageSupportPreview(staging);
+
+    const releaseOnNo = (): void => {
+      this.renderer.setHandSelection([], HAND_SELECTION_LIFT);
+      this.resolutionSequenceActive = false;
+    };
+    const choice = this.onFaceOffConfirmation!(request);
+    void Promise.resolve(choice).then(
+      (accepted) => {
+        if (accepted) {
+          // The staged preview's sprites are about to be repainted away by
+          // the existing sequence, so stop their tweens first.
+          this.animator.cancelSupportPreview(staging);
+          this.commitLegalPlay(state, played, play, slotIndex, sources);
+          return;
+        }
+        this.animator.returnSupportPreview(
+          staging.map((move) => ({
+            target: move.target,
+            from: move.to,
+            to: move.from,
+          })),
+          releaseOnNo,
+        );
+      },
+      () => {
+        this.animator.returnSupportPreview(
+          staging.map((move) => ({
+            target: move.target,
+            from: move.to,
+            to: move.from,
+          })),
+          releaseOnNo,
+        );
+      },
+    );
+    return legalAction();
+  }
+
+  /**
+   * Build the staged-preview moves for every member of both sides'
+   * contributing support stacks, from its own slot to the contested slot.
+   * Rules-sourced: the stacks are exactly the request's
+   * {@link SupportBonus.helpers}, expanded to every member bottom → top.
+   */
+  private buildSupportPreviewMoves(
+    state: RisingState,
+    request: FaceOffConfirmationRequest,
+    slotIndex: number,
+  ): TimelineShiftCardMove[] {
+    const centre = this.renderer.boardSlots()[slotIndex];
+    if (!centre) return [];
+    const staged: Array<{ side: BoardSide; cardId: string }> = [];
+    for (const side of ['player', 'adversary'] as const) {
+      const support = side === 'player' ? request.playerSupport : request.adversarySupport;
+      for (const helper of support.helpers) {
+        if (side === 'player') {
+          for (const member of stackMembers(state.board, helper.slotIndex, 'player')) {
+            staged.push({ side, cardId: member.spiritId });
+          }
+        } else {
+          for (const member of stackMembers(state.board, helper.slotIndex, 'adversary')) {
+            staged.push({ side, cardId: member.adversaryId });
+          }
+        }
+      }
+    }
+    const moves: TimelineShiftCardMove[] = [];
+    const count = staged.length;
+    staged.forEach((card, index) => {
+      const found = this.renderer.findBoardCardAtSlot(card.side, card.cardId);
+      if (!found) return;
+      const sprite = found.sprite;
+      const fanOffset = (index - (count - 1) / 2) * RISING_SUPPORT_PREVIEW_FAN_STEP;
+      const to = {
+        x: centre.x + fanOffset,
+        y: centre.y + (card.side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
+      };
+      moves.push({
+        target: sprite,
+        from: { x: sprite.x, y: sprite.y },
+        to,
+      });
+    });
+    return moves;
+  }
+
+  /**
+   * Commit a legal player play through the existing uncontested/contested
+   * path (after any confirmation gate has already accepted).
+   */
+  private commitLegalPlay(
+    state: RisingState,
+    played: PlayResult,
+    play: readonly Spirit[],
+    slotIndex: number,
+    sources: ReadonlyMap<string, { x: number; y: number }>,
+  ): LegalityResult {
     this.clearSelection();
     this.uiPhase = 'idle';
 
@@ -3471,7 +3661,7 @@ export class TheRisingTurnController {
       if (released) return;
       released = true;
       this.pendingGateRelease = null;
-      this.renderer.clearFaceOffIndications();
+      this.renderer.clearFaceOffIndications?.();
       // Safety net: a pile held for a disposal flight is released at the latest
       // by the gate release, so an interrupted flight can never strand a
       // pending top card on the pile (AC7).

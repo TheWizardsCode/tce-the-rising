@@ -42,8 +42,8 @@ import {
 import { getReducedMotion } from '@ui/SettingsStore';
 import { SaveLoadStore, createDefaultResumeOverlay } from '@core-engine';
 import { TranscriptStore } from '@core-engine/transcript';
-import { GAME_H, GAME_W } from '@ui/constants';
-import { TooltipManager, createGameOverOverlay } from '@ui';
+import { FONT_FAMILY, GAME_H, GAME_W } from '@ui/constants';
+import { TooltipManager, createGameOverOverlay, createOverlayDialog, type OverlayDialogHandle } from '@ui';
 import {
   TheRisingRenderer,
   RISING_CARD_H,
@@ -83,6 +83,7 @@ import {
 import {
   TheRisingTurnController,
   createEndTurnPressHandler,
+  type FaceOffConfirmationRequest,
 } from './TheRisingTurnController';
 import { getTurnDraw } from '../TheRisingTurnDraw';
 // The shared context menu is imported from the engine's precise module path
@@ -186,6 +187,19 @@ export class TheRisingScene extends CardGameScene {
    * the whole dialog as one unit.
    */
   public gameOverOverlay: Phaser.GameObjects.Container | null = null;
+  /**
+   * The `Initiate Face-Off?` confirmation dialog's single HUD-parented
+   * container, or `null` while no gate is open (RISE-0MXUB0TD90093OOV).
+   */
+  private faceOffDialogRoot: Phaser.GameObjects.Container | null = null;
+  /** The shared overlay-dialog handle backing the confirmation dialog. */
+  private faceOffDialogHandle: OverlayDialogHandle | null = null;
+  /**
+   * Scene-level pointerdown fallback for the confirmation actions: a modal
+   * backdrop that wins the input sort would otherwise swallow a click aimed at
+   * `Yes` / `No`.
+   */
+  private faceOffDialogPointerHandler: ((pointer: Phaser.Input.Pointer) => void) | null = null;
   /** Whether {@link startSession} has built the current session's objects. */
   private sessionStarted = false;
   /**
@@ -521,6 +535,7 @@ export class TheRisingScene extends CardGameScene {
       // through the engine's controller. A repaint or a shifted card therefore
       // cannot leave a stale menu behind (RISE-0MWO84GB3005W79O AC4/AC6).
       onContextMenu: (request) => this.showContextMenu(request),
+      onFaceOffConfirmation: (request) => this.showFaceOffConfirmation(request),
     });
     this.turnController.attach();
 
@@ -635,6 +650,7 @@ export class TheRisingScene extends CardGameScene {
       // The renderer may be partially constructed if a build failed.
     }
     this.dismissGameOverOverlay();
+    this.dismissFaceOffDialog();
     this.sessionStarted = false;
   }
 
@@ -680,6 +696,7 @@ export class TheRisingScene extends CardGameScene {
       }
     }
     this.dismissGameOverOverlay();
+    this.dismissFaceOffDialog();
     this.shutdownBase();
   }
 
@@ -769,6 +786,126 @@ export class TheRisingScene extends CardGameScene {
     this.gameOverOverlay = root;
     this.gameOverOverlay.setVisible(true);
     this.clearFinishedCheckpoint();
+  }
+
+  /**
+   * Open the player-initiated `Initiate Face-Off?` confirmation dialog over
+   * the hand and resolve `true` for `Yes`, `false` for `No`
+   * (RISE-0MXUB0TD90093OOV).
+   *
+   * Built through the shared {@link createOverlayDialog} helper, then mounted
+   * as one HUD-parented container ({@link faceOffDialogRoot}) so it renders
+   * above the hand and is destroyed as a unit. The dialog owns no rules state:
+   * the controller stages the preview and awaits this promise.
+   */
+  private showFaceOffConfirmation(
+    _request: FaceOffConfirmationRequest,
+  ): Promise<boolean> {
+    this.dismissFaceOffDialog();
+    return new Promise<boolean>((resolve) => {
+      const root = this.add.container(0, 0).setDepth(2000);
+      this.hudContainer.add(root);
+      let settled = false;
+      const settle = (accepted: boolean): void => {
+        if (settled) return;
+        settled = true;
+        this.dismissFaceOffDialog();
+        resolve(accepted);
+      };
+      const handle = createOverlayDialog(this, {
+        title: 'Initiate Face-Off?',
+        width: 460,
+        height: 240,
+        boxColor: 0x0a0d14,
+        titleColor: '#f0c040',
+        onClose: () => {
+          if (!settled) settle(false);
+        },
+      });
+      this.faceOffDialogHandle = handle;
+      for (const object of handle.objects) {
+        root.add(object);
+      }
+      this.faceOffDialogRoot = root;
+
+      const actionStyle = {
+        fontSize: '22px',
+        color: '#e8e2d0',
+        fontFamily: FONT_FAMILY,
+      };
+      const actionY = handle.boxY + handle.boxHeight - 74;
+      const actionCentreX = handle.boxX + handle.boxWidth / 2;
+      const actionDepth = handle.depthBase + 10;
+      const yes = this.add
+        .text(actionCentreX - 80, actionY, '[ Yes ]', actionStyle)
+        .setOrigin(0.5, 0.5)
+        .setDepth(actionDepth)
+        .setName('face-off-confirmation-yes');
+      const no = this.add
+        .text(actionCentreX + 80, actionY, '[ No ]', actionStyle)
+        .setOrigin(0.5, 0.5)
+        .setDepth(actionDepth)
+        .setName('face-off-confirmation-no');
+      yes.setInteractive({ useHandCursor: true });
+      yes.on('pointerdown', () => settle(true));
+      no.setInteractive({ useHandCursor: true });
+      no.on('pointerdown', () => settle(false));
+      root.add([yes, no]);
+
+      // Scene-level fallback: a top-most modal backdrop can win the input sort
+      // and swallow a click aimed at an action. The hit test below is against
+      // the action texts' world bounds, so either pointer arrives once.
+      const onPointerDown = (pointer: Phaser.Input.Pointer): void => {
+        const x = pointer?.x;
+        const y = pointer?.y;
+        if (typeof x !== 'number' || typeof y !== 'number') return;
+        const within = (action: Phaser.GameObjects.Text): boolean => {
+          const bounds = action.getBounds();
+          return x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom;
+        };
+        if (within(yes)) {
+          settle(true);
+        } else if (within(no)) {
+          settle(false);
+        }
+      };
+      this.faceOffDialogPointerHandler = onPointerDown;
+      this.input.on('pointerdown', onPointerDown);
+    });
+  }
+
+  /**
+   * Destroy the `Initiate Face-Off?` confirmation dialog, if open (a choice,
+   * a new session or scene shutdown).
+   */
+  private dismissFaceOffDialog(): void {
+    const handle = this.faceOffDialogHandle;
+    const root = this.faceOffDialogRoot;
+    const pointerHandler = this.faceOffDialogPointerHandler;
+    this.faceOffDialogHandle = null;
+    this.faceOffDialogRoot = null;
+    this.faceOffDialogPointerHandler = null;
+    if (pointerHandler) {
+      try {
+        this.input?.off('pointerdown', pointerHandler);
+      } catch {
+        // The scene may already be tearing down.
+      }
+    }
+    if (handle) {
+      try {
+        handle.close();
+      } catch {
+        // The scene may already be tearing down.
+      }
+    }
+    if (root) {
+      try {
+        root.destroy();
+      } catch {
+        // The container may already be destroyed with the scene.
+      }
+    }
   }
 
   /**
