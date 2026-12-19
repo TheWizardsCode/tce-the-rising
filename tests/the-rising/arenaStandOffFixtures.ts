@@ -150,8 +150,9 @@ export function arenaTieState(): RisingState {
  * **Tie-with-support** — john-de-courcy (3) plus ruaidri-ua-conchobair (1,
  * adjacent slot 1) ties william-de-burgh (3) plus henry-ii (1, adjacent slot 1)
  * at 4:4 under the full-strength support arithmetic. Both sides' supporters are
- * swept by the tie, so neither is staged in the rows and both leave through the
- * arena's removal exit beat.
+ * swept by the tie; under the all-participant rows (RISE-0MXUB0ULW007RC7A)
+ * every participant is staged, so both swept supporters are seated and leave
+ * through the arena's own duel/exit path.
  */
 export function arenaTieWithSupportState(): RisingState {
   return fixtureState({
@@ -199,8 +200,9 @@ export function arenaDefenderSupportState(): RisingState {
 /**
  * **Attacker support, swept** — aoife-mac-murrough (1) plus ruaidri-ua-
  * conchobair (1, adjacent slot 3) loses to king-john (3) at slot 2, 2:3. The
- * attacker's supporter is swept by the defeat, so it is not staged in the row
- * and must leave through the arena's removal exit beat.
+ * attacker's supporter is swept by the defeat; under the all-participant rows
+ * (RISE-0MXUB0ULW007RC7A) it is staged like every participant, flagged so its
+ * removal still plays visibly.
  */
 export function arenaAttackerSupportSweptState(): RisingState {
   return fixtureState({

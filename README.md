@@ -1716,21 +1716,26 @@ enough that each stage can be followed:
   thrown** (see *The duel*); this beat covers the cards an exchange never
   reaches.
   `fadeFlightlessRemovedCards` fades each removed card that has no disposal
-  flight where it stood — notably a supporter the support-sweep ruleset takes
-  with the lost contest — through the same `crumbleCards` two-phase exit
-  (`RISING_CRUMBLE_DURATION` crumple then `RISING_THROW_DURATION` throw,
-  2,500 ms in all), matching a duelled defender exactly. Every card carries its
+  flight where it stood — a removed card the all-participant arena rows could
+  not seat (the rows stage every participant, so this is the fallback for a
+  record with no participant to stage) — through the same `crumbleCards`
+  two-phase exit (`RISING_CRUMBLE_DURATION` crumple then
+  `RISING_THROW_DURATION` throw, 2,500 ms in all), matching a duelled defender
+  exactly. Every card carries its
   own side into the batch, so two rows' cards are thrown in opposite
   directions. It
   runs on the arena tail (`presentArenaStep`'s stage clear), which skips the
-  cards the arena already staged so a swept supporter still leaves visibly.
+  cards the arena already staged — under the all-participant rows
+  (RISE-0MXUB0ULW007RC7A) a swept supporter is staged and leaves through the
+  arena's own duel/straggler exit, so this beat is the fallback rather than a
+  swept supporter's only exit.
   Its start is audible: `sfx-crumble-defeat` (a ToneForge `card-combo-break`
   sting, recipe seed 48) plays once per card as its crumple begins, through the
   animator's `playSfx` path so mute/failure handling is unchanged — and it is
   silent under reduced motion, where there is no crumple. A
   `discard`-destined disposal flight keeps its own pile exit, a tie's own
-  contesting cards keep the mutual-destruction beat (while a helper that same
-  tie sweeps leaves through the exit beat), survivors are never faded, a card
+  contesting cards keep the mutual-destruction beat (a swept helper is staged
+  and paired too), survivors are never faded, a card
   whose sprite cannot be resolved is skipped gracefully, and under reduced
   motion the settled repaint still paints the removal with no new travel.
   Presentation only: the VP award, the damage exchange, the settled board, the
@@ -1761,8 +1766,10 @@ enough that each stage can be followed:
     (RISE-0MX0I0IIQ001I4Z7)
   - **Rows** — `composeArenaRows` derives both rows from the resolution record
     (never from visual state), ordered **weakest → strongest with the weakest at
-    the left**; a supporter the contest removed is not staged, and unequal-width
-    rows centre on the same row band.
+    the left**; every participant is staged — every member of both contested
+    stacks and every member of each contributing support stack on both sides,
+    including the supporters the resolution removes (flagged so their removal
+    still plays visibly) — and unequal-width rows centre on the same row band.
   - **Duels follow the record** — `arenaDuelSequence` stages the fight the record
     describes: a decided step is derived from the exchange's `absorbed` lists,
     one exchange per absorbed damage point in absorption order, so every hit

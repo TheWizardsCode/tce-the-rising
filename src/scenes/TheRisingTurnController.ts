@@ -3711,15 +3711,17 @@ export class TheRisingTurnController {
    *
    * - **a captured disposal flight** — a `discard`-destined card flies to its
    *   pile and is destroyed on landing; it is never also faded (parent AC3);
-   * - **the cards another beat consumed** (`alreadyPresented`) — a staged
-   *   defender crumbles through `duelPairs`, so the new beat adds
-   *   only the swept supporters (parent AC1);
+   * - **the cards another beat consumed** (`alreadyPresented`) — every staged
+   *   participant is excluded: a paired defender crumbles through
+   *   `duelPairs`, and since the all-participant rows (RISE-0MXUB0ULW007RC7A)
+   *   a removed supporter is staged too, so its removal plays through the
+   *   duel's straggler pass (parent AC1);
    * - **a tie's contesting stacks** — both tied cards keep the arena's
    *   mutual-destruction clash leaves both tied cards leaving together (parent
-   *   AC3). A tie also sweeps both
-   *   sides' supporters, and those are never staged by the arena rows, so the
-   *   exit beat **does** own them: it is the only beat that can present a
-   *   swept helper on a drawn stand-off.
+   *   AC3). The tie branch still adds the tied members defensively: the
+   *   all-participant rows stage a tie's swept supporters as removed
+   *   stragglers, and the exit beat must never double-play a removal the
+   *   straggler pass already presented.
    *
    * Under reduced motion nothing new travels: the settled repaint paints the
    * removal on the commit tick, so no crumple or throw is scheduled (parent
@@ -3741,12 +3743,12 @@ export class TheRisingTurnController {
     const flown = new Set(disposalFlights.map((flight) => flight.cardId));
     const presented = new Set(alreadyPresented);
     if (step.outcome === 'tie') {
-      // The arena's tied pair clash presents both tied stacks (the shared
-      // `duelExchange` beat through `duelPairs`), so
-      // the exit beat owns only what that beat cannot present: a supporter a
-      // **tie** also sweeps. Both support bonuses are swept on a draw, and the
-      // rows never stage a swept supporter, so without this the helper would
-      // blink away with the settled repaint.
+      // Defensive: the arena's tied pair clash presents both tied stacks (the
+      // shared `duelExchange` beat through `duelPairs`), and the
+      // all-participant rows stage a tie's swept supporters as removed
+      // stragglers, so `alreadyPresented` already carries every participant.
+      // The tied members are added here regardless, so the exit beat can never
+      // double-play a removal the straggler pass already presented.
       for (const cardId of [
         ...step.playerMembers.map((member) => member.cardId),
         ...step.adversaryMembers.map((member) => member.cardId),
@@ -4064,9 +4066,11 @@ export class TheRisingTurnController {
                 // The staged cards' removals are already presented by
                 // `duelPairs` (a paired defender crumbles; a removed straggler
                 // crumbles through the straggler pass), so they are excluded
-                // from the exit beat. What remains is a card the rows
-                // deliberately never staged — a **swept supporter**
-                // (`composeArenaSideRow` drops it) — which would otherwise blink
+                // from the exit beat. The all-participant rows
+                // (RISE-0MXUB0ULW007RC7A) stage every participant — including a
+                // swept supporter — so the exit beat now only owns a removed
+                // card the rows could not seat (a record it has no participant
+                // for), which would otherwise blink
                 // away when the settled repaint lands
                 // (RISE-0MWOW7KL1003UFAW AC2/AC3, arena tail RISE-0MWR0QCV9000UWOC).
                 this.flyDisposalFlights(disposalFlights);

@@ -431,12 +431,11 @@ describe('face-off entry badge — full-participant staging (parent AC4, RISE-0M
     vi.restoreAllMocks();
   });
 
-  it.fails('stages every participant — a swept supporter included — at its record entry strength before the reveal', () => {
+  it('stages every participant — a swept supporter included — at its record entry strength before the reveal', () => {
     // A swept supporter is part of the face-off: the full-participant rows
-    // seat it alongside both contested cards, so the entry repaint must paint
-    // its recorded strength before the reveal exactly as it does the
-    // contested cards. Today the composer drops removed helpers, so the
-    // supporter is neither repainted nor lifted.
+    // (RISE-0MXUB0ULW007RC7A) seat it alongside both contested cards, so the
+    // entry repaint paints its recorded strength before the reveal exactly as
+    // it does the contested cards.
     const harness = makeHarness(arenaAttackerSupportSweptState(), { arena: true });
     harness.playCard();
     harness.runAll();

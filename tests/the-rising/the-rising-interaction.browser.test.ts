@@ -4544,11 +4544,13 @@ describe('TheRisingScene arena row composition (parent AC2, RISE-0MWGQIML5000BN3
   });
 
   /**
-   * Parent AC2/AC4 — a supporter the recorded resolution removed never takes a
-   * seat: the staged rows carry the survivors only, so the arena can never show
-   * a card the settled board no longer holds.
+   * Parent AC4 / RISE-0MXUB0ULW007RC7A — a supporter the recorded resolution
+   * removed is staged in the row too: the arena shows every card that took
+   * part, and the removed card's own exit path (the straggler crumble or the
+   * ghost/exit seat) still makes its removal visible — the row never hides the
+   * removal by omitting the card.
    */
-  it('AC4 — a supporter the resolution removed is not staged in the row', async () => {
+  it('AC4 — a supporter the resolution removed is staged in the row and flagged removed', async () => {
     const scene = await bootScene();
     setState(scene, sessionState({ board: supporterBoard() }));
     const renderer = scene.boardRenderer;
@@ -4558,14 +4560,21 @@ describe('TheRisingScene arena row composition (parent AC2, RISE-0MWGQIML5000BN3
       playerRow: scene.risingLayout.arena.playerRow,
     });
 
-    // The swept supporter is gone from the adversary's row; its champion is not.
-    expect(rows.adversary.map((card) => card.cardId)).toEqual(['strongbow']);
+    // The swept supporter keeps its seat in the row, flagged removed; its
+    // champion and the player's cards are unchanged.
+    expect(rows.adversary.map((card) => card.cardId)).toEqual(['henry-ii', 'strongbow']);
+    expect(rows.adversary.find((card) => card.cardId === 'henry-ii')).toMatchObject({
+      role: 'supporter',
+      slotIndex: 1,
+      removed: true,
+    });
     expect(rows.player.map((card) => card.cardId)).toEqual(['aoife-mac-murrough', 'cathal-crobhdearg']);
 
     const sweptSprite = spriteFor(scene, 'adversary', 'henry-ii');
     expect(sweptSprite, 'the swept supporter is painted before the contest').toBeTruthy();
-    const sweptHome = { x: sweptSprite!.x, y: sweptSprite!.y };
 
+    // Every participant — the swept supporter included — lifts onto its seat,
+    // so the removal is presented from the stage, not hidden off it.
     const lifts = (['adversary', 'player'] as const).flatMap((side) =>
       rows[side].map((card) => {
         const sprite = spriteFor(scene, side, card.cardId)!;
@@ -4589,11 +4598,10 @@ describe('TheRisingScene arena row composition (parent AC2, RISE-0MWGQIML5000BN3
       ),
     ).toBe(true);
 
-    // The swept supporter stayed on its (obscured) board slot — it was never
-    // lifted onto the stage, and it is not a row member.
-    expect(sweptSprite!.x).toBeCloseTo(sweptHome.x, 1);
-    expect(sweptSprite!.y).toBeCloseTo(sweptHome.y, 1);
-    expect(lifts.some((lift) => lift.target === sweptSprite)).toBe(false);
+    // The swept supporter stands on its seat like every other participant.
+    expect(lifts.some((lift) => lift.target === sweptSprite)).toBe(true);
+    expect(sweptSprite!.x).toBeCloseTo(rows.adversary[0]!.seat.x, 1);
+    expect(sweptSprite!.y).toBeCloseTo(rows.adversary[0]!.seat.y, 1);
   });
 });
 
@@ -12927,8 +12935,9 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
    * **enabled**: placing john-de-courcy (3) into slot 2 beats king-john (3) on
    * strongbow's support, and with the support-sweep ruleset on the losing
    * champion's neighbour (henry-ii, slot 1) leaves with it. The winner and its
-   * supporter survive. The arena rows deliberately never stage a swept
-   * supporter, so henry-ii is the card the arena's removal exit beat owns.
+   * supporter survive. Under the all-participant rows (RISE-0MXUB0ULW007RC7A)
+   * henry-ii is staged like every participant, so its removal plays through the
+   * arena's own duel/straggler exit — exactly once, never faded a second time.
    */
   function sweptSupporterLossState(): RisingState {
     const base = createInitialState({
@@ -12999,7 +13008,7 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
     return { settled: () => settled, calls: () => calls };
   }
 
-  it('AC1/AC2/AC3 — the arena tail crumbles the swept supporter exactly once and never fades a survivor', async () => {
+  it('AC1/AC2/AC3 — the staged swept supporter is presented once by the arena duel and never faded a survivor', async () => {
     setFaceOffSupportSweepOverride(true);
     const scene = await bootScene();
     // Hold the auto adversary turn: this spec compares the record at the exit
@@ -13014,8 +13023,10 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
 
     /** Every crumbleCards call's card ids, in order. */
     const crumbleTargetSets: string[][] = [];
+    /** Every arena duel sequence the controller handed the arena. */
+    const duelSequences: ArenaDuelSequence[] = [];
 
-    /** What the record holds at the exact moment the exit beat is asked for. */
+    /** What the record holds at the exact moment the arena duel beat is asked for. */
     let atBeat: { serialized: string; events: unknown[]; awards: Record<string, unknown> } | undefined;
     const recordNow = (): { serialized: string; events: unknown[]; awards: Record<string, unknown> } => ({
       serialized: serializeRisingState(scene.risingState),
@@ -13027,19 +13038,27 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
         gameOver: scene.risingState.gameOver,
       },
     });
+    const realDuelPairs = scene.animator.duelPairs.bind(scene.animator);
+    vi.spyOn(scene.animator, 'duelPairs').mockImplementation((options) => {
+      duelSequences.push(options.sequence);
+      const staged = [
+        ...options.sequence.pairs.flatMap((pair) => [pair.attackerCardId, pair.defenderCardId]),
+        ...options.sequence.stragglers.map((straggler) => straggler.cardId),
+      ];
+      // Capture the record inside the beat that carries the swept supporter —
+      // not an earlier one — so a later write cannot mask itself.
+      if (!atBeat && staged.includes('henry-ii')) atBeat = recordNow();
+      realDuelPairs(options);
+    });
     const realCrumble = scene.animator.crumbleCards.bind(scene.animator);
     vi.spyOn(scene.animator, 'crumbleCards').mockImplementation((cards, onComplete) => {
-      const ids = cards.map(crumbleTargetCardId);
-      crumbleTargetSets.push(ids);
-      // Capture the record inside the call that carries the swept supporter —
-      // not the first call — so an earlier legitimate crumble cannot mask a write.
-      if (!atBeat && ids.includes('henry-ii')) atBeat = recordNow();
+      crumbleTargetSets.push(cards.map(crumbleTargetCardId));
       realCrumble(cards, onComplete);
     });
 
     // The settled repaint has already carried henry-ii off the board, so the
-    // exit beat stands a disposable ghost where it fought. That ghost must leave
-    // with the beat — no leaked sprite, no doubled card on screen.
+    // arena stages a disposable ghost where it fought. That ghost must leave
+    // with the duel — no leaked sprite, no doubled card on screen.
     const createGhost = scene.boardRenderer.createDisposalFlightGhost.bind(scene.boardRenderer);
     const sweptGhosts: Phaser.GameObjects.Container[] = [];
     vi.spyOn(scene.boardRenderer, 'createDisposalFlightGhost').mockImplementation((...args) => {
@@ -13062,9 +13081,6 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
     expect(settled.events.length).toBeGreaterThan(0);
 
     expect(await waitForCondition(() => atBeat !== undefined, SCENE_WAIT_WALL_LIMIT_MS)).toBe(true);
-    // Snapshot the exit-beat calls at the beat so a later adversary step cannot
-    // rewrite what this assertion saw.
-    const targetSetsAtBeat = crumbleTargetSets.map((set) => [...set]);
 
     // The beat presents the record; it never re-derives or writes it.
     expect(atBeat!.serialized).toBe(settled.serialized);
@@ -13076,23 +13092,44 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
       deserializeRisingState(settled.serialized),
     );
 
+    // Wait for the whole arena presentation (including its stage-clear tail)
+    // to settle, then snapshot what it played so a later adversary step cannot
+    // rewrite what this assertion saw.
+    expect(await waitForCondition(arenaClear.settled, SCENE_WAIT_WALL_LIMIT_MS)).toBe(true);
+    const allTargets = crumbleTargetSets.flat();
+
     // It ran on the arena's stage-clear tail, exactly once.
     expect(arenaClear.calls()).toBe(1);
 
-    // Exactly once per card, not per call. The swept supporter the arena rows
-    // deliberately never stage appears in exactly one crumble target set — and,
-    // because it is the only card the rows did not stage, that set is just it.
-    // The losing champion is presented by the arena's own duel (a card with a
-    // disposal flight, where the mechanic has one), and every card the record
-    // keeps — the winner and its surviving supporter — is never faded.
-    const allTargets = targetSetsAtBeat.flat();
-    const occurrences = (cardId: string): number =>
+    // Exactly once per card, not per call. The swept supporter is staged by the
+    // all-participant rows (RISE-0MXUB0ULW007RC7A) and its removal plays through
+    // the arena's own duel (a paired defender landing on zero, or a removed
+    // straggler's crumble) — never a second time through the stage-clear exit
+    // beat, and never for a card the record keeps.
+    const tailCrumbleOccurrences = (cardId: string): number =>
       allTargets.filter((target) => target === cardId).length;
-    expect(occurrences('henry-ii'), 'swept supporter joins exactly one crumble').toBe(1);
-    expect(occurrences('king-john'), 'the loser is presented by the arena duel, not the exit beat').toBe(0);
-    expect(occurrences('john-de-courcy'), 'the winning card is never faded').toBe(0);
-    expect(occurrences('richard-de-clare-strongbow'), 'a surviving supporter is never faded').toBe(0);
-    expect([...new Set(allTargets)]).toEqual(['henry-ii']);
+    const duelRemovalOccurrences = (cardId: string): number =>
+      duelSequences.reduce(
+        (count, sequence) => count
+          + sequence.pairs.filter(
+            (pair) => pair.defenderCardId === cardId && pair.defenderFinalStrength <= 0,
+          ).length
+          + sequence.stragglers.filter(
+            (straggler) => straggler.cardId === cardId && straggler.removed,
+          ).length,
+        0,
+      );
+    const removalOccurrences = (cardId: string): number =>
+      duelRemovalOccurrences(cardId) + tailCrumbleOccurrences(cardId);
+    expect(removalOccurrences('henry-ii'), 'swept supporter is presented once')
+      .toBe(1);
+    expect(tailCrumbleOccurrences('henry-ii'), 'the exit beat never double-plays the staged supporter')
+      .toBe(0);
+    expect(removalOccurrences('king-john'), 'the losing champion is presented once')
+      .toBe(1);
+    expect(removalOccurrences('john-de-courcy'), 'the winning card is never faded').toBe(0);
+    expect(removalOccurrences('richard-de-clare-strongbow'), 'a surviving supporter is never faded').toBe(0);
+    expect(allTargets.filter((target) => target !== 'king-john' && target !== 'henry-ii')).toEqual([]);
 
     // The stand-in ghost is destroyed once its two-phase exit lands.
     expect(

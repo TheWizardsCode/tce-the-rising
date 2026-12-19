@@ -3329,13 +3329,14 @@ describe('stage clear (parent AC4, RISE-0MWGQM4OP00977W7)', () => {
 
 // ── Arena row composition (parent AC2, RISE-0MWGQLV5R009KMA3) ──
 //
-// The two arena rows hold each side's entire contesting stack plus the supporting
-// cards that contributed, ordered weakest → strongest with the weakest at the
-// left. Composition is derived from the resolution record (the
-// `ImmediateFaceOffStep`), never from visual state: a supporter the contest
-// removed is not staged, a contesting member the record removes is flagged so the
-// survivor return leaves it behind, and unequal-width rows still centre on the
-// row band. These are pure assertions on `composeArenaRows` — no Phaser scene.
+// The two arena rows hold each side's entire contesting stack plus every member
+// of each contributing support stack, ordered weakest → strongest with the
+// weakest at the left. Composition is derived from the resolution record (the
+// `ImmediateFaceOffStep`), never from visual state: a card the contest removes —
+// contesting member or supporter — is staged and flagged so the survivor return
+// leaves it behind (RISE-0MXUB0ULW007RC7A), and unequal-width rows still centre
+// on the row band. These are pure assertions on `composeArenaRows` — no Phaser
+// scene.
 
 describe('arena row composition (parent AC2, RISE-0MWGQLV5R009KMA3)', () => {
   const layout = createTheRisingLayout(THE_RISING_LAYOUT, THE_RISING_VIEWPORT);
@@ -3487,7 +3488,7 @@ describe('arena row composition (parent AC2, RISE-0MWGQLV5R009KMA3)', () => {
     expect(again.player.map((card) => card.cardId)).toEqual(rows.player.map((card) => card.cardId));
   });
 
-  it('AC4 — a supporter the contest removed is not staged, a removed member is flagged', () => {
+  it('AC4 — a supporter the contest removed is staged too and flagged removed (RISE-0MXUB0ULW007RC7A)', () => {
     const rows = composeArenaRows(
       step({
         playerMembers: [member('winner', 3, 0), member('fallen', 1, 1)],
@@ -3502,9 +3503,17 @@ describe('arena row composition (parent AC2, RISE-0MWGQLV5R009KMA3)', () => {
       bands,
     );
 
-    // The swept supporter does not appear in the row at all.
-    expect(rows.player.map((card) => card.cardId)).not.toContain('swept-helper');
+    // Every participant is staged — the swept supporter included — so the
+    // arena shows the card that took part and its removal still plays through
+    // the removed flag's exit path (parent AC4).
+    expect(rows.player.map((card) => card.cardId)).toContain('swept-helper');
     expect(rows.player.map((card) => card.cardId)).toContain('kept-helper');
+    expect(rows.player.find((card) => card.cardId === 'swept-helper')).toMatchObject({
+      role: 'supporter',
+      slotIndex: 3,
+      removed: true,
+    });
+    expect(rows.player.find((card) => card.cardId === 'kept-helper')?.removed).toBe(false);
     // A removed **contesting** member still fights in the row but is flagged so
     // the survivor return leaves it behind (AC4).
     expect(rows.player.find((card) => card.cardId === 'fallen')?.removed).toBe(true);
@@ -4182,7 +4191,7 @@ describe('all-participant arena rows and attacks (parent AC4/AC5/AC6, RISE-0MXUB
     return reduction ? reduction.strengthAfter : card.strength;
   }
 
-  it.fails('stages every contested and support member on both sides, removed cards included (parent AC4)', () => {
+  it('stages every contested and support member on both sides, removed cards included (parent AC4)', () => {
     const record = allParticipantStep();
     const rows = composeArenaRows(record, bands);
     const player = rows.player as readonly RowCardFixture[];
@@ -4256,7 +4265,7 @@ describe('all-participant arena rows and attacks (parent AC4/AC5/AC6, RISE-0MXUB
     }
   });
 
-  it.fails('orders every participant weakest-first with a deterministic record-order tie-break (parent AC4)', () => {
+  it('orders every participant weakest-first with a deterministic record-order tie-break (parent AC4)', () => {
     const record = allParticipantStep();
     const rows = composeArenaRows(record, bands);
     const player = rows.player as readonly RowCardFixture[];
@@ -4285,7 +4294,7 @@ describe('all-participant arena rows and attacks (parent AC4/AC5/AC6, RISE-0MXUB
     expect(composeArenaRows(record, bands)).toEqual(rows);
   });
 
-  it.fails('seats a deep stack on both sides readably within the row bands (parent AC4)', () => {
+  it('seats a deep stack on both sides readably within the row bands (parent AC4)', () => {
     const record = deepStackStep();
     const rows = composeArenaRows(record, bands);
     const player = rows.player as readonly RowCardFixture[];
@@ -6308,12 +6317,13 @@ describe('face-off badge and hit-attribution regressions (RISE-0MX4JCQJO0000ZM6)
     expect([...stagedIds].sort()).toEqual(['a1', 'p1', 'p2']);
   });
 
-  it('keeps a recorded removal settled when the record damages an unstageable supporter (parent AC5)', () => {
+  it('keeps a recorded removal settled when the record damages a removed supporter (parent AC5)', () => {
     // Player champion 1 plus helpers 1 and 3 (total 5) beats an adversary of 2.
     // The adversary's 2 damage removes the champion and the strength-1 helper;
-    // a removed supporter is never lifted into the row, so its absorbed point
-    // cannot be fought. The strength-2 adversary still counts down to zero and
-    // leaves — its recorded removal is never lost to the unstageable point.
+    // under the all-participant rows (RISE-0MXUB0ULW007RC7A) the removed helper
+    // is staged, so its absorbed point is fought on its own card. The strength-2
+    // adversary still counts down to zero and leaves — its recorded removal is
+    // never lost.
     const base = reportedFaceOffStep();
     const step: ImmediateFaceOffStep = {
       ...base,
@@ -6359,8 +6369,8 @@ describe('face-off badge and hit-attribution regressions (RISE-0MX4JCQJO0000ZM6)
 
     const { sequence, repaints } = driveArenaDuels(step, REPORTED_ARENA_BANDS);
 
-    // The unstageable helper is never named; the stageable champion keeps the
-    // beat, and the adversary's two recorded points both land.
+    // Both staged attackers keep their own recorded beats — the champion and
+    // the removed helper — and the adversary's two recorded points both land.
     expect(
       sequence.pairs.map((pair) => [
         pair.attackerCardId,
@@ -6369,7 +6379,7 @@ describe('face-off badge and hit-attribution regressions (RISE-0MX4JCQJO0000ZM6)
       ]),
     ).toEqual([
       ['p1', 'a1', 1],
-      ['p1', 'a1', 0],
+      ['h1', 'a1', 0],
     ]);
     expect(repaints.filter((repaint) => repaint.cardId === 'a1').map((r) => r.strength)).toEqual([
       1,
@@ -6378,9 +6388,13 @@ describe('face-off badge and hit-attribution regressions (RISE-0MX4JCQJO0000ZM6)
     // The last beat lands the adversary on zero, so the live path crumbles it
     // out (a defender at zero is the paired crumble exit).
     expect(sequence.pairs[sequence.pairs.length - 1]!.defenderFinalStrength).toBe(0);
-    // The removed helper is not a row card, so it is neither staged nor listed
-    // as a straggler — the caller's sweep/exit beat removes it where it stood.
+    // The removed helper is a staged row card and takes its own beat, so it is
+    // never also listed as an unpaired straggler.
     expect(sequence.stragglers.some((straggler) => straggler.cardId === 'h1')).toBe(false);
+    // The undamaged surviving helper is staged and settles as a straggler.
+    expect(sequence.stragglers).toEqual([
+      { cardId: 'h3', side: 'player', finalStrength: 3, removed: false, slotIndex: 3 },
+    ]);
   });
 });
 

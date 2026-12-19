@@ -26,9 +26,10 @@
  *   per-side placement motion, which sits **outside** the declared window (the
  *   player's contested flight is RISE-0MWMCVM1E005MS54) and the hold that waits
  *   for it.
- * - **A removed card always leaves.** A supporter the defeat sweeps is not
- *   staged in the arena rows, so it leaves through the arena tail's removal exit
- *   beat — never by blinking away with the settled repaint.
+ * - **A removed card always leaves.** Under the all-participant rows
+ *   (RISE-0MXUB0ULW007RC7A) every participant — a swept supporter included — is
+ *   staged, so a removed card is presented by the arena's own duel/straggler or
+ *   removal exit beat — never by blinking away with the settled repaint.
  * - **A renderer that cannot stage the arena settles statically.** With no arena
  *   bands and no backdrop hook the step paints nothing more than the resolved
  *   board (RISE-0MWR0QDFW002I4LZ): no in-place beat, every discard pile it held
@@ -810,9 +811,15 @@ describe('face-off path chart (RISE-0MWMPAW9P002DGZF, parent AC2/AC4)', () => {
     expect(drawRows.length, 'the chart charts all three draws').toBe(3);
 
     for (const row of drawRows) {
-      // One mutual exchange per tied pair: two strokes, both tied cards removed.
+      // One mutual exchange per tied pair: two strokes each (a blow and a
+      // counter). The all-participant rows (RISE-0MXUB0ULW007RC7A) pair every
+      // staged card of the draw — a swept supporter included — so a supported
+      // draw has one pair per seated participant.
       expect(row.arenaFacts.tieBeatInvoked, `${row.archetype} — visible tie clash`).toBe(true);
-      expect(row.arenaFacts.strikeCount, `${row.archetype} — two strokes`).toBe(2);
+      expect(row.arenaFacts.tiedPairs.length, `${row.archetype} — at least one pair`)
+        .toBeGreaterThanOrEqual(1);
+      expect(row.arenaFacts.strikeCount, `${row.archetype} — two strokes per tied pair`)
+        .toBe(row.arenaFacts.tiedPairs.length * 2);
       // Both tied cards leave (a support roster may add its swept supporters).
       for (const pair of row.arenaFacts.tiedPairs) {
         expect(row.arenaFacts.removedCardIds, `${row.archetype} — tied player card left`)

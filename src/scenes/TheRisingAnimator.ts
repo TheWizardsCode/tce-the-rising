@@ -50,7 +50,7 @@ import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_RESUL
 import { risingSfxAssetKey } from './TheRisingSfx';
 import type { BoardSide } from '../TheRisingOrdering';
 import { getProgressionMechanic, isImmediateFaceOffMechanic } from '../TheRisingProgression';
-import type { DamageAbsorption, FaceOffStackMember, ImmediateFaceOffStep, SupportBonus } from '../TheRisingRules';
+import type { DamageAbsorption, FaceOffStackMember, ImmediateFaceOffStep, SupportBonus, SupportHelper } from '../TheRisingRules';
 import { arenaRowCentres, THE_RISING_VIEWPORT } from './TheRisingLayoutAdapter';
 import type { RisingBandLayout } from './TheRisingLayoutAdapter';
 
@@ -912,16 +912,19 @@ export interface StageRevealOptions {
   readonly onComplete?: () => void;
 }
 
-// ── Arena row composition (RISE-0MWGQLV5R009KMA3, parent AC2) ──
+// ── Arena row composition (RISE-0MWGQLV5R009KMA3, parent AC2;
+//    all-participant rows, RISE-0MXUB0ULW007RC7A, parent AC4) ──
 //
-// The two rows hold each side's **entire** contesting stack plus the supporting
-// cards that contributed to it, ordered weakest → strongest with the weakest
-// card at the left. Every card is derived from the resolution record (the
-// {@link ImmediateFaceOffStep}) — never from visual state — so a staged row can
-// never disagree with the outcome the rules layer already settled: a supporter
-// the contest removed (swept by the support-sweep ruleset) is not staged, and a
-// contesting member the record removes is flagged so the survivor return leaves
-// it behind.
+// The two rows hold **every participant** of the face-off: each side's entire
+// contesting stack plus **every member** of each contributing support stack on
+// both sides — including supporters the resolution removes — ordered weakest →
+// strongest with the weakest card at the left. Every card is derived from the
+// resolution record (the {@link ImmediateFaceOffStep}) — never from visual
+// state — so a staged row can never disagree with the outcome the rules layer
+// already settled: a removed card (contesting member or supporter) is staged
+// too, flagged so its removal still plays visibly (the ghost/exit path seats a
+// card the settled board no longer holds), and the survivor return leaves it
+// behind.
 
 /** Whether an arena-row card contests the face-off or supports it (parent AC2). */
 export type ArenaRowRole = 'contesting' | 'supporter';
@@ -942,9 +945,12 @@ export interface ArenaRowCard {
   /**
    * Whether the recorded resolution removes the card, so it never returns.
    *
-   * A removed card still leaves visibly: it plays the shared two-phase
-   * crumple-and-throw exit beat where it stood, never a silent drop
-   * (RISE-0MWOW7KL1003UFAW AC2/AC3).
+   * A removed card is staged like any participant and still leaves visibly: it
+   * plays the shared two-phase crumple-and-throw exit beat where it stood,
+   * never a silent drop (RISE-0MWOW7KL1003UFAW AC2/AC3). A supporter the
+   * settled board no longer holds is seated through the controller's
+   * ghost/exit path, so the arena shows the card that took part
+   * (RISE-0MXUB0ULW007RC7A AC4).
    */
   readonly removed: boolean;
   /** The arena row seat the card lifts to (from the layout anchors). */
@@ -968,19 +974,68 @@ interface ArenaRowCandidate {
 }
 
 /**
- * Compose one side's arena row from the resolution record (parent AC1/AC2/AC3/AC4).
+ * One member of a supporting helper's stack, expanded for the arena row.
+ *
+ * The card id is the helper's representative for its **top** member; a lower
+ * member of a multi-card stack carries the derived id described in
+ * {@link supporterStackMembers} — the record sums the stack but names no ids
+ * beyond the representative, so the derivation is the row's only way to seat
+ * every participant.
+ */
+interface SupportStackMember {
+  readonly cardId: string;
+  readonly strength: number;
+}
+
+/**
+ * Expand one supporting helper into the members of its stack (bottom → top),
+ * each with the strength the record gives it (RISE-0MXUB0ULW007RC7A AC4).
+ *
+ * A one-member helper (or a record without {@link SupportHelper.memberStrengths})
+ * expands to exactly what it did before stacks existed: the representative at
+ * the summed strength. A multi-member stack expands to **every** member, so a
+ * band helper seats each card that took part rather than one representative:
+ * the top member is the representative itself (the helper's latest-dying card),
+ * and the members below take ids derived from it — the bottom member the
+ * `-low` form of a `-top` representative id, deeper members indexed `-low-<n>`
+ * — so every seat keeps a distinct, deterministic handle. The derived ids are
+ * a presentation-only naming fallback: the record's strengths stay
+ * authoritative, and the ids never feed the rules layer.
+ */
+function supporterStackMembers(helper: SupportHelper): readonly SupportStackMember[] {
+  const strengths = helper.memberStrengths && helper.memberStrengths.length > 0
+    ? helper.memberStrengths
+    : [helper.strength];
+  if (strengths.length === 1) {
+    return [{ cardId: helper.cardId, strength: strengths[0]! }];
+  }
+  const base = helper.cardId.replace(/-top$/, '');
+  return strengths.map((strength, index) => {
+    // Stack order is bottom → top; the top member is the representative.
+    if (index === strengths.length - 1) return { cardId: helper.cardId, strength };
+    if (index === 0) return { cardId: `${base}-low`, strength };
+    return { cardId: `${base}-low-${index}`, strength };
+  });
+}
+
+/**
+ * Compose one side's arena row from the resolution record (parent AC1/AC2/AC3;
+ * RISE-0MXUB0ULW007RC7A AC4).
  *
  * The row holds the side's **entire** contesting stack (both the winning and the
- * losing stack — the row *is* the contest) plus the supporting cards that
- * contributed, minus any supporter the contest removed (parent AC4: a swept
- * supporter does not return, so it is not staged — the arena-tail exit beat
- * fades it where it stood instead, RISE-0MWOW7KL1003UFAW AC2/AC3). The cards
- * are ordered
+ * losing stack — the row *is* the contest) plus **every member** of each
+ * contributing support stack, supporters the resolution removes included: the
+ * arena shows the cards that took part, and a removed supporter's exit still
+ * plays visibly (the controller seats a card the settled board no longer holds
+ * through its ghost/exit path). The cards are ordered
  * weakest → strongest, weakest at the left; the record's own order (contest
- * stack bottom → top, then supporters left → right) breaks equal-strength ties,
- * keeping the row deterministic. Seats come from the row band's anchors
- * ({@link arenaRowCentres}), so each row is centred on the band and unequal-width
- * rows still line up on the same centre line (parent AC5).
+ * stack bottom → top, then supporters left → right and within each support
+ * stack bottom → top) breaks equal-strength ties, keeping the row deterministic.
+ * Seats come from the row band's anchors ({@link arenaRowCentres}), so each row
+ * is centred on the band and unequal-width rows still line up on the same
+ * centre line (parent AC5); a deeper row simply divides the same envelope
+ * tighter — every seat stays inside the band's anchors, so a deep stack never
+ * overlaps the contested slot or the hand.
  */
 function composeArenaSideRow(
   side: BoardSide,
@@ -1001,20 +1056,21 @@ function composeArenaSideRow(
       slotIndex: contestedSlotIndex,
     });
   }
-  // Supporting cards: only the survivors are staged. A supporter the record
-  // removed (a support-sweep sweep, or a reduction to zero) is presented by the
-  // arena-tail exit beat instead, so it neither appears in the row nor returns
-  // (parent AC4, RISE-0MWOW7KL1003UFAW AC2/AC3).
+  // Supporting cards: **every member** of every contributing stack is staged —
+  // including the members the record removes (a support sweep, or a reduction
+  // to zero): the arena shows the card that took part, and its removal still
+  // plays through the removed flag's exit path (RISE-0MXUB0ULW007RC7A AC4).
+  // The record's removal filter is deliberately gone; the `removed` flag
+  // carries the removal from here, never an omission from the row.
   for (const helper of support.helpers) {
-    if (removed.has(helper.cardId)) {
-      continue;
+    for (const member of supporterStackMembers(helper)) {
+      candidates.push({
+        cardId: member.cardId,
+        strength: member.strength,
+        role: 'supporter',
+        slotIndex: helper.slotIndex,
+      });
     }
-    candidates.push({
-      cardId: helper.cardId,
-      strength: helper.strength,
-      role: 'supporter',
-      slotIndex: helper.slotIndex,
-    });
   }
   // Weakest → strongest, weakest at the left. The candidate's collected order
   // breaks equal-strength ties, so the row is deterministic for any record.
@@ -1036,12 +1092,14 @@ function composeArenaSideRow(
 
 /**
  * Compose the two arena rows for one face-off resolution step (parent AC2,
- * RISE-0MWGQLV5R009KMA3).
+ * RISE-0MWGQLV5R009KMA3; all-participant rows, RISE-0MXUB0ULW007RC7A).
  *
  * Pure and presentation-only, so a unit test can pin the composition, the
- * weakest-first ordering and the supporter filtering without a live scene. The
- * caller maps each row card's `cardId` to its live display object and lifts it to
- * its {@link ArenaRowCard.seat}.
+ * weakest-first ordering and the full-participant staging (contested members
+ * and every supporting-stack member, removals flagged, never omitted) without a
+ * live scene. The caller maps each row card's `cardId` to its live display
+ * object — or a ghost where the card has already left the board — and lifts it
+ * to its {@link ArenaRowCard.seat}.
  *
  * @param step  The resolution record whose stacks, supporters and removals the
  *              rows are composed from.
@@ -1341,11 +1399,12 @@ export function arenaDuelSequence(
   // exchange existed falls back to the row pairing below.
   const winnerPoints = absorptionPoints(step.exchange?.[winnerSide]?.absorbed);
   const loserPoints = absorptionPoints(step.exchange?.[loserSide]?.absorbed);
-  // A point whose card the arena cannot stage (a supporter the damage removed
-  // is never lifted into the row) cannot be shown. Filtering it out — rather
-  // than pairing the rows by raw index — keeps every **staged** point landing
-  // on its own recorded card, so no recorded removal is lost to an unstageable
-  // neighbour.
+  // A point the arena cannot stage cannot be shown. Since the
+  // all-participant rows (RISE-0MXUB0ULW007RC7A) every participant is staged,
+  // so this only guards a record whose damage names a card the rows have no
+  // seat for; filtering it out — rather than pairing the rows by raw index —
+  // keeps every **staged** point landing on its own recorded card, so no
+  // recorded removal is lost to an unstageable neighbour.
   const isStaged = (row: readonly ArenaRowCard[], cardId: string): boolean =>
     row.some((card) => card.cardId === cardId);
   const stagedWinnerPoints = winnerPoints.filter((point) =>
