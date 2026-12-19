@@ -792,6 +792,24 @@ records **zeros** for the search (never a missing figure) and a real wall-clock.
   `TheRisingAdversarySearch.ts` and `rising-cadence-report.ts` — no rule,
   resolver, gate, state, progression or card-data edit).
 
+### AI-strength audit revision — epoch alignment and stack strength (RISE-0MWNER7RZ0052BCO, 2026-12-19)
+
+- [`ai-strength-2026-12-19.md`](./ai-strength-2026-12-19.md) — the producer's
+  manual-review rejection of the delivered policy (spreading cards thin; recent
+  cards parked in early slots) and the policy-only revision that answers it: the
+  acting play's placement score at every ply (`REPLY_PLACEMENT_WEIGHT`), the
+  asymmetric early-band epoch penalty (`EARLY_DATE_FIT_PENALTY`), and the convex
+  force-concentration term (`CONCENTRATION_WEIGHT`). It re-baselines the accepted
+  evidence at player win rate **0.520**, VP **18.46 / 17.25** (spread **1.21**),
+  inside the unchanged envelope (win rate ≥ 0.38, VP spread ≤ 1.9) and the
+  40–60% target band.
+- [`rising-sweep-250-ai-epoch/`](./rising-sweep-250-ai-epoch/confirmed-clock-cadence.md)
+  — the accepted `progressiveFaceOff` sweep (base `490e636b`): **0.520** win
+  rate, search max **255** visits under the 512-visit budget (never at budget),
+  sweep wall-clock **828 s** over 250 seeds, plus the placement-quality block
+  recording the epoch-band share (0.4722 exact) and own-stack extensions
+  (0.1279).
+
 ## Contested-stack rule — measured, inert on the accepted cadence, accepted (RISE-0MVXY5DBT008L75K)
 
 - [`contested-stack-rule-balance-decision.md`](./contested-stack-rule-balance-decision.md)

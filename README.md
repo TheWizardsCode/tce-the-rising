@@ -128,14 +128,19 @@ applies, the adversary no longer settles for a one-ply static ranking: its
 fallback placement is chosen by a **bounded, deterministic, reply-aware search**
 (`src/TheRisingAdversarySearch.ts`) that walks the adversary's play, the
 player's best reply and the adversary's follow-up under a hard per-decision
-visit budget, pricing the reply before it commits. The search sees only public
-information (it never reads the player's hand or either deck order), stays pure
-and deterministic (no `Math.random()`), and reuses the shared face-off
-arithmetic and placement gate, so the rules themselves are unchanged. The
-design record — analysis, algorithm, cost and fairness contract — lives in
+visit budget, pricing the reply before it commits. It leans towards the card's
+own timeline epoch band (an early-slot placement pays an extra epoch penalty,
+because a recent card parked early blocks the early cards to its right) and
+towards building strength on an own stack (a convex force-concentration term
+rewards stacking strength on one slot over spreading cards thin), while the
+acting play's placement score enters the search at every ply. The search sees
+only public information (it never reads the player's hand or either deck
+order), stays pure and deterministic (no `Math.random()`), and reuses the shared
+face-off arithmetic and placement gate, so the rules themselves are unchanged.
+The design record — analysis, algorithm, cost and fairness contract — lives in
 [`docs/ai-adversary-design.md`](docs/ai-adversary-design.md), with the
 before/after figures recorded in
-[`docs/balance/ai-strength-2026-12-17.md`](docs/balance/ai-strength-2026-12-17.md).
+[`docs/balance/ai-strength-2026-12-19.md`](docs/balance/ai-strength-2026-12-19.md).
 
 ### Core loop
 

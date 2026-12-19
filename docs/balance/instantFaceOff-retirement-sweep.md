@@ -51,6 +51,7 @@ measurement.
 | `docs/balance/ai-contest-stacking-decision.md` | 44 | Historical decision record of its own era — figures kept; framing annotated. |
 | `docs/balance/ai-strength-retune-decision.md` | 2 | AI-strength retune decision record (RISE-0MWO54MO6002FTJP) — names the retired mechanic only as the superseded acceptance target and its recorded breach, never as selectable. |
 | `docs/balance/ai-strength-2026-12-17.md` | 5 | AI-strength re-baseline decision note (RISE-0MWO54N2P001MV2D) — records the retired mechanic as retired history (not a re-baseline) and never as selectable. |
+| `docs/balance/ai-strength-2026-12-19.md` | 1 | AI-strength audit revision decision note (RISE-0MWNER7RZ0052BCO) — records the retired mechanic as history, never re-baselined and never selectable. |
 | `docs/balance/coexistence-discard-cadence-decision.md` | 4 | Historical decision record of its own era — figures kept; framing annotated. |
 | `docs/balance/contested-slot-gate-cadence-decision.md` | 20 | Historical decision record of its own era — figures kept; framing annotated. |
 | `docs/balance/face-off-damage-exchange-decision.md` | 4 | Historical decision record of its own era — figures kept; framing annotated. |
@@ -72,6 +73,8 @@ measurement.
 | `docs/balance/rising-sweep-250-ai-before/confirmed-clock-cadence.md` | 2 | Generated cadence payload — the shipped `progressiveFaceOff` AI-strength "before" baseline (RISE-0MWO54L3Z008CRAN); the literal appears only in the report's fixed traceability list. |
 | `docs/balance/rising-sweep-250-ai-retune/confirmed-clock-cadence.json` | 3 | Generated cadence payload — the accepted `progressiveFaceOff` AI-strength retune sweep (RISE-0MWO54MO6002FTJP); the literal appears only in the shipped `instantFaceOffContestLossWeight` weight name and the report's fixed traceability list. |
 | `docs/balance/rising-sweep-250-ai-retune/confirmed-clock-cadence.md` | 2 | Generated cadence payload — the accepted `progressiveFaceOff` AI-strength retune sweep (RISE-0MWO54MO6002FTJP); the literal appears only in the report's fixed traceability list. |
+| `docs/balance/rising-sweep-250-ai-epoch/confirmed-clock-cadence.json` | 3 | Generated cadence payload — the accepted `progressiveFaceOff` epoch-alignment and stack-strength sweep (RISE-0MWNER7RZ0052BCO); the literal appears only in the shipped `instantFaceOffContestLossWeight` weight name and the report's fixed traceability list. |
+| `docs/balance/rising-sweep-250-ai-epoch/confirmed-clock-cadence.md` | 2 | Generated cadence payload — the accepted `progressiveFaceOff` epoch-alignment and stack-strength sweep (RISE-0MWNER7RZ0052BCO); the literal appears only in the report's fixed traceability list. |
 | `docs/balance/rising-sweep-250-attrition/confirmed-clock-cadence.json` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-attrition/confirmed-clock-cadence.md` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-attrition-first-occupied-shift/confirmed-clock-cadence.json` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |

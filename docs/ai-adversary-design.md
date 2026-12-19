@@ -387,18 +387,27 @@ convention). It has two parts, and both are read from the shared helpers:
 
 ```text
 V(s) = PLACEMENT(play) + POSITION(s)
+V(play | reply) = REPLY_PLACEMENT_WEIGHT × PLACEMENT(play) + continuation
 
 POSITION(s) = VP_MARGIN_WEIGHT      × (adversaryVp − playerVp)
             + WALL_WEIGHT           × (ownCoverage − playerCoverage)
             + SLOT_FORCE_WEIGHT     × (wonSlots − lostSlots)
             + SUPPORT_WEIGHT        × (ownSupportLent − playerSupportLent)
+            + CONCENTRATION_WEIGHT  × (ownConcentration − playerConcentration)
 ```
 
 - **`PLACEMENT(play)`** is `scoreTimelinePlay`'s score for the adversary play
-  under evaluation — date fit, order violations, block, slot-0, coverage,
-  attrition and `instantFaceOff` contest loss, with the **existing** weights.
-  The shipped scorer remains the placement evaluator; the leaf does not restate
-  its arithmetic.
+  under evaluation — date fit (plus the asymmetric early-band epoch penalty
+  `EARLY_DATE_FIT_PENALTY`), order violations, block, slot-0, coverage,
+  attrition and `instantFaceOff` contest loss. The shipped scorer remains the
+  placement evaluator; the leaf does not restate its arithmetic. At a non-leaf
+  ply (a modelled reply follows) it is scaled by `REPLY_PLACEMENT_WEIGHT = 0.25`
+  so the reply's continuation dominates while the acting play's placement score
+  still refines ties and steers epoch alignment and stack consolidation; at a
+  leaf it carries full weight. This term is the 2026-12-19 audit revision
+  below — dropping the root play's placement score made a card the reply
+  removes score identically in every slot, letting the lowest-slot tie-break
+  place a recent card in slot 0.
 - **`adversaryVp − playerVp`** is the standing read from the simulated state
   (`RisingState.playerVp` / `adversaryVp`, folded by the shared resolver).
 - **`ownCoverage − playerCoverage`** is `evaluateTimelineControl`'s coverage
@@ -410,13 +419,20 @@ POSITION(s) = VP_MARGIN_WEIGHT      × (adversaryVp − playerVp)
 - **`ownSupportLent − playerSupportLent`** sums the support each side's stacks
   lend their neighbours (`evaluateSupportBonus(...).bonus`), so the material
   value of a helper stack is visible before it is swept.
+- **`ownConcentration − playerConcentration`** sums each side's squared per-slot
+  stack base strength (`Σ (stack strength)²`). The term is convex, so a slot of
+  strength 4 (16) outscores two slots of strength 2 (8 + 8) — the producer's
+  2026-12-19 ruling that the AI should lean towards building up strength on
+  single time slots instead of spreading cards thinly.
 
 Declared default weights (exported from the search module, `AdversaryTurnOptions`
 overridable, and **measured — not assumed — by the retune child**):
 `VP_MARGIN_WEIGHT = 1`, `WALL_WEIGHT = 2`, `SLOT_FORCE_WEIGHT = 0.5`,
-`SUPPORT_WEIGHT = 0.25`. These are deliberately *not* the reference player's
-calibration: the instrument's weights and the policy's weights are separate
-constants, so a retune of one is never mistaken for the other.
+`SUPPORT_WEIGHT = 0.25`, `CONCENTRATION_WEIGHT = 0.25`, and the non-leaf
+placement weight `REPLY_PLACEMENT_WEIGHT = 0.25`. These are deliberately *not*
+the reference player's calibration: the instrument's weights and the policy's
+weights are separate constants, so a retune of one is never mistaken for the
+other.
 
 The leaf is **zero-sum by construction**: it is one number from the adversary's
 side of the board, so the min node's "player's best reply" is exactly the reply
@@ -577,6 +593,65 @@ budget above is the ceiling the cost block must confirm; the browser interaction
 suite must not regress. A decision that exceeds `SEARCH_VISIT_BUDGET` is a
 **bug**, not a tuning signal — the beams and the budget are the contract.
 
+## Post-delivery audit revision — epoch alignment and stack strength (2026-12-19)
+
+The producer's manual review of the delivered policy rejected it on two
+behavioural counts: *“The AI seems to prefer to spread their cards thinly across
+the timeline. They should, instead, lean towards building up strength on single
+time slots. They also seem too keen to put a relatively recent card on the
+earlier timeline slots. This blocks the placement of those early cards.”* The
+full ruling, diagnosis and re-measured evidence live in
+[`balance/ai-strength-2026-12-19.md`](./balance/ai-strength-2026-12-19.md).
+
+**Diagnosis the ruling exposes.** `evaluateAction` returned only the reply's
+continuation at a non-leaf ply, so the acting play's own placement score — date
+fit, the epoch band, coverage, block, attrition — was dropped whenever the reply
+model answered. On any position where the reply removed the played card (or the
+adversary hand was empty after the play) every root slot tied, and the declared
+lowest-slot tie-break picked slot 0 — a recent card parked in an early slot,
+exactly the behaviour the producer saw. At the same time the placement score
+paid `TIMELINE_COVERAGE_WEIGHT` for every own-empty slot, and `positionValue`
+paid `WALL_WEIGHT` per coverage slot and `SLOT_FORCE_WEIGHT` per won slot, while
+extending an own stack earned nothing; spreading thin therefore dominated
+building strength on one slot.
+
+**The revision — policy only, in the same two modules.**
+
+- **Acting placement score at every ply.** `evaluateAction` now sums
+  `REPLY_PLACEMENT_WEIGHT × PLACEMENT(play)` into the continuation at a
+  non-leaf ply (`0.25`, so the modelled reply still outbids static heuristics —
+  the greedy-loses fixture pins that). The epoch, epoch-asymmetry, coverage and
+  block terms now reach the root decision.
+- **Asymmetric early-band epoch penalty.** `EARLY_DATE_FIT_PENALTY = 4` per band
+  is added when a card lands in a slot *earlier* than its own epoch band
+  (`dateFit < 0`, on top of the symmetric `DATE_FIT_WEIGHT = 1`). Parking a
+  recent card early raises the chronological floor for every slot to its right
+  and blocks the early cards; the late direction keeps only `DATE_FIT_WEIGHT`.
+  An exact-epoch placement pays nothing, so the policy leans to the epoch band
+  and — when a clear advantage justifies a deviation — keeps it near the
+  correct epoch. The penalty is gated off on the frozen one-ply baseline
+  (`AdversaryTurnOptions.searched === false`), so the committed before-baseline
+  payloads still replay from the historical ladder.
+- **Convex force concentration.** `CONCENTRATION_WEIGHT = 0.25` weights
+  `Σ own stack strength² − Σ enemy stack strength²` in the leaf's standing
+  position, so stacking strength into one time slot outscores spreading the
+  same strength across two, and the AI leans towards reinforcing an existing
+  own stack rather than opening a fresh slot.
+
+Neither the rules, the resolver, the placement gate, the state/save format, the
+progression mechanic nor the card data changes: the delta is confined to
+`src/TheRisingAdversary.ts`, `src/TheRisingAdversarySearch.ts` and the
+measurement block added to `scripts/rising-cadence-report.ts` (an
+`adversaryPlacement` quality section — epoch-band share and own-stack
+extensions — folded from the harness's per-placement records).
+
+**Measured evidence.** [`rising-sweep-250-ai-epoch/`](./balance/rising-sweep-250-ai-epoch/confirmed-clock-cadence.md)
+is the accepted 250-seed `progressiveFaceOff` sweep on the unchanged
+`strategic` reference player, inside the unchanged envelope (win rate ≥ 0.38,
+VP spread ≤ 1.9) and inside the 40–60% target band; the before/after figures,
+the envelope check and the behaviour metrics (epoch-band share, own-stack
+extensions) are quoted in the decision note.
+
 ## Recorded limits and assumptions
 
 1. **The retired mechanic and the parent's "both mechanics".** Parent AC4 was
@@ -632,5 +707,8 @@ suite must not regress. A decision that exceeds `SEARCH_VISIT_BUDGET` is a
 - **The reference player and its calibration** —
   [`balance/rising-sweep-250-strategic-player/`](./balance/rising-sweep-250-strategic-player/confirmed-clock-cadence.md),
   `docs/card-stacking-design.md` § *Reference player: the strategic policy*.
+- **The 2026-12-19 audit revision (epoch alignment and stack strength)** —
+  [`balance/ai-strength-2026-12-19.md`](./balance/ai-strength-2026-12-19.md),
+  [`rising-sweep-250-ai-epoch/`](./balance/rising-sweep-250-ai-epoch/confirmed-clock-cadence.md).
 - **The evidence index and the balance envelope** —
   [`balance/README.md`](./balance/README.md).

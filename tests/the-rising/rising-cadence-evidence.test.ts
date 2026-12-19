@@ -415,6 +415,22 @@ interface AiStrengthReport {
     readonly decisions: number;
     readonly nodesVisited: { readonly max: number; readonly atBudget: number };
   };
+  /**
+   * The adversary's placement quality — epoch-band share, own-stack extensions
+   * and final stack depth — added with the 2026-12-19 audit revision.
+   */
+  readonly adversaryPlacement?: {
+    readonly placements: number;
+    readonly epochExact: number;
+    readonly epochEarly: number;
+    readonly epochExactRate: number;
+    readonly epochEarlyRate: number;
+    readonly meanAbsDateFit: number;
+    readonly ownStackExtensions: number;
+    readonly ownStackExtensionRate: number;
+    readonly finalStackCards: number;
+    readonly finalStackDepthMax: number;
+  };
 }
 
 /** The accepted envelope the epic may not relax (producer ruling A). */
@@ -427,6 +443,7 @@ const AI_STRENGTH_EVIDENCE: readonly {
 }[] = [
   { dir: 'rising-sweep-250-ai-before', searchConfigured: false },
   { dir: 'rising-sweep-250-ai-retune', searchConfigured: true },
+  { dir: 'rising-sweep-250-ai-epoch', searchConfigured: true },
 ];
 
 function readAiStrength(dir: string): AiStrengthReport {
@@ -498,6 +515,54 @@ describe('the AI-strength re-baseline (RISE-0MWO54N2P001MV2D)', () => {
     expect(note).toMatch(/no envelope constant is relaxed/i);
     // The retired mechanic is recorded plainly, never re-baselined.
     expect(note).toMatch(/retired, not re-baselined/i);
+  });
+});
+
+/**
+ * The 2026-12-19 audit revision (RISE-0MWNER7RZ0052BCO): the producer's
+ * manual-review rejection asked for epoch-aligned, stack-building play, and the
+ * policy-only revision re-baselined the accepted evidence at
+ * `rising-sweep-250-ai-epoch/`. These specs pin the accepted re-baseline and
+ * the new placement-quality block (epoch-band share, own-stack extensions).
+ */
+describe('the AI-strength audit revision (2026-12-19)', () => {
+  it('commits the accepted re-baseline inside the 40–60% target band and the unchanged envelope', () => {
+    const report = readAiStrength('rising-sweep-250-ai-epoch');
+    expect(report.outcomes.winRate).toBeGreaterThanOrEqual(0.4);
+    expect(report.outcomes.winRate).toBeLessThanOrEqual(0.6);
+    expect(report.outcomes.winRate).toBeGreaterThanOrEqual(AI_STRENGTH_WIN_FLOOR);
+    expect(aiStrengthSpread(report)).toBeLessThanOrEqual(AI_STRENGTH_VP_CEILING);
+  });
+
+  it('records the placement-quality block: epoch alignment and own-stack extensions', () => {
+    const report = readAiStrength('rising-sweep-250-ai-epoch');
+    const quality = report.adversaryPlacement;
+    expect(quality, 'the audit-revision payload must carry adversaryPlacement').toBeDefined();
+    expect(quality!.placements).toBeGreaterThan(0);
+    expect(quality!.epochExact + quality!.epochEarly).toBeLessThanOrEqual(quality!.placements);
+    expect(quality!.epochExactRate).toBeCloseTo(quality!.epochExact / quality!.placements, 4);
+    expect(quality!.ownStackExtensions).toBeGreaterThan(0);
+    expect(quality!.ownStackExtensionRate).toBeCloseTo(
+      quality!.ownStackExtensions / quality!.placements,
+      4,
+    );
+    expect(quality!.finalStackDepthMax).toBeGreaterThanOrEqual(2);
+  });
+
+  it('the audit decision note quotes the before/after figures, the envelope bounds and the behaviour metrics', () => {
+    const before = readAiStrength('rising-sweep-250-ai-retune');
+    const after = readAiStrength('rising-sweep-250-ai-epoch');
+    const quality = after.adversaryPlacement!;
+    const note = readEvidence('ai-strength-2026-12-19.md');
+    expect(note).toContain(before.outcomes.winRate.toFixed(3));
+    expect(note).toContain(after.outcomes.winRate.toFixed(3));
+    expect(note).toContain(aiStrengthSpread(after).toFixed(2));
+    expect(note).toContain(quality.epochExactRate.toFixed(4));
+    expect(note).toContain(quality.ownStackExtensionRate.toFixed(4));
+    expect(note).toContain(String(AI_STRENGTH_WIN_FLOOR));
+    expect(note).toContain(String(AI_STRENGTH_VP_CEILING));
+    expect(note).toMatch(/no envelope constant is relaxed/i);
+    expect(note).toMatch(/supersedes/i);
   });
 });
 

@@ -610,7 +610,10 @@ export const ORDER_VIOLATION_PENALTY = 2;
  *
  * It is one named, overridable lever
  * ({@link AdversaryTurnOptions.earlyDateFitPenalty}) so the balance sweep can
- * re-measure it without touching the arithmetic.
+ * re-measure it without touching the arithmetic. It is part of the reply-aware
+ * policy and is gated off when {@link AdversaryTurnOptions.searched} is
+ * explicitly `false` (the frozen one-ply baseline the committed historical
+ * payloads were measured with), so those payloads stay reproducible.
  *
  * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
  */
@@ -1515,7 +1518,12 @@ export function scoreTimelinePlay(
   // whole timeline to its right and blocks the early cards (see
   // {@link EARLY_DATE_FIT_PENALTY}). The late direction keeps only the symmetric
   // `DATE_FIT_WEIGHT`.
-  const earlyMisfitBands = dateFit < 0 ? -dateFit : 0;
+  //
+  // The penalty is part of the reply-aware policy and is gated off on the
+  // frozen one-ply baseline (`searched: false`), so the committed before-
+  // baseline sweeps replay byte-for-byte from the historical one-ply ladder
+  // (`AdversaryTurnOptions.searched`).
+  const earlyMisfitBands = options.searched === false || dateFit >= 0 ? 0 : -dateFit;
   const earlyDateFitPenalty =
     earlyMisfitBands > 0
       ? weightOption(options.earlyDateFitPenalty, EARLY_DATE_FIT_PENALTY) * earlyMisfitBands

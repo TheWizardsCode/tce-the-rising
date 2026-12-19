@@ -1620,8 +1620,12 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
 
   /**
    * A state whose adversary round must **place**: its deck is empty and its
-   * hand holds two cards, so the reply-aware search plays henry-ii into slot 1 (it holds the stronger card back from the reply)
-   * (an empty slot, so the placement resolves nothing and keeps its flight).
+   * hand holds two cards, so the reply-aware search plays henry-ii into **slot
+   * 0** — its own epoch band (it holds the stronger card back from the reply),
+   * and the file's legacy slot-0-shift pin prices an uncontested front claim
+   * as well; the 2026-12-19 audit revision now counts the acting play's
+   * placement score in the reply-aware value (docs/balance/ai-strength-2026-12-19.md).
+   * The slot is empty, so the placement resolves nothing and keeps its flight.
    */
   function adversaryPlaceState(): RisingState {
     return sessionState({ adversaryHand: ['strongbow', 'henry-ii'], adversaryDeck: [] });
@@ -1653,7 +1657,7 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
     const scene = await bootScene();
     setState(scene, adversaryPlaceState());
     const layout = scene.boardRenderer.getLayout();
-    const slotCentre = scene.boardRenderer.boardSlots()[1];
+    const slotCentre = scene.boardRenderer.boardSlots()[0];
     const expected = { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET };
 
     // The hand position the player just saw, captured before the repaint.
@@ -1679,7 +1683,7 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
     // The flight targets the freshly painted board sprite, starting at the
     // hand slot rather than teleporting into place.
     const painted = boardCardOf(scene, 'henry-ii');
-    expect(painted?.slotIndex).toBe(1);
+    expect(painted?.slotIndex).toBe(0);
     const card = painted!.sprite as unknown as {
       x: number;
       y: number;
@@ -1791,7 +1795,7 @@ describe('TheRisingScene adversary placement flight (RISE-0MVN2IDVL002NA9C)', ()
     localStorage.setItem('tce-ui-reduced-motion', 'true');
     const scene = await bootScene();
     setState(scene, adversaryPlaceState());
-    const slotCentre = scene.boardRenderer.boardSlots()[1];
+    const slotCentre = scene.boardRenderer.boardSlots()[0];
     const expected = { x: slotCentre.x, y: slotCentre.y - RISING_BOARD_CARD_OFFSET };
     const animator = scene.turnController.animator as unknown as { reducedMotion: boolean };
     expect(animator.reducedMotion).toBe(true);
