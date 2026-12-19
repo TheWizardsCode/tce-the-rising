@@ -80,6 +80,12 @@ build output: asset URLs under `/tce-the-rising/`, the game-specific page title
 (`1916: The Rising — Tableau Card Engine`), the `PAGES_BASE` override, and the
 client-side 404 guard resolving under the production base.
 
+The page title is a deliberate local edit to `index.html`:
+`core/scripts/game-repo-scaffold.ts` copies `core/index.html` verbatim, so a
+re-scaffold reverts the title to the generic engine title. The title assertion in
+`tests/deploy/pages-base-derivation.test.ts` fails if that happens, catching the
+drift before it reaches `main`.
+
 ## First-time setup
 
 This repository must be **public** for GitHub Pages on the free organisation
