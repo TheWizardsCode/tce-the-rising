@@ -60,6 +60,11 @@ import {
 } from '../../src/scenes/TheRisingLayoutAdapter';
 import { TheRisingTurnController } from '../../src/scenes/TheRisingTurnController';
 import type { ImmediateFaceOffStep } from '../../src/TheRisingRules';
+import {
+  resetFaceOffSupportSweepOverride,
+  setFaceOffSupportSweepOverride,
+} from '../../src/TheRisingSupportSweep';
+import { arenaAttackerSupportSweptState } from './arenaStandOffFixtures';
 
 /** The 2-vs-1 fixture's winner (authored strength 2) and loser (1). */
 const WINNER = 'diarmait-mac-murchada';
@@ -409,5 +414,56 @@ describe('face-off entry badge (RISE-0MWNE4ZH3008AACX)', () => {
     const step = harness.controller.lastImmediateResolution?.steps[0];
     expect(recordedEntryStrength(step)).toBe(2);
     expect(recordedFinalStrength(step)).toBe(1);
+  });
+});
+
+describe('face-off entry badge — full-participant staging (parent AC4, RISE-0MXUB0U000093BZY)', () => {
+  beforeEach(() => {
+    // The dropped card loses the 2-vs-3 contest; the support-sweep ruleset
+    // (the shipped default) removes its adjacent supporting card with it.
+    setProgressionMechanicOverride('progressiveFaceOff');
+    setFaceOffSupportSweepOverride(true);
+  });
+
+  afterEach(() => {
+    resetFaceOffSupportSweepOverride();
+    resetProgressionMechanicOverride();
+    vi.restoreAllMocks();
+  });
+
+  it.fails('stages every participant — a swept supporter included — at its record entry strength before the reveal', () => {
+    // A swept supporter is part of the face-off: the full-participant rows
+    // seat it alongside both contested cards, so the entry repaint must paint
+    // its recorded strength before the reveal exactly as it does the
+    // contested cards. Today the composer drops removed helpers, so the
+    // supporter is neither repainted nor lifted.
+    const harness = makeHarness(arenaAttackerSupportSweptState(), { arena: true });
+    harness.playCard();
+    harness.runAll();
+
+    const step = harness.controller.lastImmediateResolution?.steps[0];
+    expect(step, 'the contest resolved').toBeDefined();
+    expect(step!.removedCardIds).toContain('ruaidri-ua-conchobair');
+
+    // Every participant is repainted to its record entry strength before the
+    // reveal — the swept supporter included.
+    const reveal = harness.log.indexOf('stageReveal');
+    expect(reveal, 'the arena revealed').toBeGreaterThanOrEqual(0);
+    for (const [cardId, strength] of [
+      ['aoife-mac-murrough', 1],
+      ['king-john', 3],
+      ['ruaidri-ua-conchobair', 1],
+    ] as const) {
+      const entry = harness.log.indexOf(`repaint:${cardId}:${strength}`);
+      expect(entry, `${cardId} entry repaint was issued`).toBeGreaterThanOrEqual(0);
+      expect(entry, `${cardId} entry repaint precedes the reveal`).toBeLessThan(reveal);
+    }
+
+    // All three participants are lifted into the rows: both contested cards and
+    // the swept supporter.
+    const stageReveal = harness.animator.stageReveal as ReturnType<typeof vi.fn>;
+    expect(stageReveal).toHaveBeenCalledTimes(1);
+    const lifts = (stageReveal.mock.calls[0]![0] as { lifts?: readonly unknown[] }).lifts ?? [];
+    expect(lifts, 'every participant is staged in the reveal').toHaveLength(3);
   });
 });

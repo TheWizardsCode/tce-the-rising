@@ -3817,6 +3817,595 @@ describe('weakest-first arena duel sequencing (parent AC3, RISE-0MWGQM0BY0029RK1
   });
 });
 
+// ── All-participant arena rows and attacks (parent AC4/AC5/AC6, RISE-0MXUB0U000093BZY) ──
+//
+// Test-first slice authored **before** the full-participant arena lands
+// (RISE-0MXUB0ULW007RC7A row composition, RISE-0MXUB0V7M0068KB9 attack
+// choreography). Specs that fail on today's build are red-marked `it.fails` —
+// the repo's test-first convention (RISE-0MV5QQZDD00112QN) — and the
+// implementation children flip them to `it` once the contract holds.
+//
+// The contract pinned here (parent AC4/AC5/AC6):
+//
+// - `composeArenaRows` stages every member of both contested stacks and every
+//   member of each contributing support stack on both sides, including cards
+//   the resolution removes and cards that absorb no damage. A multi-member
+//   support stack is expanded from the rules record (its `memberStrengths` and
+//   the member ids the exchange names), never collapsed to one representative.
+// - The composed row is deterministic: weakest → strongest with record order
+//   breaking ties, and a deep stack on both sides still seats every member
+//   readably inside the existing layout anchors.
+// - `arenaDuelSequence` gives every staged participant an attacker beat at
+//   least once — after the record-driven absorption pairs and without
+//   disturbing them — while every displayed strength and removal still comes
+//   from the resolution record.
+// - Under reduced motion the same information is presented statically: every
+//   staged participant still attacks in the sequence and settles at its
+//   recorded final value (or is removed), with no travel.
+
+describe('all-participant arena rows and attacks (parent AC4/AC5/AC6, RISE-0MXUB0U000093BZY)', () => {
+  const layout = createTheRisingLayout(THE_RISING_LAYOUT, THE_RISING_VIEWPORT);
+  const bands = {
+    adversaryRow: layout.arena.adversaryRow,
+    playerRow: layout.arena.playerRow,
+  };
+
+  /** A resolution-record member, bottom → top within its stack. */
+  function member(cardId: string, strength: number, stackIndex: number): FaceOffStackMember {
+    return { cardId, strength, deathYear: 1000 + stackIndex, stackIndex };
+  }
+
+  interface SupportFixture {
+    readonly cardId: string;
+    readonly slotIndex: number;
+    readonly memberStrengths: readonly number[];
+  }
+
+  /** A support read-out whose helpers are multi-member stacks (memberStrengths). */
+  function support(helpers: readonly SupportFixture[]): SupportBonus {
+    const totalStrength = helpers.reduce(
+      (total, helper) =>
+        total + helper.memberStrengths.reduce((sum, strength) => sum + strength, 0),
+      0,
+    );
+    return {
+      helpers: helpers.map((helper) => ({
+        cardId: helper.cardId,
+        slotIndex: helper.slotIndex,
+        strength: helper.memberStrengths.reduce((sum, strength) => sum + strength, 0),
+        memberStrengths: [...helper.memberStrengths],
+      })),
+      helperIds: helpers.map((helper) => helper.cardId),
+      totalStrength,
+      bonus: totalStrength,
+    };
+  }
+
+  const emptySupport = support([]);
+
+  /** A minimal resolution step; every composed field comes from the overrides. */
+  function step(overrides: Partial<ImmediateFaceOffStep> = {}): ImmediateFaceOffStep {
+    return {
+      slotIndex: 2,
+      playerId: 'player-top',
+      adversaryId: 'adversary-top',
+      playerStrength: 2,
+      adversaryStrength: 2,
+      playerMembers: [],
+      adversaryMembers: [],
+      playerBaseStrength: 2,
+      adversaryBaseStrength: 2,
+      playerSupport: emptySupport,
+      adversarySupport: emptySupport,
+      playerTotal: 2,
+      adversaryTotal: 2,
+      tie: false,
+      outcome: 'player',
+      winner: 'player',
+      loser: 'adversary',
+      loserCardId: null,
+      playerVp: 0,
+      adversaryVp: 0,
+      bothCardVp: false,
+      ownStrengthVp: 0,
+      removedCardIds: [],
+      disposals: [],
+      exchange: {
+        player: { dealt: 0, absorbed: [], discarded: 0 },
+        adversary: { dealt: 0, absorbed: [], discarded: 0 },
+      },
+      shifted: false,
+      ...overrides,
+    };
+  }
+
+  interface RowCardFixture {
+    readonly cardId: string;
+    readonly side: 'player' | 'adversary';
+    readonly strength: number;
+    readonly role: 'contesting' | 'supporter';
+    readonly slotIndex: number;
+    readonly removed: boolean;
+    readonly seat: { readonly x: number; readonly y: number };
+  }
+
+  /**
+   * A decided player win at slot 2 with participants on both sides:
+   *
+   * - player contested `p-weak` (1) + `p-champ` (3); supporters `p-ally`
+   *   (1, slot 1) and a two-member `p-band` stack [1, 3] (slot 3);
+   * - adversary contested `a-weak` (1) + `a-champ` (2); a two-member `a-band`
+   *   stack [1, 2] (slot 1).
+   *
+   * The adversary's 6 damage wipes the player's contested stack and spills to
+   * `p-ally` (removed) and `p-band`'s weakest member (removed); `p-band`'s
+   * 3-strength top card absorbs nothing and survives — the zero-damage
+   * supporter. The player's 9 damage removes every adversary participant. No
+   * `strengthReductions` remainder is needed: every survivor is untouched.
+   */
+  function allParticipantStep(): ImmediateFaceOffStep {
+    return step({
+      slotIndex: 2,
+      playerId: 'p-champ',
+      adversaryId: 'a-champ',
+      playerStrength: 4,
+      adversaryStrength: 3,
+      playerMembers: [member('p-weak', 1, 0), member('p-champ', 3, 1)],
+      adversaryMembers: [member('a-weak', 1, 0), member('a-champ', 2, 1)],
+      playerBaseStrength: 4,
+      adversaryBaseStrength: 3,
+      playerSupport: support([
+        { cardId: 'p-ally', slotIndex: 1, memberStrengths: [1] },
+        { cardId: 'p-band-top', slotIndex: 3, memberStrengths: [1, 3] },
+      ]),
+      adversarySupport: support([
+        { cardId: 'a-band-top', slotIndex: 1, memberStrengths: [1, 2] },
+      ]),
+      playerTotal: 9,
+      adversaryTotal: 6,
+      outcome: 'player',
+      winner: 'player',
+      loser: 'adversary',
+      loserCardId: 'a-champ',
+      playerVp: 0,
+      adversaryVp: 0,
+      // Every member both sides lose: all of the adversary's cards and the
+      // player's contested pair, removed ally and weakest band member. The
+      // surviving zero-damage supporter `p-band-top` is deliberately absent.
+      removedCardIds: [
+        'p-weak',
+        'p-champ',
+        'p-ally',
+        'p-band-low',
+        'a-weak',
+        'a-champ',
+        'a-band-low',
+        'a-band-top',
+      ],
+      exchange: {
+        player: {
+          dealt: 9,
+          absorbed: [
+            {
+              cardId: 'p-weak',
+              side: 'player',
+              slotIndex: 2,
+              stackIndex: 0,
+              strengthBefore: 1,
+              strengthAfter: 0,
+              removed: true,
+            },
+            {
+              cardId: 'p-champ',
+              side: 'player',
+              slotIndex: 2,
+              stackIndex: 1,
+              strengthBefore: 3,
+              strengthAfter: 0,
+              removed: true,
+            },
+            {
+              cardId: 'p-ally',
+              side: 'player',
+              slotIndex: 1,
+              stackIndex: 0,
+              strengthBefore: 1,
+              strengthAfter: 0,
+              removed: true,
+            },
+            {
+              cardId: 'p-band-low',
+              side: 'player',
+              slotIndex: 3,
+              stackIndex: 0,
+              strengthBefore: 1,
+              strengthAfter: 0,
+              removed: true,
+            },
+          ],
+          discarded: 0,
+        },
+        adversary: {
+          dealt: 6,
+          absorbed: [
+            {
+              cardId: 'a-weak',
+              side: 'adversary',
+              slotIndex: 2,
+              stackIndex: 0,
+              strengthBefore: 1,
+              strengthAfter: 0,
+              removed: true,
+            },
+            {
+              cardId: 'a-champ',
+              side: 'adversary',
+              slotIndex: 2,
+              stackIndex: 1,
+              strengthBefore: 2,
+              strengthAfter: 0,
+              removed: true,
+            },
+            {
+              cardId: 'a-band-low',
+              side: 'adversary',
+              slotIndex: 1,
+              stackIndex: 0,
+              strengthBefore: 1,
+              strengthAfter: 0,
+              removed: true,
+            },
+            {
+              cardId: 'a-band-top',
+              side: 'adversary',
+              slotIndex: 1,
+              stackIndex: 1,
+              strengthBefore: 2,
+              strengthAfter: 0,
+              removed: true,
+            },
+          ],
+          discarded: 3,
+        },
+      },
+    });
+  }
+
+  /**
+   * A deep stack on **both** sides: four contested members and two two-member
+   * support stacks each (8 row cards per row), so the row must stay readable
+   * (every seat inside the band, centred, distinct) where an even pitch would
+   * be tight.
+   */
+  function deepStackStep(): ImmediateFaceOffStep {
+    return step({
+      slotIndex: 2,
+      playerId: 'p-4',
+      adversaryId: 'a-4',
+      playerStrength: 8,
+      adversaryStrength: 8,
+      playerMembers: [
+        member('p-1', 2, 0),
+        member('p-2', 1, 1),
+        member('p-3', 2, 2),
+        member('p-4', 3, 3),
+      ],
+      adversaryMembers: [
+        member('a-1', 1, 0),
+        member('a-2', 2, 1),
+        member('a-3', 2, 2),
+        member('a-4', 3, 3),
+      ],
+      playerBaseStrength: 8,
+      adversaryBaseStrength: 8,
+      playerSupport: support([
+        { cardId: 'p-left-top', slotIndex: 1, memberStrengths: [1, 2] },
+        { cardId: 'p-right-top', slotIndex: 3, memberStrengths: [2, 3] },
+      ]),
+      adversarySupport: support([
+        { cardId: 'a-left-top', slotIndex: 1, memberStrengths: [1, 1] },
+        { cardId: 'a-right-top', slotIndex: 3, memberStrengths: [2, 3] },
+      ]),
+      playerTotal: 16,
+      adversaryTotal: 15,
+      outcome: 'player',
+      winner: 'player',
+      loser: 'adversary',
+      loserCardId: 'a-4',
+    });
+  }
+
+  /** The strength the resolution record leaves a staged card at. */
+  function recordedFinal(
+    record: ImmediateFaceOffStep,
+    card: { readonly cardId: string; readonly side: 'player' | 'adversary'; readonly strength: number },
+  ): number {
+    if (record.removedCardIds.includes(card.cardId)) return 0;
+    const reduction = record.strengthReductions?.find(
+      (entry) => entry.cardId === card.cardId && entry.side === card.side,
+    );
+    return reduction ? reduction.strengthAfter : card.strength;
+  }
+
+  it.fails('stages every contested and support member on both sides, removed cards included (parent AC4)', () => {
+    const record = allParticipantStep();
+    const rows = composeArenaRows(record, bands);
+    const player = rows.player as readonly RowCardFixture[];
+    const adversary = rows.adversary as readonly RowCardFixture[];
+
+    // Player row: 2 contested + p-ally + the two p-band members = 5 seats.
+    expect(player).toHaveLength(5);
+    // Adversary row: 2 contested + the two a-band members = 4 seats.
+    expect(adversary).toHaveLength(4);
+
+    // Every contested member is seated, removed members flagged for the exit.
+    for (const id of ['p-weak', 'p-champ']) {
+      const card = player.find((entry) => entry.cardId === id);
+      expect(card, `player contested ${id}`).toBeDefined();
+      expect(card!.role).toBe('contesting');
+      expect(card!.slotIndex).toBe(record.slotIndex);
+      expect(card!.removed).toBe(true);
+    }
+    for (const id of ['a-weak', 'a-champ']) {
+      const card = adversary.find((entry) => entry.cardId === id);
+      expect(card, `adversary contested ${id}`).toBeDefined();
+      expect(card!.role).toBe('contesting');
+      expect(card!.slotIndex).toBe(record.slotIndex);
+      expect(card!.removed).toBe(true);
+    }
+
+    // The single-member removed supporter is staged too, at its own slot.
+    const ally = player.find((entry) => entry.cardId === 'p-ally');
+    expect(ally, 'the removed p-ally supporter is staged').toBeDefined();
+    expect(ally).toMatchObject({
+      role: 'supporter',
+      slotIndex: 1,
+      strength: 1,
+      removed: true,
+    });
+
+    // Both sides expand a multi-member supporting stack into every member, not
+    // one representative: 2 cards per band helper with the record's strengths.
+    for (const [row, slotIndex, expectedStrengths] of [
+      [player, 3, [1, 3]] as const,
+      [adversary, 1, [1, 2]] as const,
+    ]) {
+      const band = row.filter(
+        (entry) => entry.role === 'supporter' && entry.slotIndex === slotIndex,
+      );
+      expect(band, `support stack at slot ${slotIndex} expands to both members`).toHaveLength(2);
+      expect(band.map((entry) => entry.strength).sort((a, b) => a - b)).toEqual([...expectedStrengths]);
+      expect(new Set(band.map((entry) => entry.cardId)).size).toBe(2);
+    }
+
+    // The representative and every member id the exchange names are staged.
+    const playerIds = player.map((entry) => entry.cardId);
+    const adversaryIds = adversary.map((entry) => entry.cardId);
+    for (const id of ['p-band-top', 'p-band-low']) {
+      expect(playerIds, `player band member ${id} is staged`).toContain(id);
+    }
+    for (const id of ['a-band-top', 'a-band-low']) {
+      expect(adversaryIds, `adversary band member ${id} is staged`).toContain(id);
+    }
+
+    // Removing the record removes each card's flag: p-band-top is the
+    // zero-damage supporter that survives, so it is staged and not removed.
+    const survivor = player.find((entry) => entry.cardId === 'p-band-top');
+    expect(survivor, 'the zero-damage supporter is staged').toBeDefined();
+    expect(survivor).toMatchObject({ role: 'supporter', slotIndex: 3, strength: 3, removed: false });
+    for (const removedId of ['p-band-low']) {
+      expect(player.find((entry) => entry.cardId === removedId)?.removed).toBe(true);
+    }
+    for (const removedId of ['a-band-low', 'a-band-top']) {
+      expect(adversary.find((entry) => entry.cardId === removedId)?.removed).toBe(true);
+    }
+  });
+
+  it.fails('orders every participant weakest-first with a deterministic record-order tie-break (parent AC4)', () => {
+    const record = allParticipantStep();
+    const rows = composeArenaRows(record, bands);
+    const player = rows.player as readonly RowCardFixture[];
+    const adversary = rows.adversary as readonly RowCardFixture[];
+
+    // Weakest → strongest across the whole row, weakest at the left.
+    expect(player.map((card) => card.strength)).toEqual([1, 1, 1, 3, 3]);
+    expect(adversary.map((card) => card.strength)).toEqual([1, 1, 2, 2]);
+    for (const row of [player, adversary]) {
+      for (let index = 1; index < row.length; index += 1) {
+        expect(row[index]!.seat.x).toBeGreaterThan(row[index - 1]!.seat.x);
+      }
+    }
+
+    // Equal strengths keep the record's order: contested stack bottom → top
+    // before supporters left → right, and within a support stack bottom → top.
+    expect(player.map((card) => card.cardId).slice(0, 2)).toEqual(['p-weak', 'p-ally']);
+    // p-champ (contested) precedes p-band-top (supporter) at equal strength 3.
+    expect(player[3]).toMatchObject({ cardId: 'p-champ', strength: 3, role: 'contesting' });
+    expect(player[4]).toMatchObject({ cardId: 'p-band-top', strength: 3, role: 'supporter' });
+    // a-champ (contested, 2) precedes a-band-top (supporter, 2).
+    expect(adversary[2]).toMatchObject({ cardId: 'a-champ', strength: 2, role: 'contesting' });
+    expect(adversary[3]).toMatchObject({ cardId: 'a-band-top', strength: 2, role: 'supporter' });
+
+    // Composing the same record twice yields the identical row.
+    expect(composeArenaRows(record, bands)).toEqual(rows);
+  });
+
+  it.fails('seats a deep stack on both sides readably within the row bands (parent AC4)', () => {
+    const record = deepStackStep();
+    const rows = composeArenaRows(record, bands);
+    const player = rows.player as readonly RowCardFixture[];
+    const adversary = rows.adversary as readonly RowCardFixture[];
+
+    expect(player).toHaveLength(8);
+    expect(adversary).toHaveLength(8);
+    // Every deep participant is seated: the full strength multiset per row.
+    expect(player.map((card) => card.strength).sort((a, b) => a - b)).toEqual(
+      [1, 1, 2, 2, 2, 2, 3, 3],
+    );
+    expect(adversary.map((card) => card.strength).sort((a, b) => a - b)).toEqual(
+      [1, 1, 1, 2, 2, 2, 3, 3],
+    );
+    for (const id of ['p-1', 'p-2', 'p-3', 'p-4']) {
+      expect(player.map((card) => card.cardId)).toContain(id);
+    }
+    for (const id of ['a-1', 'a-2', 'a-3', 'a-4']) {
+      expect(adversary.map((card) => card.cardId)).toContain(id);
+    }
+
+    for (const [row, band] of [
+      [player, bands.playerRow] as const,
+      [adversary, bands.adversaryRow] as const,
+    ]) {
+      // Seated inside the band's existing layout anchors, on finite coords.
+      for (const card of row) {
+        expect(Number.isFinite(card.seat.x)).toBe(true);
+        expect(Number.isFinite(card.seat.y)).toBe(true);
+        expect(card.seat.x).toBeGreaterThanOrEqual(band.bounds.x);
+        expect(card.seat.x).toBeLessThanOrEqual(band.bounds.x + (band.bounds.width ?? 0));
+        expect(card.seat.y).toBeGreaterThanOrEqual(band.bounds.y);
+        expect(card.seat.y).toBeLessThanOrEqual(band.bounds.y + (band.bounds.height ?? 0));
+      }
+      // Every seat is distinct (no two participants share a position) and the
+      // row stays within the band's usable width, centred on it.
+      expect(new Set(row.map((card) => `${card.seat.x}:${card.seat.y}`)).size).toBe(row.length);
+      const xs = row.map((card) => card.seat.x);
+      expect(Math.max(...xs) - Math.min(...xs)).toBeLessThanOrEqual(band.maxWidth + 1e-6);
+      expect((Math.min(...xs) + Math.max(...xs)) / 2).toBeCloseTo(band.center.x, 5);
+      // Weakest-first ordering holds all the way across the deep row.
+      const strengths = row.map((card) => card.strength);
+      expect(strengths).toEqual([...strengths].sort((a, b) => a - b));
+    }
+
+    // The two rows stay in their own bands: adversary above, player below.
+    expect(Math.max(...adversary.map((card) => card.seat.y)))
+      .toBeLessThan(Math.min(...player.map((card) => card.seat.y)));
+    // Deterministic for the same record.
+    expect(composeArenaRows(record, bands)).toEqual(rows);
+  });
+
+  it.fails('gives every staged participant an attacker beat without disturbing the record pairs (parent AC5)', () => {
+    const record = allParticipantStep();
+    const rows = composeArenaRows(record, bands);
+    const player = rows.player as readonly RowCardFixture[];
+    const adversary = rows.adversary as readonly RowCardFixture[];
+    const sequence = arenaDuelSequence(rows, record);
+
+    // The record's absorption exchange is the unchanged prefix: one pair per
+    // absorbed point in the record's order.
+    expect(sequence.pairs.slice(0, 4).map((pair) => [pair.attackerCardId, pair.defenderCardId]))
+      .toEqual([
+        ['p-weak', 'a-weak'],
+        ['p-champ', 'a-champ'],
+        ['p-ally', 'a-band-low'],
+        ['p-band-low', 'a-band-top'],
+      ]);
+
+    // Every staged participant — supporting cards and undamaged cards included
+    // — is the attacker at least once.
+    for (const card of [...player, ...adversary]) {
+      expect(
+        sequence.pairs.some(
+          (pair) => pair.attackerSide === card.side && pair.attackerCardId === card.cardId,
+        ),
+        `${card.side}:${card.cardId} attacks at least once`,
+      ).toBe(true);
+    }
+    // Named explicitly: the zero-damage surviving supporter and a removed
+    // supporting member both attack.
+    expect(sequence.pairs.some((pair) => pair.attackerCardId === 'p-band-top')).toBe(true);
+    expect(sequence.pairs.some((pair) => pair.attackerCardId === 'p-ally')).toBe(true);
+    expect(sequence.pairs.some((pair) => pair.attackerCardId === 'a-band-top')).toBe(true);
+
+    // Every value still comes from the resolution record: both combatants are
+    // staged on their own side, from opposite sides, and end on the recorded
+    // final strength (0 when removed).
+    const staged = new Map(
+      [...player, ...adversary].map((card) => [`${card.side}:${card.cardId}`, card] as const),
+    );
+    for (const pair of sequence.pairs) {
+      const attacker = staged.get(`${pair.attackerSide}:${pair.attackerCardId}`);
+      const defender = staged.get(`${pair.defenderSide}:${pair.defenderCardId}`);
+      expect(attacker, `attacker ${pair.attackerCardId} is staged`).toBeDefined();
+      expect(defender, `defender ${pair.defenderCardId} is staged`).toBeDefined();
+      expect(pair.attackerSide).not.toBe(pair.defenderSide);
+      expect(pair.attackerFinalStrength).toBe(recordedFinal(record, attacker!));
+      expect(pair.defenderFinalStrength).toBe(recordedFinal(record, defender!));
+    }
+
+    // Deterministic from the same rows and record.
+    expect(arenaDuelSequence(rows, record)).toEqual(sequence);
+  });
+
+  it.fails('presents every participant statically and resolves every attack beat under reduced motion (parent AC6)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const record = allParticipantStep();
+    const rows = composeArenaRows(record, bands);
+    const player = rows.player as readonly RowCardFixture[];
+    const adversary = rows.adversary as readonly RowCardFixture[];
+    const sequence = arenaDuelSequence(rows, record);
+    const duelSpy = vi.spyOn(animator, 'duelExchange');
+    const onStrengthChange = vi.fn();
+    const onRemove = vi.fn();
+    const onComplete = vi.fn();
+
+    animator.duelPairs({
+      sequence,
+      resolvePair: () => {
+        throw new Error('the static path must not stage a fight');
+      },
+      onStrengthChange,
+      onRemove,
+      onComplete,
+    });
+
+    // No duel beat, no tween: nothing travels under reduced motion.
+    expect(duelSpy).not.toHaveBeenCalled();
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+
+    // The rows still seat every participant and each one still attacks in the
+    // sequence the static path consumes.
+    expect(player).toHaveLength(5);
+    expect(adversary).toHaveLength(4);
+    for (const card of [...player, ...adversary]) {
+      expect(
+        sequence.pairs.some(
+          (pair) => pair.attackerSide === card.side && pair.attackerCardId === card.cardId,
+        ),
+        `${card.side}:${card.cardId} still attacks statically`,
+      ).toBe(true);
+    }
+
+    // The same information is painted without motion: every staged participant
+    // is either removed or repainted once at its recorded final strength.
+    const painted = new Map<string, { strength: number; slotIndex: number }>();
+    for (const call of onStrengthChange.mock.calls) {
+      painted.set(`${String(call[1])}:${String(call[0])}`, {
+        strength: Number(call[3]),
+        slotIndex: Number(call[2]),
+      });
+    }
+    const removed = new Map<string, number>();
+    for (const call of onRemove.mock.calls) {
+      removed.set(`${String(call[1])}:${String(call[0])}`, Number(call[2]));
+    }
+    for (const card of [...player, ...adversary]) {
+      const key = `${card.side}:${card.cardId}`;
+      const finalStrength = recordedFinal(record, card);
+      if (finalStrength === 0) {
+        expect(removed.get(key), `${key} is removed on the static path`).toBe(card.slotIndex);
+      } else {
+        expect(painted.get(key), `${key} is painted at its recorded value`).toEqual({
+          strength: finalStrength,
+          slotIndex: card.slotIndex,
+        });
+      }
+    }
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+});
+
 // ── Arena straggler exit beat (parent AC1/AC2, test slice RISE-0MWOW2JCL009K0WD) ──
 //
 // Test slice RISE-0MWOW2JCL009K0WD pinned this contract **before** the

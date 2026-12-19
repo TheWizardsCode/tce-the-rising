@@ -557,10 +557,14 @@ function driveCell(options: {
 
   const steps: readonly ImmediateFaceOffStep[] =
     harness.controller.lastImmediateResolution?.steps ?? [];
-  // A removed card is "un-staged" when neither of the arena rows holds it: the
-  // arena stages both contesting stacks (a removed contestant included, as a
-  // stand-in sprite) and every **surviving** supporter, so an un-staged removal
-  // is a swept supporter (the removal exit beat's job).
+  // A removed card is "un-staged" when neither of the arena rows holds it.
+  // Under the full-participant rows (RISE-0MXUB0ULW007RC7A) every member of
+  // both contested stacks and every member of each contributing support stack
+  // is staged — a swept supporter included (its removal is still visible) —
+  // so an un-staged removal is the exception, never a swept supporter's only
+  // exit. The set is derived from the same rules record the rows compose from:
+  // contested members, every helper, and the support members the exchange
+  // names.
   const removed = new Set(steps.flatMap((step) => step.removedCardIds));
   const staged = new Set<string>();
   for (const step of steps) {
@@ -570,11 +574,14 @@ function driveCell(options: {
     ]) {
       staged.add(cardId);
     }
-    for (const cardId of [
-      ...step.playerSupport.helpers.map((helper) => helper.cardId),
-      ...step.adversarySupport.helpers.map((helper) => helper.cardId),
-    ]) {
-      if (!removed.has(cardId)) staged.add(cardId);
+    for (const side of ['player', 'adversary'] as const) {
+      const support = side === 'player' ? step.playerSupport : step.adversarySupport;
+      for (const helper of support.helpers) {
+        staged.add(helper.cardId);
+        for (const entry of step.exchange[side].absorbed) {
+          if (entry.slotIndex === helper.slotIndex) staged.add(entry.cardId);
+        }
+      }
     }
   }
   const unStagedRemovals = [...removed].filter((cardId) => !staged.has(cardId));
@@ -872,31 +879,38 @@ describe('face-off path chart (RISE-0MWMPAW9P002DGZF, parent AC2/AC4)', () => {
     expect(adversaryRows[0]!.path).toEqual(playerRows[0]!.path);
   });
 
-  it('gives a swept supporter the arena tail\'s removal exit beat', () => {
-    // A swept supporter is never staged in the rows (`composeArenaSideRow` drops a
-    // removed helper), so without the tail's exit beat it would blink away with
-    // the settled repaint. The chart names each cell's un-staged removals and
-    // pins one `crumbleCards` beat for them — the same crumble the in-place
-    // path plays.
+  it.fails('stages every swept supporter in the arena rows and runs its attack beat (RISE-0MXUB0ULW007RC7A AC4/AC5)', () => {
+    // Under the full-participant rows every member of each contributing support
+    // stack is staged — including a supporter the defeat sweeps — so the swept
+    // supporter is no longer left to the arena tail's un-staged crumble: it is
+    // seated in the rows and attacks through the arena duel sequence.
     const rows = PLAYER_CHART.map((cell) =>
       driveCell({ ...cell, initiator: 'player' }));
 
+    // Every removal is seated in the rows: nothing is left un-staged.
     for (const row of rows) {
-      const label = `${row.archetype} (un-staged: ${row.unStagedRemovals.join(', ') || 'none'})`;
-      if (row.unStagedRemovals.length > 0) {
-        expect(row.content, label).toContain('crumbleCards');
-      } else {
-        expect(row.content, label).not.toContain('crumbleCards');
-      }
+      expect(row.unStagedRemovals, `${row.archetype} — every removal staged`).toEqual([]);
     }
 
-    // The tie-with-support cell sweeps both sides' helpers, so both leave
-    // through the shared exit beat.
+    // The swept-supporter cell seats `ruaidri-ua-conchobair` and gives it an
+    // attacker beat in the arena's duel sequence.
+    const swept = rows.find((row) => row.archetype === 'attacker support / adversary win (swept)')!;
+    expect(swept.arenaFacts.removedCardIds, 'the supporter really was swept')
+      .toContain('ruaidri-ua-conchobair');
+    const sweptAttackers = swept.duelPairOptions.flatMap((options) =>
+      options.sequence.pairs.map((pair) => pair.attackerCardId));
+    expect(sweptAttackers, 'the swept supporter attacks in the arena')
+      .toContain('ruaidri-ua-conchobair');
+
+    // The tie-with-support cell sweeps both sides' helpers; both are staged and
+    // both attack, rather than relying on the tail exit beat.
     const tieWithSupport = rows.find((row) => row.archetype === 'both supports / draw')!;
-    expect([...tieWithSupport.unStagedRemovals].sort()).toEqual(
-      ['henry-ii', 'ruaidri-ua-conchobair'].sort(),
-    );
-    expect(tieWithSupport.content).toContain('crumbleCards');
+    const tieAttackers = tieWithSupport.duelPairOptions.flatMap((options) =>
+      options.sequence.pairs.map((pair) => pair.attackerCardId));
+    for (const sweptId of ['henry-ii', 'ruaidri-ua-conchobair']) {
+      expect(tieWithSupport.arenaFacts.removedCardIds, `${sweptId} was swept`).toContain(sweptId);
+      expect(tieAttackers, `${sweptId} attacks in the tie sequence`).toContain(sweptId);
+    }
   });
 
   it('keeps the same path under reduced motion for either initiator', () => {
@@ -931,6 +945,39 @@ describe('face-off path chart (RISE-0MWMPAW9P002DGZF, parent AC2/AC4)', () => {
       reducedCells.filter(({ initiator }) => initiator === 'adversary').length,
       'the adversary rows are charted under reduced motion',
     ).toBe(ADVERSARY_CHART.length);
+  });
+
+  it.fails('gives every participating card its attacker beat under reduced motion for either initiator (parent AC6)', () => {
+    // Reduced motion preserves the same information as full motion: every
+    // participating card still takes an attacker beat in the arena sequence
+    // (never dropped because it is a supporter or absorbed no damage), for
+    // both initiators.
+    const cells = [
+      ...PLAYER_CHART.map((cell) => ({ cell, initiator: 'player' as const })),
+      ...ADVERSARY_CHART.map((cell) => ({ cell, initiator: 'adversary' as const })),
+    ];
+    for (const { cell, initiator } of cells) {
+      const row = driveCell({ ...cell, initiator, reducedMotion: true });
+      const attackers = row.duelPairOptions.flatMap((options) =>
+        options.sequence.pairs.map((pair) => pair.attackerCardId));
+      // Every removed participant attacks at least once, statically.
+      for (const removedId of row.arenaFacts.removedCardIds) {
+        expect(attackers, `reduced ${initiator} — ${row.archetype} — ${removedId} attacks`)
+          .toContain(removedId);
+      }
+    }
+
+    // The surviving zero-damage supporter of the attacker-support win attacks
+    // too (it absorbs nothing, so only the all-participant rule can stage it).
+    const supportWin = driveCell({
+      ...PLAYER_CHART.find((cell) => cell.archetype === 'attacker support / spirit win')!,
+      initiator: 'player',
+      reducedMotion: true,
+    });
+    const supportAttackers = supportWin.duelPairOptions.flatMap((options) =>
+      options.sequence.pairs.map((pair) => pair.attackerCardId));
+    expect(supportAttackers, 'the zero-damage supporter attacks statically')
+      .toContain('aoife-mac-murrough');
   });
 
   it('settles every step statically when the renderer cannot stage the arena', () => {
