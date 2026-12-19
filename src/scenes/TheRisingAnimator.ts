@@ -70,13 +70,41 @@ export const RISING_ANIM_DURATION = 380;
 export const RISING_FLIP_DURATION = 260;
 
 /**
+ * Speed factor of the player's draw animation relative to the shared
+ * placement lead-in: **0.5x** = half speed, so every draw phase takes twice as
+ * long (producer review 2026-12-19, RISE-0MXN027SG002QVJ9).
+ *
+ * One constant: a different draw pace is re-tuned here without touching the
+ * placement, discard or adversary timings.
+ */
+export const RISING_DRAW_SPEED_FACTOR = 0.5;
+
+/**
+ * Duration (ms) of the player's draw deal flight at the slowed draw speed:
+ * the shared deal lead-in halved in speed (`380 / 0.5 = 760` ms).
+ *
+ * Only the player's draw uses this; placements, discards and the adversary's
+ * deal keep {@link RISING_ANIM_DURATION}.
+ */
+export const RISING_DRAW_DEAL_DURATION =
+  RISING_ANIM_DURATION / RISING_DRAW_SPEED_FACTOR;
+
+/**
+ * Duration (ms) of the player draw's in-place reveal flip at the slowed draw
+ * speed: the shared flip halved in speed (`260 / 0.5 = 520` ms).
+ */
+export const RISING_DRAW_FLIP_DURATION =
+  RISING_FLIP_DURATION / RISING_DRAW_SPEED_FACTOR;
+
+/**
  * Total (ms) of the animated player draw: the deal flight plus the in-place
- * reveal flip (AC4).
+ * reveal flip (AC4), both at the 0.5x draw speed (1280 ms).
  *
  * Browser and unit tests await this one derived constant instead of a
  * hardcoded window, so re-pacing the draw is a one-constant change.
  */
-export const RISING_DEAL_FLIP_MS = RISING_ANIM_DURATION + RISING_FLIP_DURATION;
+export const RISING_DEAL_FLIP_MS =
+  RISING_DRAW_DEAL_DURATION + RISING_DRAW_FLIP_DURATION;
 
 /**
  * Total (ms) of an animated adversary placement: the in-hand turn-over flip
@@ -1714,11 +1742,15 @@ export class TheRisingAnimator {
    * @param onMidpoint called at the edge-on moment (scaleX reaches 0), so the
    *        caller can swap the visible face.
    * @param onComplete called once the open tween restores the resting scaleX.
+   * @param duration total flip duration in ms (defaults to the shared
+   *        {@link RISING_FLIP_DURATION}; the draw passes its slowed draw flip
+   *        duration).
    */
   flipCard(
     target: RisingCardTarget,
     onMidpoint?: () => void,
     onComplete?: () => void,
+    duration: number = RISING_FLIP_DURATION,
   ): Phaser.Tweens.Tween | undefined {
     if (this.reducedMotion) {
       onMidpoint?.();
@@ -1726,7 +1758,7 @@ export class TheRisingAnimator {
       return undefined;
     }
     const restingScaleX = (target as unknown as { scaleX?: number }).scaleX ?? 1;
-    const half = RISING_FLIP_DURATION / 2;
+    const half = duration / 2;
     return this.scene.tweens.add({
       targets: target as unknown as object,
       scaleX: 0,
@@ -1759,6 +1791,10 @@ export class TheRisingAnimator {
    */
   dealFromMarket(options: DealFromMarketOptions): Phaser.Tweens.Tween {
     const reveal = options.reveal ?? false;
+    // The player's draw (`reveal`) is the one slowed draw animation (0.5x
+    // speed, producer review 2026-12-19); a non-reveal deal keeps the shared
+    // deal lead-in.
+    const dealDuration = reveal ? RISING_DRAW_DEAL_DURATION : RISING_ANIM_DURATION;
     // When revealing, the reveal sound moves to the flip; otherwise it stays
     // on the deal's `end` (the existing non-reveal contract).
     const sfx = reveal
@@ -1772,7 +1808,7 @@ export class TheRisingAnimator {
       sourceY: options.source.y,
       destX: options.destination.x,
       destY: options.destination.y,
-      duration: RISING_ANIM_DURATION,
+      duration: dealDuration,
       reducedMotion: this.reducedMotion,
       soundManager: this.soundManager,
       sfx,
@@ -1784,21 +1820,27 @@ export class TheRisingAnimator {
       this.playSfx(THERISING_SFX_KEYS.SPIRIT_DEAL);
       options.onReveal?.();
       this.playSfx(THERISING_SFX_KEYS.SPIRIT_REVEAL);
-      this.scheduleCompletion(options.onComplete, RISING_ANIM_DURATION);
+      this.scheduleCompletion(options.onComplete, dealDuration);
       return tween;
     }
 
     if (reveal) {
       // Flight then flip: the flip (and its reveal beat) starts only after
-      // the deal duration has elapsed.
+      // the draw's deal duration has elapsed, and the flip runs at the same
+      // slowed draw pace.
       this.scheduleCompletion(() => {
         this.playSfx(THERISING_SFX_KEYS.SPIRIT_REVEAL);
-        this.flipCard(options.target, options.onReveal, options.onComplete);
-      }, RISING_ANIM_DURATION);
+        this.flipCard(
+          options.target,
+          options.onReveal,
+          options.onComplete,
+          RISING_DRAW_FLIP_DURATION,
+        );
+      }, dealDuration);
       return tween;
     }
 
-    this.scheduleCompletion(options.onComplete, RISING_ANIM_DURATION);
+    this.scheduleCompletion(options.onComplete, dealDuration);
     return tween;
   }
 

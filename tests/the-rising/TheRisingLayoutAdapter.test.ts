@@ -32,6 +32,7 @@ import {
   resolveArenaAdversaryRowAnchor,
   resolveArenaBackdropAnchor,
   resolveArenaPlayerRowAnchor,
+  resolveTurnBarAnchor,
   resolveZoneBounds,
   BOARD_SLOT_CARD_SLACK_MARGIN_PX,
   RISING_STACK_FAN_MAX_SPREAD_PX,
@@ -143,54 +144,67 @@ describe('TheRisingLayoutAdapter', () => {
     }
   });
 
-  describe('hud.endTurn anchor (RISE-0MXN5P81T0097O33 AC1/AC6)', () => {
-    it('ships a normalised hud.endTurn anchor in the documented HUD anchor style', () => {
-      const anchor = THE_RISING_LAYOUT.zones.hud?.anchors?.endTurn;
+  describe('turnBar.center anchor — the End turn button (RISE-0MXN5P81T0097O33, producer review 2026-12-19)', () => {
+    it('ships a normalised turnBar.center anchor and no hud.endTurn anchor', () => {
+      const anchor = THE_RISING_LAYOUT.zones.turnBar?.anchors?.center;
       expect(anchor).toBeDefined();
       expect(anchor!.x).toBeGreaterThanOrEqual(0);
       expect(anchor!.x).toBeLessThanOrEqual(1);
       expect(anchor!.y).toBeGreaterThanOrEqual(0);
       expect(anchor!.y).toBeLessThanOrEqual(1);
+      // The button left the HUD band for the gap between timeline and hand.
+      expect(THE_RISING_LAYOUT.zones.hud?.anchors?.endTurn).toBeUndefined();
     });
 
     for (const size of [
       { name: 'canonical 1280×720', width: 1280, height: 720 },
       { name: 'wide 1920×1080', width: 1920, height: 1080 },
     ]) {
-      it(`resolves hud.endTurn from the document anchor at ${size.name}`, () => {
+      it(`resolves turnBar.center from the document anchor at ${size.name}`, () => {
         const viewport = { width: size.width, height: size.height };
-        const resolved = resolveHudAnchor('endTurn', viewport);
+        const resolved = resolveTurnBarAnchor('center', viewport);
         const layout = createTheRisingLayout(THE_RISING_LAYOUT, viewport);
 
         // Positioned from the normalised document anchor, never a pixel constant.
         expect(resolved).toEqual({
           x: 0.5 * viewport.width,
-          y: 0.05 * viewport.height,
+          y: 0.7065 * viewport.height,
         });
-        expect(layout.hud.endTurn).toEqual(resolved);
+        expect(layout.turnBar.center).toEqual(resolved);
 
-        // The anchor sits inside the HUD band the button is parented to.
-        const bounds = resolveZoneBounds('hud', viewport);
+        // The anchor sits inside its own band, horizontally centred.
+        const bounds = resolveZoneBounds('turnBar', viewport);
         expect(resolved.x).toBeGreaterThan(bounds.x ?? 0);
         expect(resolved.x).toBeLessThan((bounds.x ?? 0) + (bounds.width ?? 0));
         expect(resolved.y).toBeGreaterThan(bounds.y ?? 0);
         expect(resolved.y).toBeLessThan((bounds.y ?? 0) + (bounds.height ?? 0));
+        expect(resolved.x).toBeCloseTo(viewport.width / 2, 5);
+      });
+
+      it(`places the End turn anchor between the hand cards and the timeline cards at ${size.name}`, () => {
+        const viewport = { width: size.width, height: size.height };
+        const layout = createTheRisingLayout(THE_RISING_LAYOUT, viewport);
+        const halfCard = CARD_FACE_HEIGHT / 2;
+
+        // Below the timeline row's bottom edge and above the hand row's top edge.
+        const timelineBottom = layout.board.center.y + halfCard;
+        const handTop = layout.hand.center.y - halfCard;
+        expect(layout.turnBar.center.y).toBeGreaterThan(timelineBottom);
+        expect(layout.turnBar.center.y).toBeLessThan(handTop);
+        // And clear of the HUD band at the top of the screen.
+        expect(layout.turnBar.center.y).toBeGreaterThan(layout.hud.left.y);
       });
     }
 
-    it('falls back to the viewport-relative anchor when the document omits endTurn', () => {
-      const hud = THE_RISING_LAYOUT.zones.hud!;
-      const { endTurn: _omitted, ...anchors } = hud.anchors ?? {};
+    it('falls back to the viewport-relative anchor when the document omits the turnBar zone', () => {
+      const { turnBar: _omitted, ...zones } = THE_RISING_LAYOUT.zones;
       const stripped: typeof THE_RISING_LAYOUT = {
         ...THE_RISING_LAYOUT,
-        zones: {
-          ...THE_RISING_LAYOUT.zones,
-          hud: { ...hud, anchors },
-        },
+        zones,
       };
-      expect(createTheRisingLayout(stripped, VIEWPORT).hud.endTurn).toEqual({
+      expect(createTheRisingLayout(stripped, VIEWPORT).turnBar.center).toEqual({
         x: 0.5 * VIEWPORT.width,
-        y: 0.05 * VIEWPORT.height,
+        y: 0.7065 * VIEWPORT.height,
       });
     });
   });

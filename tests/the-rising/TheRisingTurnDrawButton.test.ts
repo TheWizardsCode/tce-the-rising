@@ -4,7 +4,7 @@
  *
  * The turn-draw flag exposes the visible half of the pass affordance: a HUD
  * button named `rising-end-turn-button`, created with the shared
- * `createActionButton` helper, positioned from `layout.hud.endTurn`, parented
+ * `createActionButton` helper, positioned from `layout.turnBar.center`, parented
  * to the scene's HUD container, and absent entirely when the flag is off. A
  * press dispatches through the scene's controller wiring — exactly once — and a
  * disabled button is dimmed and non-interactive so a press changes nothing.
@@ -324,7 +324,7 @@ afterEach(() => {
 });
 
 describe('The Rising — End turn button creation (AC1/AC2/AC4)', () => {
-  it('creates the HUD button at layout.hud.endTurn with the shared helper when the flag is on', () => {
+  it('creates the button between the timeline and the hand at layout.turnBar.center with the shared helper when the flag is on', () => {
     const { renderer, hudContainer, layout, scene } = makeRenderer();
 
     const button = renderer.getEndTurnButton() as Record<string, unknown> | null;
@@ -333,7 +333,7 @@ describe('The Rising — End turn button creation (AC1/AC2/AC4)', () => {
 
     // Parented to the scene's HUD container and centred on the layout anchor.
     expect(hudContainer.list).toContain(button);
-    const anchor = layout.hud.endTurn;
+    const anchor = layout.turnBar.center;
     expect(button!.x).toBeCloseTo(anchor.x, 5);
     expect(button!.y).toBeCloseTo(anchor.y, 5);
 

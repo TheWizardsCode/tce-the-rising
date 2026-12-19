@@ -45,6 +45,11 @@
  * between the two hand centre lines, and the four band captions are gone
  * (their `label` anchors were removed with them).
  *
+ * The `turnBar` zone sits in the gap between the timeline (board) row and the
+ * player's hand row: its `center` anchor positions the **End turn** button
+ * (producer review 2026-12-19, RISE-0MXN027SG002QVJ9), horizontally centred
+ * between the timeline cards' bottom edge and the hand cards' top edge.
+ *
  * @module src/scenes/TheRisingLayoutAdapter
  */
 
@@ -102,8 +107,10 @@ const FALLBACK_ANCHORS: Readonly<Record<string, Readonly<Record<string, PixelPoi
     left: { x: 0.02, y: 0.05 },
     playerVp: { x: 0.28, y: 0.05 },
     adversaryVp: { x: 0.68, y: 0.05 },
-    endTurn: { x: 0.5, y: 0.05 },
     right: { x: 0.98, y: 0.05 },
+  },
+  turnBar: {
+    center: { x: 0.5, y: 0.7065 },
   },
   adversaryDeck: {
     center: { x: 0.06, y: 0.1861 },
@@ -280,6 +287,20 @@ export function resolveHandAnchor(
   return resolveAnchor('hand', anchor, viewport);
 }
 
+/**
+ * Resolve an anchor in the turn-bar zone (default: `center`).
+ *
+ * The turn bar sits between the timeline row and the player's hand row; its
+ * `center` anchor positions the End turn button (producer review 2026-12-19,
+ * RISE-0MXN027SG002QVJ9).
+ */
+export function resolveTurnBarAnchor(
+  anchor: string = 'center',
+  viewport: RisingViewport = THE_RISING_VIEWPORT,
+): PixelPoint {
+  return resolveAnchor('turnBar', anchor, viewport);
+}
+
 /** Resolve an anchor in the arena backdrop zone (default: `backdrop`). */
 export function resolveArenaBackdropAnchor(
   anchor: string = 'backdrop',
@@ -323,9 +344,18 @@ export interface TheRisingLayout {
     readonly left: PixelPoint;
     readonly playerVp: PixelPoint;
     readonly adversaryVp: PixelPoint;
-    /** Centre anchor of the HUD End turn button (RISE-0MXN5P81T0097O33). */
-    readonly endTurn: PixelPoint;
     readonly right: PixelPoint;
+  };
+  /**
+   * The band between the timeline (board) row and the player's hand row.
+   *
+   * Its `center` anchor positions the **End turn** button (producer review
+   * 2026-12-19, RISE-0MXN027SG002QVJ9): above the hand cards, below the
+   * timeline cards, horizontally centred.
+   */
+  readonly turnBar: {
+    readonly center: PixelPoint;
+    readonly bounds: PixelRect;
   };
   readonly adversaryDeck: {
     readonly center: PixelPoint;
@@ -502,8 +532,11 @@ export function createTheRisingLayout(
       left: resolveAnchor('hud', 'left', viewport, layout),
       playerVp: resolveAnchor('hud', 'playerVp', viewport, layout),
       adversaryVp: resolveAnchor('hud', 'adversaryVp', viewport, layout),
-      endTurn: resolveAnchor('hud', 'endTurn', viewport, layout),
       right: resolveAnchor('hud', 'right', viewport, layout),
+    },
+    turnBar: {
+      center: resolveAnchor('turnBar', 'center', viewport, layout),
+      bounds: resolveZoneBounds('turnBar', viewport, layout),
     },
     adversaryDeck: {
       center: resolveAnchor('adversaryDeck', 'center', viewport, layout),

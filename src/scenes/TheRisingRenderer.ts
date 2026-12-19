@@ -1279,11 +1279,12 @@ export class TheRisingRenderer {
     this.playerVpText = this.createHudText(layout.hud.playerVp, 'rising-player-vp');
     this.adversaryVpText = this.createHudText(layout.hud.adversaryVp, 'rising-adversary-vp');
 
-    // The HUD End turn button (RISE-0MXN5P81T0097O33): the visible pass
+    // The End turn button (RISE-0MXN5P81T0097O33): the visible pass
     // affordance, built only when the turn-draw flag is on. With the flag off
-    // no button exists at all (AC4).
+    // no button exists at all (AC4). It sits between the timeline and the
+    // player's hand (producer review 2026-12-19), parented to the HUD layer.
     if (options.createEndTurnButton ?? getTurnDraw()) {
-      this.createEndTurnButton(layout.hud.endTurn);
+      this.createEndTurnButton(layout.turnBar.center);
     }
 
     // The player pile paints the game's green back and a bare-numeral count
@@ -1984,10 +1985,11 @@ export class TheRisingRenderer {
   }
 
   /**
-   * Build, name, parent and wire the HUD End turn button
+   * Build, name, parent and wire the End turn button
    * (RISE-0MXN5P81T0097O33 AC1/AC2/AC5).
    *
-   * Centred on the resolved `hud.endTurn` anchor, built through the shared
+   * Centred on the resolved `turnBar.center` anchor — between the timeline and
+   * the player's hand (producer review 2026-12-19) — built through the shared
    * `createActionButton` helper and added to the scene's HUD container. The
    * press callback refuses while disabled and otherwise delegates to the
    * scene-supplied handler.

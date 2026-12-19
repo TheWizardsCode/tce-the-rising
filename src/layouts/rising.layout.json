@@ -7,6 +7,7 @@
   },
   "requiredZones": [
     "hud",
+    "turnBar",
     "adversaryDeck",
     "adversaryDiscard",
     "adversaryHand",
@@ -39,13 +40,23 @@
           "x": 0.68,
           "y": 0.05
         },
-        "endTurn": {
-          "x": 0.5,
-          "y": 0.05
-        },
         "right": {
           "x": 0.98,
           "y": 0.05
+        }
+      }
+    },
+    "turnBar": {
+      "rect": {
+        "x": 0.38,
+        "y": 0.68,
+        "w": 0.24,
+        "h": 0.05
+      },
+      "anchors": {
+        "center": {
+          "x": 0.5,
+          "y": 0.7065
         }
       }
     },

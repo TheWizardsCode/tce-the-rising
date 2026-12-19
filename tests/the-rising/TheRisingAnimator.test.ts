@@ -57,6 +57,9 @@ import {
   RISING_END_ROUND_SLOT_REVEAL_INTERVAL,
   RISING_FLIP_DURATION,
   RISING_DEAL_FLIP_MS,
+  RISING_DRAW_DEAL_DURATION,
+  RISING_DRAW_FLIP_DURATION,
+  RISING_DRAW_SPEED_FACTOR,
   RISING_PLACE_REVEAL_MS,
   TheRisingAnimator,
   RISING_CASCADE_HOLD,
@@ -751,7 +754,25 @@ describe('draw animation (RISE-0MVCFRD8I007Z1W3)', () => {
     // hardcoded millisecond window, and the total is derived, so re-pacing is
     // a one-constant change.
     expect(RISING_FLIP_DURATION).toBeGreaterThan(0);
-    expect(RISING_DEAL_FLIP_MS).toBe(RISING_ANIM_DURATION + RISING_FLIP_DURATION);
+    expect(RISING_DEAL_FLIP_MS).toBe(
+      RISING_DRAW_DEAL_DURATION + RISING_DRAW_FLIP_DURATION,
+    );
+  });
+
+  it('runs the player draw animation at 0.5x the previous speed (producer review 2026-12-19)', () => {
+    // 0.5x speed is half speed: every player-draw phase takes twice as long,
+    // while the shared placement/discard/adversary durations stay put.
+    expect(RISING_DRAW_SPEED_FACTOR).toBe(0.5);
+    expect(RISING_DRAW_DEAL_DURATION).toBe(RISING_ANIM_DURATION / 0.5);
+    expect(RISING_DRAW_FLIP_DURATION).toBe(RISING_FLIP_DURATION / 0.5);
+    expect(RISING_DEAL_FLIP_MS).toBe(1280);
+    // The previous draw total was 380 + 260 = 640 ms; half speed doubles it.
+    expect(RISING_DEAL_FLIP_MS).toBe(
+      (RISING_ANIM_DURATION + RISING_FLIP_DURATION) * 2,
+    );
+    // Shared pacing is untouched (placements, discards, adversary draws).
+    expect(RISING_ANIM_DURATION).toBe(380);
+    expect(RISING_FLIP_DURATION).toBe(260);
   });
 
   it('flips a container card with a scaleX close/open tween, swapping the face at the midpoint (AC2)', () => {
@@ -807,11 +828,14 @@ describe('draw animation (RISE-0MVCFRD8I007Z1W3)', () => {
     // The reveal sound is moved off dealCard's `end` (the flip plays it once).
     expect((opts.sfx as Record<string, string>).start).toBe(THERISING_SFX_KEYS.SPIRIT_DEAL);
     expect((opts.sfx as Record<string, string>).end).toBeUndefined();
+    // The player draw animation flies at the half-speed draw duration
+    // (producer review 2026-12-19), never the shared placement lead-in.
+    expect(opts.duration).toBe(RISING_DRAW_DEAL_DURATION);
 
-    // No flip tween is created until the deal duration has elapsed.
+    // No flip tween is created until the draw deal duration has elapsed.
     expect(scene.tweens.add).not.toHaveBeenCalled();
     expect(scene.time.delayedCall).toHaveBeenCalledWith(
-      RISING_ANIM_DURATION,
+      RISING_DRAW_DEAL_DURATION,
       expect.any(Function),
     );
     const startFlip = scene.time.delayedCall.mock.calls[0][1] as () => void;
@@ -819,10 +843,41 @@ describe('draw animation (RISE-0MVCFRD8I007Z1W3)', () => {
 
     // The reveal beat plays once, at the flip's start (not doubled).
     expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.SPIRIT_REVEAL);
-    // The flip's close tween then runs; its midpoint swaps the face.
-    const close = scene.tweens.add.mock.calls[0][0] as { onComplete?: () => void };
+    // The flip's close tween runs at the half-speed flip duration; its
+    // midpoint swaps the face.
+    const close = scene.tweens.add.mock.calls[0][0] as {
+      duration?: number;
+      onComplete?: () => void;
+    };
+    expect(close.duration).toBe(RISING_DRAW_FLIP_DURATION / 2);
     close.onComplete?.();
     expect(onReveal).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the non-reveal and adversary deal duration on the shared pacing (AC6)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+
+    animator.dealFromMarket({
+      target: { x: 0, y: 0 } as never,
+      source: { x: 0, y: 0 },
+      destination: { x: 100, y: 200 },
+      onComplete,
+    });
+    expect(mocks.dealCard.mock.calls[0][0].duration).toBe(RISING_ANIM_DURATION);
+    expect(scene.time.delayedCall).toHaveBeenCalledWith(
+      RISING_ANIM_DURATION,
+      onComplete,
+    );
+
+    scene.time.delayedCall.mockClear();
+    animator.dealAdversaryCard({
+      target: { x: 0, y: 0 } as never,
+      source: { x: 0, y: 0 },
+      destination: { x: 100, y: 200 },
+    });
+    expect(mocks.dealCard.mock.calls[1][0].duration).toBe(RISING_ANIM_DURATION);
   });
 
   it('snaps the reveal instantly under reduced motion but still plays deal + reveal SFX in order (AC5)', () => {

@@ -27,6 +27,7 @@ import Phaser from 'phaser';
 import { TheRisingScene, THERISING_SCENE_KEY } from '../../src/scenes/TheRisingScene';
 import { RISING_END_TURN_BUTTON_NAME } from '../../src/scenes/TheRisingRenderer';
 import { waitForSceneBounded } from '../helpers/sceneBoot';
+import { TheRisingAnimator } from '../../src/scenes/TheRisingAnimator';
 import { destroyPhaserGame } from '@core-tests/helpers/phaserCanvasPool';
 import { SaveLoadStore } from '@core-engine';
 import { clearTurnCheckpoint, loadTurnCheckpoint } from '../../src/TheRisingSaveLoad';
@@ -35,7 +36,7 @@ import {
   createInitialState,
   type RisingState,
 } from '../../src/TheRisingState';
-import { ROSTER } from '../../src/TheRisingContent';
+import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
 import {
   resetTurnDrawOverride,
   setTurnDrawOverride,
@@ -75,6 +76,7 @@ function fixtureState(
   overrides: {
     readonly hand?: readonly string[];
     readonly drawDeck?: readonly string[];
+    readonly adversaryDeck?: readonly string[];
     readonly phase?: RisingState['phase'];
   } = {},
 ): RisingState {
@@ -87,7 +89,7 @@ function fixtureState(
     // hand is dealt first and the remaining deck lands exactly as requested.
     drawDeck: [...hand, ...drawDeck],
     startingHand: hand,
-    adversaryDeck: ['blackshade'],
+    adversaryDeck: overrides.adversaryDeck ?? ['blackshade'],
     adversaryHand: [],
   });
   return overrides.phase ? { ...base, phase: overrides.phase } : base;
@@ -216,7 +218,7 @@ describe('TheRisingScene turn-boundary auto-draw (RISE-0MXN5P9N400284LC)', () =>
 
     const layout = scene.boardRenderer.getLayout();
     const turnBefore = scene.risingState.turn;
-    await dispatchClick(scene, layout.hud.endTurn.x, layout.hud.endTurn.y);
+    await dispatchClick(scene, layout.turnBar.center.x, layout.turnBar.center.y);
 
     // The pass settled the player's turn and handed the round to the
     // adversary, whose round advances the turn clock (the pass and the
@@ -310,6 +312,65 @@ describe('TheRisingScene turn-boundary auto-draw (RISE-0MXN5P9N400284LC)', () =>
     );
     expect(scene.risingState.hand).toEqual([front.id]);
     expect(scene.risingState.drawDeck).toEqual([next.id]);
+  });
+
+  it('producer review — the turn-start automatic draw plays the half-speed animated draw at both boundaries', async () => {
+    // Normal motion: the draw must animate (not snap) and take the slowed
+    // 0.5x-speed duration. The reduced-motion setting the other specs use is
+    // cleared for this one.
+    localStorage.removeItem('tce-ui-reduced-motion');
+    const dealSpy = vi.spyOn(TheRisingAnimator.prototype, 'dealFromMarket');
+    const scene = await bootScene();
+    await waitForDrawSettled(scene);
+    dealSpy.mockClear();
+
+    // ── A session start auto-draw animates ──
+    const internals = scene as unknown as {
+      startSession: (state: RisingState) => void;
+    };
+    const front = ROSTER.spirits[0]!;
+    const next = ROSTER.spirits[1]!;
+    internals.startSession(
+      fixtureState({
+        hand: [],
+        drawDeck: [front.id, next.id],
+        // Three adversary cards keep the adversary mobile through its round
+        // (one drawn, one played, one still in deck), so the round boundary
+        // opens the next player turn instead of ending the match.
+        adversaryDeck: ADVERSARIES.slice(0, 3).map((adversary) => adversary.id),
+        phase: 'idle',
+      }),
+    );
+    // The commit applied immediately and started the reveal flight; the End
+    // turn gate stays closed until the 1.28s presentation lands.
+    expect(scene.risingState.hand).toEqual([front.id]);
+    expect(scene.turnController.isEndTurnEnabled).toBe(false);
+    expect(dealSpy).toHaveBeenCalledTimes(1);
+    const sessionCall = dealSpy.mock.calls[0]?.[0] as { reveal?: boolean } | undefined;
+    expect(sessionCall?.reveal).toBe(true);
+    const drawnSprite = scene.boardRenderer.findSpiritSprite('hand', front.id) as
+      | (Phaser.GameObjects.GameObject & { getByName?: (name: string) => unknown })
+      | undefined;
+    expect(drawnSprite).toBeTruthy();
+    expect(drawnSprite!.getByName?.(`card-back-overlay-${front.id}`)).toBeTruthy();
+    await waitForDrawSettled(scene);
+
+    // ── The round boundary auto-draw animates again ──
+    dealSpy.mockClear();
+    const layout = scene.boardRenderer.getLayout();
+    const turnBefore = scene.risingState.turn;
+    await dispatchClick(scene, layout.turnBar.center.x, layout.turnBar.center.y);
+    expect(
+      await waitForCondition(
+        () =>
+          scene.risingState.turn > turnBefore &&
+          scene.risingState.phase === 'draw' &&
+          dealSpy.mock.calls.length > 0,
+      ),
+    ).toBe(true);
+    const boundaryCall = dealSpy.mock.calls[0]?.[0] as { reveal?: boolean } | undefined;
+    expect(boundaryCall?.reveal).toBe(true);
+    await waitForDrawSettled(scene);
   });
 
   it('AC3 — replay mode never auto-draws the session turn', async () => {

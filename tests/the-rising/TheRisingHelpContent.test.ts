@@ -206,17 +206,17 @@ describe('docs — the turn-draw flag, draw step and End turn are documented (RI
     expect(README).toMatch(/settled by a \*\*play\*\*, a \*\*discard\*\*, a \*\*retire\*\* or \*\*End turn\*\*/);
     expect(README).toMatch(/legacy\s+build[^]*?keeps the \*\*manual deck click\*\*/);
     // The HUD pass is described as a general pass that never draws or moves a card.
-    expect(README).toMatch(/\*\*End turn\*\* — the HUD/);
+    expect(README).toMatch(/\*\*End turn\*\* — the \*\*End turn\*\* button \(between the timeline and your hand/);
     expect(README).toMatch(/general pass/);
     expect(README).toMatch(/without drawing or moving a card/);
     // No stale "draw is optional" / mandatory deck click copy survives.
     expect(README).not.toMatch(/draw is optional/i);
   });
 
-  it('the README file inventory names the resolver and the layout row keeps the hud.endTurn anchor', () => {
+  it('the README file inventory names the resolver and the layout row keeps the turnBar.center anchor', () => {
     expect(README).toMatch(/\| `src\/TheRisingTurnDraw\.ts` \|/);
     expect(README).toMatch(/\| `src\/TheRisingTurnDraw\.ts` \|[^\n]*getTurnDraw\(\)[^\n]*single source of truth/);
-    expect(README).toMatch(/\| `src\/layouts\/rising\.layout\.json` \|[^\n]*hud\.endTurn/);
+    expect(README).toMatch(/\| `src\/layouts\/rising\.layout\.json` \|[^\n]*turnBar\.center/);
   });
 
   it('the help copy describes the draw step, the End turn reason and the quick-reference entry', () => {
@@ -228,6 +228,10 @@ describe('docs — the turn-draw flag, draw step and End turn are documented (RI
 
     const controls = sectionBody('Controls');
     expect(controls).toMatch(/^\[ Draw button \]:/m);
+    // The button sits between the timeline and the player's hand (producer
+    // review 2026-12-19), not at the top of the board.
+    expect(controls).toMatch(/between the timeline and your hand/i);
+    expect(controls).not.toMatch(/top centre of the board/i);
     expect(controls).toMatch(/^\[ End turn \]:/m);
     expect(controls).toMatch(/\[ End turn \][^\n]*general pass/);
     expect(controls).toMatch(/nothing in your hand is worth placing/);

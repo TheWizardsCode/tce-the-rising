@@ -260,7 +260,7 @@ export interface RisingHelpValues {
    * Resolved from {@link getTurnDraw} so the copy names the draw ruleset the
    * build actually plays (parent RISE-0MXN027SG002QVJ9, docs slice
    * RISE-0MXN5PEA7004T4E8). With it on (the default) each player turn opens
-   * with the draw already done and the HUD **End turn** pass is available;
+   * with the draw already done and the **End turn** pass (between the timeline and your hand) is available;
    * with it off the legacy manual-draw ruleset keeps the deck click and has no
    * End turn button.
    */
