@@ -39,6 +39,19 @@
  * positions are deduplicated through a stable board-signature transposition
  * cache ({@link boardSignature}).
  *
+ * **Placement score at every ply (2026-12-19 audit ruling).** The acting play's
+ * own placement score is part of the value at a non-leaf ply as well as at the
+ * leaf, weighted by {@link REPLY_PLACEMENT_WEIGHT} so the modelled reply still
+ * dominates the static heuristics while they refine otherwise-tied
+ * continuations (epoch alignment, stack consolidation, coverage). Without it a
+ * root action's date-fit and epoch terms were dropped whenever a reply was
+ * modelled, leaving every slot tied and the lowest-slot tie-break free to place
+ * a recent card in slot 0. The leaf's standing position also carries a convex
+ * force-concentration term ({@link CONCENTRATION_WEIGHT}), rewarding strength
+ * built up on a single slot over cards spread thinly across the timeline.
+ * `docs/balance/ai-strength-2026-12-19.md` records the producer's rejection,
+ * the diagnosis and the measured re-baseline.
+ *
  * **Information parity.** The signature key encodes the visible board, the
  * adversary's own hand and the two decks' **sizes** only; it never encodes a
  * hidden **order** (the player's hand or draw-deck order, the adversary's
@@ -349,6 +362,57 @@ export const WALL_WEIGHT = 2;
 export const SLOT_FORCE_WEIGHT = 0.5;
 /** Value of one point of support lent ({@link SUPPORT_WEIGHT}). */
 export const SUPPORT_WEIGHT = 0.25;
+/**
+ * Value per point of **force-concentration advantage** — the difference between
+ * the two sides' summed squared stack strengths (the producer audit ruling of
+ * 2026-12-19, `docs/balance/ai-strength-2026-12-19.md`).
+ *
+ * The producer's feedback: the AI *“seems to prefer to spread their cards thinly
+ * across the timeline. They should, instead, lean towards building up strength
+ * on single time slots.”* The rest of `positionValue` counts **slots** (won /
+ * lost slots, wall coverage) and **lent support**, so two strength-2 cards
+ * spread over two slots and the same two cards stacked into one slot score
+ * identically on slot count — and the spread earns coverage on top. Summing the
+ * **square** of each side's per-slot stack strength is convex: a slot of
+ * strength 4 contributes 16, two slots of strength 2 contribute 8, so the term
+ * rewards concentrating strength into one stack (the stack is a single
+ * face-off body that wins and survives contests) and symmetrically penalises
+ * letting the player concentrate.
+ */
+export const CONCENTRATION_WEIGHT = 0.25;
+
+/** Summed squared base stack strength per side — the force-concentration read. */
+function forceConcentration(board: LoopBoard, side: BoardSide): number {
+  let total = 0;
+  for (let slotIndex = 0; slotIndex < BOARD_SLOT_COUNT; slotIndex += 1) {
+    const strength = boardStackStrength(board, side, slotIndex);
+    total += strength * strength;
+  }
+  return total;
+}
+
+/**
+ * The weight of the acting play's own placement score at a **non-leaf** ply
+ * (the root or a deeper ply that is followed by the modelled reply).
+ *
+ * The leaf value of a simulated position is `PLACEMENT + POSITION` (the design
+ * record's `V(s)`), and the acting play's placement score must therefore be
+ * summed at every ply — without it a root action's date-fit, epoch, stack-
+ * consolidation, block and coverage terms were dropped entirely whenever a
+ * reply was modelled (the audited defect of 2026-12-19). Weighting that term
+ * at `1` made the static heuristics outbid the reply: on the reply-aware
+ * greedy-loses fixture a 2-point block score overrode a 1-VP difference in the
+ * position the player's best reply leaves behind, flatly contradicting the
+ * AC2 reply-aware contract. The `0.25` refinement weight keeps the **replied
+ * continuation** (the modelled opponent answer and the standing position after
+ * it) dominant, while the acting play's static placement score still orders
+ * otherwise-tied continuations and steers epoch alignment / stack consolidation
+ * where the continuation cannot distinguish the choices (for example when the
+ * reply removes the played card wherever it lands).
+ *
+ * Units: dimensionless multiplier on {@link scoreTimelinePlay}'s score.
+ */
+export const REPLY_PLACEMENT_WEIGHT = 0.25;
 
 /**
  * The adversary's standing value of `state` — the `POSITION(s)` half of the
@@ -384,29 +448,20 @@ export function positionValue(state: RisingState, options: AdversarySearchOption
   }
   const slotForce = wonSlots - lostSlots;
   const support = ownSupport - playerSupport;
+  const concentration =
+    forceConcentration(board, 'adversary') - forceConcentration(board, 'player');
+  const concentrationWeight =
+    typeof options.concentrationWeight === 'number' &&
+    Number.isFinite(options.concentrationWeight)
+      ? options.concentrationWeight
+      : CONCENTRATION_WEIGHT;
   return (
     VP_MARGIN_WEIGHT * vpMargin
     + WALL_WEIGHT * wall
     + SLOT_FORCE_WEIGHT * slotForce
     + SUPPORT_WEIGHT * support
+    + concentrationWeight * concentration
   );
-}
-
-/**
- * The leaf value of `action` from `state`: its placement score plus the
- * standing position the play leaves behind (`scoreTimelinePlay` +
- * {@link positionValue}), or `null` when the play cannot be scored.
- */
-function leafValue(
-  state: RisingState,
-  action: AdversarySearchAction,
-  options: AdversarySearchOptions,
-): number | null {
-  const placement = leafScore(state, action, options);
-  if (placement === null) {
-    return null;
-  }
-  return placement + positionValue(applyAdversaryAction(state, action, options), options);
 }
 
 /**
@@ -484,10 +539,23 @@ function evaluatePosition(
 
 /**
  * The value of taking `action` from `state` at `depth` adversary plies: the
- * leaf score at depth 1, otherwise the action projected, the player's reply
- * consulted and the position recursed at `depth - 1`. Returns `null` when the
- * action cannot be fully evaluated (an unscorable play, or the budget ran out
- * inside the reply-side expansion) — a `null` action is never chosen.
+ * acting play's own placement score ({@link leafScore} — date fit, the early-
+ * slot epoch penalty, stack consolidation, block, coverage, attrition) plus
+ * the continuation (the standing position at depth 1, or the recursively
+ * evaluated position after the player's reply at depth ≥ 2). At a non-leaf ply
+ * the placement score is scaled by {@link REPLY_PLACEMENT_WEIGHT} so the
+ * modelled reply dominates the static heuristics while still refining ties.
+ * Returns `null` when the action cannot be fully evaluated (an unscorable play,
+ * or the budget ran out inside the reply-side expansion) — a `null` action is
+ * never chosen.
+ *
+ * The acting play's placement score must be summed at **every** ply, not only
+ * at the depth-1 leaf: the design record's leaf is `V = PLACEMENT + POSITION`,
+ * and dropping the root play's placement score made every root action score the
+ * same whenever the reply removed the played card, which let the lowest-slot
+ * tie-break place a late card in slot 0 regardless of its epoch or the stack it
+ * could build. That defect was a root cause of the audit rejection recorded in
+ * `docs/balance/ai-strength-2026-12-19.md`.
  */
 function evaluateAction(
   state: RisingState,
@@ -498,17 +566,31 @@ function evaluateAction(
   replyModel: AdversaryReplyModel,
   cache: Map<string, number | null>,
 ): number | null {
-  if (depth <= 1) {
-    return leafValue(state, action, options);
+  const placement = leafScore(state, action, options);
+  if (placement === null) {
+    return null;
   }
   const afterAdversary = applyAdversaryAction(state, action, options);
+  if (depth <= 1) {
+    return placement + positionValue(afterAdversary, options);
+  }
   const afterReply = replyModel.reply(afterAdversary, options);
   if (afterReply === null) {
     // No reply modelled: the position is a leaf (greedy one-ply behaviour).
-    return leafValue(state, action, options);
+    return placement + positionValue(afterAdversary, options);
   }
   progress.depthReached = Math.max(progress.depthReached, depth);
-  return evaluatePosition(afterReply, depth - 1, progress, options, replyModel, cache);
+  const continuation = evaluatePosition(
+    afterReply,
+    depth - 1,
+    progress,
+    options,
+    replyModel,
+    cache,
+  );
+  return continuation === null
+    ? null
+    : REPLY_PLACEMENT_WEIGHT * placement + continuation;
 }
 
 /**

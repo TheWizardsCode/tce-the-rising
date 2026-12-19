@@ -156,7 +156,12 @@
  *
  * 1. **Date fit** — the signed distance between a card's death-year band and
  *    the candidate slot's band ({@link dateFitDistance}), 0 for an exact band
- *    match. Each band of misfit costs {@link DATE_FIT_WEIGHT}.
+ *    match. Each band of misfit costs {@link DATE_FIT_WEIGHT}, and a band of
+ *    **early** misfit (slot earlier than the card's epoch band) costs an extra
+ *    {@link EARLY_DATE_FIT_PENALTY} because parking a recent card early raises
+ *    the chronological floor for the slots to its right and blocks the early
+ *    cards (the producer audit ruling of 2026-12-19,
+ *    `docs/balance/ai-strength-2026-12-19.md`).
  * 2. **Order fit** — each adjacent pair of the adversary's own cards that would
  *    decrease in death year after the insertion costs
  *    {@link ORDER_VIOLATION_PENALTY}, so a date-consistent alternative is
@@ -174,6 +179,19 @@
  * lowest slot, then the earliest death year, then hand order. All four weights
  * are exported and overridable through {@link AdversaryTurnOptions} so balance
  * tooling and tests can retune the trade-off without touching policy code.
+ *
+ * **Epoch alignment (2026-12-19 audit ruling).** The producer's manual review
+ * of the shipped reply-aware policy found the AI still put relatively recent
+ * cards in earlier slots, blocking the placement of the early cards, and spread
+ * cards thinly instead of building strength on single slots. Two policy changes
+ * answer it (`docs/balance/ai-strength-2026-12-19.md`): the asymmetric
+ * {@link EARLY_DATE_FIT_PENALTY} above, and the convex force-concentration term
+ * in the search leaf's standing position
+ * (`./TheRisingAdversarySearch.CONCENTRATION_WEIGHT`), which rewards stacking
+ * strength into one slot over spreading it across several. The search also
+ * keeps the acting play's own placement score in its non-leaf value
+ * (`REPLY_PLACEMENT_WEIGHT`), so the epoch and stack terms reach the decision
+ * rather than being dropped when the reply model answers.
  *
  * **Timeline coverage (RISE-0MW2AYWRP009NR9X, parent AC5).** While the
  * timeline-victory ruleset is on ({@link getTimelineVictory}), the policy also
@@ -379,6 +397,16 @@ export interface AdversaryTurnOptions {
   readonly roster?: Roster;
   /** Cost of one band of date misfit (defaults to {@link DATE_FIT_WEIGHT}). */
   readonly dateFitWeight?: number;
+  /**
+   * Extra cost per band when the candidate slot is **earlier** than the card's
+   * epoch band (defaults to {@link EARLY_DATE_FIT_PENALTY}).
+   */
+  readonly earlyDateFitPenalty?: number;
+  /**
+   * Value per point of force-concentration advantage in the search leaf's
+   * standing position (defaults to the search module's `CONCENTRATION_WEIGHT`).
+   */
+  readonly concentrationWeight?: number;
   /** Cost of one adjacent own-order violation (defaults to {@link ORDER_VIOLATION_PENALTY}). */
   readonly orderViolationPenalty?: number;
   /** Value of a per-slot face-off denial (defaults to {@link BLOCK_FACEOFF_WEIGHT}). */
@@ -561,6 +589,32 @@ export const DATE_FIT_WEIGHT = 1;
 
 /** Default cost of one adjacent own-order violation (see {@link DATE_FIT_WEIGHT}). */
 export const ORDER_VIOLATION_PENALTY = 2;
+
+/**
+ * Default **extra** cost per band when a play places a card in a slot **earlier**
+ * than the card's own epoch band (`dateFit < 0`) — the producer's audit ruling
+ * of 2026-12-19 (`docs/balance/ai-strength-2026-12-19.md`).
+ *
+ * The symmetric {@link DATE_FIT_WEIGHT} prices a band of misfit in either
+ * direction alike. Placing a *relatively recent* card in an *earlier* slot is
+ * not symmetric with the reverse: because an empty slot may only be opened in
+ * chronological order across the shared timeline, a late-dated card parked
+ * early sets a high floor for every slot to its right and **blocks the early
+ * cards** from being placed there. The producer's feedback asks the AI to lean
+ * towards the card's own epoch band, and — when it deviates for a clear
+ * strategic advantage — to keep the deviation near the correct epoch. This
+ * extra per-band cost, applied only to the early direction, encodes that
+ * asymmetry: a card placed early pays `DATE_FIT_WEIGHT + EARLY_DATE_FIT_PENALTY`
+ * per band, a card placed late pays only `DATE_FIT_WEIGHT` per band, and an
+ * exact-epoch placement pays nothing.
+ *
+ * It is one named, overridable lever
+ * ({@link AdversaryTurnOptions.earlyDateFitPenalty}) so the balance sweep can
+ * re-measure it without touching the arithmetic.
+ *
+ * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
+ */
+export const EARLY_DATE_FIT_PENALTY = 4;
 
 /**
  * Build-time slot-0 shift gate (RISE-0MWJ8K6TZ006UY94). The slot-0
@@ -1119,6 +1173,10 @@ export interface TimelinePlacementScore {
    * steps plus a whole-timeline bonus when the play completes control. Zero
    * while the timeline-victory flag is off. */
   readonly timelineCoverageValue: number;
+  /** The weighted **early-slot epoch penalty** subtracted from the score:
+   * `earlyDateFitPenalty × max(0, -dateFit)` — placing a card earlier than its
+   * epoch band costs this much on top of the symmetric date-fit term. */
+  readonly earlyDateFitPenalty: number;
   /** The combined weighted score; higher is better. */
   readonly score: number;
 }
@@ -1450,11 +1508,25 @@ export function scoreTimelinePlay(
       (timelineCoverage + (timelineCompletesControl ? BOARD_SLOT_COUNT : 0));
   }
 
+  // Epoch alignment (producer audit ruling, 2026-12-19): an **early** misfit —
+  // a card placed in a slot earlier than its own epoch band — costs an extra
+  // `EARLY_DATE_FIT_PENALTY` per band on top of the symmetric date-fit penalty,
+  // because parking a recent card early raises the chronological floor for the
+  // whole timeline to its right and blocks the early cards (see
+  // {@link EARLY_DATE_FIT_PENALTY}). The late direction keeps only the symmetric
+  // `DATE_FIT_WEIGHT`.
+  const earlyMisfitBands = dateFit < 0 ? -dateFit : 0;
+  const earlyDateFitPenalty =
+    earlyMisfitBands > 0
+      ? weightOption(options.earlyDateFitPenalty, EARLY_DATE_FIT_PENALTY) * earlyMisfitBands
+      : 0;
+
   const score =
     blockValue +
     slotZeroValue +
     timelineCoverageValue -
     weightOption(options.dateFitWeight, DATE_FIT_WEIGHT) * Math.abs(dateFit) -
+    earlyDateFitPenalty -
     weightOption(options.orderViolationPenalty, ORDER_VIOLATION_PENALTY) * orderViolations -
     attritionPenalty -
     contestLossPenalty;
@@ -1473,6 +1545,7 @@ export function scoreTimelinePlay(
     timelineCoverage,
     timelineCompletesControl,
     timelineCoverageValue,
+    earlyDateFitPenalty,
     score,
   };
 }

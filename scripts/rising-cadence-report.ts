@@ -137,6 +137,7 @@ import {
   DENIAL_ENEMY_STACK_WEIGHT,
   DENIAL_NET_THRESHOLD,
   DENIAL_SUPPORT_WEIGHT,
+  EARLY_DATE_FIT_PENALTY,
   FOLLOW_UP_HELD_CERTAINTY,
   INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT,
   SACRIFICE_COST_WEIGHT,
@@ -145,8 +146,14 @@ import {
   SACRIFICE_THRESHOLD,
   SLOT_ZERO_CONTEST_WEIGHT,
   TIMELINE_COVERAGE_WEIGHT,
+  timelineBandIndex,
 } from '../src/TheRisingAdversary';
-import { ROSTER, type Seed } from '../src/TheRisingContent';
+import {
+  CONCENTRATION_WEIGHT,
+  REPLY_PLACEMENT_WEIGHT,
+} from '../src/TheRisingAdversarySearch';
+import { ADVERSARIES, ROSTER, type Seed } from '../src/TheRisingContent';
+import { RISING_START_YEAR } from '../src/TheRisingState';
 import { FACE_OFF_VP_PER_STRENGTH } from '../src/TheRisingRules';
 import type { FaceOffDisposalPolicy } from '../src/TheRisingRules';
 import { getFaceOffSupportSweep } from '../src/TheRisingSupportSweep';
@@ -938,6 +945,7 @@ function weightsOf(options: ReportOptions) {
     adversary: {
       slotZeroContestWeight: options.slotZeroWeight,
       dateFitWeight: DATE_FIT_WEIGHT,
+      earlyDateFitPenalty: EARLY_DATE_FIT_PENALTY,
       sacrificeEnemyStrengthWeight: SACRIFICE_ENEMY_STRENGTH_WEIGHT,
       sacrificeFrontSlotWeight: SACRIFICE_FRONT_SLOT_WEIGHT,
       sacrificeCostWeight: SACRIFICE_COST_WEIGHT,
@@ -946,6 +954,8 @@ function weightsOf(options: ReportOptions) {
       attritionLossWeight: ATTRITION_LOSS_WEIGHT,
       instantFaceOffContestLossWeight: INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT,
       timelineCoverageWeight: TIMELINE_COVERAGE_WEIGHT,
+      concentrationWeight: CONCENTRATION_WEIGHT,
+      replyPlacementWeight: REPLY_PLACEMENT_WEIGHT,
       deepStackThreshold: options.deepStackThreshold,
       denialEnemyStackWeight: options.denialEnemyStackWeight,
       denialSupportWeight: options.denialSupportWeight,
@@ -1094,6 +1104,101 @@ export function searchCostOf(sweep: HeadlessSweepSummary): SearchCostFigure {
 }
 
 /** Build the machine-readable cadence payload for a sweep. */
+
+/**
+ * The **adversary's placement quality** on this batch, folded from the
+ * harness's per-placement records (the producer audit ruling of 2026-12-19,
+ * `docs/balance/ai-strength-2026-12-19.md`): how often its plays land in the
+ * card's own epoch band, how far off-epoch they are, and how often it extends
+ * an own stack (building strength on one time slot) instead of spreading a
+ * fresh card into an empty one. Recorded so a decision note can quote the
+ * behaviour change from the payload rather than asserting it in prose.
+ */
+export interface AdversaryPlacementQualityFigure {
+  /** Total adversary placements on the batch. */
+  readonly placements: number;
+  /** Placements in the card's own epoch band (`slotIndex - cardBand === 0`). */
+  readonly epochExact: number;
+  /** Placements **earlier** than the card's epoch band (`dateFit < 0`). */
+  readonly epochEarly: number;
+  /** Placements **later** than the card's epoch band (`dateFit > 0`). */
+  readonly epochLate: number;
+  readonly epochExactRate: number;
+  readonly epochEarlyRate: number;
+  readonly epochLateRate: number;
+  /** Mean `|slotIndex - cardBand|` across every placement. */
+  readonly meanAbsDateFit: number;
+  /** Placements into a slot the adversary already held (own-stack extensions). */
+  readonly ownStackExtensions: number;
+  readonly ownStackExtensionRate: number;
+  /** Own cards left on the board at the end of the batch, summed over matches. */
+  readonly finalStackCards: number;
+  /** Deepest own stack seen on any final board. */
+  readonly finalStackDepthMax: number;
+  /** Own stack-depth histogram over every final-board slot (count × slots). */
+  readonly finalStackDepthHistogram: ReadonlyArray<readonly [number, number]>;
+}
+
+/** Fold the harness's per-placement records into the batch quality figure. */
+export function adversaryPlacementQualityOf(
+  sweep: HeadlessSweepSummary,
+): AdversaryPlacementQualityFigure {
+  let placements = 0;
+  let epochExact = 0;
+  let epochEarly = 0;
+  let epochLate = 0;
+  let absFitSum = 0;
+  let ownStackExtensions = 0;
+  let finalStackCards = 0;
+  let finalStackDepthMax = 0;
+  const depths: number[] = [];
+  for (const summary of sweep.summaries) {
+    for (const placement of summary.adversaryPlacements) {
+      placements += 1;
+      if (placement.ownStackDepth > 0) {
+        ownStackExtensions += 1;
+      }
+      const card = ADVERSARIES.find((candidate) => candidate.id === placement.adversaryId);
+      if (!card) {
+        continue;
+      }
+      const cardBand = timelineBandIndex(RISING_START_YEAR, card.dateRange.to);
+      const dateFit = placement.slotIndex - cardBand;
+      absFitSum += Math.abs(dateFit);
+      if (dateFit === 0) {
+        epochExact += 1;
+      } else if (dateFit < 0) {
+        epochEarly += 1;
+      } else {
+        epochLate += 1;
+      }
+    }
+    for (const slot of summary.finalState.board) {
+      const depth = slot.adversary.length;
+      depths.push(depth);
+      finalStackCards += depth;
+      finalStackDepthMax = Math.max(finalStackDepthMax, depth);
+    }
+  }
+  const rate = (count: number) =>
+    placements === 0 ? 0 : Math.round((count / placements) * 10000) / 10000;
+  return {
+    placements,
+    epochExact,
+    epochEarly,
+    epochLate,
+    epochExactRate: rate(epochExact),
+    epochEarlyRate: rate(epochEarly),
+    epochLateRate: rate(epochLate),
+    meanAbsDateFit: placements === 0 ? 0 : Math.round((absFitSum / placements) * 100) / 100,
+    ownStackExtensions,
+    ownStackExtensionRate: rate(ownStackExtensions),
+    finalStackCards,
+    finalStackDepthMax,
+    finalStackDepthHistogram: tally(depths),
+  };
+}
+
 export function buildReport(
   sweep: HeadlessSweepSummary,
   options: ReportOptions,
@@ -1295,6 +1400,11 @@ export function buildReport(
               sameSeedBatch: triggerCompanionSweep.seeds.join() === sweep.seeds.join(),
             },
     },
+    /**
+     * The adversary's placement quality — epoch alignment and own-stack
+     * extensions — folded from the harness's per-placement records.
+     */
+    adversaryPlacement: adversaryPlacementQualityOf(sweep),
     /**
      * The search's cost on this batch and the sweep's wall-clock
      * (RISE-0MWO54L3Z008CRAN AC1/AC6): nodes per decision folded from the
@@ -1711,6 +1821,7 @@ export function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     `- Mean player stack depth left behind: ${report.player.stacking.meanStackDepth.toFixed(2)} (max ${report.player.stacking.maxStackDepth})`,
     `- Trigger hits: ${report.player.stacking.contestStacks} contest stacks, of which ${report.player.stacking.deepContestPlacements} are deep-contest placements against a player stack at least ${report.player.stacking.deepStackThreshold} deep`,
     '',
+    ...renderAdversaryPlacement(report, pct),
     ...renderSearchCost(report),
     ...renderTriggerCompanion(report, pct),
     ...renderWeightSweep(report, pct),
@@ -1765,6 +1876,29 @@ export function renderMarkdown(report: ReturnType<typeof buildReport>): string {
  * block then states `no` and zeros, so a before payload and an after payload
  * share one shape and a missing figure can never be read as a cheap one.
  */
+function renderAdversaryPlacement(
+  report: ReturnType<typeof buildReport>,
+  fmt: (value: number) => string,
+): string[] {
+  const quality = report.adversaryPlacement;
+  const list = (entries: ReadonlyArray<readonly [number, number]>) =>
+    entries.map(([value, count]) => `${value}×${count}`).join(', ') || '—';
+  return [
+    '## Adversary placement quality',
+    '',
+    'Folded from the harness\'s per-placement records: how often each adversary',
+    'play lands in the card\'s own epoch band, how far off-epoch it is, and how',
+    'often the play extends an own stack instead of opening a fresh slot.',
+    '',
+    `- Placements: **${quality.placements}**`,
+    `- In the card\'s epoch band: **${quality.epochExact}** (${fmt(quality.epochExactRate)}); earlier than it: **${quality.epochEarly}** (${fmt(quality.epochEarlyRate)}); later than it: **${quality.epochLate}** (${fmt(quality.epochLateRate)})`,
+    `- Mean absolute date-fit distance (bands): **${quality.meanAbsDateFit}**`,
+    `- Own-stack extensions: **${quality.ownStackExtensions}** (${fmt(quality.ownStackExtensionRate)})`,
+    `- Own cards left on final boards: ${quality.finalStackCards}; deepest own stack: **${quality.finalStackDepthMax}**; stack-depth histogram (depth×slots): ${list(quality.finalStackDepthHistogram)}`,
+    '',
+  ];
+}
+
 function renderSearchCost(report: ReturnType<typeof buildReport>): string[] {
   const { searchCost } = report;
   const visits = searchCost.nodesVisited;

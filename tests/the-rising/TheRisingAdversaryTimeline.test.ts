@@ -30,6 +30,7 @@ import {
 import {
   BLOCK_FACEOFF_WEIGHT,
   DATE_FIT_WEIGHT,
+  EARLY_DATE_FIT_PENALTY,
   ORDER_VIOLATION_PENALTY,
   adversaryChoosePlacement,
   adversaryDecision,
@@ -236,15 +237,18 @@ describe('The Rising — timeline bands map the remaining clock onto five slots 
 describe('The Rising — later-dated cards go into later slots (AC2)', () => {
   it('plays a card whose death year falls in slot n’s band into slot n when it is free', () => {
     // The timeline is anchored at its start year: Gerard Lake (d. 1808) falls in
-    // slot 4's band. The **scoring** is unchanged, but the **choice** now goes
-    // through the reply-aware search (RISE-0MWO54MAC008SIJ7 AC1), which prices
-    // the player's best reply and the standing position, so the exact-band slot
-    // is no longer chosen by date fit alone.
+    // slot 4's band. The **choice** goes through the reply-aware search
+    // (RISE-0MWO54MAC008SIJ7 AC1), which prices the player's best reply and the
+    // standing position. The 2026-12-19 audit ruling
+    // (`docs/balance/ai-strength-2026-12-19.md`) restored the acting play's own
+    // placement score into the non-leaf search value (`REPLY_PLACEMENT_WEIGHT`),
+    // so a card played where the reply removes it everywhere still lands in its
+    // own epoch band rather than the lowest-slot tie-break.
     const state = timelineState({ hand: ['gerard-lake'] });
     expect(timelineBandIndex(RISING_START_YEAR, 1808)).toBe(4);
     expect(adversaryChoosePlacement(state)).toEqual({
       adversaryId: 'gerard-lake',
-      slotIndex: 0,
+      slotIndex: 4,
     });
   });
 
@@ -300,10 +304,11 @@ describe('The Rising — the adversary keeps its own timeline non-decreasing (AC
     expect(violating?.orderViolations).toBe(1);
     expect(preserving?.orderViolations).toBe(0);
     expect(preserving!.score).toBeGreaterThan(violating!.score);
-    // The scoring keeps the order-fit preference; the **choice** is the
-    // reply-aware search's (RISE-0MWO54MAC008SIJ7 AC1), so the order-preserving
-    // slot is no longer chosen by order fit alone.
-    expect(adversaryChoosePlacement(state)?.slotIndex).toBe(3);
+    // The order-preserving slot 4 is also Gerard Lake's own epoch band, and the
+    // 2026-12-19 audit ruling keeps the acting play's placement score in the
+    // non-leaf search value (`docs/balance/ai-strength-2026-12-19.md`), so the
+    // order-preserving slot is chosen.
+    expect(adversaryChoosePlacement(state)?.slotIndex).toBe(4);
   });
 
   it('prefers the timeline-consistent slot over one that reverses the order', () => {
@@ -385,16 +390,93 @@ describe('The Rising — documented weighted trade-off (AC5)', () => {
     // A signed distance: slot 2 is one band earlier than the card's band.
     expect(misfit?.dateFit).toBe(-1);
     expect(exact!.score).toBeGreaterThan(misfit!.score);
-    // The scoring keeps the exact-band preference; the **choice** is the
-    // reply-aware search's (RISE-0MWO54MAC008SIJ7 AC1), which prices the reply
-    // and the standing position, so the exact-band slot is not chosen by date
-    // fit alone.
+    // The exact-band preference now reaches the choice: the 2026-12-19 audit
+    // ruling keeps the acting play's placement score in the non-leaf search
+    // value (`docs/balance/ai-strength-2026-12-19.md`), so the exact-band slot
+    // is chosen rather than the lowest-slot tie-break.
     expect(adversaryChoosePlacement(state)).toEqual({
       adversaryId: 'gerard-lake',
-      slotIndex: 0,
+      slotIndex: 4,
     });
   });
 
+});
+
+// ── Producer audit ruling, 2026-12-19 — epoch alignment and stack strength ──
+//
+// The producer's manual review (`docs/balance/ai-strength-2026-12-19.md`)
+// rejected the shipped policy on two behavioural counts: it spread cards thinly
+// across the timeline instead of building strength on single time slots, and it
+// put relatively recent cards into earlier slots, blocking the placement of the
+// early cards. These specs pin the corrected behaviour: an asymmetric early-band
+// epoch penalty and the search that consolidates an own stack rather than
+// opening a fresh slot.
+
+describe('The Rising — epoch alignment and stack strength (2026-12-19 audit ruling)', () => {
+  it('penalises an early-band placement more than a late one at the same distance', () => {
+    // Thomas Cromwell (d. 1540, band 2) on an empty board. Slot 3 is one band
+    // late (+1), slot 1 one band early (-1), slot 2 exact. All three cover an
+    // own-empty slot and carry no block or order cost, so the difference is the
+    // date-fit term: exact > late > early by the early-slot epoch penalty.
+    const state = timelineState({ hand: ['thomas-cromwell'] });
+    const exact = scoreTimelinePlacement(state, 2, 'thomas-cromwell');
+    const late = scoreTimelinePlacement(state, 3, 'thomas-cromwell');
+    const early = scoreTimelinePlacement(state, 1, 'thomas-cromwell');
+    expect(exact?.dateFit).toBe(0);
+    expect(late?.dateFit).toBe(1);
+    expect(early?.dateFit).toBe(-1);
+    expect(exact?.earlyDateFitPenalty).toBe(0);
+    expect(late?.earlyDateFitPenalty).toBe(0);
+    expect(early?.earlyDateFitPenalty).toBe(EARLY_DATE_FIT_PENALTY);
+    expect(exact!.score).toBeGreaterThan(late!.score);
+    expect(late!.score).toBeGreaterThan(early!.score);
+    // Both directions pay the symmetric DATE_FIT_WEIGHT for one band; the
+    // early direction pays the extra EARLY_DATE_FIT_PENALTY on top.
+    expect(late!.score - early!.score).toBe(EARLY_DATE_FIT_PENALTY);
+  });
+
+  it('leans towards the acting card’s own epoch band unless a strategic advantage outweighs it', () => {
+    // A free exact-band slot is chosen for a card that is not contesting or
+    // blocking anything (Gerard Lake, d. 1808, band 4 → slot 4).
+    const state = timelineState({ hand: ['gerard-lake'] });
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'gerard-lake',
+      slotIndex: 4,
+    });
+  });
+
+  it('extends its own stack in the card’s epoch band instead of spreading into an empty slot', () => {
+    // The adversary already holds William III (band 3) in slot 3; William King
+    // (d. 1729, band 3) shares his adult window and so may join the stack. The
+    // own stack in slot 3 is both the epoch slot and the strength-building
+    // choice. Before the 2026-12-19 audit ruling the reply-aware search opened
+    // the empty slot 4 instead (the reply removed the played card and the
+    // lowest-slot tie-break picked the spread); the concentration term in the
+    // leaf's standing position now rewards building strength on one time slot.
+    const state = timelineState({
+      board: boardWith([[3, { adversary: 'william-iii' }]]),
+      hand: ['william-king-dublin'],
+    });
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'william-king-dublin',
+      slotIndex: 3,
+    });
+  });
+
+  it('prefers extending an own stack over opening a fresh slot off its epoch band', () => {
+    // The adversary holds Thomas Cromwell (band 2) in slot 2; Thomas Butler
+    // (d. 1515, band 2) may join that stack. The alternative is to spread into
+    // an empty slot (baseline chose slot 1); the concentrated stack is the
+    // preferred continuation.
+    const state = timelineState({
+      board: boardWith([[2, { adversary: 'thomas-cromwell' }]]),
+      hand: ['thomas-butler-7th-ormond'],
+    });
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'thomas-butler-7th-ormond',
+      slotIndex: 2,
+    });
+  });
 });
 
 // ── AC6 — the win-first policy is unchanged ─────────────────

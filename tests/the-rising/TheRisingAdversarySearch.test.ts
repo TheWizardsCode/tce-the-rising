@@ -66,12 +66,15 @@ import {
   evaluateDeckExpectation,
 } from '../../src/TheRisingAdversary';
 import {
+  CONCENTRATION_WEIGHT,
   REPLY_CANDIDATE_BOUND,
+  REPLY_PLACEMENT_WEIGHT,
   REPLY_PLAYER_WEIGHTS,
   SEARCH_VISIT_BUDGET,
   boardSignature,
   choosePlayerReply,
   enumeratePlayerReplies,
+  positionValue,
   scorePlayerReply,
   searchAdversaryAction,
 } from '../../src/TheRisingAdversarySearch';
@@ -738,5 +741,63 @@ describe('adversary search reply model — cost bound (AC6)', () => {
     expect(replies.length).toBeGreaterThan(0);
     expect(replies.length).toBeLessThanOrEqual(REPLY_CANDIDATE_BOUND);
     expect(REPLY_CANDIDATE_BOUND).toBeLessThanOrEqual(SEARCH_VISIT_BUDGET);
+  });
+});
+
+
+// ── Epoch alignment and force concentration (2026-12-19 audit ruling) ──────
+//
+// The producer's manual review (`docs/balance/ai-strength-2026-12-19.md`)
+// rejected the policy for spreading cards thinly across the timeline and for
+// parking relatively recent cards in earlier slots, blocking the placement of
+// the early cards. The corrected policy adds the acting play's placement score
+// to the non-leaf search value (weighted so the modelled reply still dominates),
+// an asymmetric early-band epoch penalty in `scoreTimelinePlay`, and a convex
+// force-concentration term in the leaf's standing position.
+
+/** A single-card hand fixture for the epoch-alignment pins. */
+function epochState(hand: readonly string[]): RisingState {
+  return policyState({ adversaryHand: hand });
+}
+
+describe('adversary search — epoch alignment and force concentration (2026-12-19)', () => {
+  it('exports the non-leaf placement weight and the force-concentration weight', () => {
+    expect(REPLY_PLACEMENT_WEIGHT).toBeGreaterThan(0);
+    // Under 0.5 so a static heuristic can never outbid a 1-VP reply swing (the
+    // greedy-loses fixture above pins that reply-awareness).
+    expect(REPLY_PLACEMENT_WEIGHT).toBeLessThan(0.5);
+    expect(CONCENTRATION_WEIGHT).toBeGreaterThan(0);
+  });
+
+  it('places a free card in its own epoch band rather than the lowest slot', () => {
+    // Gerard Lake (d. 1808) falls in band 4. The reply removes the card wherever
+    // it lands, so before the ruling every slot tied and the lowest-slot
+    // tie-break picked slot 0; the acting play's placement score now keeps the
+    // exact-band slot at the head.
+    const result = searchAdversaryAction(epochState(['gerard-lake']));
+    expect(result).not.toBeNull();
+    expect(result!.action.slotIndex).toBe(4);
+  });
+
+  it('rewards stacking strength on one slot over spreading it across two', () => {
+    // Two strength-2 cards stacked in slot 0 (concentration 4² = 16) against the
+    // same cards spread across slots 0 and 1 (concentration 2² + 2² = 8). The
+    // concentration term's contribution is isolated by zeroing its weight.
+    const stacked = policyState({
+      board: boardWith([[0, { adversary: ['strongbow', 'william-marshal'] }]]),
+    });
+    const spread = policyState({
+      board: boardWith([
+        [0, { adversary: ['strongbow'] }],
+        [1, { adversary: ['william-marshal'] }],
+      ]),
+    });
+    const withoutTerm =
+      positionValue(stacked, { concentrationWeight: 0 }) -
+      positionValue(spread, { concentrationWeight: 0 });
+    const withTerm = positionValue(stacked) - positionValue(spread);
+    // The stacked board loses coverage/slot force against the spread board
+    // (the wall race), but the concentration term moves it by 8 × weight.
+    expect(withTerm - withoutTerm).toBeCloseTo(CONCENTRATION_WEIGHT * (16 - 8), 6);
   });
 });

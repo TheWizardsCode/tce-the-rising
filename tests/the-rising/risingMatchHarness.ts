@@ -590,6 +590,14 @@ export interface AdversaryPlacementRecord {
    */
   readonly playerStackDepth: number;
   /**
+   * How many of the **adversary's** own cards already stood in the slot before
+   * the play (`0` for an empty or player-held slot, `1`+ for an own-stack
+   * extension). Recorded so the sweep can measure whether the policy builds up
+   * strength on single time slots (the producer audit ruling of 2026-12-19) from
+   * the harness's own record rather than inferring it from the final board.
+   */
+  readonly ownStackDepth: number;
+  /**
    * Whether the two figures could have been alive at the same time, exactly as
    * {@link evaluateAdversaryPlacement} decides it (always `true` for an
    * uncontested slot — there is no opponent to meet).
@@ -3025,6 +3033,7 @@ function runProgressiveMatch(
         spiritId,
         contested: spiritId !== null,
         playerStackDepth: stackDepth(adversaryTurnState.board, slotIndex, 'player'),
+        ownStackDepth: stackDepth(adversaryTurnState.board, slotIndex, 'adversary'),
         coexisting: evaluation?.coexisting ?? false,
         ordered:
           placedAdversary === undefined
