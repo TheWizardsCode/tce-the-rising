@@ -15249,3 +15249,837 @@ describe('TheRisingScene slot year span (RISE-0MX0I5F5N009L4KR)', () => {
     expect(paintedSpans(scene)).toHaveLength(1);
   });
 });
+
+// ── Face-off confirmation gate (parent RISE-0MXU9ZQ8Q004QFNP, RISE-0MXUB0SS6005SGQY) ──
+//
+// Test-first slice authored **before** the confirmation gate lands
+// (RISE-0MXUB0TD90093OOV). Every spec below is red-marked `it.fails` — the
+// repo's test-first convention (RISE-0MV5QQZDD00112QN) — and flips to `it`
+// when the gate ships.
+//
+// The contract pinned here (parent AC1/AC3/AC6):
+//
+// - A player-initiated contested placement opens a modal dialog over the hand
+//   whose exact title is `Initiate Face-Off?` with exactly the `Yes` and `No`
+//   actions, before any face-off beat plays (no `stageReveal` / `duelPairs` /
+//   `stageClear`, no resolution record, no transcript event).
+// - `Yes` dismisses the dialog and continues the existing resolution and
+//   presentation unchanged: the same transcript events, VP totals, damage and
+//   removals as the recorded pre-gate baseline for this fixed fixture.
+// - `No` dismisses the dialog and leaves the board, hand (order and positions),
+//   deck, VP, turn state, undo stack and transcript byte-for-byte equal to the
+//   pre-drop snapshot; creates no undo command; records no placement or
+//   face-off transcript event.
+// - Both sides' contributing support stacks are staged (every member leaves
+//   its own slot) and, after `No`, every supporting card returns to its own
+//   slot with no residual sprite offset.
+// - Board, hand and drag input is refused while the dialog is open and
+//   accepted again after either action.
+// - Reduced motion keeps the dialog fully operable and the staging/return
+//   information intact (snap path).
+//
+// The tests read only what the player sees (scene texts, painted depth, sprite
+// positions) and the public state/controller/renderer/transcript surfaces.
+
+describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', () => {
+  let game: Phaser.Game | null = null;
+
+  const GATE_SLOT = 2;
+  const PLAYED_CARD = 'john-de-courcy';
+  const CONFIRMATION_PROMPT = 'Initiate Face-Off?';
+  const YES_ACTION_PATTERN = /^\[?\s*Yes\s*\]?$/;
+  const NO_ACTION_PATTERN = /^\[?\s*No\s*\]?$/;
+  const DIALOG_WAIT_LIMIT_MS = 10_000;
+  const RESOLUTION_WAIT_LIMIT_MS = 20_000;
+  const STAGING_SETTLE_LIMIT_MS = 10_000;
+  const RETURN_LIMIT_MS = 10_000;
+  const SUPPORT_MOVED_THRESHOLD_PX = 4;
+  const SUPPORT_HOME_TOLERANCE_PX = 0.5;
+
+  /**
+   * Every contributing support stack of the fixture, bottom → top: player
+   * stacks on both adjacent slots and adversary stacks on both adjacent slots.
+   * All cards share overlapping adult windows with their own champion and (for
+   * the supporting stacks) each other, so the rules layer reports each stack
+   * as a contributing helper.
+   */
+  const SUPPORT_STACKS: ReadonlyArray<{
+    readonly side: 'player' | 'adversary';
+    readonly slotIndex: number;
+    readonly memberIds: readonly string[];
+  }> = [
+    { side: 'player', slotIndex: 1, memberIds: ['diarmait-mac-murchada', 'aoife-mac-murrough'] },
+    { side: 'player', slotIndex: 3, memberIds: ['richard-de-clare-strongbow', 'ruaidri-ua-conchobair'] },
+    { side: 'adversary', slotIndex: 1, memberIds: ['henry-ii', 'william-marshal'] },
+    { side: 'adversary', slotIndex: 3, memberIds: ['william-de-burgh'] },
+  ];
+
+  /**
+   * The recorded pre-gate baseline for the fixed fixture (fixed seed): what the
+   * rules layer records and settles **before** the confirmation gate exists.
+   * The `Yes` spec asserts the gated path reproduces every recorded value.
+   */
+  const YES_BASELINE = {
+    transcriptTypes: ['placement-attempted', 'immediate-face-off'],
+    placement: {
+      turn: 0,
+      spiritId: 'john-de-courcy',
+      slotIndex: 2,
+      legal: true,
+      side: 'player',
+      cards: ['john-de-courcy'],
+      stackDepth: 1,
+      stackTotal: 3,
+    },
+    faceOff: {
+      turn: 0,
+      slotIndex: 2,
+      spiritId: 'john-de-courcy',
+      adversaryId: 'king-john',
+      spiritStrength: 3,
+      adversaryStrength: 3,
+      playerSupport: {
+        helpers: [
+          { cardId: 'aoife-mac-murrough', slotIndex: 1, strength: 3, memberStrengths: [2, 1] },
+          { cardId: 'ruaidri-ua-conchobair', slotIndex: 3, strength: 4, memberStrengths: [3, 1] },
+        ],
+        helperIds: ['aoife-mac-murrough', 'ruaidri-ua-conchobair'],
+        totalStrength: 7,
+        bonus: 7,
+      },
+      adversarySupport: {
+        helpers: [
+          { cardId: 'william-marshal', slotIndex: 1, strength: 3, memberStrengths: [1, 2] },
+          { cardId: 'william-de-burgh', slotIndex: 3, strength: 3, memberStrengths: [3] },
+        ],
+        helperIds: ['william-marshal', 'william-de-burgh'],
+        totalStrength: 6,
+        bonus: 6,
+      },
+      playerTotal: 10,
+      adversaryTotal: 9,
+      playerVp: 0,
+      adversaryVp: 0,
+      tie: false,
+      outcome: 'player',
+      winner: 'player',
+      loser: 'adversary',
+      loserCardId: 'king-john',
+      removedCardIds: [
+        'john-de-courcy',
+        'aoife-mac-murrough',
+        'ruaidri-ua-conchobair',
+        'diarmait-mac-murchada',
+        'king-john',
+        'henry-ii',
+        'william-marshal',
+        'william-de-burgh',
+      ],
+      exchange: {
+        player: {
+          dealt: 10,
+          absorbed: [
+            { cardId: 'john-de-courcy', side: 'player', slotIndex: 2, stackIndex: 0, strengthBefore: 3, strengthAfter: 0, removed: true },
+            { cardId: 'aoife-mac-murrough', side: 'player', slotIndex: 1, stackIndex: 1, strengthBefore: 1, strengthAfter: 0, removed: true },
+            { cardId: 'ruaidri-ua-conchobair', side: 'player', slotIndex: 3, stackIndex: 1, strengthBefore: 1, strengthAfter: 0, removed: true },
+            { cardId: 'diarmait-mac-murchada', side: 'player', slotIndex: 1, stackIndex: 0, strengthBefore: 2, strengthAfter: 0, removed: true },
+            { cardId: 'richard-de-clare-strongbow', side: 'player', slotIndex: 3, stackIndex: 0, strengthBefore: 3, strengthAfter: 1, removed: false },
+          ],
+          discarded: 0,
+        },
+        adversary: {
+          dealt: 9,
+          absorbed: [
+            { cardId: 'king-john', side: 'adversary', slotIndex: 2, stackIndex: 0, strengthBefore: 3, strengthAfter: 0, removed: true },
+            { cardId: 'henry-ii', side: 'adversary', slotIndex: 1, stackIndex: 0, strengthBefore: 1, strengthAfter: 0, removed: true },
+            { cardId: 'william-marshal', side: 'adversary', slotIndex: 1, stackIndex: 1, strengthBefore: 2, strengthAfter: 0, removed: true },
+            { cardId: 'william-de-burgh', side: 'adversary', slotIndex: 3, stackIndex: 0, strengthBefore: 3, strengthAfter: 0, removed: true },
+          ],
+          discarded: 1,
+        },
+      },
+    },
+    step: {
+      outcome: 'player',
+      playerTotal: 10,
+      adversaryTotal: 9,
+      playerVp: 0,
+      adversaryVp: 0,
+      removedCardIds: [
+        'john-de-courcy',
+        'aoife-mac-murrough',
+        'ruaidri-ua-conchobair',
+        'diarmait-mac-murchada',
+        'king-john',
+        'henry-ii',
+        'william-marshal',
+        'william-de-burgh',
+      ],
+      strengthReductions: [
+        {
+          cardId: 'richard-de-clare-strongbow',
+          side: 'player',
+          slotIndex: 3,
+          stackIndex: 0,
+          strengthBefore: 3,
+          strengthAfter: 1,
+        },
+      ],
+    },
+    finalSerializedState:
+      '{"version":8,"phase":"idle","seed":3562421826,"turn":1,"drawDeck":["cathal-crobhdearg"],"hand":["hugh-de-lacy"],"playerDiscard":[],"board":[{"player":[],"adversary":[]},{"player":[],"adversary":[]},{"player":[],"adversary":[]},{"player":[{"spiritId":"richard-de-clare-strongbow","eraId":"norman-lordship","year":1130,"strengthReduction":2}],"adversary":[]},{"player":[],"adversary":[]}],"cloudedSpiritIds":[],"lastPlacedSpiritId":"john-de-courcy","lastFaceOff":{"slotIndex":2,"spiritId":"john-de-courcy","adversaryId":"king-john","spiritStrength":3,"playerTotal":10,"adversaryTotal":9,"outcome":"player","loserRemoved":"adversary","playerVp":0,"adversaryVp":0,"direction":"player-play","spiritMembers":[{"cardId":"john-de-courcy","strength":3,"deathYear":1219,"stackIndex":0}],"adversaryMembers":[{"cardId":"king-john","strength":3,"deathYear":1216,"stackIndex":0}],"spiritBaseStrength":3,"adversaryBaseStrength":3,"removedCardIds":["john-de-courcy","aoife-mac-murrough","ruaidri-ua-conchobair","diarmait-mac-murchada","king-john","henry-ii","william-marshal","william-de-burgh"],"vpBasisCardIds":[]},"finalChance":null,"adversaryDeck":["maurice-fitzgerald-offaly"],"adversaryHand":[],"adversaryDiscard":[],"activeAdversaryId":null,"playerVp":0,"adversaryVp":0,"gameOver":false}',
+  };
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    destroyPhaserGame(game);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(reducedMotion = false): Promise<TheRisingScene> {
+    if (reducedMotion) localStorage.setItem('tce-ui-reduced-motion', 'true');
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    // The adversary's own round is not under test: hold it off so the player's
+    // resolution is the last state change (the pattern the gated specs use).
+    vi.spyOn(scene.turnController, 'startAdversaryTurn').mockImplementation(
+      () => undefined as never,
+    );
+    return scene;
+  }
+
+  /** Replace the scene's state and repaint (the controller reads via closure). */
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  /**
+   * The contested-placement fixture: the player plays `john-de-courcy` (3) into
+   * `king-john` (3) at slot 2 with contributing support stacks on both sides.
+   *
+   * Player support: slot 1 `[diarmait-mac-murchada, aoife-mac-murrough]` (3) and
+   * slot 3 `[richard-de-clare-strongbow, ruaidri-ua-conchobair]` (4).
+   * Adversary support: slot 1 `[henry-ii, william-marshal]` (3) and slot 3
+   * `[william-de-burgh]` (3). Every member of those four stacks is a
+   * participating supporting card.
+   */
+  function gateState(): RisingState {
+    const base = createInitialState({
+      seed: 'face-off-confirmation-gate',
+      drawDeck: ['cathal-crobhdearg'],
+      startingHand: [],
+      adversaryDeck: ['maurice-fitzgerald-offaly'],
+      adversaryHand: [],
+    });
+    const empty: BoardSlot = { player: [], adversary: [] };
+    const board: BoardSlot[] = [
+      empty,
+      {
+        player: [
+          { spiritId: 'diarmait-mac-murchada', eraId: 'norman-lordship', year: 1110 },
+          { spiritId: 'aoife-mac-murrough', eraId: 'norman-lordship', year: 1145 },
+        ],
+        adversary: [
+          { adversaryId: 'henry-ii', eraId: 'norman-lordship' },
+          { adversaryId: 'william-marshal', eraId: 'norman-lordship' },
+        ],
+      },
+      {
+        player: [],
+        adversary: [{ adversaryId: 'king-john', eraId: 'norman-lordship' }],
+      },
+      {
+        player: [
+          { spiritId: 'richard-de-clare-strongbow', eraId: 'norman-lordship', year: 1130 },
+          { spiritId: 'ruaidri-ua-conchobair', eraId: 'norman-lordship', year: 1116 },
+        ],
+        adversary: [{ adversaryId: 'william-de-burgh', eraId: 'norman-lordship' }],
+      },
+      empty,
+    ];
+    return {
+      ...base,
+      board,
+      hand: [PLAYED_CARD, 'hugh-de-lacy'],
+      playerVp: 0,
+      adversaryVp: 0,
+    };
+  }
+
+  /** Every live Text object in the scene display tree, nested containers included. */
+  function liveTextObjects(scene: TheRisingScene): Phaser.GameObjects.Text[] {
+    const found: Phaser.GameObjects.Text[] = [];
+    const seen = new Set<unknown>();
+    const walk = (objects: readonly unknown[]): void => {
+      for (const object of objects) {
+        if (!object || seen.has(object)) continue;
+        seen.add(object);
+        if (object instanceof Phaser.GameObjects.Text) {
+          if (object.active) found.push(object);
+        }
+        const children = (object as { list?: readonly unknown[] }).list;
+        if (Array.isArray(children)) walk(children);
+      }
+    };
+    walk(scene.children.list);
+    return found;
+  }
+
+  interface ConfirmationDialogView {
+    readonly prompt: Phaser.GameObjects.Text[];
+    readonly yes: Phaser.GameObjects.Text[];
+    readonly no: Phaser.GameObjects.Text[];
+  }
+
+  /** The confirmation dialog's visible texts, wherever the scene mounts them. */
+  function confirmationDialogOf(scene: TheRisingScene): ConfirmationDialogView {
+    const texts = liveTextObjects(scene).filter((text) => text.visible !== false);
+    return {
+      prompt: texts.filter((text) => text.text === CONFIRMATION_PROMPT),
+      yes: texts.filter((text) => YES_ACTION_PATTERN.test(text.text.trim())),
+      no: texts.filter((text) => NO_ACTION_PATTERN.test(text.text.trim())),
+    };
+  }
+
+  /** The depth a display object is actually painted at (its outermost container's). */
+  function paintedDepth(object: Phaser.GameObjects.GameObject): number {
+    let outermost = object as Phaser.GameObjects.GameObject & {
+      depth?: number;
+      parentContainer?: Phaser.GameObjects.Container | null;
+    };
+    while (outermost.parentContainer) outermost = outermost.parentContainer;
+    return typeof outermost.depth === 'number' ? outermost.depth : 0;
+  }
+
+  /** Press and release the real pointer on a dialog action's painted centre. */
+  async function clickDialogAction(
+    scene: TheRisingScene,
+    action: Phaser.GameObjects.Text,
+  ): Promise<void> {
+    const bounds = action.getBounds();
+    await clickPointerAt(scene, bounds.centerX, bounds.centerY);
+  }
+
+  interface PlaySpies {
+    readonly stageReveal: ReturnType<typeof vi.spyOn>;
+    readonly duelPairs: ReturnType<typeof vi.spyOn>;
+    readonly stageClear: ReturnType<typeof vi.spyOn>;
+    readonly duelExchange: ReturnType<typeof vi.spyOn>;
+  }
+
+  /** Drive a player-initiated contested placement through the public play path. */
+  function playContestedPlacement(scene: TheRisingScene): PlaySpies {
+    const spies: PlaySpies = {
+      stageReveal: vi.spyOn(scene.animator, 'stageReveal'),
+      duelPairs: vi.spyOn(scene.animator, 'duelPairs'),
+      stageClear: vi.spyOn(scene.animator, 'stageClear'),
+      duelExchange: vi.spyOn(scene.animator, 'duelExchange'),
+    };
+    expect(scene.turnController.handleHandCardClick(0).legal, 'the played card is selected').toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(GATE_SLOT).legal, 'the contested placement is accepted').toBe(true);
+    return spies;
+  }
+
+  interface SupportHome {
+    readonly side: 'player' | 'adversary';
+    readonly cardId: string;
+    readonly slotIndex: number;
+    readonly x: number;
+    readonly y: number;
+  }
+
+  /** The pre-drop slot and resting position of every supporting card. */
+  function supportHomes(scene: TheRisingScene): SupportHome[] {
+    const homes: SupportHome[] = [];
+    for (const stack of SUPPORT_STACKS) {
+      for (const cardId of stack.memberIds) {
+        const found = scene.boardRenderer.findBoardCardAtSlot(stack.side, cardId);
+        expect(found, `${stack.side} supporter ${cardId} is rendered on the board`).toBeDefined();
+        const sprite = found!.sprite as unknown as { x: number; y: number };
+        homes.push({
+          side: stack.side,
+          cardId,
+          slotIndex: found!.slotIndex,
+          x: sprite.x,
+          y: sprite.y,
+        });
+      }
+    }
+    return homes;
+  }
+
+  /** The current live slot and position of each supporting card, or undefined when unrendered. */
+  function supportPositions(
+    scene: TheRisingScene,
+    homes: readonly SupportHome[],
+  ): Array<{ x: number; y: number; slotIndex: number } | undefined> {
+    return homes.map((home) => {
+      const found = scene.boardRenderer.findBoardCardAtSlot(home.side, home.cardId);
+      if (!found) return undefined;
+      const sprite = found.sprite as unknown as { x: number; y: number };
+      return { x: sprite.x, y: sprite.y, slotIndex: found.slotIndex };
+    });
+  }
+
+  /**
+   * Wait until every supporting card has left its home slot and come to rest
+   * (the staged preview while the dialog awaits the player's choice).
+   */
+  async function waitForSupportersStaged(
+    scene: TheRisingScene,
+    homes: readonly SupportHome[],
+  ): Promise<boolean> {
+    let lastSignature = '';
+    let stableTicks = 0;
+    const deadline = Date.now() + STAGING_SETTLE_LIMIT_MS;
+    while (Date.now() < deadline) {
+      const positions = supportPositions(scene, homes);
+      const allMoved = positions.every((position, index) => {
+        if (!position) return false;
+        const home = homes[index]!;
+        return Math.hypot(position.x - home.x, position.y - home.y) > SUPPORT_MOVED_THRESHOLD_PX;
+      });
+      const signature = JSON.stringify(positions);
+      if (allMoved && signature === lastSignature) {
+        stableTicks += 1;
+        if (stableTicks >= 2) return true;
+      } else {
+        stableTicks = 0;
+      }
+      lastSignature = signature;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return false;
+  }
+
+  /** Wait until every supporting card is back at its recorded home position. */
+  async function waitForSupportersHome(
+    scene: TheRisingScene,
+    homes: readonly SupportHome[],
+  ): Promise<boolean> {
+    return waitForCondition(
+      () => {
+        const positions = supportPositions(scene, homes);
+        return positions.every((position, index) => {
+          if (!position) return false;
+          const home = homes[index]!;
+          return (
+            Math.abs(position.x - home.x) <= SUPPORT_HOME_TOLERANCE_PX
+            && Math.abs(position.y - home.y) <= SUPPORT_HOME_TOLERANCE_PX
+          );
+        });
+      },
+      RETURN_LIMIT_MS,
+    );
+  }
+
+  it.fails(
+    'AC1 — a player-initiated contested placement opens the modal "Initiate Face-Off?" dialog over the hand with exactly Yes and No before any face-off beat plays',
+    async () => {
+      const scene = await bootScene();
+      setState(scene, gateState());
+      const transcriptBefore = JSON.stringify(
+        scene.transcriptRecorder.getTranscript().events,
+      );
+      const beats = playContestedPlacement(scene);
+
+      expect(
+        await waitForCondition(
+          () => confirmationDialogOf(scene).prompt.length > 0,
+          DIALOG_WAIT_LIMIT_MS,
+        ),
+        'the Initiate Face-Off? dialog opens',
+      ).toBe(true);
+
+      const dialog = confirmationDialogOf(scene);
+      expect(dialog.prompt).toHaveLength(1);
+      expect(dialog.prompt[0]!.text).toBe(CONFIRMATION_PROMPT);
+      expect(dialog.yes, 'exactly one Yes action').toHaveLength(1);
+      expect(dialog.no, 'exactly one No action').toHaveLength(1);
+      expect(dialog.yes[0]!.text.replace(/[\[\]\s]/g, '')).toBe('Yes');
+      expect(dialog.no[0]!.text.replace(/[\[\]\s]/g, '')).toBe('No');
+
+      // The dialog sits over the hand, above every hand card it covers.
+      const handSprites = scene.boardRenderer.handView.getSprites();
+      expect(handSprites.length).toBeGreaterThan(0);
+      const handDepth = Math.max(...handSprites.map((sprite) => paintedDepth(sprite)));
+      expect(paintedDepth(dialog.prompt[0]!)).toBeGreaterThan(handDepth);
+
+      // No face-off beat has played and nothing has been recorded yet.
+      expect(beats.stageReveal).not.toHaveBeenCalled();
+      expect(beats.duelPairs).not.toHaveBeenCalled();
+      expect(beats.stageClear).not.toHaveBeenCalled();
+      expect(beats.duelExchange).not.toHaveBeenCalled();
+      expect(scene.turnController.lastImmediateResolution).toBeNull();
+      expect(JSON.stringify(scene.transcriptRecorder.getTranscript().events)).toBe(
+        transcriptBefore,
+      );
+    },
+  );
+
+  it.fails(
+    'AC2 — Yes dismisses the dialog and runs the existing resolution and presentation unchanged against the recorded baseline',
+    async () => {
+      const scene = await bootScene();
+      setState(scene, gateState());
+      const beats = playContestedPlacement(scene);
+      expect(
+        await waitForCondition(
+          () => confirmationDialogOf(scene).prompt.length > 0,
+          DIALOG_WAIT_LIMIT_MS,
+        ),
+      ).toBe(true);
+      const dialog = confirmationDialogOf(scene);
+      expect(dialog.yes).toHaveLength(1);
+
+      await clickDialogAction(scene, dialog.yes[0]!);
+
+      expect(
+        await waitForCondition(
+          () => confirmationDialogOf(scene).prompt.length === 0,
+          DIALOG_WAIT_LIMIT_MS,
+        ),
+        'Yes dismisses the dialog',
+      ).toBe(true);
+      expect(
+        await waitForCondition(
+          () => !scene.turnController.isResolutionSequencePlaying,
+          RESOLUTION_WAIT_LIMIT_MS,
+        ),
+        'the resolution presentation releases its gate',
+      ).toBe(true);
+
+      // The one arena presentation ran (unchanged beats) and no in-place beat
+      // replaced it.
+      expect(beats.stageReveal).toHaveBeenCalledTimes(1);
+      expect(beats.duelPairs).toHaveBeenCalledTimes(1);
+      expect(beats.stageClear).toHaveBeenCalledTimes(1);
+      expect(beats.duelExchange).not.toHaveBeenCalled();
+
+      // The transcript carries exactly the pre-gate events, in order.
+      const events = scene.transcriptRecorder
+        .getTranscript()
+        .events as ReadonlyArray<Record<string, unknown>>;
+      expect(events.map((event) => event.type)).toEqual([...YES_BASELINE.transcriptTypes]);
+      expect(events[0]).toMatchObject(YES_BASELINE.placement);
+      expect(events[1]).toMatchObject(YES_BASELINE.faceOff);
+
+      // The resolution record carries the same totals, VP, damage and removals.
+      const resolution = scene.turnController.lastImmediateResolution;
+      expect(resolution).not.toBeNull();
+      expect(resolution!.steps).toHaveLength(1);
+      expect(resolution!.steps[0]).toMatchObject(YES_BASELINE.step);
+
+      // The settled state is byte-for-byte the recorded pre-gate outcome.
+      expect(serializeRisingState(scene.risingState)).toBe(YES_BASELINE.finalSerializedState);
+
+      // Input is accepted again once the resolution releases.
+      expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    },
+  );
+
+  it.fails(
+    'AC3 — No leaves the board, hand, deck, VP, turn state, undo stack and transcript byte-for-byte equal to the pre-drop snapshot',
+    async () => {
+      const scene = await bootScene();
+      setState(scene, gateState());
+      const stateBefore = serializeRisingState(scene.risingState);
+      const parsedBefore = JSON.parse(stateBefore) as {
+        board: unknown;
+        hand: unknown;
+        drawDeck: unknown;
+        adversaryDeck: unknown;
+        adversaryHand: unknown;
+        playerVp: unknown;
+        adversaryVp: unknown;
+        turn: unknown;
+      };
+      const transcriptBefore = scene.transcriptRecorder
+        .getTranscript()
+        .events.map((event) => ({ ...event }));
+      const handBasesBefore = scene.risingState.hand.map((_id, index) =>
+        scene.boardRenderer.handView.getBasePosition(index),
+      );
+      const playedHandPosition = scene.boardRenderer.handView.getBasePosition(0);
+      expect(scene.turnController.undoRedo.canUndo()).toBe(false);
+      expect(scene.turnController.undoRedo.canRedo()).toBe(false);
+
+      playContestedPlacement(scene);
+      expect(
+        await waitForCondition(
+          () => confirmationDialogOf(scene).prompt.length > 0,
+          DIALOG_WAIT_LIMIT_MS,
+        ),
+      ).toBe(true);
+      const dialog = confirmationDialogOf(scene);
+      expect(dialog.no).toHaveLength(1);
+
+      await clickDialogAction(scene, dialog.no[0]!);
+
+      expect(
+        await waitForCondition(
+          () => confirmationDialogOf(scene).prompt.length === 0,
+          DIALOG_WAIT_LIMIT_MS,
+        ),
+        'No dismisses the dialog',
+      ).toBe(true);
+      expect(
+        await waitForCondition(
+          () => !scene.turnController.isResolutionSequencePlaying,
+          DIALOG_WAIT_LIMIT_MS,
+        ),
+        'the gate releases after No',
+      ).toBe(true);
+
+      // Byte-for-byte equal rules state: board, hand (order), deck, VP, turn.
+      expect(serializeRisingState(scene.risingState)).toBe(stateBefore);
+      expect(scene.risingState.board).toEqual(parsedBefore.board);
+      expect(scene.risingState.hand).toEqual(parsedBefore.hand);
+      expect(scene.risingState.drawDeck).toEqual(parsedBefore.drawDeck);
+      expect(scene.risingState.adversaryDeck).toEqual(parsedBefore.adversaryDeck);
+      expect(scene.risingState.adversaryHand).toEqual(parsedBefore.adversaryHand);
+      expect(scene.risingState.playerVp).toEqual(parsedBefore.playerVp);
+      expect(scene.risingState.adversaryVp).toEqual(parsedBefore.adversaryVp);
+      expect(scene.risingState.turn).toEqual(parsedBefore.turn);
+
+      // Hand order and positions are unchanged, and the played card is still in
+      // its hand position.
+      scene.risingState.hand.forEach((_id, index) => {
+        expect(scene.boardRenderer.handView.getBasePosition(index)).toEqual(
+          handBasesBefore[index],
+        );
+      });
+      expect(scene.risingState.hand[0]).toBe(PLAYED_CARD);
+      const playedSprite = scene.boardRenderer.findSpiritSprite('hand', PLAYED_CARD) as
+        | (Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform)
+        | undefined;
+      expect(playedSprite).toBeDefined();
+      expect(playedSprite!.x).toBeCloseTo(playedHandPosition!.x, 0);
+      expect(playedSprite!.y).toBeCloseTo(playedHandPosition!.y, 0);
+
+      // No undo command was created and nothing can be undone or redone.
+      expect(scene.turnController.undoRedo.canUndo()).toBe(false);
+      expect(scene.turnController.undoRedo.canRedo()).toBe(false);
+      expect(scene.turnController.undo()).toBe(false);
+
+      // The transcript is unchanged and holds no placement or face-off event.
+      expect(scene.transcriptRecorder.getTranscript().events).toEqual(transcriptBefore);
+      const recorded = scene.transcriptRecorder
+        .getTranscript()
+        .events.filter(
+          (event) =>
+            event.type === 'placement-attempted'
+            || event.type === 'face-off'
+            || event.type === 'immediate-face-off',
+        );
+      expect(recorded).toEqual([]);
+
+      // No resolution record was published.
+      expect(scene.turnController.lastImmediateResolution).toBeNull();
+    },
+  );
+
+  it.fails(
+    'AC1/AC3 — every supporting card on both sides is staged from its own slot and returns to that same slot after No with no residual offset',
+    async () => {
+      const scene = await bootScene();
+      setState(scene, gateState());
+      const homes = supportHomes(scene);
+      expect(homes, 'the fixture contributing support stacks carry every member').toHaveLength(7);
+
+      playContestedPlacement(scene);
+      expect(
+        await waitForCondition(
+          () => confirmationDialogOf(scene).prompt.length > 0,
+          DIALOG_WAIT_LIMIT_MS,
+        ),
+      ).toBe(true);
+      expect(
+        await waitForSupportersStaged(scene, homes),
+        'every supporting card leaves its home slot for the contested slot',
+      ).toBe(true);
+
+      const dialog = confirmationDialogOf(scene);
+      expect(dialog.no).toHaveLength(1);
+      await clickDialogAction(scene, dialog.no[0]!);
+
+      expect(
+        await waitForCondition(
+          () => confirmationDialogOf(scene).prompt.length === 0,
+          DIALOG_WAIT_LIMIT_MS,
+        ),
+      ).toBe(true);
+      expect(
+        await waitForCondition(
+          () => !scene.turnController.isResolutionSequencePlaying,
+          DIALOG_WAIT_LIMIT_MS,
+        ),
+      ).toBe(true);
+      expect(
+        await waitForSupportersHome(scene, homes),
+        'every supporting card returns to its own slot',
+      ).toBe(true);
+
+      // Back in its own slot at the exact pre-drop resting position.
+      const restored = supportPositions(scene, homes);
+      homes.forEach((home, index) => {
+        const position = restored[index];
+        expect(position, `${home.side} supporter ${home.cardId} is still rendered`).toBeDefined();
+        expect(position!.slotIndex).toBe(home.slotIndex);
+        expect(Math.abs(position!.x - home.x)).toBeLessThanOrEqual(SUPPORT_HOME_TOLERANCE_PX);
+        expect(Math.abs(position!.y - home.y)).toBeLessThanOrEqual(SUPPORT_HOME_TOLERANCE_PX);
+      });
+    },
+  );
+
+  it.fails(
+    'AC5 — board, hand and drag input is refused while the dialog is open and accepted again after either action',
+    async () => {
+      const scene = await bootScene();
+      setState(scene, gateState());
+      const stateBefore = serializeRisingState(scene.risingState);
+
+      playContestedPlacement(scene);
+      expect(
+        await waitForCondition(
+          () => confirmationDialogOf(scene).prompt.length > 0,
+          DIALOG_WAIT_LIMIT_MS,
+        ),
+      ).toBe(true);
+
+      // Board, hand and drag entry points refuse while the dialog is open.
+      expect(scene.turnController.handleHandCardClick(1).legal).toBe(false);
+      expect(scene.turnController.handleBoardSlotClick(0).legal).toBe(false);
+      expect(scene.turnController.handleHandDrop(1, 0).legal).toBe(false);
+      expect(scene.turnController.handleBoardStackClick(1).legal).toBe(false);
+      expect(scene.turnController.handleBoardStackDrop(1, 0).legal).toBe(false);
+      expect(scene.turnController.handleDrawCard().legal).toBe(false);
+      expect(scene.turnController.handleDiscardZoneClick().legal).toBe(false);
+      expect(scene.turnController.handleDiscardDrop(1).legal).toBe(false);
+      expect(scene.turnController.handleRetireDrop(1).legal).toBe(false);
+      expect(scene.turnController.undo()).toBe(false);
+      expect(scene.turnController.redo()).toBe(false);
+
+      // A real pointer drag over the board changes nothing while the modal owns
+      // input.
+      const handCard = scene.boardRenderer.handView.getBasePosition(1)!;
+      const boardSlot = scene.boardRenderer.boardSlots()[0]!;
+      await dragPointerBetween(scene, { x: handCard.x, y: handCard.y }, { x: boardSlot.x, y: boardSlot.y });
+      expect(serializeRisingState(scene.risingState)).toBe(stateBefore);
+
+      // No closes the dialog and accepts input again.
+      const dialog = confirmationDialogOf(scene);
+      expect(dialog.no).toHaveLength(1);
+      await clickDialogAction(scene, dialog.no[0]!);
+      expect(
+        await waitForCondition(
+          () => confirmationDialogOf(scene).prompt.length === 0,
+          DIALOG_WAIT_LIMIT_MS,
+        ),
+      ).toBe(true);
+      expect(
+        await waitForCondition(
+          () => !scene.turnController.isResolutionSequencePlaying,
+          DIALOG_WAIT_LIMIT_MS,
+        ),
+      ).toBe(true);
+      expect(scene.turnController.handleHandCardClick(1).legal).toBe(true);
+
+      // Yes closes the dialog, runs the resolution, and accepts input again
+      // once the resolution gate releases.
+      setState(scene, gateState());
+      playContestedPlacement(scene);
+      expect(
+        await waitForCondition(
+          () => confirmationDialogOf(scene).prompt.length > 0,
+          DIALOG_WAIT_LIMIT_MS,
+        ),
+      ).toBe(true);
+      const yesDialog = confirmationDialogOf(scene);
+      expect(yesDialog.yes).toHaveLength(1);
+      await clickDialogAction(scene, yesDialog.yes[0]!);
+      expect(
+        await waitForCondition(
+          () => confirmationDialogOf(scene).prompt.length === 0,
+          DIALOG_WAIT_LIMIT_MS,
+        ),
+      ).toBe(true);
+      expect(scene.turnController.handleHandCardClick(1).legal).toBe(false);
+      expect(
+        await waitForCondition(
+          () => !scene.turnController.isResolutionSequencePlaying,
+          RESOLUTION_WAIT_LIMIT_MS,
+        ),
+      ).toBe(true);
+      expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    },
+  );
+
+  it.fails(
+    'AC6 — reduced motion keeps the dialog operable and the staging and return information intact',
+    async () => {
+      const scene = await bootScene(true);
+      expect((scene.animator as unknown as { reducedMotion: boolean }).reducedMotion).toBe(true);
+      setState(scene, gateState());
+      const homes = supportHomes(scene);
+      const stateBefore = serializeRisingState(scene.risingState);
+
+      playContestedPlacement(scene);
+      expect(
+        await waitForCondition(
+          () => confirmationDialogOf(scene).prompt.length > 0,
+          DIALOG_WAIT_LIMIT_MS,
+        ),
+        'the dialog appears under reduced motion',
+      ).toBe(true);
+
+      // The staging snaps: every supporting card is already off its home slot.
+      const staged = supportPositions(scene, homes);
+      homes.forEach((home, index) => {
+        const position = staged[index];
+        expect(position, `reduced-motion staging of ${home.cardId}`).toBeDefined();
+        expect(
+          Math.hypot(position!.x - home.x, position!.y - home.y),
+        ).toBeGreaterThan(SUPPORT_MOVED_THRESHOLD_PX);
+      });
+
+      const dialog = confirmationDialogOf(scene);
+      expect(dialog.prompt).toHaveLength(1);
+      expect(dialog.yes).toHaveLength(1);
+      expect(dialog.no).toHaveLength(1);
+      await clickDialogAction(scene, dialog.no[0]!);
+
+      expect(
+        await waitForCondition(
+          () => confirmationDialogOf(scene).prompt.length === 0,
+          DIALOG_WAIT_LIMIT_MS,
+        ),
+      ).toBe(true);
+      expect(await waitForSupportersHome(scene, homes)).toBe(true);
+      expect(serializeRisingState(scene.risingState)).toBe(stateBefore);
+    },
+  );
+});
