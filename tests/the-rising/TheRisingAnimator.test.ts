@@ -2346,6 +2346,139 @@ describe('progressiveFaceOff cascade presentation (AC2)', () => {
   });
 });
 
+// ── Reduced-motion support staging preview (RISE-0MXUB0VTY000H4T8) ──
+//
+// The confirmation gate stages every contributing supporter at the contested
+// slot through `stageSupportPreview` / `returnSupportPreview`. Under reduced
+// motion the shared `slideTimelineCards` helper snaps the same participant set
+// to the same seats with no tween, and the return path snaps every card back to
+// its captured home layout — so no staging or cancellation information depends
+// on motion.
+describe('reduced-motion support staging preview (RISE-0MXUB0VTY000H4T8)', () => {
+  const PARTICIPANTS: ReadonlyArray<{ key: string; x: number; y: number }> = [
+    { key: 'player:diarmait-mac-murchada', x: 110, y: 430 },
+    { key: 'player:aoife-mac-murrough', x: 130, y: 430 },
+    { key: 'player:richard-de-clare-strongbow', x: 310, y: 430 },
+    { key: 'player:ruaidri-ua-conchobair', x: 330, y: 430 },
+    { key: 'adversary:henry-ii', x: 110, y: 250 },
+    { key: 'adversary:william-marshal', x: 130, y: 250 },
+    { key: 'adversary:william-de-burgh', x: 310, y: 250 },
+  ];
+  const DESTINATIONS = PARTICIPANTS.map((_participant, index) => ({
+    x: 500 + (index - (PARTICIPANTS.length - 1) / 2) * 18,
+    y: index < 4 ? 470 : 210,
+  }));
+
+  it('AC2 — snaps the same staged participant set as the animated path and returns every card to its home layout', () => {
+    // The animated path schedules one slide per supporting participant to its
+    // contested-slot fan seat.
+    const animatedScene = makeScene();
+    const animated = new TheRisingAnimator(animatedScene as never, null);
+    const animatedTargets = PARTICIPANTS.map((participant) => ({
+      x: participant.x,
+      y: participant.y,
+    }));
+    const animatedMoves = PARTICIPANTS.map((participant, index) => ({
+      target: animatedTargets[index] as never,
+      from: { x: participant.x, y: participant.y },
+      to: DESTINATIONS[index]!,
+    }));
+    animated.stageSupportPreview(animatedMoves);
+
+    expect(animatedScene.tweens.add).toHaveBeenCalledTimes(PARTICIPANTS.length);
+    const animatedDestinations = new Map<string, { x: number; y: number }>();
+    for (const [options] of animatedScene.tweens.add.mock.calls) {
+      const config = options as { targets?: unknown; x?: number; y?: number };
+      const index = animatedTargets.indexOf(
+        config.targets as { x: number; y: number },
+      );
+      expect(index).toBeGreaterThanOrEqual(0);
+      animatedDestinations.set(PARTICIPANTS[index]!.key, {
+        x: config.x!,
+        y: config.y!,
+      });
+    }
+    expect([...animatedDestinations.keys()].sort()).toEqual(
+      PARTICIPANTS.map((participant) => participant.key).sort(),
+    );
+    PARTICIPANTS.forEach((participant, index) => {
+      expect(animatedDestinations.get(participant.key)).toEqual(DESTINATIONS[index]!);
+    });
+
+    // Under reduced motion the same participant set snaps to those same seats
+    // with no tween and no timer.
+    const reducedScene = makeScene();
+    const reduced = new TheRisingAnimator(reducedScene as never, null);
+    reduced.reducedMotion = true;
+    const reducedTargets = PARTICIPANTS.map((participant) => ({
+      x: participant.x,
+      y: participant.y,
+    }));
+    const reducedMoves = PARTICIPANTS.map((participant, index) => ({
+      target: reducedTargets[index] as never,
+      from: { x: participant.x, y: participant.y },
+      to: DESTINATIONS[index]!,
+    }));
+    reduced.stageSupportPreview(reducedMoves);
+
+    expect(reducedScene.tweens.add).not.toHaveBeenCalled();
+    expect(reducedScene.time.delayedCall).not.toHaveBeenCalled();
+    const reducedStaged = new Map<string, { x: number; y: number }>();
+    PARTICIPANTS.forEach((participant, index) => {
+      const target = reducedTargets[index]!;
+      reducedStaged.set(participant.key, { x: target.x, y: target.y });
+      expect(target).toMatchObject(DESTINATIONS[index]!);
+    });
+    expect(reducedStaged).toEqual(animatedDestinations);
+
+    // The return path (the controller passes the reverse moves) restores the
+    // exact home layout synchronously, with no tween.
+    const returnMoves = reducedMoves.map((move) => ({
+      target: move.target,
+      from: move.to,
+      to: move.from,
+    }));
+    const onComplete = vi.fn();
+    reduced.returnSupportPreview(returnMoves, onComplete);
+
+    expect(reducedScene.tweens.add).not.toHaveBeenCalled();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    PARTICIPANTS.forEach((participant, index) => {
+      expect(reducedTargets[index]!).toMatchObject({
+        x: participant.x,
+        y: participant.y,
+      });
+    });
+
+    // The animated return targets the same home layout, so neither path loses
+    // a participant or returns one to a different seat.
+    const animatedReturnScene = makeScene();
+    const animatedReturn = new TheRisingAnimator(animatedReturnScene as never, null);
+    const animatedReturnTargets = DESTINATIONS.map((destination) => ({
+      x: destination.x,
+      y: destination.y,
+    }));
+    const animatedReturnMoves = PARTICIPANTS.map((participant, index) => ({
+      target: animatedReturnTargets[index] as never,
+      from: DESTINATIONS[index]!,
+      to: { x: participant.x, y: participant.y },
+    }));
+    animatedReturn.returnSupportPreview(animatedReturnMoves);
+    expect(animatedReturnScene.tweens.add).toHaveBeenCalledTimes(PARTICIPANTS.length);
+    for (const [options] of animatedReturnScene.tweens.add.mock.calls) {
+      const config = options as { targets?: unknown; x?: number; y?: number };
+      const index = animatedReturnTargets.indexOf(
+        config.targets as { x: number; y: number },
+      );
+      expect(index).toBeGreaterThanOrEqual(0);
+      expect({ x: config.x, y: config.y }).toEqual({
+        x: PARTICIPANTS[index]!.x,
+        y: PARTICIPANTS[index]!.y,
+      });
+    }
+  });
+});
+
 // ── Non-immediate mechanic gates (RISE-0MVS96P6U005WXSM AC4) ──
 //
 // The clock mechanic is retired (RISE-0MVPY83CA00335W3), so no shipped value
@@ -7029,5 +7162,137 @@ describe('per-exchange defeated-card attribution (RISE-0MX0NRP72008GKRR)', () =>
     driveAttributedDuels(step, REPORTED_ARENA_BANDS);
     // Presentation only: the staged fight reads the record and never writes it.
     expect(JSON.stringify(step)).toBe(before);
+  });
+
+  it('AC3 — reduced motion keeps every participant’s attack beat coverage with the record’s strengths, damage and removals', () => {
+    // The reported contest plus one surviving, never-damaged supporter per
+    // side: the supporters are unpaired stragglers, so the face-off has both
+    // recorded pair exchanges and support attack beats.
+    const base = reportedFaceOffStep();
+    const step: ImmediateFaceOffStep = {
+      ...base,
+      playerSupport: {
+        helpers: [{ cardId: 'sup', slotIndex: 1, strength: 2 }],
+        helperIds: ['sup'],
+        totalStrength: 2,
+        bonus: 2,
+      },
+      adversarySupport: {
+        helpers: [{ cardId: 'guard', slotIndex: 3, strength: 1 }],
+        helperIds: ['guard'],
+        totalStrength: 1,
+        bonus: 1,
+      },
+    };
+    const rows = composeArenaRows(step, REPORTED_ARENA_BANDS);
+    const participantKeys = [...rows.player, ...rows.adversary]
+      .map((card) => `${card.side}:${card.cardId}`)
+      .sort();
+    expect(participantKeys).toEqual([
+      'adversary:a3',
+      'adversary:guard',
+      'player:p1',
+      'player:p3',
+      'player:sup',
+    ]);
+
+    const live = driveAttributedDuels(step, REPORTED_ARENA_BANDS);
+    const reduced = driveAttributedDuels(step, REPORTED_ARENA_BANDS, { reducedMotion: true });
+
+    // Both paths plan the same attack coverage: every staged participant is
+    // either a recorded pair combatant or a support-attack straggler.
+    const attackCoverage = (sequence: ArenaDuelSequence): string[] =>
+      [...new Set([
+        ...sequence.pairs.flatMap((pair) => [
+          `${pair.attackerSide}:${pair.attackerCardId}`,
+          `${pair.defenderSide}:${pair.defenderCardId}`,
+        ]),
+        ...sequence.stragglers.map((straggler) => `${straggler.side}:${straggler.cardId}`),
+      ])].sort();
+    expect(attackCoverage(live.sequence)).toEqual(participantKeys);
+    expect(attackCoverage(reduced.sequence)).toEqual(participantKeys);
+    expect(reduced.sequence).toEqual(live.sequence);
+    expect(reduced.rows).toEqual(live.rows);
+    expect(live.sequence.stragglers.length).toBeGreaterThan(0);
+
+    // Animated path: each unpaired participant plays its support attack beat,
+    // and every paired participant fights its recorded exchanges, so every
+    // participant attacks at least once.
+    const supportAttackers = new Set<string>();
+    for (const [options] of live.scene.tweens.add.mock.calls) {
+      const config = options as { targets?: unknown; duration?: number };
+      if (config.duration !== RISING_SUPPORT_ATTACK_LUNGE_DURATION) continue;
+      for (const [key, sprite] of live.sprites) {
+        if (sprite === config.targets) supportAttackers.add(key);
+      }
+    }
+    expect([...supportAttackers].sort()).toEqual(
+      live.sequence.stragglers
+        .map((straggler) => `${straggler.side}:${straggler.cardId}`)
+        .sort(),
+    );
+    const pairedAttackers = new Set(
+      live.sequence.pairs.flatMap((pair) => [
+        `${pair.attackerSide}:${pair.attackerCardId}`,
+        `${pair.defenderSide}:${pair.defenderCardId}`,
+      ]),
+    );
+    expect([...new Set([...pairedAttackers, ...supportAttackers])].sort()).toEqual(
+      participantKeys,
+    );
+
+    // Reduced path: nothing travels and nothing is stroked, but the same
+    // sequence carries every attack beat and settles the record’s final
+    // strengths and removals for every participant.
+    expect(reduced.scene.tweens.add).not.toHaveBeenCalled();
+    expect(reduced.scene.time.delayedCall).not.toHaveBeenCalled();
+    expect(reduced.strokes).toEqual([]);
+
+    const expectedRemoved = [...rows.player, ...rows.adversary]
+      .filter((card) => card.removed)
+      .map((card) => `${card.side}:${card.cardId}`)
+      .sort();
+    expect(expectedRemoved).toEqual(['adversary:a3', 'player:p1']);
+    expect(reduced.removed.map((entry) => `${entry.side}:${entry.cardId}`).sort()).toEqual(
+      expectedRemoved,
+    );
+
+    const reducedById = new Map(
+      (step.strengthReductions ?? []).map((entry) => [entry.cardId, entry.strengthAfter]),
+    );
+    const expectedFinal = new Map<string, number>();
+    for (const card of [...rows.player, ...rows.adversary]) {
+      expectedFinal.set(
+        `${card.side}:${card.cardId}`,
+        card.removed ? 0 : (reducedById.get(card.cardId) ?? card.strength),
+      );
+    }
+    const painted = (trace: typeof live): Map<string, number> => {
+      const badge = new Map<string, number>();
+      for (const card of [...trace.rows.player, ...trace.rows.adversary]) {
+        badge.set(`${card.side}:${card.cardId}`, card.strength);
+      }
+      for (const repaint of trace.repaints) {
+        badge.set(`${repaint.side}:${repaint.cardId}`, repaint.strength);
+      }
+      for (const removal of trace.removed) {
+        badge.set(`${removal.side}:${removal.cardId}`, 0);
+      }
+      return badge;
+    };
+    const livePainted = painted(live);
+    const reducedPainted = painted(reduced);
+    for (const [key, expected] of expectedFinal) {
+      expect({ key, path: 'animated', painted: livePainted.get(key) }).toEqual({
+        key,
+        path: 'animated',
+        painted: expected,
+      });
+      expect({ key, path: 'reduced', painted: reducedPainted.get(key) }).toEqual({
+        key,
+        path: 'reduced',
+        painted: expected,
+      });
+    }
   });
 });

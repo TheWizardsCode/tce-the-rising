@@ -15797,6 +15797,40 @@ describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', ()
     });
   }
 
+  /** Stable `side:cardId` key for a supporting participant. */
+  function supportKey(side: 'player' | 'adversary', cardId: string): string {
+    return `${side}:${cardId}`;
+  }
+
+  /** Map every contributing supporter's live display object to its participant key. */
+  function supportSpriteKeys(scene: TheRisingScene): Map<object, string> {
+    const keys = new Map<object, string>();
+    for (const stack of SUPPORT_STACKS) {
+      for (const cardId of stack.memberIds) {
+        const found = scene.boardRenderer.findBoardCardAtSlot(stack.side, cardId);
+        expect(found, `${stack.side} supporter ${cardId} is rendered on the board`).toBeDefined();
+        keys.set(found!.sprite as unknown as object, supportKey(stack.side, cardId));
+      }
+    }
+    return keys;
+  }
+
+  /** Every support-sprite tween destination the animated staging path schedules. */
+  function supportStagingDestinations(
+    addCalls: ReadonlyArray<readonly unknown[]>,
+    spriteKeys: ReadonlyMap<object, string>,
+  ): Map<string, { x: number; y: number }> {
+    const destinations = new Map<string, { x: number; y: number }>();
+    for (const [options] of addCalls) {
+      const config = options as { targets?: unknown; x?: unknown; y?: unknown };
+      if (!config.targets || typeof config.targets !== 'object') continue;
+      const key = spriteKeys.get(config.targets);
+      if (!key || typeof config.x !== 'number' || typeof config.y !== 'number') continue;
+      destinations.set(key, { x: config.x, y: config.y });
+    }
+    return destinations;
+  }
+
   /**
    * Wait until every supporting card has left its home slot and come to rest
    * (the staged preview while the dialog awaits the player's choice).
@@ -16193,6 +16227,132 @@ describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', ()
   );
 
   it(
+    'AC1 — reduced motion keeps the dialog created, visible and both Yes and No operable with no scheduled animation timers',
+    async () => {
+      const scene = await bootScene(true);
+      expect((scene.animator as unknown as { reducedMotion: boolean }).reducedMotion).toBe(true);
+      setState(scene, gateState());
+      const addTween = vi.spyOn(scene.tweens, 'add');
+      const scheduleTimer = vi.spyOn(scene.time, 'delayedCall');
+
+      playContestedPlacement(scene);
+
+      // The dialog is created and visible synchronously; no staging tween or
+      // timer was scheduled to reveal it.
+      const dialog = confirmationDialogOf(scene);
+      expect(dialog.prompt).toHaveLength(1);
+      expect(dialog.prompt[0]!.visible).toBe(true);
+      expect(dialog.yes).toHaveLength(1);
+      expect(dialog.yes[0]!.visible).toBe(true);
+      expect(dialog.no).toHaveLength(1);
+      expect(dialog.no[0]!.visible).toBe(true);
+      expect(paintedDepth(dialog.prompt[0]!)).toBeGreaterThan(
+        Math.max(...scene.boardRenderer.handView.getSprites().map((sprite) => paintedDepth(sprite))),
+      );
+      expect(addTween).not.toHaveBeenCalled();
+      expect(scheduleTimer).not.toHaveBeenCalled();
+
+      // No works: it dismisses the dialog and snaps the return home with no
+      // scheduled animation.
+      await clickDialogAction(scene, dialog.no[0]!);
+      expect(confirmationDialogOf(scene).prompt).toHaveLength(0);
+      expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
+      expect(addTween).not.toHaveBeenCalled();
+      // The only timer the real pointer can leave behind is the illegal-move
+      // toast dwell from the click-through surface; the staging return itself
+      // schedules no animation timer.
+      const animationTimers = scheduleTimer.mock.calls.filter(
+        ([delay]) => delay !== ILLEGAL_MOVE_TOAST_DWELL_MS,
+      );
+      expect(animationTimers).toEqual([]);
+
+      // Yes works: a fresh gate dismisses the dialog and settles the resolution
+      // on the same tick against the recorded baseline.
+      addTween.mockClear();
+      scheduleTimer.mockClear();
+      setState(scene, gateState());
+      playContestedPlacement(scene);
+      expect(addTween).not.toHaveBeenCalled();
+      expect(scheduleTimer).not.toHaveBeenCalled();
+      const yesDialog = confirmationDialogOf(scene);
+      expect(yesDialog.yes).toHaveLength(1);
+      await clickDialogAction(scene, yesDialog.yes[0]!);
+      expect(confirmationDialogOf(scene).prompt).toHaveLength(0);
+      expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
+      expect(scene.turnController.lastImmediateResolution).not.toBeNull();
+      expect(serializeRisingState(scene.risingState)).toBe(YES_BASELINE.finalSerializedState);
+    },
+  );
+
+  it(
+    'AC2 — reduced motion stages the same participant set as the animated path and No restores the exact layout',
+    async () => {
+      // Capture what the animated staging path asks each supporter to slide to.
+      const animatedScene = await bootScene();
+      setState(animatedScene, gateState());
+      const animatedHomes = supportHomes(animatedScene);
+      const animatedKeys = supportSpriteKeys(animatedScene);
+      const animatedAdd = vi.spyOn(animatedScene.tweens, 'add');
+      playContestedPlacement(animatedScene);
+      const animatedDestinations = supportStagingDestinations(
+        animatedAdd.mock.calls,
+        animatedKeys,
+      );
+      expect([...animatedDestinations.keys()].sort()).toEqual(
+        animatedHomes.map((home) => supportKey(home.side, home.cardId)).sort(),
+      );
+
+      destroyPhaserGame(game);
+      game = null;
+      document.getElementById('game-container')?.remove();
+
+      const scene = await bootScene(true);
+      expect((scene.animator as unknown as { reducedMotion: boolean }).reducedMotion).toBe(true);
+      setState(scene, gateState());
+      const homes = supportHomes(scene);
+      const keys = supportSpriteKeys(scene);
+      const addTween = vi.spyOn(scene.tweens, 'add');
+
+      playContestedPlacement(scene);
+      const reducedDestinations = supportStagingDestinations(addTween.mock.calls, keys);
+      // No motion: the staging snaps instead of scheduling support tweens.
+      expect(reducedDestinations.size).toBe(0);
+
+      // Every supporting participant lands on the animated path's own seat.
+      const staged = supportPositions(scene, homes);
+      homes.forEach((home, index) => {
+        const key = supportKey(home.side, home.cardId);
+        const destination = animatedDestinations.get(key);
+        const position = staged[index];
+        expect(destination, `${key} was staged in the animated path`).toBeDefined();
+        expect(position, `reduced-motion staging of ${key}`).toBeDefined();
+        expect(position!.x).toBeCloseTo(destination!.x, 3);
+        expect(position!.y).toBeCloseTo(destination!.y, 3);
+        expect(Math.hypot(position!.x - home.x, position!.y - home.y)).toBeGreaterThan(
+          SUPPORT_MOVED_THRESHOLD_PX,
+        );
+      });
+
+      // No dismisses the dialog and restores every card to its exact home slot.
+      const dialog = confirmationDialogOf(scene);
+      expect(dialog.no).toHaveLength(1);
+      await clickDialogAction(scene, dialog.no[0]!);
+      expect(confirmationDialogOf(scene).prompt).toHaveLength(0);
+      expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
+      expect(addTween).not.toHaveBeenCalled();
+      const restored = supportPositions(scene, homes);
+      homes.forEach((home, index) => {
+        const key = supportKey(home.side, home.cardId);
+        const position = restored[index];
+        expect(position, `${key} is still rendered after No`).toBeDefined();
+        expect(position!.slotIndex).toBe(home.slotIndex);
+        expect(Math.abs(position!.x - home.x)).toBeLessThanOrEqual(SUPPORT_HOME_TOLERANCE_PX);
+        expect(Math.abs(position!.y - home.y)).toBeLessThanOrEqual(SUPPORT_HOME_TOLERANCE_PX);
+      });
+    },
+  );
+
+  it(
     'AC6 — reduced motion keeps the dialog operable and the staging and return information intact',
     async () => {
       const scene = await bootScene(true);
@@ -16202,13 +16362,10 @@ describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', ()
       const stateBefore = serializeRisingState(scene.risingState);
 
       playContestedPlacement(scene);
-      expect(
-        await waitForCondition(
-          () => confirmationDialogOf(scene).prompt.length > 0,
-          DIALOG_WAIT_LIMIT_MS,
-        ),
-        'the dialog appears under reduced motion',
-      ).toBe(true);
+      const dialog = confirmationDialogOf(scene);
+      expect(dialog.prompt, 'the dialog appears under reduced motion').toHaveLength(1);
+      expect(dialog.yes).toHaveLength(1);
+      expect(dialog.no).toHaveLength(1);
 
       // The staging snaps: every supporting card is already off its home slot.
       const staged = supportPositions(scene, homes);
@@ -16220,19 +16377,17 @@ describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', ()
         ).toBeGreaterThan(SUPPORT_MOVED_THRESHOLD_PX);
       });
 
-      const dialog = confirmationDialogOf(scene);
-      expect(dialog.prompt).toHaveLength(1);
-      expect(dialog.yes).toHaveLength(1);
-      expect(dialog.no).toHaveLength(1);
       await clickDialogAction(scene, dialog.no[0]!);
-
-      expect(
-        await waitForCondition(
-          () => confirmationDialogOf(scene).prompt.length === 0,
-          DIALOG_WAIT_LIMIT_MS,
-        ),
-      ).toBe(true);
-      expect(await waitForSupportersHome(scene, homes)).toBe(true);
+      expect(confirmationDialogOf(scene).prompt).toHaveLength(0);
+      expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
+      const restored = supportPositions(scene, homes);
+      homes.forEach((home, index) => {
+        const position = restored[index];
+        expect(position, `reduced-motion return of ${home.cardId}`).toBeDefined();
+        expect(position!.slotIndex).toBe(home.slotIndex);
+        expect(Math.abs(position!.x - home.x)).toBeLessThanOrEqual(SUPPORT_HOME_TOLERANCE_PX);
+        expect(Math.abs(position!.y - home.y)).toBeLessThanOrEqual(SUPPORT_HOME_TOLERANCE_PX);
+      });
       expect(serializeRisingState(scene.risingState)).toBe(stateBefore);
     },
   );
