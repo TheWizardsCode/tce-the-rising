@@ -871,6 +871,20 @@ records **zeros** for the search (never a missing figure) and a real wall-clock.
 - The strengths themselves, the ranked priorities and the per-era tables are
   documented in [`../spirit-strength-design.md`](../spirit-strength-design.md).
 
+## The 68-card deck and its retune (RISE-0MXVURZJ8006UWA7)
+
+- [`pat-nally-deck-growth-retune-decision.md`](./pat-nally-deck-growth-retune-decision.md)
+  — adding the Pat Nally / W. E. Forster pair grew both decks to 68 cards and
+  moved the pinned one-ply strategic reading from 0.544 / 1.91 to 0.600 / 3.15
+  (outside the 2.0 VP-spread ceiling). One within-chapter swap in
+  `plantation-cromwell` (Felim O'Neill of Kinard 2 → 3, Richard Talbot,
+  1st Earl of Tyrconnell 3 → 2) restores the reading to **0.548 / 1.67** on the
+  pinned one-ply instrument, **0.556 / 0.89** on the shipped reply-aware AI, and
+  0.476 / 1.17 on the `legacy-single` cadence pin. The shipped-AI reading for
+  the retuned 68-card deck is committed in
+  [`rising-sweep-250-ai-epoch-deck-68/`](./rising-sweep-250-ai-epoch-deck-68/confirmed-clock-cadence.md);
+  no envelope constant changed.
+
 ## Raw sweep reports
 
 - [`rising-sweep-250/`](./rising-sweep-250/confirmed-clock-cadence.md) — **historical

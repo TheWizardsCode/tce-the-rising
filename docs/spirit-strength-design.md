@@ -67,11 +67,11 @@ rather than restated here.
 | `plantation-cromwell` | Geoffrey Keating | 1 |
 | `plantation-cromwell` | Rudhraighe Ó Domhnaill | 1 |
 | `plantation-cromwell` | Eoghan Rua Ó Néill | 3 |
-| `plantation-cromwell` | Felim O'Neill of Kinard | 2 |
+| `plantation-cromwell` | Felim O'Neill of Kinard | 3 |
 | `plantation-cromwell` | Máire Rua O'Brien, Lady Inchiquin | 2 |
 | `plantation-cromwell` | Dubhaltach Mac Fhirbhisigh | 2 |
 | `plantation-cromwell` | Daibhidh Ó Bruadair | 1 |
-| `plantation-cromwell` | Richard Talbot, 1st Earl of Tyrconnell | 3 |
+| `plantation-cromwell` | Richard Talbot, 1st Earl of Tyrconnell | 2 |
 | `plantation-cromwell` | Pádraig Sáirséal | 2 |
 | `penal-united-irishmen` | Jonathan Swift | 1 |
 | `penal-united-irishmen` | Aogán Ó Rathaille | 1 |
@@ -203,7 +203,18 @@ Nally pair (RISE-0MXVURZJ8006UWA7) then added `pat-nally` and
 `william-edward-forster` at strength 2 each into `fenians-land-war-home-rule`:
 the 68-card target is 140, both chapter sides move to 2 / 6 / 3 and 23 points,
 every era-parity delta is unchanged and the solver leaves the assignment as a
-fixed point. The
+fixed point. The same item then retuned one within-chapter swap in
+`plantation-cromwell` — Felim O'Neill of Kinard 2 → 3 and Richard Talbot, 1st
+Earl of Tyrconnell 3 → 2 — because growing the deck to 68 cards had moved the
+pinned strategic reading outside the accepted VP-spread ceiling (3.15 against
+the 2.0 ceiling). The swap leaves every invariant untouched (the chapter is
+still 2 / 4 / 3 and 20 points, both decks still total 140, the parity deltas and
+the gender tilt are unchanged) and restores the reading to 0.548 win rate /
+1.67 spread on the pinned one-ply instrument (0.556 / 0.89 on the shipped
+reply-aware AI; 0.476 / 1.17 for the `legacy-single` cadence pin). The
+retune record is
+[`balance/pat-nally-deck-growth-retune-decision.md`](./balance/pat-nally-deck-growth-retune-decision.md).
+The
 original 16 spirits, each with the design rationale for its new value:
 
 | Spirit | Before | After | Why |
@@ -236,6 +247,13 @@ The additional re-assignment from the content rebalance (RISE-0MW2VG0CN0065SOT):
 |---|---|---|---|---|
 | Charles Blount, Lord Mountjoy (`charles-blount-mountjoy`) | adversary | 3 | 2 | moved into `plantation-cromwell`; the chapter’s adversary pack needed its 3s cut to stay bell-shaped |
 | Arthur Wellesley, Duke of Wellington (`duke-of-wellington`) | adversary | 2 | 3 | raised to keep both decks at the 138-point target |
+
+The additional re-assignment from the 68-card retune (RISE-0MXVURZJ8006UWA7):
+
+| Card | Side | Before | After | Why |
+|---|---|---|---|---|
+| Felim O'Neill of Kinard (`felim-oneill-kinard`) | spirit | 2 | 3 | takes the chapter's third strength-3 slot so the pinned strategic reading returns inside the VP-spread ceiling |
+| Richard Talbot, 1st Earl of Tyrconnell (`richard-talbot-tyrconnell`) | spirit | 3 | 2 | gives up the strength-3 slot; a within-chapter swap leaves the chapter's 2 / 4 / 3 shape and 20 points unchanged |
 
 The Lady Augusta Gregory retune (RISE-0MX4ITRMY009I1GH) raised Gregory and
 offset the +2 points by demoting both of the chapter’s remaining male 3s one

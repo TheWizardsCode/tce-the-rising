@@ -495,6 +495,11 @@ const BALANCE_PASS_SPIRIT_REASSIGNMENT: Readonly<
   'lady-augusta-gregory': { from: 1, to: 3 },
   'james-larkin': { from: 3, to: 2 },
   'patrick-pearse': { from: 3, to: 2 },
+  // Added by the 68-card retune (RISE-0MXVURZJ8006UWA7): a within-chapter swap
+  // in `plantation-cromwell` that restores the pinned strategic reading to the
+  // accepted balance envelope without changing the chapter's shape or points.
+  'felim-oneill-kinard': { from: 2, to: 3 },
+  'richard-talbot-tyrconnell': { from: 3, to: 2 },
 };
 
 /** The committed data file parsed straight from disk (not the typed import). */
