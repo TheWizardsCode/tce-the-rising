@@ -267,14 +267,14 @@ export const MAX_MOMENT_VALUE = 2;
 
 /**
  * Fewest moment cards a side's moments deck may ship. Moments stay scarcer
- * than the 67 figures per side (producer decision Q1 for the key-moments
+ * than the 68 figures per side (producer decision Q1 for the key-moments
  * content item, RISE-0MWJ74D7Z001TDJ3).
  */
 export const MIN_MOMENT_CARDS_PER_SIDE = 10;
 
 /**
  * Most moment cards a side's moments deck may ship. Moments stay scarcer
- * than the 67 figures per side (producer decision Q1 for the key-moments
+ * than the 68 figures per side (producer decision Q1 for the key-moments
  * content item, RISE-0MWJ74D7Z001TDJ3).
  */
 export const MAX_MOMENT_CARDS_PER_SIDE = 15;
@@ -826,6 +826,7 @@ export const ERAS: readonly Era[] = [
       'michael-davitt',
       'fanny-parnell',
       'anna-parnell',
+      'pat-nally',
       'maud-gonne',
     ],
   },
@@ -2443,6 +2444,37 @@ const SPIRIT_PROFILES: readonly Omit<Spirit, 'strength'>[] = [
     ],
   },
 
+  {
+    id: 'pat-nally',
+    name: 'Patrick William Nally',
+    commonName: 'Pat Nally',
+    eraId: 'fenians-land-war-home-rule',
+    dateRange: { from: 1857, to: 1891, label: 'c. 1857–1891', birthEstimated: true },
+    summary:
+      'Balla athlete and IRB organiser whose open sports meetings helped inspire the GAA; died in Mountjoy rather than inform on Parnell.',
+    primaryReference: { id: 'dib' },
+    testimonies: [
+      {
+        question: 'Why did your sports meetings matter?',
+        answer:
+          'On 11 September 1879 I held a mass athletics meeting on my father\'s farm at Balla that was open to all comers, not only to the gentry, and Charles Stewart Parnell sponsored it. The meeting became an annual fixture, and Michael Cusack took from it the case for athletics organised for the whole people, which led to the Gaelic Athletic Association in 1884.',
+        source: { id: 'dib' },
+      },
+      {
+        question: 'What was your part in the Land War?',
+        answer:
+          'I marched the men of Claremorris into the Irishtown meeting of 1879 and became a joint secretary of the Land League of Mayo. By 1880 I sat on the Supreme Council of the Irish Republican Brotherhood and led it in Connacht, arguing that no tenant should pay above Griffith\'s Valuation. In 1884 a Cork court sentenced me to ten years over the supposed Crossmolina conspiracy.',
+        source: { id: 'dib' },
+      },
+      {
+        question: 'What did you tell them when they offered you your freedom?',
+        answer:
+          'At the Special Commission in Dublin Castle they offered me my release if I would give evidence against Parnell. I answered: "Go back and tell those whom you represent that Pat Nally would not be a traitor to his country for all the gold that ever passed through the Mint of England, or for the highest honours which England can bestow." I was to be freed in November 1891, but I died in Mountjoy before that day; the inquest found that the excessive labour and punishment inflicted on me for refusing had made me susceptible to disease.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+
   // ── Era 7: The Road to the Rising ─────────────────────────────────────
   {
     id: 'tom-clarke',
@@ -2718,7 +2750,7 @@ export const ADVERSARIES: AdversaryDeck = adversariesJson as unknown as Adversar
  * The shipped moment cards (mirrored from `src/data/moments.json`).
  *
  * A curated 10–15 cards per side across all seven era chapters — deliberately
- * scarcer than the 67 figures per side. Each card is tagged by
+ * scarcer than the 68 figures per side. Each card is tagged by
  * {@link MomentCard.side}; the deck plumbing deals each side the cards with
  * its side tag (a draw from a deck may yield either a figure or a moment).
  */
@@ -3304,7 +3336,7 @@ function pushMomentError(
  * {@link MIN_MOMENT_VALUE}–{@link MAX_MOMENT_VALUE}; a known polarity and
  * side; a resolvable primary reference into `sources`; and
  * {@link MIN_MOMENT_CARDS_PER_SIDE}–{@link MAX_MOMENT_CARDS_PER_SIDE} cards
- * in each side's deck (moments stay scarcer than the 67 figures per side).
+ * in each side's deck (moments stay scarcer than the 68 figures per side).
  *
  * @param cards       The moment deck to validate (defaults to
  *                    {@link MOMENT_CARDS}).

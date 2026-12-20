@@ -32,7 +32,7 @@ scores nothing, so a strong card pays off when it contests a slot, not merely by
 being played. (The side-full end-of-round auto-win, RISE-0MVCG55LR0095AJJ, was
 retired with the end-of-board pipeline.)
 
-### Committed strengths — all 67 spirits
+### Committed strengths — all 68 spirits
 
 This table is the committed assignment: it matches `src/data/spirit-strengths.json`
 exactly (guarded by `tests/the-rising/TheRisingBalanceGuard.test.ts`), and its
@@ -101,6 +101,7 @@ rather than restated here.
 | `fenians-land-war-home-rule` | Michael Davitt | 2 |
 | `fenians-land-war-home-rule` | Fanny Parnell | 1 |
 | `fenians-land-war-home-rule` | Anna Parnell | 2 |
+| `fenians-land-war-home-rule` | Pat Nally | 2 |
 | `fenians-land-war-home-rule` | Maud Gonne | 2 |
 | `road-to-the-rising` | Lady Augusta Gregory | 3 |
 | `road-to-the-rising` | Tom Clarke | 2 |
@@ -116,8 +117,8 @@ rather than restated here.
 
 Every chapter is bell-shaped on **both** sides (`count(2) >= count(1)`,
 `count(2) >= count(3)`, `|count(1) - count(3)| <= 1`), and both decks total the
-same **138** points (the 67-card target preserving the shipped 136/66 density;
-`targetTotalForDeckSize(67)` = 138).
+same **140** points (the 68-card target preserving the shipped 136/66 density;
+`targetTotalForDeckSize(68)` = 140).
 
 | Era chapter | Spirits | Spirit 1/2/3 | Spirit points |
 |---|---|---|---|
@@ -126,7 +127,7 @@ same **138** points (the 67-card target preserving the shipped 136/66 density;
 | `plantation-cromwell` | 10 | 3 / 4 / 3 | 20 |
 | `penal-united-irishmen` | 9 | 2 / 4 / 3 | 19 |
 | `union-emancipation-famine` | 10 | 2 / 5 / 3 | 21 |
-| `fenians-land-war-home-rule` | 10 | 2 / 5 / 3 | 21 |
+| `fenians-land-war-home-rule` | 11 | 2 / 6 / 3 | 23 |
 | `road-to-the-rising` | 9 | 1 / 7 / 1 | 18 |
 
 | Era chapter | Adversaries | Adversary 1/2/3 | Adversary points |
@@ -136,10 +137,10 @@ same **138** points (the 67-card target preserving the shipped 136/66 density;
 | `plantation-cromwell` | 10 | 2 / 5 / 3 | 21 |
 | `penal-united-irishmen` | 9 | 2 / 5 / 2 | 18 |
 | `union-emancipation-famine` | 10 | 3 / 4 / 3 | 20 |
-| `fenians-land-war-home-rule` | 10 | 2 / 5 / 3 | 21 |
+| `fenians-land-war-home-rule` | 11 | 2 / 6 / 3 | 23 |
 | `road-to-the-rising` | 9 | 1 / 6 / 2 | 19 |
 
-Totals: **spirits 138** (67 cards) and **adversaries 138** (67 cards).
+Totals: **spirits 140** (68 cards) and **adversaries 140** (68 cards).
 
 ### Per-era Spirit-vs-Adversary parity
 
@@ -159,7 +160,7 @@ reports the invariant and every era's delta.
 | `plantation-cromwell` | 20 | 21 | -1 |
 | `penal-united-irishmen` | 19 | 18 | +1 |
 | `union-emancipation-famine` | 21 | 20 | +1 |
-| `fenians-land-war-home-rule` | 21 | 21 | 0 |
+| `fenians-land-war-home-rule` | 23 | 23 | 0 |
 | `road-to-the-rising` | 18 | 19 | -1 |
 
 ### The mechanical re-assignment rule and its ranked priorities
@@ -172,15 +173,15 @@ strength numbers in place. The shipped table is the solver’s **fixed point** �
 
 Ranked priorities, highest first:
 
-1. **Deck equality** — both decks total the target: **138 points per deck**
-   for the 67-card roster (`targetTotalForDeckSize`), preserving the shipped
+1. **Deck equality** — both decks total the target: **140 points per deck**
+   for the 68-card roster (`targetTotalForDeckSize`), preserving the shipped
    136 / 66 density (Q4 option b heritage: the combined total moves with the
    deck at ≈2.06 points per card).
 2. **Bell curve per era chapter and per side** — the mid strength must be the
    unique mode and the extremes must sit within one card of each other.
 3. **Gender tilt** — the women’s mean strength sits above the men’s by more than
-   0 and at most 0.5, measured over **all 134 cards** (Q5 option a). As shipped:
-   women **2.308** (13 cards), men **2.033** (121 cards), delta **+0.275**.
+   0 and at most 0.5, measured over **all 136 cards** (Q5 option a). As shipped:
+   women **2.308** (13 cards), men **2.033** (123 cards), delta **+0.275**.
 4. **Per-era Spirit-vs-Adversary parity** — within each era chapter the Spirit
    and Adversary point totals stay within **1** point of each other, so a
    future edit cannot make one chapter one-sided while both deck totals stay
@@ -197,7 +198,12 @@ Ranked priorities, highest first:
 
 The pass (RISE-0MVPZ33MJ002CRJC) re-assigned 26 cards. The content rebalance
 (RISE-0MW2VG0CN0065SOT) later added Tom Clarke and Matthew Nathan and re-solved
-at the 67-card target, which re-assigned a further 2 adversary cards. The
+at the 67-card target, which re-assigned a further 2 adversary cards. The Pat
+Nally pair (RISE-0MXVURZJ8006UWA7) then added `pat-nally` and
+`william-edward-forster` at strength 2 each into `fenians-land-war-home-rule`:
+the 68-card target is 140, both chapter sides move to 2 / 6 / 3 and 23 points,
+every era-parity delta is unchanged and the solver leaves the assignment as a
+fixed point. The
 original 16 spirits, each with the design rationale for its new value:
 
 | Spirit | Before | After | Why |
@@ -248,7 +254,7 @@ Cadence evidence for the pass lives in
 
 The authored strength values above are the ones the badge displays. The roster
 and its seven era chapters may grow between releases (the deck has since
-expanded from 22 to 67 spirits); every card still carries an explicit
+expanded from 22 to 68 spirits); every card still carries an explicit
 `strength` in the validated range 1–3. `validateRoster` emits
 `invalid-spirit-strength` when a value falls outside the range, and — since
 the data refactor — `missing-spirit-strength` when a roster spirit has no

@@ -927,6 +927,23 @@
     }
   },
   {
+    "id": "william-edward-forster",
+    "name": "William Edward Forster",
+    "commonName": "W. E. Forster",
+    "eraId": "fenians-land-war-home-rule",
+    "dateRange": {
+      "from": 1818,
+      "to": 1886,
+      "label": "1818–1886"
+    },
+    "strength": 2,
+    "summary": "Chief Secretary for Ireland whose Coercion Act let suspects be arrested without trial during the Land War.",
+    "counterSpiritId": "pat-nally",
+    "primaryReference": {
+      "id": "dib"
+    }
+  },
+  {
     "id": "arthur-balfour",
     "name": "Arthur Balfour",
     "commonName": "Arthur Balfour",

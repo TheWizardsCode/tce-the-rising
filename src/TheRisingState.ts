@@ -1112,7 +1112,7 @@ const ADVERSARY_DECK_SEED_MIX = 0x9e3779b9;
 /**
  * Derive the adversary deck's shuffle seed from the session seed.
  *
- * Both decks are 67 cards, so shuffling them from the **same** seed applies the
+ * Both decks are 68 cards, so shuffling them from the **same** seed applies the
  * same index permutation to each. At the authored indices where an adversary's
  * `counterSpiritId` is the spirit at the same index, that put each spirit and
  * its canonical counter at the *same* deck position by construction — and every

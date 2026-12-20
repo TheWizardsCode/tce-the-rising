@@ -183,7 +183,7 @@ explicit deck/hand overrides still bypass composition for a figures-only
 fixture. The **opening hand** is dealt from the figure front of the composed
 stream (moments skipped, keeping their deck positions), so the first turn is
 always a playable placement hand; a moment reaches the hand through the normal
-draw. With 67 figures and 12 moments per side, **roughly one draw in six is a
+draw. With 68 figures and 12 moments per side, **roughly one draw in six is a
 moment** — the "scarcer than figures" cadence above. The historical headless
 balance baselines (cadence, evidence, legacy) are still measured on figures-only
 decks and are re-baselined **with** moments by the balance sweep
@@ -232,7 +232,7 @@ routing — by `tests/the-rising/TheRisingMomentFaceRouting.test.ts`.
 
 **Card counts and strength values — shipped.** Each side's moments deck ships
 **10–15** sourced moment cards (24 in total, `src/data/moments.json`), moments
-scarcer than the 67 figures per side. Strength values stay in the **1–2**
+scarcer than the 68 figures per side. Strength values stay in the **1–2**
 range on the existing **1–3** figure scale — mostly single-person `+1` boosts,
 a minority of `+2`, and a few two-person `+N`/`−N` cards — so a `+3` moment
 never duplicates the top of the figure scale and inflates face-off totals. The

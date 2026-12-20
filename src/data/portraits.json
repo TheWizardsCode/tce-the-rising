@@ -1343,6 +1343,26 @@
       "author": "Unknown",
       "licence": "Public domain",
       "sourceUrl": "https://commons.wikimedia.org/wiki/File:Sir_Matthew_Nathan.jpg"
+    },
+    {
+      "cardId": "pat-nally",
+      "side": "spirit",
+      "kind": "emblem",
+      "asset": "assets/games/the-rising/portraits/spirit-pat-nally.svg",
+      "source": "In-house (CC0 emblem)",
+      "author": "Tableau Card Engine",
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://github.com/TheWizardsCode/tce-the-rising"
+    },
+    {
+      "cardId": "william-edward-forster",
+      "side": "adversary",
+      "kind": "portrait",
+      "asset": "assets/games/the-rising/portraits/adversary-william-edward-forster.png",
+      "source": "Wikimedia Commons",
+      "author": "Henry Tanworth Wells",
+      "licence": "Public domain",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:William_Edward_Forster_by_Henry_Tanworth_Wells.jpg"
     }
   ]
 }

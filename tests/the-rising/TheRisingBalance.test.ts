@@ -29,6 +29,7 @@ import {
   MIN_ADVERSARY_STRENGTH,
   MIN_SPIRIT_STRENGTH,
   SPIRIT_STRENGTHS,
+  SPIRITS,
 } from '../../src/TheRisingContent';
 import { GENDERS } from '../../src/TheRisingGenders';
 import {
@@ -37,6 +38,7 @@ import {
   checkBalance,
   isBellCurve,
   solveBalance,
+  targetTotalForDeckSize,
   type BalanceEra,
   type BalanceGender,
   type BalanceInput,
@@ -652,26 +654,27 @@ describe('TheRisingBalance — solver: structured infeasibility', () => {
   });
 });
 
-describe('TheRisingBalance — shipped 132-card deck', () => {
-  it('solves the shipped data at the 136 target with every invariant passing', () => {
+describe('TheRisingBalance — shipped deck', () => {
+  it('solves the shipped data at the deck-size-derived target with every invariant passing', () => {
     const input = shippedDeckInput();
     const cardIds = input.eras.flatMap((era) => [
       ...era.spiritIds,
       ...era.adversaryIds,
     ]);
-    // 67 spirits + 67 adversaries, each figure under its own id (the Ormond
+    // One spirit + one adversary per figure, each under its own id (the Ormond
     // pair is `james-butler-ormond` / `james-butler-1st-duke-ormond`), so the
-    // solver sees 134 distinct card ids.
-    expect(cardIds).toHaveLength(134);
-    expect(new Set(cardIds).size).toBe(134);
+    // solver sees as many distinct card ids as the two live decks hold.
+    expect(cardIds).toHaveLength(SPIRITS.length + ADVERSARIES.length);
+    expect(new Set(cardIds).size).toBe(SPIRITS.length + ADVERSARIES.length);
 
+    const target = targetTotalForDeckSize(SPIRITS.length);
     const started = Date.now();
-    const result = solveBalance(input);
+    const result = solveBalance({ ...input, targetTotal: target });
     if (!result.feasible) {
       throw new Error(`expected a feasible solve, got ${result.rank}: ${result.reason}`);
     }
 
-    expect(result.report.totals).toEqual({ spirit: 136, adversary: 136 });
+    expect(result.report.totals).toEqual({ spirit: target, adversary: target });
     expect(result.report.ok).toBe(true);
     expect(Date.now() - started).toBeLessThan(2000);
 

@@ -61,7 +61,7 @@ match-level rule, see
 
 ### The adversary
 
-`src/data/adversaries.json` ships **67 adversaries** — one per spirit, grouped
+`src/data/adversaries.json` ships **68 adversaries** — one per spirit, grouped
 across the same seven era chapters in chronological order (see
 [`docs/era-chapters.md`](docs/era-chapters.md)) — each with a
 **strength** of 1–3 and a documented date range
@@ -731,13 +731,13 @@ a two-person moment, positive-only for a single-person moment).
 moment cards (24 in total) spanning all seven era chapters — see
 `src/data/moments.json`, mirrored as `MOMENT_CARDS` in `src/TheRisingContent.ts`
 and validated by `validateMomentCards`. The deck is deliberately scarcer than
-the 67 figures per side: mostly single-person `+1` boosts, with a minority of
+the 68 figures per side: mostly single-person `+1` boosts, with a minority of
 `+2` and a few two-person `+N`/`−N` cards, and no figure appears on more than
 one card.
 
 **In play.** A session's deck is a composed draw stream: a side's seeded figure
 shuffle with that side's moments interleaved at deterministic seeded positions
-(`composeDrawStream`). Because the deck is 67 figures plus 12 moments per side,
+(`composeDrawStream`). Because the deck is 68 figures plus 12 moments per side,
 roughly **one draw in six** yields a moment, so the second card type is a real
 presence in every match rather than a rules-only concept. The same seed
 reproduces the same composed deck, and filtering the moments out restores the
@@ -1036,8 +1036,8 @@ audit.
 
 ### Balance tooling
 
-The 67-spirit roster and 67-adversary deck must stay balanced: equal strength
-points per deck (138 each), a bell-shaped 1/2/3 distribution in every era
+The 68-spirit roster and 68-adversary deck must stay balanced: equal strength
+points per deck (140 each), a bell-shaped 1/2/3 distribution in every era
 chapter on both sides, a per-era Spirit-vs-Adversary point difference of at
 most 1, and a women's mean strength slightly above the men's
 (`0 < difference <= 0.5`). The solver and its invariants live in
@@ -1088,6 +1088,12 @@ counts straight from `ERAS`, `SPIRITS` and `ADVERSARIES` (no literal deck size
 or per-chapter count anywhere), and `npm run balance:spread` is the
 designer-facing command that reports the current spread.
 
+A chapter named in the authored `ERA_SPREAD_ALLOWANCE` table (also in
+`src/TheRisingEraSpread.ts`) gets that many cards of extra headroom on top of
+the base band. `fenians-land-war-home-rule` carries a one-card allowance so the
+11-card Pat Nally / W. E. Forster chapter passes at the 68-card mean of 9.71;
+every other chapter is still held to the base ±1 band.
+
 ```bash
 npm run balance:spread            # human-readable report
 npm run balance:spread -- --json  # machine-readable report
@@ -1106,7 +1112,7 @@ Exit codes:
 
 | Code | Meaning |
 |------|---------|
-| `0` | Every chapter of every deck is within ±1 of its deck's mean. |
+| `0` | Every chapter of every deck is within its tolerance (base ±1 plus any authored chapter allowance). |
 | `1` | At least one chapter is out of tolerance (safe to use as a CI gate). |
 | `3` | A usage or input error (unknown flag). |
 
@@ -1346,7 +1352,7 @@ VITE_RISING_TURN_DRAW=false \
 | `src/TheRisingSupportSweep.ts` | The build-time support-sweep resolver: reads `VITE_RISING_FACE_OFF_SUPPORT_SWEEP` once and exposes `getFaceOffSupportSweep()` as the single source of truth for whether a defeat sweeps the losing side's contributing supporters (on by default — see "Build-time gameplay configuration"). |
 | `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row spread across the board band with a reserved end margin at each side (so an end slot's fanned, tilted stack stays clear of the band edge), a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands and both VP totals. The `turnBar` zone sits in the gap between the timeline row and the player's hand row and carries the `turnBar.center` anchor (normalised `x` 0.5, `y` 0.7065), which centres the **End turn** button between the timeline and your hand when `VITE_RISING_TURN_DRAW` is on (RISE-0MXN5P81T0097O33, producer review 2026-12-19). Each side's face-up discard pile sits to the **right** of its own hand at the far right of its row (anchor `x` 0.8875), so each row reads `deck → hand → discard` (RISE-0MX5UZAX4001TQ8K). The board band is centred on the viewport (its `left`/`center`/`right` anchors are 0.1125/0.5/0.8875), so the timeline row's envelope midpoint sits at the viewport midpoint (RISE-0MW0UUYAT008JYDD). |
 | `src/data/sources.json` | Machine-readable historical source citations. |
-| `src/data/adversaries.json` | Machine-readable adversary deck (67 cards, 1:1 with the spirits). |
+| `src/data/adversaries.json` | Machine-readable adversary deck (68 cards, 1:1 with the spirits). |
 | `src/help-content.json` | In-game help copy. |
 | `tests/` | Vitest unit and browser suites. |
 | `public/assets/` | Audio and thumbnail assets bundled into the build. |

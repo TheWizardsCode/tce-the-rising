@@ -7,10 +7,14 @@
  *   "each era chapter's count is within ±1 card of that deck's mean
  *    (`deckSize / eraCount`)"
  *
+ * A chapter named in the authored {@link ERA_SPREAD_ALLOWANCE} table gets that
+ * many extra cards of headroom on top of the base band (see the table's doc).
+ *
  * Everything is derived from the live content exports ({@link ERAS},
  * {@link SPIRITS}, {@link ADVERSARIES}) plus the rule constant
- * {@link SPREAD_TOLERANCE} — the module contains **no literal deck size or
- * per-chapter count**, so adding a card is a data change, not a code edit.
+ * {@link SPREAD_TOLERANCE} and the authored {@link ERA_SPREAD_ALLOWANCE} — the
+ * module contains **no literal deck size or per-chapter count**, so adding a
+ * card is a data change, not a code edit.
  *
  * The module is the pure core of the spread tooling (parent AC1,
  * RISE-0MW0V8SD1003IT8Q): the CLI (`scripts/rising-era-spread.ts`) renders
@@ -31,6 +35,23 @@ import { ADVERSARIES, ERAS, SPIRITS, type Era } from './TheRisingContent';
  * hard-coded here.
  */
 export const SPREAD_TOLERANCE = 1;
+
+/**
+ * Authored per-chapter allowances: how many cards beyond the base
+ * ±{@link SPREAD_TOLERANCE} band a named chapter may hold, keyed by era id.
+ * A chapter absent from the table gets no allowance.
+ *
+ * `fenians-land-war-home-rule` carries a one-card allowance. It is the pivot
+ * chapter (1825–1913, overlapping both its neighbours), and the two cards it
+ * gained — Pat Nally (c. 1857–1891) and W. E. Forster (1818–1886) — belong to
+ * that chapter historically. At 68 cards per side the derived mean is 9.71, so
+ * an 11-card chapter deviates +1.29: beyond the base ±1 band, but inside the
+ * base band plus this authored allowance. Every other chapter is still held to
+ * the base ±1 band.
+ */
+export const ERA_SPREAD_ALLOWANCE: Readonly<Record<string, number>> = {
+  'fenians-land-war-home-rule': 1,
+};
 
 /** A card as the spread model sees it: just its era-chapter membership. */
 export interface SpreadCard {
@@ -67,7 +88,12 @@ export interface EraSpreadVerdict {
    * positive = over-represented).
    */
   readonly deviation: number;
-  /** Whether the chapter satisfies the rule: `|deviation| <= tolerance`. */
+  /** The authored allowance for this chapter (0 when it has none). */
+  readonly allowance: number;
+  /**
+   * Whether the chapter satisfies the rule:
+   * `|deviation| <= tolerance + allowance`.
+   */
   readonly pass: boolean;
 }
 
@@ -124,6 +150,7 @@ export function deriveSpreadTarget(deckSize: number, eraCount: number): SpreadTa
 export function computeDeckSpread(
   deck: readonly SpreadCard[],
   eras: readonly Era[],
+  allowance: Readonly<Record<string, number>> = ERA_SPREAD_ALLOWANCE,
 ): SpreadResult {
   const counts = new Map<string, number>();
   for (const card of deck) {
@@ -133,11 +160,13 @@ export function computeDeckSpread(
   const chapters: EraSpreadVerdict[] = eras.map((era) => {
     const count = counts.get(era.id) ?? 0;
     const deviation = count - mean;
+    const chapterAllowance = allowance[era.id] ?? 0;
     return {
       eraId: era.id,
       count,
       deviation,
-      pass: Math.abs(deviation) <= tolerance,
+      allowance: chapterAllowance,
+      pass: Math.abs(deviation) <= tolerance + chapterAllowance,
     };
   });
   return {

@@ -40,8 +40,8 @@ A match is a race on a **five-slot shared timeline**. Each slot holds at most
 one stack per side; the two sides alternate one action per turn. The adversary
 starts with three cards, holds at most five (`STARTING_HAND_SIZE`,
 `HAND_CAP` in `src/TheRisingState.ts`) and draws from its own seeded deck of the
-shipped roster (`src/data/adversaries.json`, 67 figures of base strength 1–3;
-the player's roster is the 67 spirits of `src/data/spirit-strengths.json`).
+shipped roster (`src/data/adversaries.json`, 68 figures of base strength 1–3;
+the player's roster is the 68 spirits of `src/data/spirit-strengths.json`).
 
 The shipped build-time flags matter to the analysis, so they are stated once
 (all defaults in `src/`): **draw-and-play on**

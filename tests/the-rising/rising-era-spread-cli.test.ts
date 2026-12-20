@@ -66,8 +66,8 @@ function inToleranceReport(): SpreadReport {
     mean: 4,
     tolerance: SPREAD_TOLERANCE,
     chapters: [
-      { eraId: 'a', count: 5, deviation: 1, pass: true },
-      { eraId: 'b', count: 3, deviation: -1, pass: true },
+      { eraId: 'a', count: 5, deviation: 1, allowance: 0, pass: true },
+      { eraId: 'b', count: 3, deviation: -1, allowance: 0, pass: true },
     ],
     pass: true,
   };
@@ -82,8 +82,8 @@ function outOfToleranceReport(): SpreadReport {
     mean: 4,
     tolerance: SPREAD_TOLERANCE,
     chapters: [
-      { eraId: 'a', count: 5, deviation: 1, pass: true },
-      { eraId: 'b', count: 3, deviation: -1, pass: true },
+      { eraId: 'a', count: 5, deviation: 1, allowance: 0, pass: true },
+      { eraId: 'b', count: 3, deviation: -1, allowance: 0, pass: true },
     ],
     pass: true,
   };
@@ -92,8 +92,8 @@ function outOfToleranceReport(): SpreadReport {
     adversaries: {
       ...balanced,
       chapters: [
-        { eraId: 'a', count: 6, deviation: 2, pass: false },
-        { eraId: 'b', count: 2, deviation: -2, pass: false },
+        { eraId: 'a', count: 6, deviation: 2, allowance: 0, pass: false },
+        { eraId: 'b', count: 2, deviation: -2, allowance: 0, pass: false },
       ],
       pass: false,
     },
@@ -180,8 +180,25 @@ describe('rising-era-spread CLI — exported helpers (in-process)', () => {
     expect(text).toContain('Overall: FAIL (2 of 2 chapters out of tolerance)');
     expect(text).toContain('Combined verdict: FAIL — the spread is out of tolerance');
     expect(renderSpreadReport(inToleranceReport())).toContain(
-      `Combined verdict: PASS — every chapter of every deck is within ±${SPREAD_TOLERANCE} of its deck's mean`,
+      `Combined verdict: PASS — every chapter of every deck is within its tolerance (base ±${SPREAD_TOLERANCE} plus any authored chapter allowance)`,
     );
+  });
+
+  it('marks a chapter that uses an authored allowance in the rendered rows', () => {
+    const report = inToleranceReport();
+    const withAllowance: SpreadReport = {
+      ...report,
+      spirits: {
+        ...report.spirits,
+        chapters: [
+          { eraId: 'a', count: 5, deviation: 1, allowance: 1, pass: true },
+          { eraId: 'b', count: 3, deviation: -1, allowance: 0, pass: true },
+        ],
+      },
+    };
+    const text = renderSpreadReport(withAllowance);
+    expect(text).toContain('(+1 allowance)');
+    expect(text).not.toContain('(+0 allowance)');
   });
 });
 

@@ -378,6 +378,9 @@ describe('TheRisingContent — spirit strength (RISE-0MV75X0CS0059QL1)', () => {
  * `tom-clarke` was added after the refactor by the content-rebalance
  * (RISE-0MW2VG0CN0065SOT) with the authored value that shipped; the balance
  * re-solve at the 67-card target (138) left it unchanged, so it needs no
+ * re-assignment entry. `pat-nally` was added by the Pat Nally / W. E. Forster
+ * pair (RISE-0MXVURZJ8006UWA7) at the authored strength 2 that shipped; the
+ * 68-card target (140) leaves it unchanged, so it likewise needs no
  * re-assignment entry.
  */
 const PRE_REFACTOR_SPIRIT_STRENGTHS: Readonly<Record<string, number>> = {
@@ -439,6 +442,7 @@ const PRE_REFACTOR_SPIRIT_STRENGTHS: Readonly<Record<string, number>> = {
   'john-devoy': 2,
   'fanny-parnell': 1,
   'anna-parnell': 2,
+  'pat-nally': 2,
   'james-connolly': 3,
   'constance-markievicz': 2,
   'patrick-pearse': 3,
@@ -1525,7 +1529,7 @@ function momentEraIds(card: MomentCard): string[] {
 }
 
 describe('TheRisingContent — moment deck content (RISE-0MWJ74D7Z001TDJ3)', () => {
-  it('ships a curated 10–15 moment cards per side, scarcer than the 67 figures', () => {
+  it('ships a curated 10–15 moment cards per side, scarcer than the figures', () => {
     expect(MOMENT_CARDS.length).toBeGreaterThanOrEqual(20);
     expect(MOMENT_CARDS.length).toBeLessThanOrEqual(30);
     const spiritCount = MOMENT_CARDS.filter((card) => card.side === 'spirit').length;
@@ -1793,5 +1797,49 @@ describe('TheRisingContent — moment id namespace and lookup (RISE-0MWJH81U8008
     expect(findMomentById(SPIRITS[0].id)).toBeUndefined();
     expect(findMomentById(ADVERSARIES[0].id)).toBeUndefined();
     expect(findMomentById('not-a-moment')).toBeUndefined();
+  });
+});
+
+describe('TheRisingContent — Pat Nally spirit and W. E. Forster adversary (RISE-0MXVURZJ8006UWA7)', () => {
+  const spiritById = new Map(SPIRITS.map((spirit) => [spirit.id, spirit]));
+  const adversaryById = new Map(ADVERSARIES.map((adversary) => [adversary.id, adversary]));
+
+  it('ships Pat Nally as a spirit in the Fenians, the Land War & Home Rule chapter', () => {
+    const nally = spiritById.get('pat-nally');
+    expect(nally).toBeDefined();
+    expect(nally?.eraId).toBe('fenians-land-war-home-rule');
+    expect(nally?.strength).toBe(2);
+    expect(nally?.dateRange.birthEstimated).toBe(true);
+    const era = ERAS.find((candidate) => candidate.id === 'fenians-land-war-home-rule');
+    const ids = era?.spiritIds ?? [];
+    expect(ids).toContain('pat-nally');
+    // Chronological placement: after Anna Parnell (b. 1852), before Maud Gonne (b. 1866).
+    expect(ids.indexOf('pat-nally')).toBe(ids.indexOf('anna-parnell') + 1);
+    expect(ids.indexOf('pat-nally')).toBeLessThan(ids.indexOf('maud-gonne'));
+  });
+
+  it('carries his refusal to inform on Parnell in a sourced testimony', () => {
+    const nally = spiritById.get('pat-nally')!;
+    const refusal = nally.testimonies.find((testimony) =>
+      testimony.answer.includes('Go back and tell those whom you represent'),
+    );
+    expect(refusal).toBeDefined();
+    expect(refusal?.answer).toContain('would not be a traitor to his country');
+    expect(refusal?.answer).toContain('Mint of England');
+    expect(SOURCES[refusal!.source.id]).toBeDefined();
+  });
+
+  it('pairs W. E. Forster with Pat Nally in the same chapter and keeps the decks 1:1', () => {
+    const forster = adversaryById.get('william-edward-forster');
+    expect(forster).toBeDefined();
+    expect(forster?.eraId).toBe('fenians-land-war-home-rule');
+    expect(forster?.strength).toBe(2);
+    expect(forster?.counterSpiritId).toBe('pat-nally');
+    expect(ADVERSARIES).toHaveLength(SPIRITS.length);
+    const paired = new Set(ADVERSARIES.map((adversary) => adversary.counterSpiritId));
+    expect(paired.size).toBe(SPIRITS.length);
+    for (const spirit of SPIRITS) {
+      expect(paired.has(spirit.id), `no adversary counters ${spirit.id}`).toBe(true);
+    }
   });
 });

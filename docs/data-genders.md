@@ -27,7 +27,7 @@ keeps `james-butler-ormond`, while the 17th-century adversary (James Butler,
 (RISE-0MVMX6BP8003JFMG). `validateAdversaries` enforces that rule with the
 `id-collides-with-spirit` code, so an adversary can never re-use a spirit id
 and an id-keyed lookup can never return a namesake. Both Ormond figures are
-men: **134 shipped cards resolve through 134 distinct ids.**
+men: **136 shipped cards resolve through 136 distinct ids.**
 
 ## Coverage guard
 
@@ -48,7 +48,7 @@ assignment for an unclassified card.
 
 ## The female list and the tilt
 
-Thirteen shipped cards are women — all of them spirits; all 67 adversaries are
+Thirteen shipped cards are women — all of them spirits; all 68 adversaries are
 men (`F = 13`):
 
 | Era | Female spirits | Strength |
@@ -70,7 +70,7 @@ men (`F = 13`):
 Per-era female distribution (women per era / spirits in the era):
 `norman-lordship 1/9`, `gaelic-resurgence 1/10`, `plantation-cromwell 1/10`,
 `penal-united-irishmen 1/9`, `union-emancipation-famine 3/10`,
-`fenians-land-war-home-rule 3/10`, `road-to-the-rising 3/9`. The later and
+`fenians-land-war-home-rule 3/11`, `road-to-the-rising 3/9`. The later and
 better-documented eras carry most of the women, which is a property of the
 authored roster rather than of this mapping.
 
@@ -91,8 +91,9 @@ its `F ≈ 4–24` feasible range. In whole points the female cards must total
 solver (RISE-0MVPZ31UJ000BC33) computes the assignment and the apply slice
 (RISE-0MVPZ33MJ002CRJC) writes it back.
 
-The solver's committed assignment satisfies the tilt — as shipped, women
-average **2.308** (13 cards) against men's **2.033** (121 cards), `d = +0.275`,
+The solver's committed assignment satisfies the tilt — as shipped (68 cards per
+deck after the Pat Nally / W. E. Forster pair, RISE-0MXVURZJ8006UWA7), women
+average **2.308** (13 cards) against men's **2.033** (123 cards), `d = +0.275`,
 inside `(0, 0.5]`. The freshly authored pre-pass strengths failed it (women
 1.46 against men's 2.12, `d = −0.66`) — precisely the imbalance the solver was
 asked to correct.

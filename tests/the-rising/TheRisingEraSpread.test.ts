@@ -13,6 +13,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  ERA_SPREAD_ALLOWANCE,
   SPREAD_TOLERANCE,
   computeDeckSpread,
   computeSpread,
@@ -75,7 +76,11 @@ describe('live exports (both decks, derived arithmetic)', () => {
       const expected = liveCount(chapter.eraId, SPIRITS);
       expect(chapter.count).toBe(expected);
       expect(chapter.deviation).toBe(expected - result.mean);
-      expect(chapter.pass).toBe(Math.abs(expected - result.mean) <= SPREAD_TOLERANCE);
+      const allowance = ERA_SPREAD_ALLOWANCE[chapter.eraId] ?? 0;
+      expect(chapter.allowance).toBe(allowance);
+      expect(chapter.pass).toBe(
+        Math.abs(expected - result.mean) <= SPREAD_TOLERANCE + allowance,
+      );
     }
   });
 
@@ -90,7 +95,11 @@ describe('live exports (both decks, derived arithmetic)', () => {
       const expected = liveCount(chapter.eraId, ADVERSARIES);
       expect(chapter.count).toBe(expected);
       expect(chapter.deviation).toBe(expected - result.mean);
-      expect(chapter.pass).toBe(Math.abs(expected - result.mean) <= SPREAD_TOLERANCE);
+      const allowance = ERA_SPREAD_ALLOWANCE[chapter.eraId] ?? 0;
+      expect(chapter.allowance).toBe(allowance);
+      expect(chapter.pass).toBe(
+        Math.abs(expected - result.mean) <= SPREAD_TOLERANCE + allowance,
+      );
     }
   });
 
@@ -114,6 +123,80 @@ describe('live exports (both decks, derived arithmetic)', () => {
     expect(report.spirits.pass).toBe(spirits.chapters.every((c) => c.pass));
     expect(report.adversaries.pass).toBe(adversaries.chapters.every((c) => c.pass));
     expect(report.pass).toBe(spirits.pass && adversaries.pass);
+  });
+});
+
+describe('authored chapter allowance (ERA_SPREAD_ALLOWANCE)', () => {
+  it('allows the Fenians chapter one card beyond the base ±1 band on both decks', () => {
+    const report = computeSpread();
+    const fenians = 'fenians-land-war-home-rule';
+    expect(ERA_SPREAD_ALLOWANCE[fenians]).toBe(1);
+    for (const result of [report.spirits, report.adversaries]) {
+      const chapter = result.chapters.find((c) => c.eraId === fenians);
+      expect(chapter).toBeDefined();
+      expect(chapter?.allowance).toBe(1);
+      // The chapter is genuinely outside the base band: the allowance is doing
+      // the work, not an arithmetic accident.
+      expect(Math.abs(chapter!.deviation)).toBeGreaterThan(SPREAD_TOLERANCE);
+      expect(Math.abs(chapter!.deviation)).toBeLessThanOrEqual(
+        SPREAD_TOLERANCE + chapter!.allowance,
+      );
+      expect(chapter?.pass).toBe(true);
+    }
+    expect(report.pass).toBe(true);
+  });
+
+  it('leaves every other chapter inside the unrelaxed base ±1 band', () => {
+    const report = computeSpread();
+    for (const result of [report.spirits, report.adversaries]) {
+      for (const chapter of result.chapters) {
+        if (chapter.eraId === 'fenians-land-war-home-rule') continue;
+        expect(chapter.allowance).toBe(0);
+        expect(Math.abs(chapter.deviation), `deviation for ${chapter.eraId}`).toBeLessThanOrEqual(
+          SPREAD_TOLERANCE,
+        );
+      }
+    }
+  });
+
+  it('teeth: an unallowed chapter at the allowed chapter\'s deviation still fails', () => {
+    // 14 cards over 3 eras → mean 4.67; 'a' holds 6 → deviation +1.33, while
+    // 'b' and 'c' each hold 4 → deviation -0.67. Allowed +1 → passes; without
+    // the allowance the same chapter fails the base ±1 band.
+    const eras = [era('a'), era('b'), era('c')];
+    const counts = deck([['a', 6], ['b', 4], ['c', 4]]);
+    const allowed = computeDeckSpread(counts, eras, { a: 1 });
+    const unallowed = computeDeckSpread(counts, eras, {});
+    expect(allowed.chapters[0].deviation).toBeCloseTo(6 - 14 / 3, 10);
+    expect(allowed.chapters[0].allowance).toBe(1);
+    expect(allowed.chapters[0].pass).toBe(true);
+    expect(allowed.pass).toBe(true);
+    expect(unallowed.chapters[0].allowance).toBe(0);
+    expect(unallowed.chapters[0].pass).toBe(false);
+    expect(unallowed.pass).toBe(false);
+  });
+
+  it('teeth: an allowed chapter one card past its allowance fails', () => {
+    // 24 cards over 4 eras → mean 6; 'a' holds 9 → deviation +3, past ±1 + 1,
+    // while 'b', 'c' and 'd' each hold 5 → deviation -1 (inside the base band).
+    const eras = [era('a'), era('b'), era('c'), era('d')];
+    const result = computeDeckSpread(deck([['a', 9], ['b', 5], ['c', 5], ['d', 5]]), eras, {
+      a: 1,
+    });
+    expect(result.chapters[0].allowance).toBe(1);
+    expect(result.chapters[0].deviation).toBeCloseTo(3, 10);
+    expect(result.chapters[0].pass).toBe(false);
+    expect(result.chapters[1].pass).toBe(true);
+    expect(result.pass).toBe(false);
+  });
+
+  it('teeth: the shipped decks fail when the authored allowance is withheld', () => {
+    const report = computeSpread();
+    const strictSpirits = computeDeckSpread(SPIRITS, ERAS, {});
+    const strictAdversaries = computeDeckSpread(ADVERSARIES, ERAS, {});
+    expect(report.pass).toBe(true);
+    expect(strictSpirits.pass).toBe(false);
+    expect(strictAdversaries.pass).toBe(false);
   });
 });
 
