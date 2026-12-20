@@ -81,6 +81,7 @@ import {
   RISING_THROW_DISTANCE,
   RISING_FACEOFF_STEP_BUDGET,
   RISING_TIE_CLASH_DURATION,
+  arenaSequenceFitsBudget,
   RISING_DRAG_FAN_DEPTH,
   duelExchangeDuration,
   duelStepTotal,
@@ -129,6 +130,15 @@ import {
   RISING_ARENA_STAGE_REVEAL_MS,
   stageClearFitsBudget,
   stageRevealFitsBudget,
+  // ── All-participant attack choreography (RISE-0MXUB0V7M0068KB9) ──
+  RISING_ARENA_ADVERSARY_ROW_Y,
+  RISING_ARENA_PLAYER_ROW_Y,
+  RISING_SUPPORT_ATTACK_LUNGE_DURATION,
+  RISING_SUPPORT_ATTACK_HOLD_DURATION,
+  RISING_SUPPORT_ATTACK_SLASH_DURATION,
+  RISING_SUPPORT_ATTACK_RETURN_DURATION,
+  RISING_MAX_ARENA_PARTICIPANTS,
+  supportAttackBeatsFitBudget,
 } from '../../src/scenes/TheRisingConstants';
 import { SoundManager } from '@core-engine/SoundManager';
 import {
@@ -4537,6 +4547,23 @@ function crumbleTweensFor(
     );
 }
 
+/**
+ * Stub the private support-attack beat so the straggler-exit specs keep
+ * pinning the exit contract alone (RISE-0MXUB0V7M0068KB9 inserts one support
+ * beat per unpaired participant between the exchanges and the exit beats; the
+ * beat's own choreography is pinned by the support-beat specs below).
+ */
+function stubSupportBeats(animator: TheRisingAnimator): void {
+  vi.spyOn(
+    animator as unknown as {
+      playSupportAttackBeat(attacker: unknown, target: unknown, onComplete?: () => void): void;
+    },
+    'playSupportAttackBeat',
+  ).mockImplementation((_attacker, _target, onComplete) => {
+    onComplete?.();
+  });
+}
+
 describe('arena straggler exit beat (parent AC1/AC2, test slice RISE-0MWOW2JCL009K0WD)', () => {
   const layout = createTheRisingLayout(THE_RISING_LAYOUT, THE_RISING_VIEWPORT);
   const bands = {
@@ -4627,6 +4654,7 @@ describe('arena straggler exit beat (parent AC1/AC2, test slice RISE-0MWOW2JCL00
   it('crumbles every removed straggler where it stands, after the pairs resolve (AC1/AC2)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
+    stubSupportBeats(animator);
     const sequence = arenaDuelSequence(composeArenaRows(lopsidedLoss, bands), lopsidedLoss);
     // Fixture guard: the record removes both unpaired losers, not the winner.
     expect(sequence.stragglers.map((card) => [card.cardId, card.removed])).toEqual([
@@ -4686,6 +4714,7 @@ describe('arena straggler exit beat (parent AC1/AC2, test slice RISE-0MWOW2JCL00
   it('never fades a straggler the record keeps (AC4)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
+    stubSupportBeats(animator);
     // One decided record can only unbalance one row, so this spec pins the
     // discriminating rule at the `duelPairs` seam: a removed straggler and a
     // kept one stand side by side, and only the removed one may fade.
@@ -4773,6 +4802,7 @@ describe('arena straggler exit beat (parent AC1/AC2, test slice RISE-0MWOW2JCL00
   it('skips a removed straggler whose sprite is gone, without stalling (AC5)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
+    stubSupportBeats(animator);
     const sequence = arenaDuelSequence(composeArenaRows(lopsidedLoss, bands), lopsidedLoss);
     // p2 is still staged; p3's sprite has already left the board.
     const sprites = makeArenaSprites(['p1', 'p2', 'a1']);
@@ -4803,6 +4833,310 @@ describe('arena straggler exit beat (parent AC1/AC2, test slice RISE-0MWOW2JCL00
     for (const [options] of scene.tweens.add.mock.calls) {
       (options as { onComplete?: () => void }).onComplete?.();
     }
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ── All-participant support attack beats (RISE-0MXUB0V7M0068KB9, AC1–AC5) ──
+//
+// Every staged participant performs at least one visible attack beat per
+// face-off: the absorption record pairs fight the recorded exchanges, and
+// every unpaired participant — a supporting card, a card the record absorbs
+// no damage on — plays one **support attack beat**, ordered after the
+// recorded exchanges and before the removed stragglers' exit beats. These
+// specs pin the beat's ordering, its target resolution and fallback anchor,
+// the derived fail-loud budget and the reduced-motion snap. The beat's
+// sub-stage timing lives in the named constants in TheRisingConstants — the
+// single source for the choreography and its derived budget.
+describe('all-participant support attack beats (RISE-0MXUB0V7M0068KB9)', () => {
+  /** A one-pair sequence with one kept and one removed straggler per side. */
+  const mixedSequence: ArenaDuelSequence = {
+    tie: false,
+    pairs: [
+      {
+        attackerCardId: 'a1',
+        defenderCardId: 'p1',
+        attackerSide: 'adversary',
+        defenderSide: 'player',
+        attackerFinalStrength: 5,
+        defenderFinalStrength: 0,
+        attackerSlotIndex: 2,
+        defenderSlotIndex: 2,
+      },
+    ],
+    stragglers: [
+      { cardId: 'p2', side: 'player', finalStrength: 2, removed: false },
+      { cardId: 'a2', side: 'adversary', finalStrength: 1, removed: true },
+    ],
+  };
+
+  /** A sequence whose pair keeps both cards and whose only straggler survives. */
+  const keeperSequence: ArenaDuelSequence = {
+    tie: false,
+    pairs: [
+      {
+        attackerCardId: 'a1',
+        defenderCardId: 'p1',
+        attackerSide: 'adversary',
+        defenderSide: 'player',
+        attackerFinalStrength: 5,
+        defenderFinalStrength: 1,
+        attackerSlotIndex: 2,
+        defenderSlotIndex: 2,
+      },
+    ],
+    stragglers: [{ cardId: 'p2', side: 'player', finalStrength: 2, removed: false }],
+  };
+
+  function spritesFor(cardIds: readonly string[]): Map<string, ArenaRowSprite> {
+    return new Map(
+      cardIds.map((cardId) => [
+        cardId,
+        { x: 0, y: 0, setScale: vi.fn() } satisfies ArenaRowSprite,
+      ]),
+    );
+  }
+
+  function combatantFor(
+    cardId: string,
+    side: 'player' | 'adversary',
+    sprites: Map<string, ArenaRowSprite>,
+  ): never {
+    return {
+      cardId,
+      side,
+      slotIndex: 2,
+      sprite: sprites.get(cardId) as never,
+      displayedStrength: 1,
+    } as never;
+  }
+
+  it('plays one support beat per unpaired participant, after the exchanges and before the exit beats, on both sides (AC1/AC5)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const beats: Array<{ attacker: RisingCardTarget; target: unknown }> = [];
+    vi.spyOn(
+      animator as unknown as {
+        playSupportAttackBeat(
+          attacker: RisingCardTarget,
+          target: unknown,
+          onComplete?: () => void,
+        ): void;
+      },
+      'playSupportAttackBeat',
+    ).mockImplementation((attacker, target, onComplete) => {
+      beats.push({ attacker, target });
+      onComplete?.();
+    });
+    const sprites = spritesFor(['p1', 'p2', 'a1', 'a2']);
+    const played: Array<Record<string, unknown>> = [];
+    vi.spyOn(animator, 'duelExchange').mockImplementation((options) => {
+      played.push(options as unknown as Record<string, unknown>);
+    });
+    const supportPoint = { x: 123, y: 456 };
+    const onComplete = vi.fn();
+
+    asStragglerExitAnimator(animator).duelPairs({
+      sequence: mixedSequence,
+      resolvePair: (pair) => ({
+        attacker: combatantFor(pair.attackerCardId, pair.attackerSide, sprites),
+        defender: combatantFor(pair.defenderCardId, pair.defenderSide, sprites),
+      }),
+      resolveStraggler: (straggler) => sprites.get(straggler.cardId) as never,
+      resolveSupportTarget: () => supportPoint,
+      onComplete,
+    });
+
+    // No beat before the recorded exchanges resolve.
+    expect(beats).toHaveLength(0);
+    (played[0]!.onComplete as () => void)();
+
+    // One beat per straggler, in sequence order, striking the resolved point —
+    // the player-side keeper and the adversary-side removed card alike, so the
+    // choreography is side-symmetric (AC5: one seam serves both initiators).
+    expect(beats.map((beat) => beat.attacker)).toEqual([
+      sprites.get('p2'),
+      sprites.get('a2'),
+    ]);
+    expect(beats.every((beat) => beat.target === supportPoint)).toBe(true);
+
+    // The removed straggler's exit beat lands only after every support beat.
+    for (const [options] of scene.tweens.add.mock.calls) {
+      (options as { onComplete?: () => void }).onComplete?.();
+    }
+    expect(crumbleTweensFor(scene, sprites.get('a2')!)).toHaveLength(1);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to the opposite row anchor when no standing foe resolves (AC1)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const beats: Array<{ attacker: RisingCardTarget; target: { x: number; y: number } }> = [];
+    vi.spyOn(
+      animator as unknown as {
+        playSupportAttackBeat(
+          attacker: RisingCardTarget,
+          target: { x: number; y: number },
+          onComplete?: () => void,
+        ): void;
+      },
+      'playSupportAttackBeat',
+    ).mockImplementation((attacker, target, onComplete) => {
+      beats.push({ attacker, target });
+      onComplete?.();
+    });
+    const sprites = spritesFor(['p1', 'p2', 'a1', 'a2']);
+    const played: Array<Record<string, unknown>> = [];
+    vi.spyOn(animator, 'duelExchange').mockImplementation((options) => {
+      played.push(options as unknown as Record<string, unknown>);
+    });
+    const onComplete = vi.fn();
+
+    asStragglerExitAnimator(animator).duelPairs({
+      sequence: mixedSequence,
+      resolvePair: (pair) => ({
+        attacker: combatantFor(pair.attackerCardId, pair.attackerSide, sprites),
+        defender: combatantFor(pair.defenderCardId, pair.defenderSide, sprites),
+      }),
+      resolveStraggler: (straggler) => sprites.get(straggler.cardId) as never,
+      // No resolveSupportTarget: the beat must still play, towards the
+      // opposite row's anchor.
+      onComplete,
+    });
+    (played[0]!.onComplete as () => void)();
+
+    expect(beats).toHaveLength(2);
+    // The player-side straggler lunges towards the adversary row's anchor…
+    expect(beats[0]!.target).toEqual({
+      x: beats[0]!.attacker.x,
+      y: RISING_ARENA_ADVERSARY_ROW_Y * THE_RISING_VIEWPORT.height,
+    });
+    // …and the adversary-side straggler towards the player row's.
+    expect(beats[1]!.target).toEqual({
+      x: beats[1]!.attacker.x,
+      y: RISING_ARENA_PLAYER_ROW_Y * THE_RISING_VIEWPORT.height,
+    });
+  });
+
+  it('drives the beat as lunge → hold → slash → return on the named durations (AC1/AC2)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const sprites = spritesFor(['p1', 'p2', 'a1']);
+    const played: Array<Record<string, unknown>> = [];
+    vi.spyOn(animator, 'duelExchange').mockImplementation((options) => {
+      played.push(options as unknown as Record<string, unknown>);
+    });
+    const onComplete = vi.fn();
+
+    asStragglerExitAnimator(animator).duelPairs({
+      sequence: keeperSequence,
+      resolvePair: (pair) => ({
+        attacker: combatantFor(pair.attackerCardId, pair.attackerSide, sprites),
+        defender: combatantFor(pair.defenderCardId, pair.defenderSide, sprites),
+      }),
+      resolveStraggler: (straggler) => sprites.get(straggler.cardId) as never,
+      resolveSupportTarget: () => ({ x: 50, y: 60 }),
+      onComplete,
+    });
+    (played[0]!.onComplete as () => void)();
+
+    const tweensOf = (duration: number): Array<Record<string, unknown>> =>
+      scene.tweens.add.mock.calls
+        .map(([options]) => options as Record<string, unknown>)
+        .filter((options) => options.duration === duration);
+
+    // The lunge lands on the named duration…
+    const lunge = tweensOf(RISING_SUPPORT_ATTACK_LUNGE_DURATION);
+    expect(lunge).toHaveLength(1);
+    expect(lunge[0]).toMatchObject({ ease: 'Sine.in' });
+    (lunge[0]!.onComplete as () => void)();
+    // …and the beat holds for its readable stage before the slash.
+    const hold = scene.time.delayedCall.mock.calls
+      .map((call) => call as unknown[])
+      .find((args) => args[0] === RISING_SUPPORT_ATTACK_HOLD_DURATION);
+    expect(hold).toBeDefined();
+    (hold![1] as () => void)();
+
+    // The slash stroke and the withdraw run on the named durations.
+    expect(tweensOf(RISING_SUPPORT_ATTACK_SLASH_DURATION)).toHaveLength(1);
+    const returns = tweensOf(RISING_SUPPORT_ATTACK_RETURN_DURATION).filter(
+      (options) => options.delay === RISING_SUPPORT_ATTACK_SLASH_DURATION,
+    );
+    expect(returns).toHaveLength(1);
+    // The beat settles once the card is back at rest.
+    (returns[0]!.onComplete as () => void)();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('asserts the derived support budget fail-loud and keeps an in-budget sequence (AC2)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    // The derived budget covers the worst-case participant count, and one beat
+    // beyond it fails loudly, naming the constants.
+    expect(supportAttackBeatsFitBudget(RISING_MAX_ARENA_PARTICIPANTS)).toBe(true);
+    expect(() => supportAttackBeatsFitBudget(RISING_MAX_ARENA_PARTICIPANTS + 1)).toThrow(
+      /Support attack beats exceed budget/,
+    );
+    // A legitimate mixed sequence fits its derived budget.
+    expect(arenaSequenceFitsBudget(mixedSequence)).toBe(true);
+
+    // Over-budget straggler count fails before a single tween runs.
+    const overBudget: ArenaDuelSequence = {
+      tie: false,
+      pairs: [],
+      stragglers: Array.from({ length: RISING_MAX_ARENA_PARTICIPANTS + 1 }, (_, index) => ({
+        cardId: `s${index}`,
+        side: 'player' as const,
+        finalStrength: 1,
+        removed: false,
+      })),
+    };
+    expect(() =>
+      asStragglerExitAnimator(animator).duelPairs({
+        sequence: overBudget,
+        resolvePair: () => {
+          throw new Error('no pair may stage before the budget check');
+        },
+        resolveStraggler: () => undefined,
+        onComplete: vi.fn(),
+      }),
+    ).toThrow(/exceed budget/);
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+  });
+
+  it('snaps the beats under reduced motion — no travel, nothing repainted (AC4)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const beats: unknown[] = [];
+    vi.spyOn(
+      animator as unknown as {
+        playSupportAttackBeat(attacker: unknown, target: unknown, onComplete?: () => void): void;
+      },
+      'playSupportAttackBeat',
+    ).mockImplementation((_attacker, _target, onComplete) => {
+      beats.push(_attacker);
+      onComplete?.();
+    });
+    const onRemove = vi.fn();
+    const onComplete = vi.fn();
+
+    asStragglerExitAnimator(animator).duelPairs({
+      sequence: mixedSequence,
+      resolvePair: () => {
+        throw new Error('the static path must not stage a fight');
+      },
+      resolveStraggler: () => ({ x: 0, y: 0, setScale: vi.fn() }) as never,
+      onRemove,
+      onComplete,
+    });
+
+    // Nothing travels: the settled paint already carries the same information,
+    // so no beat lunges and no tween is scheduled.
+    expect(beats).toHaveLength(0);
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    // The paired defender and the removed straggler are hidden on the commit tick.
+    expect(onRemove.mock.calls.map(([cardId]) => cardId)).toEqual(['p1', 'a2']);
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 });

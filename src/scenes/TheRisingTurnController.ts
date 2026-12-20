@@ -4209,6 +4209,34 @@ export class TheRisingTurnController {
             const stagedStraggler = staged.get(`${straggler.side}:${straggler.cardId}`);
             return stagedStraggler?.sprite as unknown as RisingCardTarget | undefined;
           },
+          // The support attack beat strikes where the record left the foe
+          // (RISE-0MXUB0V7M0068KB9 AC1): the left-most standing card on the
+          // opposite row. A card a pair already defeated has left the stage
+          // by the time the beats play, so it is not a valid target —
+          // everything else still stands (removed stragglers exit only
+          // after the beats). With no standing card the beat falls back to
+          // the opposite row's anchor, so every participant still attacks.
+          resolveSupportTarget: (straggler) => {
+            const otherSide: BoardSide =
+              straggler.side === 'player' ? 'adversary' : 'player';
+            const defeated = new Set<string>();
+            for (const pair of sequence.pairs) {
+              if (pair.attackerFinalStrength <= 0) {
+                defeated.add(`${pair.attackerSide}:${pair.attackerCardId}`);
+              }
+              if (pair.defenderFinalStrength <= 0) {
+                defeated.add(`${pair.defenderSide}:${pair.defenderCardId}`);
+              }
+            }
+            for (const card of rows[otherSide]) {
+              if (defeated.has(`${card.side}:${card.cardId}`)) continue;
+              const entry = staged.get(`${card.side}:${card.cardId}`);
+              if (entry) {
+                return { x: entry.sprite.x, y: entry.sprite.y };
+              }
+            }
+            return undefined;
+          },
           onStrengthChange: (cardId, side, slotIndex, strength) => {
             this.renderer.repaintCardStrength(cardId, side, slotIndex, strength);
           },

@@ -743,6 +743,114 @@ if (!stageClearFitsBudget(
   throw new Error('RISING_ARENA_STAGE_CLEAR_MS exceeds RISING_ARENA_MAX_FADE_DURATION');
 }
 
+// ── All-participant attack choreography (RISE-0MXUB0V7M0068KB9,
+//    parent AC5/AC6) ──
+//
+// Every participant staged in an arena row performs at least one visible
+// attack beat per face-off: cards the absorption record pairs fight the
+// recorded exchanges, and every remaining participant — a supporting card, a
+// card the record absorbs no damage on — plays one **support attack beat**,
+// ordered after the recorded exchanges. The beat's sub-stages are named here
+// so the choreography and its derived budget cannot drift, and the derived
+// support budget is asserted fail-loud at module load, mirroring the fade and
+// lift pattern above. (Coordinated with RISE-0MX0HYLEK006EF4A — the
+// face-off damage-clarity item — before any duel-beat re-tune.)
+
+/**
+ * The most participants the arena rows can stage in one face-off.
+ *
+ * Derived from the rules layer rather than a visual guess: two sides, each
+ * capped at `HAND_CAP` (5) cards in the confirmed core loop
+ * (`TheRisingState.HAND_CAP`), so ten staged participants is the most an
+ * arena can hold. The derived support budget scales with this cap, so a side
+ * that grows past it must re-derive the budget with it.
+ */
+export const RISING_MAX_ARENA_PARTICIPANTS = 10;
+
+/**
+ * Duration (ms) of a support attack beat's lunge towards its target.
+ *
+ * Shorter than the contested pair's lunge
+ * (`RISING_ATTACK_LUNGE_DURATION`): a support beat reads as a show of force,
+ * not a recorded blow, so it must not compete with the exchange cadence.
+ */
+export const RISING_SUPPORT_ATTACK_LUNGE_DURATION = 240;
+
+/**
+ * Duration (ms) a support attack beat holds after its lunge lands, before the
+ * slash — the beat's own "readable stage" gap.
+ */
+export const RISING_SUPPORT_ATTACK_HOLD_DURATION = 120;
+
+/** Duration (ms) of a support attack beat's slash stroke. */
+export const RISING_SUPPORT_ATTACK_SLASH_DURATION = 200;
+
+/**
+ * Duration (ms) of a support attack beat's return to its rest seat, running
+ * while the slash stroke fades.
+ */
+export const RISING_SUPPORT_ATTACK_RETURN_DURATION = 240;
+
+/**
+ * Total (ms) of one support attack beat: lunge, hold, slash and return.
+ *
+ * The single named contract for how long one support beat takes, derived from
+ * its four sub-stages so a re-tune of either keeps the total honest. The
+ * contested-step sequence budget charges this whole beat per support
+ * participant.
+ */
+export const RISING_SUPPORT_ATTACK_BEAT_MS =
+  RISING_SUPPORT_ATTACK_LUNGE_DURATION +
+  RISING_SUPPORT_ATTACK_HOLD_DURATION +
+  RISING_SUPPORT_ATTACK_SLASH_DURATION +
+  RISING_SUPPORT_ATTACK_RETURN_DURATION;
+
+/**
+ * Derived support attack budget (ms): one support beat per possible staged
+ * participant.
+ *
+ * Every participant the absorption record does not pair gets exactly one
+ * support attack beat, so the worst case is one beat per participant the
+ * arena can stage ({@link RISING_MAX_ARENA_PARTICIPANTS}). A sequence with
+ * more beats than this budget covers fails loudly rather than stretching the
+ * face-off silently — the same fail-loud pattern the fades, the reveal and
+ * the duel steps use.
+ */
+export const RISING_FACEOFF_SUPPORT_BUDGET_MS =
+  RISING_MAX_ARENA_PARTICIPANTS * RISING_SUPPORT_ATTACK_BEAT_MS;
+
+/**
+ * Whether `beatCount` support attack beats fit the derived support budget.
+ *
+ * An over-budget beat count is rejected with a message naming the constants,
+ * so a re-tune cannot silently stretch the arena cadence with extra support
+ * beats. Pure and Phaser-free, so unit tests can pin it.
+ */
+export function supportAttackBeatsFitBudget(beatCount: number): boolean {
+  const total = beatCount * RISING_SUPPORT_ATTACK_BEAT_MS;
+  if (total > RISING_FACEOFF_SUPPORT_BUDGET_MS) {
+    throw new Error(
+      `Support attack beats exceed budget: ${total}ms > ${RISING_FACEOFF_SUPPORT_BUDGET_MS}ms ` +
+      `(beats=${beatCount}, beat=${RISING_SUPPORT_ATTACK_BEAT_MS}ms, ` +
+      `lunge=${RISING_SUPPORT_ATTACK_LUNGE_DURATION}ms, ` +
+      `hold=${RISING_SUPPORT_ATTACK_HOLD_DURATION}ms, ` +
+      `slash=${RISING_SUPPORT_ATTACK_SLASH_DURATION}ms, ` +
+      `return=${RISING_SUPPORT_ATTACK_RETURN_DURATION}ms, ` +
+      `participants=${RISING_MAX_ARENA_PARTICIPANTS})`,
+    );
+  }
+  return total <= RISING_FACEOFF_SUPPORT_BUDGET_MS;
+}
+
+// Fail-loud at load time, mirroring the fade/reveal/clear gates above: the
+// derived support budget must cover the worst-case participant count, or a
+// legitimate all-participant face-off would fail the beat assertion at runtime.
+if (!supportAttackBeatsFitBudget(RISING_MAX_ARENA_PARTICIPANTS)) {
+  throw new Error(
+    'RISING_FACEOFF_SUPPORT_BUDGET_MS cannot cover RISING_MAX_ARENA_PARTICIPANTS support attack beats',
+  );
+}
+
 /**
  * Travel (ms) the arena's static presentation may animate under reduced motion.
  *

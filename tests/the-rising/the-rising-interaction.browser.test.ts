@@ -139,6 +139,7 @@ import {
   RISING_SLOT_YEAR_SPAN_SIDE_OFFSET,
   RISING_SLOT_YEAR_SPAN_STROKE_COLOUR,
   RISING_SLOT_YEAR_SPAN_STROKE_WIDTH,
+  RISING_SUPPORT_ATTACK_BEAT_MS,
   THERISING_SFX_KEYS,
 } from '../../src/scenes/TheRisingConstants';
 import { HAND_SELECTION_LIFT, type RisingDragData } from '../../src/scenes/TheRisingTurnController';
@@ -12926,8 +12927,9 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
     const sprites = arenaSprites(scene);
 
     // The pair's own fight is not what this slice measures; settle it on the
-    // spot so the straggler exit beat (the real crumble tween) is the animator's
-    // next scheduled motion.
+    // spot so the straggler exit beat (the real crumble tween) follows the
+    // support attack beats every unpaired participant plays first
+    // (RISE-0MXUB0V7M0068KB9 AC1).
     vi.spyOn(scene.animator, 'duelExchange').mockImplementation((options) => {
       options.onComplete?.();
     });
@@ -12959,7 +12961,15 @@ describe('TheRisingScene fade tween on removed sprites (parent AC1/AC2, RISE-0MW
     const removed = sprites.get('p2')!;
     const kept = sprites.get('p3')!;
     // The removed straggler leaves with the shipped crumble on the real tween
-    // manager …
+    // manager, scheduled once the unpaired participants' support attack beats
+    // (one beat per straggler, RISE-0MXUB0V7M0068KB9 AC1) have played …
+    expect(
+      await waitForCondition(
+        () => crumbleTweenTargeting(addSpy, removed) !== undefined,
+        sequence.stragglers.length * RISING_SUPPORT_ATTACK_BEAT_MS + 2_000,
+      ),
+      'the removed straggler crumble is scheduled after the support beats',
+    ).toBe(true);
     const crumble = crumbleTweenTargeting(addSpy, removed);
     expect(crumble).toBeTruthy();
     expect(crumble).toMatchObject({

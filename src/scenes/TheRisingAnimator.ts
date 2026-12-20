@@ -46,7 +46,7 @@ import Phaser from 'phaser';
 import { dealCard, discardCard, placeCard, popTextOrIcon, shakeIllegalMove } from '@ui';
 import type { DiscardCardOptions } from '@ui';
 import { safePlaySound, type SoundManager } from '@core-engine';
-import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_RESULT_DEPTH, RISING_HAND_TURN_DEPTH, RISING_ARENA_CARD_LIFT_DURATION, RISING_ARENA_CARD_RETURN_DURATION, RISING_ARENA_ROW_DEPTH } from './TheRisingConstants';
+import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_RESULT_DEPTH, RISING_HAND_TURN_DEPTH, RISING_ARENA_CARD_LIFT_DURATION, RISING_ARENA_CARD_RETURN_DURATION, RISING_ARENA_ROW_DEPTH, RISING_ARENA_ADVERSARY_ROW_Y, RISING_ARENA_PLAYER_ROW_Y, RISING_SUPPORT_ATTACK_BEAT_MS, RISING_SUPPORT_ATTACK_LUNGE_DURATION, RISING_SUPPORT_ATTACK_HOLD_DURATION, RISING_SUPPORT_ATTACK_SLASH_DURATION, RISING_SUPPORT_ATTACK_RETURN_DURATION, supportAttackBeatsFitBudget } from './TheRisingConstants';
 import { risingSfxAssetKey } from './TheRisingSfx';
 import type { BoardSide } from '../TheRisingOrdering';
 import { getProgressionMechanic, isImmediateFaceOffMechanic } from '../TheRisingProgression';
@@ -1245,7 +1245,15 @@ export interface ArenaDuelSequence {
    * weakest-first on a row-paired fallback or a tie).
    */
   readonly pairs: readonly ArenaDuelPair[];
-  /** Cards the pairs never stage; they settle without a duel. */
+  /**
+   * Cards the pairs never stage — the participants the absorption record
+   * leaves unpaired (supporting members, cards it absorbs no damage on).
+   *
+   * Each still performs **one support attack beat**, ordered after the
+   * absorbed exchanges (RISE-0MXUB0V7M0068KB9 AC1): every staged participant
+   * shows an attack, while the record-driven pairs stay untouched. A removed
+   * straggler plays its beat before its exit beat.
+   */
   readonly stragglers: readonly ArenaDuelStraggler[];
 }
 
@@ -1510,6 +1518,56 @@ function arenaRowStragglers(
 }
 
 /**
+ * Whether an arena duel sequence fits its derived step budget
+ * (RISE-0MXUB0V7M0068KB9 AC2).
+ *
+ * The sequence is **two** independently budgeted parts, and neither may drift
+ * silently:
+ *
+ * - **The recorded duel.** Each pair plays its own contested exchange and
+ *   pays the full two-phase defeat exit for every card it removes (a tie
+ *   pays its single clash and two exits). Pairs play one after another, so
+ *   the pinned contested-step cadence ({@link RISING_FACEOFF_STEP_BUDGET}) is
+ *   charged **per pair** — the same budget {@link duelStepFitsBudget} asserts
+ *   when the pair's beat plays, never summed across the sequence, which
+ *   would reject the shipped multi-removal shapes.
+ * - **The support attack beats.** Every straggler (a participant the
+ *   absorption record never paired) plays one beat of
+ *   {@link RISING_SUPPORT_ATTACK_BEAT_MS}, asserted against its own
+ *   participant-derived budget ({@link supportAttackBeatsFitBudget}), so an
+ *   all-participant face-off carries its beats inside an explicit, documented
+ *   budget and an over-budget beat count fails loudly instead of stretching
+ *   the cadence.
+ *
+ * Presentation only: this function reads constants and performs no animation.
+ */
+export function arenaSequenceFitsBudget(sequence: ArenaDuelSequence): boolean {
+  // The support beats are asserted against their own participant-derived
+  // budget first, so an over-budget beat count names the support constants.
+  supportAttackBeatsFitBudget(sequence.stragglers.length);
+
+  // Each recorded pair must fit the existing contested-step cadence on its
+  // own: one exchange at the pair's opening cadence (a tie's single clash)
+  // plus the full defeat exit for each card the pair removes.
+  for (const pair of sequence.pairs) {
+    const removed =
+      (pair.attackerFinalStrength <= 0 ? 1 : 0) + (pair.defenderFinalStrength <= 0 ? 1 : 0);
+    const exchangeMs = sequence.tie
+      ? RISING_TIE_CLASH_DURATION
+      : RISING_EXCHANGE_DURATION_FIRST;
+    const pairMs = exchangeMs + removed * RISING_DEFEAT_EXIT_MS;
+    if (pairMs > RISING_FACEOFF_STEP_BUDGET) {
+      throw new Error(
+        `Arena duel sequence exceeds budget: pair ${pair.attackerCardId}/` +
+        `${pair.defenderCardId} costs ${pairMs}ms > ${RISING_FACEOFF_STEP_BUDGET}ms ` +
+        `(removed=${removed}, exchange=${exchangeMs}ms, exit=${RISING_DEFEAT_EXIT_MS}ms)`,
+      );
+    }
+  }
+  return true;
+}
+
+/**
  * The arena duel sequence over the live arena (parent AC3,
  * RISE-0MWGQM0BY0029RK1 AC1–AC5).
  *
@@ -1529,6 +1587,15 @@ function arenaRowStragglers(
  * pair onto its live combatants (its own sprite lookup); a pair with no live
  * sprites is skipped rather than invented, so a card the board no longer holds
  * cannot produce motion.
+ *
+ * **All-participant choreography** (RISE-0MXUB0V7M0068KB9): after the last
+ * pair resolves, every straggler — every staged participant the absorption
+ * record never paired — plays one support attack beat
+ * ({@link TheRisingAnimator.playSupportAttackBeat}), ordered after the
+ * absorbed exchanges and before the removed stragglers' exit beats. The
+ * record-driven pairs are untouched, and the whole sequence is asserted
+ * against its derived budget by {@link arenaSequenceFitsBudget} before a
+ * single tween runs.
  */
 export interface ArenaDuelPairsOptions {
   /** The planned sequence (from {@link arenaDuelSequence}). */
@@ -1554,6 +1621,19 @@ export interface ArenaDuelPairsOptions {
   readonly resolveStraggler?: (
     straggler: ArenaDuelStraggler,
   ) => RisingCardTarget | undefined;
+  /**
+   * Resolve the point a support attack beat strikes, or `undefined` when no
+   * opposing card stands (RISE-0MXUB0V7M0068KB9 AC1).
+   *
+   * The controller resolves a standing card on the opposite row — its card
+   * centre — so the beat strikes where the record left the foe. When no point
+   * resolves (a degenerate total wipe), the beat still plays: the attacker
+   * lunges towards the opposite row's anchor and returns, so every staged
+   * participant performs a visible attack beat.
+   */
+  readonly resolveSupportTarget?: (
+    straggler: ArenaDuelStraggler,
+  ) => { readonly x: number; readonly y: number } | undefined;
   /**
    * Repaint hook, forwarded to every pair's {@link DuelExchangeOptions}.
    */
@@ -3034,11 +3114,19 @@ export class TheRisingAnimator {
    */
   duelPairs(options: ArenaDuelPairsOptions): void {
     const { sequence } = options;
+    // Bound the whole sequence before a single tween runs — the recorded
+    // exchanges and the support attack beats together (RISE-0MXUB0V7M0068KB9
+    // AC2). A sequence that exceeds its derived budget fails loudly here,
+    // on every path, rather than stretching the face-off silently.
+    arenaSequenceFitsBudget(sequence);
     if (this.reducedMotion) {
       // Static arena (parent AC5, producer Q3: B): no strokes, no lunge, no
       // counter-strike, no flights. The outcome is painted straight onto the
       // stage, on the commit tick — so nothing the fight would have shown is
-      // lost, and the audio beats belong to the caller's presentation. Removed
+      // lost, and the audio beats belong to the caller's presentation. The
+      // support attack beats snap with it (RISE-0MXUB0V7M0068KB9 AC4): they
+      // repaint nothing and remove nothing, so the settled paint already
+      // carries the same information. Removed
       // stragglers are hidden the same way, with no crumble/fade tween
       // (parent AC3): nothing new travels under reduced motion.
       if (sequence.tie) {
@@ -3142,10 +3230,36 @@ export class TheRisingAnimator {
       }
       this.crumbleCards(exits, options.onComplete);
     };
+    // Every straggler — every staged participant the absorption record never
+    // paired — plays one support attack beat, ordered after the absorbed
+    // exchanges and before the removed stragglers' exit beats
+    // (RISE-0MXUB0V7M0068KB9 AC1). A straggler whose sprite cannot be
+    // resolved is skipped without stalling the sequence, exactly as an
+    // unstageable pair is.
+    const playSupport = (index: number): void => {
+      if (index >= sequence.stragglers.length) {
+        fadeStragglers();
+        return;
+      }
+      const straggler = sequence.stragglers[index]!;
+      const attacker = options.resolveStraggler?.(straggler);
+      if (!attacker) {
+        playSupport(index + 1);
+        return;
+      }
+      // The beat strikes where the record left the foe; with no standing
+      // target it still plays, lunging towards the opposite row's anchor so
+      // every staged participant performs a visible attack beat.
+      const target = options.resolveSupportTarget?.(straggler)
+        ?? (straggler.side === 'player'
+          ? { x: attacker.x, y: RISING_ARENA_ADVERSARY_ROW_Y * THE_RISING_VIEWPORT.height }
+          : { x: attacker.x, y: RISING_ARENA_PLAYER_ROW_Y * THE_RISING_VIEWPORT.height });
+      this.playSupportAttackBeat(attacker, target, () => playSupport(index + 1));
+    };
     const pairs = sequence.pairs;
     const playPair = (index: number): void => {
       if (index >= pairs.length) {
-        fadeStragglers();
+        playSupport(0);
         return;
       }
       const pair = pairs[index]!;
@@ -3178,6 +3292,74 @@ export class TheRisingAnimator {
       });
     };
     playPair(0);
+  }
+
+  /**
+   * Play one support attack beat (RISE-0MXUB0V7M0068KB9 AC1).
+   *
+   * A staged participant the absorption record never paired still shows an
+   * attack: the card lunges towards its target, holds for the beat's readable
+   * stage, draws its slash stroke across the target with the impact SFX, and
+   * withdraws to rest while the stroke fades. The sub-stages are the named
+   * support constants ({@link RISING_SUPPORT_ATTACK_LUNGE_DURATION},
+   * {@link RISING_SUPPORT_ATTACK_HOLD_DURATION},
+   * {@link RISING_SUPPORT_ATTACK_SLASH_DURATION},
+   * {@link RISING_SUPPORT_ATTACK_RETURN_DURATION}) so the choreography and
+   * the derived budget cannot drift.
+   *
+   * No strength is repainted and nothing is removed: the beat is a show of
+   * force ordered after the recorded exchanges, and the resolution record
+   * stays the only authority on damage, strengths and outcomes.
+   *
+   * Presentation only: no rules state is read or written.
+   */
+  private playSupportAttackBeat(
+    attacker: RisingCardTarget,
+    target: { readonly x: number; readonly y: number },
+    onComplete?: () => void,
+  ): void {
+    const rest = { x: attacker.x, y: attacker.y };
+    const lunge = {
+      x: rest.x + (target.x - rest.x) * RISING_ATTACK_LUNGE_FRACTION,
+      y: rest.y + (target.y - rest.y) * RISING_ATTACK_LUNGE_FRACTION,
+    };
+    this.scene.tweens.add({
+      targets: attacker as unknown as object,
+      x: lunge.x,
+      y: lunge.y,
+      duration: RISING_SUPPORT_ATTACK_LUNGE_DURATION,
+      ease: 'Sine.in',
+      onComplete: () => {
+        // The lunge lands and the beat *holds*, so it reads as its own stage
+        // before the hit.
+        this.scene.time.delayedCall(RISING_SUPPORT_ATTACK_HOLD_DURATION, () => {
+          this.playSfx(THERISING_SFX_KEYS.ATTACK_SLASH);
+          const stroke = this.drawSlashStroke(target);
+          this.scene.tweens.add({
+            targets: stroke as unknown as object,
+            alpha: 0,
+            duration: RISING_SUPPORT_ATTACK_SLASH_DURATION,
+            ease: 'Sine.out',
+            onComplete: () => {
+              stroke.destroy();
+            },
+          });
+          // Withdraw while the stroke fades; the beat settles once the card
+          // is back at rest.
+          this.scene.tweens.add({
+            targets: attacker as unknown as object,
+            x: rest.x,
+            y: rest.y,
+            delay: RISING_SUPPORT_ATTACK_SLASH_DURATION,
+            duration: RISING_SUPPORT_ATTACK_RETURN_DURATION,
+            ease: 'Sine.out',
+            onComplete: () => {
+              onComplete?.();
+            },
+          });
+        });
+      },
+    });
   }
 
   /**
