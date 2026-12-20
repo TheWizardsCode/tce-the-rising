@@ -198,7 +198,9 @@ are:
      lose, **even when the row around it is out of date order**. A legal
      contemporary contest may therefore leave the combined timeline
      non-monotonic — that is intended (the operator's rule), and it is the one
-     case where the row is allowed to read out of order.
+     case where the row is allowed to read out of order. A contest **you start** is
+     confirmed before it resolves and can be cancelled for nothing — see
+     [Confirming a contested placement](#confirming-a-contested-placement).
    - **Stacking and combined plays** — a slot you already hold is not closed to
      you: you may lay one card onto your own stack, or lay **several hand cards
      together** into the same slot as the turn's **single action**, whenever
@@ -648,6 +650,49 @@ See [`docs/balance/README.md`](docs/balance/README.md) for the regenerated
 tables and
 [`docs/balance/face-off-damage-exchange-decision.md`](docs/balance/face-off-damage-exchange-decision.md)
 for the ruleset replacement itself.
+
+### Confirming a contested placement
+
+A face-off **you start** is confirmed before it happens
+(RISE-0MXUB0TD90093OOV, parent RISE-0MXU9ZQ8Q004QFNP). When the play you drop is
+a **prospective** contest — the target slot already holds adversary cards and
+your play joins them — `TheRisingTurnController` applies the play to a
+**provisional** state, reads both sides' contributing support through the rules
+layer's own `evaluateSupportBonus`, and only then decides. An uncontested
+placement commits straight through `commitLegalPlay` exactly as before; a
+contested one opens the gate **before any state, transcript, undo or
+presentation work**.
+
+- **Staging preview** — every member of both sides' contributing support stacks
+  (`SupportBonus.helpers`, expanded bottom → top) slides from its own slot to the
+  contested slot, fanned about the slot centre by
+  `RISING_SUPPORT_PREVIEW_FAN_STEP` (18 px), so the whole commitment reads before
+  you answer. The preview is rules-sourced: the staged set **is** the set the
+  resolution will read, never a reading of the display list.
+- **The dialog** — `Initiate Face-Off?` opens over the hand as one HUD-parented
+  container built by the shared `@ui` `createOverlayDialog` helper (the
+  game-over modal's pattern), with exactly `[ Yes ]` and `[ No ]` actions, and is
+  destroyed as a unit on either choice and on scene shutdown. Board, hand and
+  drag input is refused while it is open.
+- **`Yes`** stops the preview tweens and continues through the existing
+  `presentContestedPlacement` sequencer unchanged — the same beats, transcript,
+  VP, damage, removals and autosave behaviour.
+- **`No`** plays the return beats (`returnSupportPreview`): every staged card goes
+  back to the slot it came from, the played card stays at its hand position and
+  the gate is released. Board, hand, deck, VP, turn state, undo stack and
+  transcript are unchanged, no undo command is created, no `placement` or
+  `face-off` transcript event is recorded and there is **no autosave write**.
+  Cancelling costs nothing, so the turn can be spent differently.
+- **The adversary does not ask.** The gate is conditional on player initiation; an
+  adversary-initiated face-off keeps its existing direct sequence and the
+  sequencer's initiator parity still holds.
+- **Reduced motion** keeps the dialog and both actions fully operable with no
+  scheduled animation timers, and stages the same participant set statically, so
+  no information depends on motion (RISE-0MXUB0VTY000H4T8).
+
+The headless harness installs no `onFaceOffConfirmation` hook and so keeps the
+direct sequence: the gate asks a question about spending the turn, and is never a
+rule.
 
 ### Key moments
 
@@ -1798,6 +1843,28 @@ enough that each stage can be followed:
     second, quieter
     class of face-off, and its single clash keeps it inside
     `RISING_FACEOFF_STEP_BUDGET` however strong the tied cards are.
+  - **Everyone attacks** (RISE-0MXUB0V7M0068KB9) — once the last recorded pair
+    resolves, **every remaining participant** — a supporting member, a card the
+    exchange absorbs no damage on, a survivor — plays one **support attack beat**
+    (`playSupportAttackBeat`): a lunge
+    (`RISING_SUPPORT_ATTACK_LUNGE_DURATION`, 240 ms), a readable hold
+    (`RISING_SUPPORT_ATTACK_HOLD_DURATION`, 120 ms), a slash stroke with the
+    impact SFX (`RISING_SUPPORT_ATTACK_SLASH_DURATION`, 200 ms) and the withdrawal
+    (`RISING_SUPPORT_ATTACK_RETURN_DURATION`, 240 ms) — one named beat
+    (`RISING_SUPPORT_ATTACK_BEAT_MS`, 800 ms) per participant, ordered after the
+    absorbed exchanges and before a removed straggler's own exit. A participant the
+    record removes attacks before it leaves, and with no standing foe the beat
+    still plays towards the opposite row's anchor, so **every card staged in the
+    arena rows attacks at least once** per face-off. `arenaSequenceFitsBudget`
+    bounds the whole sequence before a single tween runs: each recorded pair is
+    still charged to `RISING_FACEOFF_STEP_BUDGET` on its own, and the support
+    beats to the participant-derived `RISING_FACEOFF_SUPPORT_BUDGET_MS`
+    (`RISING_MAX_ARENA_PARTICIPANTS` 10, derived from the two sides' five-card
+    cap), so an over-budget sequence fails loudly instead of silently stretching
+    the cadence. A support beat repaints no strength and removes nothing: the
+    resolution record stays the only authority on damage, strengths and outcomes,
+    and under reduced motion the beats simply do not travel — the settled paint
+    already carries the same information.
   - **Clear** — `stageClear` fades the backdrop out over
     `RISING_ARENA_CLEAR_FADE_DURATION` (500 ms) while the **surviving** cards fly
     home to their timeline slots and depths over

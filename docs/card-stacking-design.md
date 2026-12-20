@@ -742,6 +742,67 @@ All of this is presentation only: the stack arithmetic, the play order and the
 summed totals the rules and the face-off panel use stay exactly as the rules
 above describe.
 
+## The face-off stage is presentation only
+
+The staging preview, the `Initiate Face-Off?` confirmation gate and the
+all-participant arena rows (RISE-0MXUB0ULW007RC7A, RISE-0MXUB0TD90093OOV,
+RISE-0MXUB0V7M0068KB9, RISE-0MXUB0VTY000H4T8; parent RISE-0MXU9ZQ8Q004QFNP)
+change what the player **sees** before and during a face-off, and nothing about
+what it **means**.
+
+**Where the participants come from.** The arena rows and the confirmation preview
+read the resolution's own records rather than the display list. A side's
+contested members come from the `ImmediateFaceOffStep`'s stack members, and its
+supporting cards from `evaluateSupportBonus`'s `SupportBonus.helpers`, expanded
+to **every member** of each contributing stack from the record's
+`memberStrengths` (bottom → top), with the record's summed `strength` as the
+fallback for a one-member helper or a record without per-member detail. The
+derived `-low` / `-low-<n>` ids that seat a lower member of a multi-card helper
+are a **presentation-only naming fallback**: the record's strengths stay
+authoritative, and no derived id ever feeds the rules layer. A supporter the
+resolution removes is staged like any participant and flagged, so the card that
+took part is visible and its removal still plays.
+
+**A stack still fights as one body.** A stacked helper contributes its summed
+base strength **once**, exactly as the rule above describes; the arena simply
+stages each of its members so every card that took part is visible, and the
+support read-out still names the stack as `+5 (3+1+1)`.
+
+**What the change does not touch.**
+
+- the **face-off arithmetic** — base strength plus full-strength support, a
+  stack's summed member strengths, the total comparison and the exact-tie
+  mutual-destruction rule;
+- the **symmetric damage exchange** and its absorption order (opposing contested
+  stack weakest member first, remainder spilling to contributing supporters);
+- **victory points** — the winning side still scores the summed base strength of
+  the opposing cards the exchange actually removed, and a mutual wipe still
+  scores nothing;
+- the **removal scope** — a supporter leaves individually, a survivor keeps its
+  reduced strength, and no card is removed wholesale by the presentation;
+- the **support sweep** ruleset (`VITE_RISING_FACE_OFF_SUPPORT_SWEEP`) — a swept
+  helper is now staged and then leaves visibly, which changes neither whether it
+  is swept nor when;
+- the **adversary policy** — it never contests a slot whose occupant it could
+  never have met, prefers a winnable contemporary slot, then an empty slot, then
+  a losing contemporary slot; it is never asked to confirm and never stages a
+  preview;
+- **undo/redo, the transcript, the autosave cadence and the save format**.
+
+**Cancelling a contest costs nothing.** On `No`, every staged supporting card
+returns to the slot it came from, the played card stays at its hand position,
+and board, hand, deck, VP, turn state, undo stack and transcript are
+**byte-for-byte equal** to the pre-drop snapshot, with no undo command, no
+transcript event and no autosave write. The gate is therefore a question about
+*whether* to spend the turn, never a change to what a contest would do — and a
+stack's eligibility, ordering and summed total are decided before the dialog
+opens and are unaffected by the answer.
+
+**Reduced motion loses no information.** The dialog and both of its actions stay
+fully operable with no scheduled animation timers, the staged participant set is
+the same one the animated path stages, and every attack beat the arena shows in
+full motion is carried by the settled paint.
+
 ## Reference player: the strategic policy
 
 The seeded headless harness (`tests/the-rising/risingMatchHarness.ts`) plays the

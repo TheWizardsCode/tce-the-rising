@@ -262,3 +262,124 @@ describe('docs — the turn-draw flag, draw step and End turn are documented (RI
     expect(enabled).toMatch(/turn-draw ruleset is enabled/);
   });
 });
+
+/**
+ * RISE-0MXUB0WG8005GSU5 (parent RISE-0MXU9ZQ8Q004QFNP): the docs slice for the
+ * pre-face-off staging, the `Initiate Face-Off?` confirmation gate and the
+ * all-participant arena. The change is presentation only, so these assertions
+ * pin three things a documentation-only change can silently get wrong: the
+ * copy names the shipped dialog title and both actions, it states that
+ * cancelling costs nothing, and it never implies a rule or a balance change.
+ */
+describe('docs — the face-off confirmation gate is documented (RISE-0MXUB0WG8005GSU5)', () => {
+  it('the README carries a section for the player-initiated confirmation', () => {
+    expect(README).toMatch(/^### Confirming a contested placement$/m);
+    expect(README).toMatch(/`Initiate Face-Off\?`/);
+    expect(README).toMatch(/`\[ Yes \]` and `\[ No \]`/);
+    // The gate reads the play provisionally and sources the staged set from the
+    // rules layer, never from what is on screen.
+    expect(README).toMatch(/provisional/);
+    expect(README).toContain('evaluateSupportBonus');
+    expect(README).toContain('RISING_SUPPORT_PREVIEW_FAN_STEP');
+    expect(README).toContain('createOverlayDialog');
+    expect(README).toMatch(/RISE-0MXUB0TD90093OOV/);
+    // The contested-placement bullet links the new section.
+    expect(README).toMatch(/\[Confirming a contested placement\]\(#confirming-a-contested-placement\)/);
+  });
+
+  it('the README states that cancelling a contest costs nothing', () => {
+    expect(README).toMatch(/cancelling costs nothing/i);
+    expect(README).toMatch(/no autosave write/i);
+    expect(README).toMatch(/no undo command is created/i);
+    expect(README).toMatch(/the turn can be spent differently/);
+    // Every staged card returns to the slot it came from.
+    expect(README).toMatch(/returnSupportPreview/);
+    expect(README).toMatch(/goes\s+back to the slot it came from/);
+  });
+
+  it('the README keeps the adversary out of the gate and the reduced-motion path operable', () => {
+    expect(README).toMatch(/adversary-initiated face-off keeps its existing direct sequence/);
+    expect(README).toMatch(/conditional on player initiation/);
+    expect(README).toMatch(/RISE-0MXUB0VTY000H4T8/);
+    expect(README).toMatch(/fully operable/);
+  });
+
+  it('the README describes the full-participant arena presentation and its attack beats', () => {
+    expect(README).toMatch(/^### Confirming a contested placement$/m);
+    expect(README).toMatch(/playSupportAttackBeat/);
+    expect(README).toMatch(/RISING_SUPPORT_ATTACK_BEAT_MS/);
+    expect(README).toMatch(/RISING_FACEOFF_SUPPORT_BUDGET_MS/);
+    expect(README).toMatch(/arenaSequenceFitsBudget/);
+    // Every participant attacks, survivors included.
+    expect(README).toMatch(/every remaining participant/i);
+    // The rows stage every member of every contributing support stack, removed
+    // supporters included (RISE-0MXUB0ULW007RC7A).
+    expect(README).toMatch(/every member of each contributing support stack/);
+    expect(README).toMatch(/including the supporters the resolution removes/);
+  });
+
+  it('the help copy carries the same explanation in player-facing language', () => {
+    const body = sectionBody('Confirming a Face-Off');
+
+    expect(body).toMatch(/`Initiate Face-Off\?`/);
+    expect(body).toMatch(/\*\*`Yes`\*\*/);
+    expect(body).toMatch(/\*\*`No`\*\*/);
+    // The staged set is both sides' whole commitment, from the rules records.
+    expect(body).toMatch(/every member of each contributing support stack/);
+    expect(body).toMatch(/rules records/);
+    // Cancelling costs nothing.
+    expect(body).toMatch(/cancels the contest at no cost/);
+    expect(body).toMatch(/no turn is spent/);
+    expect(body).toMatch(/no autosave write/);
+    expect(body).toMatch(/spend the turn differently/);
+    // Input is gated while the dialog is open, and it survives reduced motion.
+    expect(body).toMatch(/board, the hand and drag input are refused/);
+    expect(body).toMatch(/reduced motion/);
+    expect(body).toMatch(/The adversary does not ask\./);
+  });
+
+  it('the help test plan steps the confirmation gate', () => {
+    const testPlan = sectionBody('Test Plan');
+
+    expect(testPlan).toMatch(/^14\. /m);
+    expect(testPlan).toMatch(/`Initiate Face-Off\?`/);
+    expect(testPlan).toMatch(/turn unspent/);
+  });
+
+  it('the help copy introduces no rule or balance value the build does not ship', () => {
+    const body = sectionBody('Confirming a Face-Off');
+
+    // No new numeric strength, VP or percentage claim: the copy is about the
+    // question asked, not new arithmetic.
+    expect(body).not.toMatch(/\b\d+ (?:victory points|VP|strength)\b/);
+    expect(body).not.toMatch(/\d+%/);
+  });
+
+  it('the stacking design page records the change as presentation only', () => {
+    expect(STACKING_DESIGN).toMatch(/^## The face-off stage is presentation only$/m);
+    // Participants are read from the existing rules records.
+    expect(STACKING_DESIGN).toContain('evaluateSupportBonus');
+    expect(STACKING_DESIGN).toMatch(/`SupportBonus\.helpers`/);
+    expect(STACKING_DESIGN).toMatch(/`memberStrengths`/);
+    expect(STACKING_DESIGN).toMatch(/presentation-only naming fallback/);
+    // Every unchanged surface the AC names.
+    expect(STACKING_DESIGN).toMatch(/face-off arithmetic/i);
+    expect(STACKING_DESIGN).toMatch(/symmetric damage exchange/i);
+    expect(STACKING_DESIGN).toMatch(/victory points/i);
+    expect(STACKING_DESIGN).toMatch(/removal scope/i);
+    expect(STACKING_DESIGN).toMatch(/support sweep/i);
+    expect(STACKING_DESIGN).toMatch(/VITE_RISING_FACE_OFF_SUPPORT_SWEEP/);
+    expect(STACKING_DESIGN).toMatch(/adversary policy/i);
+    expect(STACKING_DESIGN).toMatch(/undo\/redo/i);
+  });
+
+  it('the design page states the cancellation is free and the rows are record-sourced', () => {
+    expect(STACKING_DESIGN).toMatch(/cancelling a contest costs nothing/i);
+    expect(STACKING_DESIGN).toMatch(/byte-for-byte equal/);
+    expect(STACKING_DESIGN).toMatch(/no autosave write/);
+    expect(STACKING_DESIGN).toMatch(/stages each of its members/);
+    // The supporting rules sections stay untouched by the presentation change.
+    expect(STACKING_DESIGN).toMatch(/RISE-0MXUB0ULW007RC7A/);
+    expect(STACKING_DESIGN).toMatch(/RISE-0MXUB0V7M0068KB9/);
+  });
+});

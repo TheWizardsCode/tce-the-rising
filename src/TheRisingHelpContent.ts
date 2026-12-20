@@ -62,6 +62,16 @@
  * removed by the damage it absorbs (or by the support sweep), so the copy never
  * implies the support contribution rescues the champion.
  *
+ * The **Confirming a Face-Off** section (RISE-0MXUB0WG8005GSU5, the docs slice
+ * of RISE-0MXU9ZQ8Q004QFNP) documents the presentation-only staging and
+ * confirmation stage a player-initiated contest goes through: both sides'
+ * contributing supporting cards are staged at the contested slot from the rules
+ * records, `Initiate Face-Off?` is asked over the hand, and `No` returns every
+ * staged card and spends nothing (no turn, no state, no transcript, no autosave
+ * write) while `Yes` continues through the existing sequence. The copy states no
+ * rule and no balance value — the gate decides only *whether* a contest the
+ * player starts happens.
+ *
  * The **Stacking** section (RISE-0MVSRUGLB001KNO4, the documentation slice of
  * the card-stacking epic RISE-0MVOHRK1Z008MEN2) documents the shipped stacking
  * rule: same-side cards share a slot when every pair's adult lifetime overlaps
