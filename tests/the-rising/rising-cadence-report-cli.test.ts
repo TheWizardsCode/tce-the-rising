@@ -185,6 +185,20 @@ describe('rising-cadence-report CLI contract (RISE-0MVRZKK34008WTXJ)', () => {
     const options = parseArgs([]);
     expect(options.playerPolicy).toBe('strategic');
     expect(options.deepStackThreshold).toBe(DEEP_STACK_THRESHOLD);
+    expect(options.onePly).toBe(false);
+  });
+
+  it('parses --one-ply as the frozen one-ply before-baseline switch and records it', () => {
+    const options = parseArgs(['--seeds', '1', '--one-ply']);
+    expect(options.onePly).toBe(true);
+    const sweep = runHeadlessSweep(sweepSeeds(options.seeds, options.seedPrefix), {
+      playerPolicy: options.playerPolicy,
+      adversaryOptions: { searched: false },
+    });
+    const report = buildReport(sweep, options, []);
+    expect(report.generation.command).toContain('--one-ply');
+    expect(report.searchCost.configured).toBe(false);
+    expect(report.searchCost.decisions).toBe(0);
   });
 
   it('parses every declared player policy and a positive integer threshold', () => {

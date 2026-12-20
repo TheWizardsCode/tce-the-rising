@@ -362,6 +362,16 @@ export interface ReportOptions {
    */
   readonly disposalPolicy?: FaceOffDisposalPolicy | null;
   /**
+   * Whether to reproduce the frozen **one-ply** adversary before-baseline
+   * (`AdversaryTurnOptions.searched: false`). The committed before-baseline
+   * payloads were measured with the one-ply fallback, before the reply-aware
+   * search landed (RISE-0MWO54MAC008SIJ7); their reproduction tests pass
+   * `searched: false` to replay those figures, so regenerating one of those
+   * payloads after a content change needs this flag to keep measuring the
+   * same policy. Defaults to `false` — the shipped reply-aware search.
+   */
+  readonly onePly?: boolean;
+  /**
    * The reference player's placement policy (RISE-0MW3N3K65002K7EB AC1).
    *
    * Defaults to `'strategic'`, the harness's shipped opponent;
@@ -484,6 +494,7 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
   const playerWeightOverrides: Partial<Record<StrategicWeightName, number>> = {};
   let triggerCompanion = false;
   let weightSensitivity = false;
+  let onePly = false;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--seeds') {
@@ -501,6 +512,8 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
       index += 1;
     } else if (arg === '--json') {
       json = true;
+    } else if (arg === '--one-ply') {
+      onePly = true;
     } else if (arg === '--compare') {
       compare = true;
     } else if (arg === '--slot-zero-weight') {
@@ -599,6 +612,7 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
     playerWeightOverrides,
     triggerCompanion,
     weightSensitivity,
+    onePly,
   };
 }
 
@@ -928,6 +942,9 @@ export function reproduceCommand(
   }
   if (options.triggerCompanion) {
     parts.push('--trigger-companion');
+  }
+  if (options.onePly) {
+    parts.push('--one-ply');
   }
   if (options.writeDir !== null) {
     parts.push(`--write ${options.writeDir}`);
@@ -2502,6 +2519,9 @@ export function weightSensitivityReproduceCommand(
   if (options.disposalPolicy != null) {
     parts.push(`--disposal-policy ${options.disposalPolicy}`);
   }
+  if (options.onePly) {
+    parts.push('--one-ply');
+  }
   if (options.writeDir !== null) {
     parts.push(`--write ${options.writeDir}`);
   }
@@ -2542,6 +2562,7 @@ export function runWeightSensitivity(options: ReportOptions): WeightSensitivityR
   const adversaryOptions = {
     slotZeroContestWeight: options.slotZeroWeight,
     deepStackThreshold: options.deepStackThreshold,
+    ...(options.onePly ? { searched: false } : {}),
   } as const;
   const results = weightSensitivityCells().map((cell) => ({
     cell,
@@ -2702,6 +2723,7 @@ export function main(): void {
     denialSupportWeight: options.denialSupportWeight,
     denialCommitCostWeight: options.denialCommitCostWeight,
     followUpHeldCertainty: options.followUpCertainty,
+    ...(options.onePly ? { searched: false } : {}),
   } as const;
   const sweepStartedAt = performance.now();
   const sweep = runHeadlessSweep(seeds, {

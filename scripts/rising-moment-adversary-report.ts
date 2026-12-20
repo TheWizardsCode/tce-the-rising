@@ -76,6 +76,12 @@ interface MomentReportOptions {
   readonly playerPolicy: PlayerPolicy;
   readonly writeDir: string | null;
   readonly json: boolean;
+  /**
+   * Whether to reproduce the frozen one-ply adversary before-baseline
+   * (`AdversaryTurnOptions.searched: false`); see the cadence report's
+   * `--one-ply` option.
+   */
+  readonly onePly: boolean;
 }
 
 function parseArgs(argv: readonly string[]): MomentReportOptions {
@@ -84,6 +90,7 @@ function parseArgs(argv: readonly string[]): MomentReportOptions {
   let playerPolicy: PlayerPolicy = 'strategic';
   let writeDir: string | null = null;
   let json = false;
+  let onePly = false;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--seeds') {
@@ -110,9 +117,11 @@ function parseArgs(argv: readonly string[]): MomentReportOptions {
       index += 1;
     } else if (arg === '--json') {
       json = true;
+    } else if (arg === '--one-ply') {
+      onePly = true;
     }
   }
-  return { seeds, seedPrefix, playerPolicy, writeDir, json };
+  return { seeds, seedPrefix, playerPolicy, writeDir, json, onePly };
 }
 
 /**
@@ -155,6 +164,9 @@ export function momentReproduceCommand(options: MomentReportOptions): string {
     `--seed-prefix ${options.seedPrefix}`,
     `--player-policy ${options.playerPolicy}`,
   ];
+  if (options.onePly) {
+    parts.push('--one-ply');
+  }
   if (options.writeDir !== null) {
     parts.push(`--write ${options.writeDir}`);
   }
@@ -375,6 +387,7 @@ export function main(): void {
     runHeadlessMatch(seed, {
       playerPolicy: options.playerPolicy,
       adversaryDeck: composeAdversaryMomentDeck(seed),
+      ...(options.onePly ? { adversaryOptions: { searched: false } } : {}),
     }),
   );
   const report = buildMomentReport(summaries, options);

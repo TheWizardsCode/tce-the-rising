@@ -117,6 +117,12 @@ interface SweepOptions {
    * historical payload, measured before RISE-0MX0IGODG009WP74 shipped the gate.
    */
   readonly retireAdvantageThreshold: number | null;
+  /**
+   * Whether to reproduce the frozen one-ply adversary before-baseline
+   * (`AdversaryTurnOptions.searched: false`); see the cadence report's
+   * `--one-ply` option.
+   */
+  readonly onePly: boolean;
 }
 
 function parseArgs(argv: readonly string[]): SweepOptions {
@@ -127,6 +133,7 @@ function parseArgs(argv: readonly string[]): SweepOptions {
   let json = false;
   let decision: string | null = null;
   let retireAdvantageThreshold: number | null = null;
+  let onePly = false;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--seeds') {
@@ -165,6 +172,8 @@ function parseArgs(argv: readonly string[]): SweepOptions {
       index += 1;
     } else if (arg === '--json') {
       json = true;
+    } else if (arg === '--one-ply') {
+      onePly = true;
     }
   }
   return {
@@ -175,16 +184,20 @@ function parseArgs(argv: readonly string[]): SweepOptions {
     json,
     decision,
     retireAdvantageThreshold,
+    onePly,
   };
 }
 
 /** The adversary-policy override that pins the retire-advantage gate, if any. */
 function adversaryGateOption(
   options: SweepOptions,
-): { retireAdvantageThreshold?: number }{
-  return options.retireAdvantageThreshold === null
-    ? {}
-    : { retireAdvantageThreshold: options.retireAdvantageThreshold };
+): { retireAdvantageThreshold?: number; searched?: false } {
+  return {
+    ...(options.retireAdvantageThreshold === null
+      ? {}
+      : { retireAdvantageThreshold: options.retireAdvantageThreshold }),
+    ...(options.onePly ? { searched: false as const } : {}),
+  };
 }
 
 /** Run the figure-only baseline arm for one seed. */
@@ -509,6 +522,9 @@ export function sweepReproduceCommand(options: SweepOptions): string {
   ];
   if (options.retireAdvantageThreshold !== null) {
     parts.push(`--retire-advantage-threshold ${options.retireAdvantageThreshold}`);
+  }
+  if (options.onePly) {
+    parts.push('--one-ply');
   }
   if (options.writeDir !== null) {
     parts.push(`--write ${options.writeDir}`);
