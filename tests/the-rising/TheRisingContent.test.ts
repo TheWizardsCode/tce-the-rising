@@ -495,9 +495,14 @@ const BALANCE_PASS_SPIRIT_REASSIGNMENT: Readonly<
   'lady-augusta-gregory': { from: 1, to: 3 },
   'james-larkin': { from: 3, to: 2 },
   'patrick-pearse': { from: 3, to: 2 },
-  // Added by the 68-card retune (RISE-0MXVURZJ8006UWA7): a within-chapter swap
-  // in `plantation-cromwell` that restores the pinned strategic reading to the
-  // accepted balance envelope without changing the chapter's shape or points.
+  // Added by the 68-card retune (RISE-0MXVURZJ8006UWA7): two within-chapter
+  // swaps — the Fenians chapter's third 3-strength slot passes to the new
+  // `pat-nally` card, and the Plantation chapter's third 3-strength slot moves
+  // to Felim O'Neill — which restore the pinned strategic reading to the
+  // accepted balance envelope without changing either chapter's shape or
+  // points.
+  'pat-nally': { from: 2, to: 3 },
+  'charles-stewart-parnell': { from: 3, to: 2 },
   'felim-oneill-kinard': { from: 2, to: 3 },
   'richard-talbot-tyrconnell': { from: 3, to: 2 },
 };
@@ -1813,7 +1818,10 @@ describe('TheRisingContent — Pat Nally spirit and W. E. Forster adversary (RIS
     const nally = spiritById.get('pat-nally');
     expect(nally).toBeDefined();
     expect(nally?.eraId).toBe('fenians-land-war-home-rule');
-    expect(nally?.strength).toBe(2);
+    // The 68-card retune (same work item) moved the Fenians chapter's third
+    // strength-3 slot to Nally, keeping the chapter's 2 / 6 / 3 shape and 23
+    // points; Forster stays at the authored strength 2.
+    expect(nally?.strength).toBe(3);
     expect(nally?.dateRange.birthEstimated).toBe(true);
     const era = ERAS.find((candidate) => candidate.id === 'fenians-land-war-home-rule');
     const ids = era?.spiritIds ?? [];

@@ -102,6 +102,7 @@ describe('rising-cadence-report CLI contract (RISE-0MVRZKK34008WTXJ)', () => {
       denialCommitCostWeight: DENIAL_COMMIT_COST_WEIGHT,
       followUpCertainty: FOLLOW_UP_HELD_CERTAINTY,
       playerWeightOverrides: {},
+      onePly: false,
     });
     expect('mechanic' in options).toBe(false);
   });

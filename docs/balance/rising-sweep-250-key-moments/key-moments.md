@@ -1,6 +1,8 @@
 # Key-moments 1–2 strength-range balance sweep
 
-Generated 2026-12-20T18:33:53.481Z from base commit `f417da5a` by `scripts/rising-moments-sweep.ts`.
+Generated 2026-12-20T21:40:06.040Z from base commit `f0f1966b` by `scripts/rising-moments-sweep.ts`.
+
+> This sweep was measured with the **strategic** reference player — the scoring opponent that stacks when stacking pays. Reproduce: `npx vite-node --script scripts/rising-moments-sweep.ts --player-policy strategic --seeds <count> --write docs/balance/<directory>`.
 
 ## Sample
 
@@ -20,22 +22,22 @@ The baseline arm is re-run on the same seeds and tree as the moments arm, so the
 
 | Measure | Baseline | Moments |
 |---|---|---|
-| Face-offs resolved | 8013 | 9181 |
-| Tie (mutual destruction) face-offs | 1973 | 2124 |
-| Tie rate | 24.6% | 23.1% |
-| Mean player total | 2.9411 | 2.6228 |
-| Mean adversary total | 2.3773 | 2.1849 |
-| Mean |total margin| | 1.6231 | 1.3757 |
-| Tie-rate delta | — | -1.49 pp |
+| Face-offs resolved | 7748 | 9047 |
+| Tie (mutual destruction) face-offs | 1868 | 2123 |
+| Tie rate | 24.1% | 23.5% |
+| Mean player total | 2.9486 | 2.6172 |
+| Mean adversary total | 2.3467 | 2.1713 |
+| Mean |total margin| | 1.6427 | 1.3658 |
+| Tie-rate delta | — | -0.64 pp |
 
 Margin histogram — how often a face-off lands on an exact tie (bucket 0) or one / two / three-plus points apart. A `+N` cluster on equal values shows up as a fatter zero bucket in the moments arm.
 
 | |margin| bucket | Baseline | Moments |
 |---|---|---|
-| 0 (exact tie) | 1973 | 2124 |
-| 1 | 3235 | 4025 |
-| 2 | 1503 | 1830 |
-| 3+ | 1302 | 1202 |
+| 0 (exact tie) | 1868 | 2123 |
+| 1 | 3183 | 3964 |
+| 2 | 1420 | 1777 |
+| 3+ | 1277 | 1183 |
 
 ## 2. Attrition and attenuation interaction
 
@@ -43,26 +45,26 @@ A won face-off pays attrition damage equal to the losing stack's summed base str
 
 | Measure | Baseline | Moments |
 |---|---|---|
-| Genuine wins | 6040 | 7057 |
-| Mean attrition damage (losing base strength) | 1.7247 | 1.6032 |
-| Mean attenuation budget (winning base strength) | 3.2714 | 2.995 |
-| Cards removed (face-off aftermath) | 13608 | 14291 |
-| Mean removals per face-off | 1.6982 | 1.5566 |
-| Removals — player figures | 6944 | 7051 |
-| Removals — adversary figures | 6195 | 6861 |
-| Mean attrition-damage delta | — | -0.1215 |
-| Mean attenuation-budget delta | — | -0.2764 |
+| Genuine wins | 5880 | 6924 |
+| Mean attrition damage (losing base strength) | 1.7037 | 1.5953 |
+| Mean attenuation budget (winning base strength) | 3.2451 | 2.9851 |
+| Cards removed (face-off aftermath) | 12976 | 14052 |
+| Mean removals per face-off | 1.6748 | 1.5532 |
+| Removals — player figures | 6624 | 6927 |
+| Removals — adversary figures | 5947 | 6773 |
+| Mean attrition-damage delta | — | -0.1084 |
+| Mean attenuation-budget delta | — | -0.26 |
 
 ## 3. VP inflation and removal rate for `−N` reductions
 
 | Measure | Baseline | Moments |
 |---|---|---|
-| `−N` reduction plays (both sides) | 0 | 62 |
+| `−N` reduction plays (both sides) | 0 | 57 |
 | `−N` reductions that removed a figure | 0 | 27 |
-| `−N` removal rate | 0.0% | 43.5% |
-| Adversary figures reduced by a player `−N` and later lost | 0 | 4 |
-| Avg VP conceded — reduced adversary figure | 0 | 1.25 |
-| Avg VP conceded — unreduced adversary figure | 1.4827 | 1.4576 |
+| `−N` removal rate | 0.0% | 47.4% |
+| Adversary figures reduced by a player `−N` and later lost | 0 | 2 |
+| Avg VP conceded — reduced adversary figure | 0 | 1.5 |
+| Avg VP conceded — unreduced adversary figure | 1.4569 | 1.4595 |
 
 A `−N` reduction lowers the VP an adversary figure concedes when it later loses (it fights, and scores its loss, at the reduced base strength), and a reduction that reaches zero removes the figure from the board without a face-off.
 
@@ -70,19 +72,19 @@ A `−N` reduction lowers the VP an adversary figure concedes when it later lose
 
 | Measure | Baseline | Moments |
 |---|---|---|
-| Player win rate | 54.0% | 82.8% |
-| Adversary win rate | 46.0% | 17.2% |
-| Match-level ties | 12 | 7 |
-| Average player VP | 18.504 | 23.452 |
-| Average adversary VP | 16.988 | 15.22 |
-| VP spread (player − adversary) | 1.516 | 8.232 |
-| Player win-rate delta | — | +28.80 pp |
-| Adversary win-rate delta | — | -28.80 pp |
+| Player win rate | 55.2% | 86.4% |
+| Adversary win rate | 44.8% | 13.6% |
+| Match-level ties | 15 | 11 |
+| Average player VP | 17.844 | 23.364 |
+| Average adversary VP | 16.392 | 14.772 |
+| VP spread (player − adversary) | 1.452 | 8.592 |
+| Player win-rate delta | — | +31.20 pp |
+| Adversary win-rate delta | — | -31.20 pp |
 
-- Adversary moment plays: **235** across the batch
-- Player moment plays: **337** across the batch
-- Moments of each polarity: single-person 475, two-person 97
-- Moment targets (both sides): spirit-side figures 333, adversary-side figures 239
+- Adversary moment plays: **221** across the batch
+- Player moment plays: **331** across the batch
+- Moments of each polarity: single-person 458, two-person 94
+- Moment targets (both sides): spirit-side figures 330, adversary-side figures 222
 
 ### Adversary moment use — the policy's own play counts and targets
 
@@ -90,18 +92,18 @@ Each side's moments are recorded separately, so the counts below are what the **
 
 | Measure | Adversary | Reference player |
 |---|---|---|
-| Moment plays | 235 | 337 |
-| — targeting spirit-side figures | 29 | 304 |
-| — targeting adversary-side figures | 206 | 33 |
-| Single-person plays | 192 | 283 |
-| Two-person plays | 43 | 54 |
-| Distinct target figures | 14 | 14 |
+| Moment plays | 221 | 331 |
+| — targeting spirit-side figures | 28 | 302 |
+| — targeting adversary-side figures | 193 | 29 |
+| Single-person plays | 178 | 280 |
+| Two-person plays | 43 | 51 |
+| Distinct target figures | 13 | 14 |
 | Distinct moment cards played | 12 | 12 |
 
-- Adversary target figures (most-played first): `william-iii` ×34, `oliver-cromwell` ×32, `king-john` ×31, `father-john-murphy` ×28, `robert-devereux-essex` ×28, `lord-clanricarde` ×17, `arthur-balfour` ×13, `charles-trevelyan` ×11, `sir-robert-peel` ×11, `william-martin-murphy` ×10, `edward-carson` ×8, `charles-blount-mountjoy` ×7, … and 2 more
-- Adversary moment cards played: `moment-william-boyne` ×34, `moment-cromwell-drogheda` ×32, `moment-lake-vinegar-hill` ×32, `moment-king-john-1210` ×31, `moment-essex-campaign` ×28, `moment-clanricarde-estates` ×17, `moment-balfour-congested-districts` ×13, `moment-murphy-lockout` ×11, `moment-peel-emancipation` ×11, `moment-trevelyan-relief` ×11, `moment-carson-covenant` ×8, `moment-mountjoy-kinsale` ×7
-- Reference-player target figures (most-played first): `grace-omalley` ×57, `hugh-oneill` ×55, `richard-de-clare-strongbow` ×47, `owen-roe-oneill` ×35, `wolfe-tone` ×32, `henry-ii` ×22, `rory-odonnell` ×21, `ruaidri-ua-conchobair` ×12, `daniel-oconnell` ×11, `william-ewart-gladstone` ×11, `charles-stewart-parnell` ×9, `jonathan-swift` ×9, … and 2 more
-- Reference-player moment cards played: `moment-grace-omalley-greenwich` ×57, `moment-oneill-yellow-ford` ×55, `moment-strongbow-waterford` ×47, `moment-owen-roe-benburb` ×35, `moment-ruaidri-submission` ×34, `moment-tone-united-irishmen` ×32, `moment-rory-odonnell-flight-of-earls` ×21, `moment-parnell-kilmainham` ×20, `moment-oconnell-emancipation` ×11, `moment-swift-drapiers-letters` ×9, `moment-devoy-catalpa` ×8, `moment-pearse-proclamation` ×8
+- Adversary target figures (most-played first): `king-john` ×32, `robert-devereux-essex` ×29, `father-john-murphy` ×28, `william-iii` ×28, `oliver-cromwell` ×26, `charles-trevelyan` ×15, `sir-robert-peel` ×14, `arthur-balfour` ×11, `lord-clanricarde` ×11, `william-martin-murphy` ×9, `charles-blount-mountjoy` ×7, `gerard-lake` ×6, … and 1 more
+- Adversary moment cards played: `moment-lake-vinegar-hill` ×34, `moment-king-john-1210` ×32, `moment-essex-campaign` ×29, `moment-william-boyne` ×28, `moment-cromwell-drogheda` ×26, `moment-trevelyan-relief` ×15, `moment-peel-emancipation` ×14, `moment-balfour-congested-districts` ×11, `moment-clanricarde-estates` ×11, `moment-murphy-lockout` ×9, `moment-mountjoy-kinsale` ×7, `moment-carson-covenant` ×5
+- Reference-player target figures (most-played first): `hugh-oneill` ×58, `grace-omalley` ×57, `richard-de-clare-strongbow` ×45, `wolfe-tone` ×31, `owen-roe-oneill` ×28, `henry-ii` ×22, `daniel-oconnell` ×17, `rory-odonnell` ×16, `jonathan-swift` ×15, `ruaidri-ua-conchobair` ×13, `john-devoy` ×10, `charles-stewart-parnell` ×9, … and 2 more
+- Reference-player moment cards played: `moment-oneill-yellow-ford` ×58, `moment-grace-omalley-greenwich` ×57, `moment-strongbow-waterford` ×45, `moment-ruaidri-submission` ×35, `moment-tone-united-irishmen` ×31, `moment-owen-roe-benburb` ×28, `moment-oconnell-emancipation` ×17, `moment-parnell-kilmainham` ×16, `moment-rory-odonnell-flight-of-earls` ×16, `moment-swift-drapiers-letters` ×15, `moment-devoy-catalpa` ×10, `moment-pearse-proclamation` ×3
 
 The target split shows **where** each side spent its moments: a single-person card buffs the player's own side, while a two-person card played on the opponent's figure carries the `−N` reduction (the adversary's mirrored polarity works the same way in reverse). A win-rate shift that comes with this moment play is the policy distortion the design warns about.
 

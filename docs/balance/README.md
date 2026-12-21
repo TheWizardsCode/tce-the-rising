@@ -876,12 +876,14 @@ records **zeros** for the search (never a missing figure) and a real wall-clock.
 - [`pat-nally-deck-growth-retune-decision.md`](./pat-nally-deck-growth-retune-decision.md)
   — adding the Pat Nally / W. E. Forster pair grew both decks to 68 cards and
   moved the pinned one-ply strategic reading from 0.544 / 1.91 to 0.600 / 3.15
-  (outside the 2.0 VP-spread ceiling). One within-chapter swap in
-  `plantation-cromwell` (Felim O'Neill of Kinard 2 → 3, Richard Talbot,
-  1st Earl of Tyrconnell 3 → 2) restores the reading to **0.548 / 1.67** on the
-  pinned one-ply instrument, **0.556 / 0.89** on the shipped reply-aware AI, and
-  0.476 / 1.17 on the `legacy-single` cadence pin. The shipped-AI reading for
-  the retuned 68-card deck is committed in
+  (outside the 2.0 VP-spread ceiling). Two within-chapter swaps — Pat Nally
+  2 → 3 with Charles Stewart Parnell 3 → 2 in `fenians-land-war-home-rule`,
+  and Felim O'Neill of Kinard 2 → 3 with Richard Talbot, 1st Earl of
+  Tyrconnell 3 → 2 in `plantation-cromwell` — restore the reading to
+  **0.564 / 1.37** on the pinned one-ply instrument (1.97 on the 1,000-seed
+  batch), **0.548 / 1.03** on the shipped reply-aware AI, and 0.472 / 1.25 on
+  the `legacy-single` cadence pin. The shipped-AI reading for the retuned
+  68-card deck is committed in
   [`rising-sweep-250-ai-epoch-deck-68/`](./rising-sweep-250-ai-epoch-deck-68/confirmed-clock-cadence.md);
   no envelope constant changed.
 

@@ -103,7 +103,7 @@ const CLEAN_END_REASONS = ['deck-exhausted', 'timeline-control'] as const;
  *
  * Provenance: the fresh sweep recorded in
  * `docs/balance/rising-sweep-250-progressiveFaceOff-cadence-pin/confirmed-clock-cadence.json`
- * (base commit `f417da5a`, `--seeds 250 --player-policy legacy-single --one-ply`;
+ * (base commit `f0f1966b`, `--seeds 250 --player-policy legacy-single --one-ply`;
  * re-measured after the Pat Nally / W. E. Forster pair and its retune,
  * RISE-0MXVURZJ8006UWA7), which
  * supersedes the pre-purge figures twice over — the immobility/wall end
@@ -116,15 +116,15 @@ const CLEAN_END_REASONS = ['deck-exhausted', 'timeline-control'] as const;
  */
 const ACCEPTED_CADENCE_TARGETS = {
   /**
-   * Deck-exhaustion share floor: measured **0.592** (148 / 250 matches end by
+   * Deck-exhaustion share floor: measured **0.568** (142 / 250 matches end by
    * immobility under the final-chance rule, RISE-0MX1TBYQ4005NWI3; it was 0.608
-   * before the 68-card roster). The floor sits ~0.14 below the measurement —
+   * before the 68-card roster). The floor sits ~0.12 below the measurement —
    * the headroom convention — so an end-mix regression that hands the completed
    * wall most of the batch fails the suite.
    */
   minDeckExhaustedShare: 0.45,
   /**
-   * Deck-exhaustion share ceiling: measured **0.592**, ceiling 0.70 (~0.11 of
+   * Deck-exhaustion share ceiling: measured **0.568**, ceiling 0.70 (~0.13 of
    * headroom). The two rule-driven ends sum to the whole batch, so this ceiling
    * pins the completed-wall (`timeline-control`) remainder at the same time: a
    * match that ends on neither, or a swing to a near-total immobility mix, fails
@@ -133,14 +133,14 @@ const ACCEPTED_CADENCE_TARGETS = {
    */
   maxDeckExhaustedShare: 0.7,
   /**
-   * Discard ceiling per side per match: measured **23.89 player / 25.84
-   * adversary** (5972 / 6461 discards over 250 matches under the final-chance
+   * Discard ceiling per side per match: measured **24.19 player / 26.28
+   * adversary** (6047 / 6569 discards over 250 matches under the final-chance
    * rule). The ceiling is ~1.3× the measured maximum, so a return to a
    * discard-through grind fails while routine drift passes.
    */
   maxDiscardsPerSidePerMatch: 35,
   /**
-   * Pacing ceiling in average player turns per match: measured **182.51**
+   * Pacing ceiling in average player turns per match: measured **183.42**
    * (p50 222, p90 235, max 248 under the final-chance rule). The immobility end
    * runs far longer than the retired last-slot cadence, so the ceiling is ~1.2×
    * the measured average (230) and still loose enough that a content change
@@ -148,14 +148,14 @@ const ACCEPTED_CADENCE_TARGETS = {
    */
   maxAverageTurns: 230,
   /**
-   * Player win-rate floor (ties count as wins, decision D2): measured **0.476**
-   * (119 / 250, of which 27 are level match-level standings). The floor sits
-   * ~0.04 below the measurement — the headroom convention of the band the
+   * Player win-rate floor (ties count as wins, decision D2): measured **0.472**
+   * (118 / 250, of which 34 are level match-level standings). The floor sits
+   * ~0.03 below the measurement — the headroom convention of the band the
    * decision record proposed (`0.30` for a measured 0.380).
    */
   minWinRate: 0.44,
   /**
-   * Player win-rate ceiling: measured **0.476**, ceiling 0.64 (~0.16 of
+   * Player win-rate ceiling: measured **0.472**, ceiling 0.64 (~0.17 of
    * headroom, the same convention). Both bounds are **regression guards**: the
    * balance position is the producer's accepted envelope — a win-rate floor of
    * **0.38** by ruling A (RISE-0MVZEOVQG0075XSU) — which the measurement
@@ -165,8 +165,8 @@ const ACCEPTED_CADENCE_TARGETS = {
   maxWinRate: 0.64,
   /**
    * Absolute average VP-spread ceiling (player average − adversary average):
-   * measured **−1.17** (12.36 player / 13.53 adversary), i.e. a 1.17 gap with
-   * the player behind. The ceiling is **1.17 + ~0.63 of headroom** (1.8): a
+   * measured **−1.25** (12.10 player / 13.35 adversary), i.e. a 1.25 gap with
+   * the player behind. The ceiling is **1.25 + ~0.55 of headroom** (1.8): a
    * return to the pre-change 0.54 spread passes comfortably while a wider drift
    * fails, and it stays inside the producer's accepted envelope ceiling of
    * **1.9** rather than restating it. It bounds the **absolute** gap, because

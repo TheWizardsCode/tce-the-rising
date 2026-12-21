@@ -1750,7 +1750,7 @@ export function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     '## Sample',
     '',
     `- Seeds: **${report.seeds}** (\`${report.seedPrefix}-0\` … \`${report.seedPrefix}-${report.seeds - 1}\`)`,
-    `- Deck: the shipped 67-spirit roster (\`src/data/adversaries.json\`)`,
+    `- Deck: the shipped ${ROSTER.spirits.length}-spirit roster (\`src/data/adversaries.json\`)`,
     `- Mechanic measured: **${report.mechanic}** (build-resolved by \`${report.mechanicSelection.variable}\`; ${mechanicDescription})`,
     `- Player policy: **${report.player.policy}** (\`--player-policy\`; \`strategic\` is the harness default, \`legacy-single\` reproduces the historical constructive opponent, \`stack-max\` is the declared largest-stack bracket)`,
     `- Deep-stack threshold: **${report.player.deepStackThreshold}** (\`--deep-stack-threshold\`${report.player.deepStackThresholdOverridden ? `; candidate override, the build ships \`${report.player.shippedDeepStackThreshold}\`` : '; the shipped constant'})`,

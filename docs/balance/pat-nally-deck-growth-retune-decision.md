@@ -38,38 +38,47 @@ parity within one point, and a women's mean 0 to 0.5 above the men's.
 
 Because VP is scored from the **losing** stack's strength, a strength change on
 a card moves the balance through which deals the card is played into, not only
-through its face value. Probes on the committed batch (all 250 seeds, one-ply
-strategic) mapped the response:
+through its face value. Within-chapter swaps keep every invariant intact (the
+chapter's shape, points, totals, parity and the gender tilt are unchanged), so
+the search was a set of swap probes on the committed batch. Candidates were
+measured on the pinned one-ply 250-seed batch, then the survivors on the
+1,000-seed batch and the other two instruments:
 
-| Probe | Win rate | VP spread |
-| --- | --- | --- |
-| Pair at strength 1 each | 0.576 | 2.46 |
-| Pair at strength 3 each | 0.568 | 2.07 |
-| Both decks flattened to 2s with four 3s each | 0.676 | 3.83 (rejected) |
-| The pair's date windows moved (diagnostic only) | 0.580 | 2.66 |
-| Within-chapter swaps in the Fenians chapter | 0.572 | 2.06 |
-| **One within-chapter swap in `plantation-cromwell`** | **0.548** | **1.67** |
+| Candidate | Cards changed | 250-seed win / spread | 1,000-seed win / spread | Shipped AI win / spread |
+| --- | --- | --- | --- | --- |
+| The pair alone (no retune) | 0 | 0.600 / 3.15 | — | 0.564 / 1.61 |
+| Pair at strength 1 each | 2 | 0.576 / 2.46 | — | — |
+| Both decks flattened to 2s with four 3s each | 58 | 0.676 / 3.83 | — | — |
+| Pair's date windows moved (diagnostic only) | 2 | 0.580 / 2.66 | — | — |
+| Fenians swaps only (Nally/Parnell, Forster/Balfour) | 4 | 0.572 / 2.06 | — | — |
+| Plantation swap only (O'Neill/Tyrconnell) | 2 | 0.548 / 1.67 | 0.590 / 2.44 (breach) | 0.556 / 0.89 |
+| Fenians swaps + Plantation swap | 6 | 0.552 / 1.56 | 0.576 / 1.98 | 0.532 / 0.85 |
+| Fenians swaps + Plantation swap + Norman swap | 8 | 0.564 / 1.47 | 0.573 / 1.89 | 0.560 / 2.03 (breach) |
+| **Nally/Parnell and O'Neill/Tyrconnell swaps** | **4** | **0.564 / 1.37** | **0.570 / 1.97** | **0.548 / 1.03** |
 
-The chosen retune is the smallest that clears the ceiling: one within-chapter
-swap of the Plantation chapter's third strength-3 slot.
+The chosen retune is the smallest that keeps every instrument inside the
+envelope, including the 1,000-seed batch:
 
 | Card | Side | Before | After |
 | --- | --- | --- | --- |
+| Pat Nally (`pat-nally`) | spirit | 2 | 3 |
+| Charles Stewart Parnell (`charles-stewart-parnell`) | spirit | 3 | 2 |
 | Felim O'Neill of Kinard (`felim-oneill-kinard`) | spirit | 2 | 3 |
 | Richard Talbot, 1st Earl of Tyrconnell (`richard-talbot-tyrconnell`) | spirit | 3 | 2 |
 
-The swap leaves every ranked invariant untouched: `plantation-cromwell` is still
-2 / 4 / 3 and 20 points on the spirit side, both decks still total 140, every
-era-parity delta is unchanged and the gender tilt is unchanged (both cards are
-men). The new pair keeps the authored strength 2 each.
+Both changes are within-chapter swaps. `fenians-land-war-home-rule` stays
+2 / 6 / 3 and 23 points on the spirit side; `plantation-cromwell` stays 2 / 4 / 3
+and 20 points; both decks still total 140; every era-parity delta and the
+gender tilt are unchanged. W. E. Forster keeps the authored strength 2.
 
-## Re-measured readings (250-seed committed batch, `progressiveFaceOff`)
+## Re-measured readings (committed batch, `progressiveFaceOff`)
 
-| Instrument | Win rate | Player VP | Adversary VP | VP spread | Verdict |
-| --- | --- | --- | --- | --- | --- |
-| Pinned one-ply strategic (`rising-sweep-250-strategic-player`) | 0.548 | 18.93 | 17.26 | 1.67 | inside (≥ 0.38, ≤ 2.0) |
-| Shipped reply-aware AI (`rising-sweep-250-ai-epoch-deck-68`) | 0.556 | 18.12 | 17.23 | 0.89 | inside (≥ 0.38, ≤ 2.0) |
-| `legacy-single` cadence pin (`rising-sweep-250-progressiveFaceOff-cadence-pin`) | 0.476 | 12.36 | 13.53 | 1.17 | inside the pinned cadence bands |
+| Instrument | Seeds | Win rate | Player VP | Adversary VP | VP spread | Verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| Pinned one-ply strategic (`rising-sweep-250-strategic-player`) | 250 | 0.564 | 18.22 | 16.85 | 1.37 | inside (≥ 0.38, ≤ 2.0) |
+| Pinned one-ply strategic, final-chance arm | 1,000 | 0.570 | 18.57 | 16.60 | 1.97 | inside (≥ 0.38, ≤ 2.0) |
+| Shipped reply-aware AI (`rising-sweep-250-ai-epoch-deck-68`) | 250 | 0.548 | 18.14 | 17.11 | 1.03 | inside (≥ 0.38, ≤ 2.0) |
+| `legacy-single` cadence pin (`rising-sweep-250-progressiveFaceOff-cadence-pin`) | 250 | 0.472 | 12.10 | 13.35 | 1.25 | inside the pinned cadence bands |
 
 For comparison, the shipped reply-aware AI measured 0.564 / 1.61 on the
 68-card deck before the retune (67-card baseline 0.520 / 1.21), and the
@@ -82,7 +91,7 @@ VP-spread ceiling stays 2.0.
 
 Growing the deck changes every seeded deal, so the committed payloads that
 reproduce in-process were re-measured on the retuned tree (base commit
-`f417da5a`) with the frozen one-ply switch (`--one-ply`, added to the sweep
+`f0f1966b`) with the frozen one-ply switch (`--one-ply`, added to the sweep
 scripts so the before-baseline can be regenerated at all):
 
 - `rising-sweep-250-strategic-player/`, `rising-sweep-250-retire-advantage/`,
@@ -92,14 +101,13 @@ scripts so the before-baseline can be regenerated at all):
 - `rising-sweep-250-key-moments/`, `rising-moment-adversary-250/`,
   `rising-sweep-250-retire-advantage-sensitivity/`
 
-The shipped reply-aware AI reading for the 68-card retuned deck is committed as
+The shipped reply-aware AI reading for the retuned 68-card deck is committed as
 [`rising-sweep-250-ai-epoch-deck-68/`](./rising-sweep-250-ai-epoch-deck-68/confirmed-clock-cadence.md)
-(base commit `f417da5a`, no `--one-ply`; the current AI configuration).
+(base commit `f0f1966b`, no `--one-ply`; the current AI configuration).
 
 The cadence bands in `tests/the-rising/TheRisingCadenceBands.test.ts` were
 re-derived from the re-measured `rising-sweep-250-progressiveFaceOff-cadence-pin`
-payload (0.580 deck-exhausted share, 23.09 / 25.27 discards per side per match,
-184.84 average turns, 0.468 win rate, 1.22 VP spread).
+payload (see the payload for the exact figures quoted in the band comments).
 
 ## Reproduce
 

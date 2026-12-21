@@ -1,6 +1,8 @@
 # Moment-aware adversary measurement
 
-Generated 2026-12-20T18:17:52.286Z from base commit `f417da5a` by `scripts/rising-moment-adversary-report.ts`.
+Generated 2026-12-20T21:05:40.770Z from base commit `f0f1966b` by `scripts/rising-moment-adversary-report.ts`.
+
+> This sweep was measured with the **strategic** reference player — the scoring opponent that stacks when stacking pays. Reproduce: `npx vite-node --script scripts/rising-moment-adversary-report.ts --player-policy strategic --seeds <count> --write docs/balance/<directory>`.
 
 ## Sample
 
@@ -14,15 +16,15 @@ Generated 2026-12-20T18:17:52.286Z from base commit `f417da5a` by `scripts/risin
 
 ## Win-rate fairness
 
-- Player win rate (a level **match-level** VP standing counts as a win — decision D2): 88.4% — 221 wins, 7 match-level ties
-- Adversary win rate: 11.6% — 29 wins
-- Average victory points: player 19.032, adversary 9.236 (spread 9.796)
+- Player win rate (a level **match-level** VP standing counts as a win — decision D2): 88.8% — 222 wins, 8 match-level ties
+- Adversary win rate: 11.2% — 28 wins
+- Average victory points: player 19.832, adversary 9.684 (spread 10.148)
 
 ## Moment-play frequency
 
-- Moment-rung fires: **94** across 72 seeds
-- Single-person (positive-only) fires: 73
-- Two-person (mirrored-polarity) fires: 21
+- Moment-rung fires: **96** across 75 seeds
+- Single-person (positive-only) fires: 74
+- Two-person (mirrored-polarity) fires: 22
 
 ## Dead-ends and legality
 

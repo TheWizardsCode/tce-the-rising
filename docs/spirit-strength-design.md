@@ -97,11 +97,11 @@ rather than restated here.
 | `fenians-land-war-home-rule` | James Stephens | 2 |
 | `fenians-land-war-home-rule` | Jeremiah O'Donovan Rossa | 3 |
 | `fenians-land-war-home-rule` | John Devoy | 2 |
-| `fenians-land-war-home-rule` | Charles Stewart Parnell | 3 |
+| `fenians-land-war-home-rule` | Charles Stewart Parnell | 2 |
 | `fenians-land-war-home-rule` | Michael Davitt | 2 |
 | `fenians-land-war-home-rule` | Fanny Parnell | 1 |
 | `fenians-land-war-home-rule` | Anna Parnell | 2 |
-| `fenians-land-war-home-rule` | Pat Nally | 2 |
+| `fenians-land-war-home-rule` | Pat Nally | 3 |
 | `fenians-land-war-home-rule` | Maud Gonne | 2 |
 | `road-to-the-rising` | Lady Augusta Gregory | 3 |
 | `road-to-the-rising` | Tom Clarke | 2 |
@@ -203,16 +203,17 @@ Nally pair (RISE-0MXVURZJ8006UWA7) then added `pat-nally` and
 `william-edward-forster` at strength 2 each into `fenians-land-war-home-rule`:
 the 68-card target is 140, both chapter sides move to 2 / 6 / 3 and 23 points,
 every era-parity delta is unchanged and the solver leaves the assignment as a
-fixed point. The same item then retuned one within-chapter swap in
-`plantation-cromwell` — Felim O'Neill of Kinard 2 → 3 and Richard Talbot, 1st
-Earl of Tyrconnell 3 → 2 — because growing the deck to 68 cards had moved the
-pinned strategic reading outside the accepted VP-spread ceiling (3.15 against
-the 2.0 ceiling). The swap leaves every invariant untouched (the chapter is
-still 2 / 4 / 3 and 20 points, both decks still total 140, the parity deltas and
-the gender tilt are unchanged) and restores the reading to 0.548 win rate /
-1.67 spread on the pinned one-ply instrument (0.556 / 0.89 on the shipped
-reply-aware AI; 0.476 / 1.17 for the `legacy-single` cadence pin). The
-retune record is
+fixed point. The same item then retuned two within-chapter swaps — in
+`fenians-land-war-home-rule` Pat Nally 2 → 3 and Charles Stewart Parnell 3 → 2,
+and in `plantation-cromwell` Felim O'Neill of Kinard 2 → 3 and Richard Talbot,
+1st Earl of Tyrconnell 3 → 2 — because growing the deck to 68 cards had moved
+the pinned strategic reading outside the accepted VP-spread ceiling (3.15
+against the 2.0 ceiling). The swaps leave every invariant untouched (each
+chapter keeps its 2 / 6 / 3 or 2 / 4 / 3 shape and points, both decks still
+total 140, the parity deltas and the gender tilt are unchanged) and restore the
+reading to 0.564 win rate / 1.37 spread on the pinned one-ply instrument
+(0.548 / 1.03 on the shipped reply-aware AI, 0.570 / 1.97 on the 1,000-seed
+batch, and 0.472 / 1.25 for the `legacy-single` cadence pin). The retune record is
 [`balance/pat-nally-deck-growth-retune-decision.md`](./balance/pat-nally-deck-growth-retune-decision.md).
 The
 original 16 spirits, each with the design rationale for its new value:
@@ -248,12 +249,14 @@ The additional re-assignment from the content rebalance (RISE-0MW2VG0CN0065SOT):
 | Charles Blount, Lord Mountjoy (`charles-blount-mountjoy`) | adversary | 3 | 2 | moved into `plantation-cromwell`; the chapter’s adversary pack needed its 3s cut to stay bell-shaped |
 | Arthur Wellesley, Duke of Wellington (`duke-of-wellington`) | adversary | 2 | 3 | raised to keep both decks at the 138-point target |
 
-The additional re-assignment from the 68-card retune (RISE-0MXVURZJ8006UWA7):
+The additional re-assignments from the 68-card retune (RISE-0MXVURZJ8006UWA7):
 
 | Card | Side | Before | After | Why |
 |---|---|---|---|---|
-| Felim O'Neill of Kinard (`felim-oneill-kinard`) | spirit | 2 | 3 | takes the chapter's third strength-3 slot so the pinned strategic reading returns inside the VP-spread ceiling |
-| Richard Talbot, 1st Earl of Tyrconnell (`richard-talbot-tyrconnell`) | spirit | 3 | 2 | gives up the strength-3 slot; a within-chapter swap leaves the chapter's 2 / 4 / 3 shape and 20 points unchanged |
+| Pat Nally (`pat-nally`) | spirit | 2 | 3 | takes the Fenians chapter's third strength-3 slot so the pinned strategic reading returns inside the VP-spread ceiling |
+| Charles Stewart Parnell (`charles-stewart-parnell`) | spirit | 3 | 2 | gives up that strength-3 slot; the within-chapter swap leaves the chapter's 2 / 6 / 3 shape and 23 points unchanged |
+| Felim O'Neill of Kinard (`felim-oneill-kinard`) | spirit | 2 | 3 | takes the Plantation chapter's third strength-3 slot |
+| Richard Talbot, 1st Earl of Tyrconnell (`richard-talbot-tyrconnell`) | spirit | 3 | 2 | gives up that strength-3 slot; the chapter's 2 / 4 / 3 shape and 20 points are unchanged |
 
 The Lady Augusta Gregory retune (RISE-0MX4ITRMY009I1GH) raised Gregory and
 offset the +2 points by demoting both of the chapter’s remaining male 3s one

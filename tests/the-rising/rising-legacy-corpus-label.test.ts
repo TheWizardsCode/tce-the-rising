@@ -273,7 +273,7 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // deliberate re-record (history is annotated, never rewritten — the
   // pre-change digests above are the historical record, not this one).
   'docs/balance/rising-sweep-250-strategic-player/confirmed-clock-cadence.json':
-    'b97f48b3c7b74c3f87853635e05079815d73f2528bb2a9cda670a9c5f45cccc5',
+    '8b14d278a1c6687b88844b19ddcc68d1ef3b2603f65ae7d1008427eec2a973ba',
   // RISE-0MWAVDPYP009O77V: the current-configuration non-stacking sweep, added
   // as deliberate corpus growth (a payload added is pinned here per the AC3
   // note above), not a rewrite of a historical figure.
@@ -325,17 +325,17 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // growth, not a rewrite of a historical figure; every previously accepted
   // figure stays byte-identical inside the new payload.
   'docs/balance/rising-sweep-250-key-moments/key-moments.json':
-    '92ac88c99994cc3581ff13fd39a8a08358be5a2801f23d3cfb57cf50496f8007',
+    '61008e136849cf10ab5d5a68d322b37379178eda7cfb10a8c2bad1f6c33a522f',
   // Re-recorded under the symmetric damage-exchange ruleset and now part of
   // the labelled corpus: the directory has no `rising-sweep-` prefix, so the
   // name-based enumeration used to skip it entirely (RISE-0MWT9SM3M0003GC3).
   'docs/balance/rising-moment-adversary-250/moment-adversary.json':
-    '0d3a4a4ed5a9611b2f329f614c37c5265e33d149f5ff79d6a94d7a4c0b07ba36',
+    '12b7d7cded319ecd2b558aae8578ad3baaf469cc991217b00a63d7b3ef7fc5e2',
   // RISE-0MWX1XQJH001NUUY: the fresh 250-seed sweep the restored cadence bands
   // are derived from — deliberate corpus growth (a new payload, pinned here per
   // the AC3 note above), not a rewrite of a historical figure.
   'docs/balance/rising-sweep-250-progressiveFaceOff-cadence-pin/confirmed-clock-cadence.json':
-    '1b7d7b12d96a804a37733ecc51d086104d2464c772af3c5c209b836b2437301f',
+    '22e410034b629a99b9a49a5c1671cd42caebea2465ebfac5966bc5f43b52a910',
   // RISE-0MWXJ8YGF0045T5H: the instantFaceOff retune's own clean-base "before"
   // sweeps — the shipped configuration re-measured on the retune's base for
   // both shipped mechanics. Deliberate corpus growth (new payloads), not a
@@ -349,9 +349,9 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // re-measured with the retire advantage gate on. Deliberate corpus growth
   // (new payloads), not a rewrite of a historical figure.
   'docs/balance/rising-sweep-250-retire-advantage/confirmed-clock-cadence.json':
-    '64cb246b70cddd3d89e25bb673eea10dc7b16febafe7e40f6e120c144fda4a0d',
+    '464d16cbe74031cda4d594a72b3bf4c5eba3e3df0b5a008aa8f4698352fa8638',
   'docs/balance/rising-sweep-250-retire-advantage-sensitivity/weight-sensitivity.json':
-    'a3bdb8f4079b44f66f973000d420333fdc79e05d121e07ff3e66871092ce93a4',
+    '388627d3a6ee300a72ded5113ec737755e38b86c300822980bd13dbca68d5115',
   // RISE-0MVXY5DBT008L75K: the contested-stack rule balance sweep — three
   // fresh same-seed payloads (the post-rule `legacy-single` twin, its pre-rule
   // `-batch-fix` replay on `ad4e0d7b`, and the stacking `strategic` profile
@@ -369,13 +369,18 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // payloads, pinned here per the AC3 note above), not a rewrite of a
   // historical figure.
   'docs/balance/rising-sweep-250-final-chance/confirmed-clock-cadence.json':
-    '268dd2bea6965e2803aa6f49708b5b345ab238440870d8ff3642082e16b697f0',
+    '7418e148579e69503da59611b5794d666f3218c03e7193e9ecfcee53fa13327a',
   'docs/balance/rising-sweep-250-final-chance-wall-off/confirmed-clock-cadence.json':
-    'f42082e51a068b94aa9f5dc8668c0848404bc8b5c3385e0737edde0f4a87fc1c',
+    '25c989844a3d87487b465d950e5bfeb2efd01ba4f2c3b2202745f34ffa83a3eb',
   'docs/balance/rising-sweep-1000-final-chance/confirmed-clock-cadence.json':
-    '055c7be9bd081cf02431f08e82348c316936453a20c8e1f9be4eff85ca9f4532',
+    'b726fac7aee45ef14d32ee212c58025355b7f5e32e5d7f9b0c45b8d911571858',
   'docs/balance/rising-sweep-1000-final-chance-wall-off/confirmed-clock-cadence.json':
-    'b212c6f28f499de3c4e0a47bd0dbb9e1bfb30e8b88f291bc998438ac76eeb2be',
+    '3ee1a13d50f23cd19f7db7308c12d405f88dd2bbc9c73b711dcf36cdd56f2e60',
+  // RISE-0MXVURZJ8006UWA7: the shipped reply-aware AI reading on the
+  // retuned 68-card deck — deliberate corpus growth (a new payload), not a
+  // rewrite of a historical figure.
+  'docs/balance/rising-sweep-250-ai-epoch-deck-68/confirmed-clock-cadence.json':
+    '697a10cc8e6738a83d41032059d8e79af75c8d95166248a70595ac2e357aaa9d',
 };
 
 /** The committed payload paths of every artefact (labelled or not). */
