@@ -69,6 +69,8 @@ interface SlotSpec {
   /** Several player cards in one slot — a player **stack**. */
   readonly players?: readonly string[];
   readonly adversary?: string;
+  /** Several adversary cards in one slot — an adversary **stack**. */
+  readonly adversaries?: readonly string[];
 }
 
 /** Build a board from sparse slot specs; every unmentioned slot stays empty. */
@@ -81,11 +83,10 @@ function boardWith(
   }));
   for (const [slotIndex, entry] of spec) {
     const players = entry.players ?? (entry.player ? [entry.player] : []);
+    const adversaries = entry.adversaries ?? (entry.adversary ? [entry.adversary] : []);
     slots[slotIndex] = {
       player: players.map((spiritId) => ({ spiritId, eraId: 'test-era', year: 0 })),
-      adversary: entry.adversary
-        ? [{ adversaryId: entry.adversary, eraId: 'test-era' }]
-        : [],
+      adversary: adversaries.map((adversaryId) => ({ adversaryId, eraId: 'test-era' })),
     };
   }
   return slots;
@@ -150,12 +151,13 @@ describe('The Rising — the adversary’s moment decision rule (RISE-0MWJHQYEI0
     readonly figures: readonly string[];
     readonly value: 1 | 2;
     readonly polarity: MomentPolarity;
-  }): MomentCard {
+  }): MomentCard & { readonly year: number } {
     return {
       id: options.id,
       title: options.id,
       text: `Fixture moment ${options.id}.`,
       figures: options.figures,
+      year: 1160,
       value: options.value,
       polarity: options.polarity,
       side: 'adversary',
@@ -730,5 +732,92 @@ describe('The Rising — the adversary’s moment decision rule (RISE-0MWJHQYEI0
 
     // With no admissible candidate the chooser reports nothing.
     expect(adversaryChooseMoment({ ...state, adversaryHand: ['fx-adversary-5'] }, options)).toBeNull();
+  });
+
+  // ── Slot-bound moment pricing contract (RISE-0MX0J5QPK006FPCE) ──────────
+  //
+  // Red-pinned with `it.fails` until the slot-targeted pricing slice lands
+  // (RISE-0MV5QQZDD00112QN). The adversary targets a **slot**, pricing the
+  // summed allied aura plus the named-enemy debuff (with key-figure doubling),
+  // and the winning-placement rung stays above the moment rung.
+
+  type SlotMomentScoreFn = (
+    state: RisingState,
+    momentId: string,
+    slotIndex: number,
+    options?: AdversaryTurnOptions,
+  ) => MomentPlayScore | null;
+  const scoreSlotMoment = scoreMomentPlay as unknown as SlotMomentScoreFn;
+
+  it.fails('prices a slot-bound moment by the summed allied aura plus the named-enemy debuff (AC6)', () => {
+    const options = fxOptions();
+    const state = momentPolicyState({
+      board: boardWith([
+        [
+          2,
+          {
+            player: 'fx-spirit-1',
+            adversaries: ['fx-adversary-1', 'fx-adversary-2'],
+          },
+        ],
+      ]),
+      hand: [FX_MIRROR_A.id, FX_SINGLE_A.id],
+      deck: [],
+    });
+
+    const mirror = scoreSlotMoment(state, FX_MIRROR_A.id, 2, options);
+    expect(mirror).not.toBeNull();
+    expect(mirror?.slotIndex).toBe(2);
+    // Key figure fx-adversary-1 doubles 2 → 4 (+2), ally fx-adversary-2 takes
+    // +1, named enemy fx-spirit-1 loses 1 → the adversary margin moves by 4.
+    expect(mirror?.strengthDelta).toBe(4);
+
+    const single = scoreSlotMoment(state, FX_SINGLE_A.id, 2, options);
+    expect(single).not.toBeNull();
+    // A single-person moment has no named enemy: key +2 and ally +1 → margin 3.
+    expect(single?.strengthDelta).toBe(3);
+
+    const choice = adversaryChooseMoment(state, options);
+    expect(choice?.slotIndex).toBe(2);
+    expect(choice?.momentId).toBe(FX_MIRROR_A.id);
+  });
+
+  it.fails('keeps the winning placement rung above the slot-targeted moment rung (AC6)', () => {
+    const options = fxOptions();
+    const state = momentPolicyState({
+      board: boardWith([[2, { player: 'fx-spirit-1', adversary: 'fx-adversary-2' }]]),
+      hand: [FX_MIRROR_A.id, 'fx-adversary-1'],
+      deck: [],
+    });
+
+    expect(scoreSlotMoment(state, FX_MIRROR_A.id, 2, options)?.admissible).toBe(true);
+    expect(adversaryDecision(state, options)).toBe('place');
+    expect(adversaryChooseMoment(state, options)).toBeNull();
+  });
+
+  it.fails('refuses a slot-targeted moment whose year cannot join the slot or an enemy-held slot (AC6)', () => {
+    const options = fxOptions();
+    const legal = momentPolicyState({
+      board: boardWith([[2, { player: 'fx-spirit-1', adversary: 'fx-adversary-2' }]]),
+      hand: [FX_MIRROR_A.id],
+      deck: [],
+    });
+    expect(scoreSlotMoment(legal, FX_MIRROR_A.id, 2, options)).not.toBeNull();
+
+    // fx-adversary-3's window is [1200,1240]; the moment year 1160 cannot join.
+    const offYear = momentPolicyState({
+      board: boardWith([[4, { adversary: 'fx-adversary-3' }]]),
+      hand: [FX_MIRROR_A.id],
+      deck: [],
+    });
+    expect(scoreSlotMoment(offYear, FX_MIRROR_A.id, 4, options)).toBeNull();
+
+    // Slot 2 holds only a spirit: an enemy-held slot a moment cannot contest.
+    const enemyHeld = momentPolicyState({
+      board: boardWith([[2, { player: 'fx-spirit-2' }]]),
+      hand: [FX_MIRROR_A.id],
+      deck: [],
+    });
+    expect(scoreSlotMoment(enemyHeld, FX_MIRROR_A.id, 2, options)).toBeNull();
   });
 });

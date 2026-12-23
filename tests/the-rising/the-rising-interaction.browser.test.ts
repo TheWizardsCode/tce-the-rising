@@ -1349,6 +1349,138 @@ describe('TheRisingScene retired mechanics (F9, AC5)', () => {
     expect(renderer.marketView).toBeUndefined();
     expect(renderer.timelineView).toBeUndefined();
   });
+
+  // ── Slot-bound moment surface contract (RISE-0MX0J5QPK006FPCE) ──────────
+  //
+  // Red-pinned with `it.fails` until the slot-bound implementation slices land
+  // (RISE-0MV5QQZDD00112QN). The moment surface now plays to a **timeline
+  // slot**; the hand face routing stays the same.
+
+  it.fails('contract — a moment plays to its owner’s slot, records moment-played with a slot and undoes (AC1)', async () => {
+    const scene = await bootScene();
+    const board = sessionState().board.map((slot, index) =>
+      index === 0
+        ? { player: [placementOfSpirit(SINGLE_MOMENT_FIGURE)], adversary: [] }
+        : slot,
+    );
+    setState(
+      scene,
+      sessionState({
+        hand: [SINGLE_MOMENT],
+        drawDeck: [EARLIEST],
+        adversaryHand: [],
+        adversaryDeck: ['robert-fitzstephen'],
+        board,
+      }),
+    );
+
+    // The existing moment surface still paints the moment face in hand.
+    const handSprites = scene.boardRenderer.handView.getSprites() as Phaser.GameObjects.Container[];
+    expect(handSprites[0]!.name).toBe(`hand-moment-${SINGLE_MOMENT}`);
+
+    // Select the moment and click the owner's slot: it joins the slot.
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(0).legal).toBe(true);
+    const played = scene.risingState;
+    expect(played.hand).not.toContain(SINGLE_MOMENT);
+    expect(
+      (played.board[0] as unknown as { readonly playerMomentId?: string }).playerMomentId,
+    ).toBe(SINGLE_MOMENT);
+
+    // The transcript records the play against the slot.
+    const events = scene.transcriptRecorder.getTranscript().events as ReadonlyArray<{
+      type: string;
+      side?: string;
+      momentId?: string;
+      slotIndex?: number;
+    }>;
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'moment-played',
+        side: 'player',
+        momentId: SINGLE_MOMENT,
+        slotIndex: 0,
+      }),
+    );
+
+    // One undo returns the moment to hand and clears the slot-bound moment.
+    const settled = Date.now() + 5000;
+    while (scene.turnController.isResolutionSequencePlaying && Date.now() < settled) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(scene.turnController.undo()).toBe(true);
+    expect(scene.risingState.hand).toContain(SINGLE_MOMENT);
+    expect(
+      (scene.risingState.board[0] as unknown as { readonly playerMomentId?: string })
+        .playerMomentId,
+    ).toBeUndefined();
+  });
+
+  it.fails('contract — a moment opens an empty slot, refuses an enemy-held slot and enforces one per slot (AC1)', async () => {
+    const scene = await bootScene();
+
+    // An empty slot may be opened by a moment.
+    setState(
+      scene,
+      sessionState({
+        hand: [SINGLE_MOMENT],
+        drawDeck: [EARLIEST],
+        adversaryHand: [],
+        adversaryDeck: ['robert-fitzstephen'],
+      }),
+    );
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(2).legal).toBe(true);
+    expect(
+      (scene.risingState.board[2] as unknown as { readonly playerMomentId?: string })
+        .playerMomentId,
+    ).toBe(SINGLE_MOMENT);
+
+    // An enemy-held slot is refused (a moment cannot contest).
+    const enemyBoard = sessionState().board.map((slot, index) =>
+      index === 1
+        ? { player: [], adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }] }
+        : slot,
+    );
+    setState(
+      scene,
+      sessionState({
+        hand: [SINGLE_MOMENT],
+        drawDeck: [EARLIEST],
+        adversaryHand: [],
+        adversaryDeck: ['robert-fitzstephen'],
+        board: enemyBoard,
+      }),
+    );
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(1).legal).toBe(false);
+    expect(scene.risingState.hand).toContain(SINGLE_MOMENT);
+
+    // One moment per slot: a second moment cannot join a slot already holding one.
+    const SECOND_MOMENT = 'moment-oneill-yellow-ford';
+    const cappedBoard = sessionState().board.map((slot, index) =>
+      index === 0
+        ? ({ ...slot, playerMomentId: SINGLE_MOMENT } as unknown as typeof slot)
+        : slot,
+    );
+    setState(
+      scene,
+      sessionState({
+        hand: [SECOND_MOMENT],
+        drawDeck: [EARLIEST],
+        adversaryHand: [],
+        adversaryDeck: ['robert-fitzstephen'],
+        board: cappedBoard,
+      }),
+    );
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(0).legal).toBe(false);
+    expect(scene.risingState.hand).toContain(SECOND_MOMENT);
+    expect(
+      (scene.risingState.board[0] as unknown as { readonly playerMomentId?: string })
+        .playerMomentId,
+    ).toBe(SINGLE_MOMENT);
+  });
 });
 
 // ── Grace turn: side-full trigger (RISE-0MVCUDRE005G9B6, AC6/AC8) ──

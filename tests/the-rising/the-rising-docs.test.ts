@@ -247,3 +247,54 @@ describe('key-moments docs — the turn driver names the shipped moment seam (AC
     expect(TURN_CONTROLLER).toContain("type: 'adversary-play-moment'");
   });
 });
+
+// ── Slot-bound moment rule copy (RISE-0MX0J5QPK006FPCE contract slice) ─────
+//
+// Red-pinned with `it.fails` until the documentation sweep
+// (RISE-0MX0J5WGE003P3L6) rewrites the README and design page for the
+// slot-bound moment rule (RISE-0MV5QQZDD00112QN).
+
+describe('key-moments docs — the slot-bound moment rule is documented (contract)', () => {
+  it.fails('the README Key moments copy states the slot-bound rule, aura, sweep and cap', () => {
+    const section = readmeKeyMoments();
+
+    // Placement: a moment is a slot card placed under the character year rules.
+    expect(section).toMatch(/timeline slot/i);
+    expect(section).toMatch(/year/i);
+    // Effect: every allied character on the slot is lifted.
+    expect(section).toMatch(
+      /all(?:ied| your)? characters on (?:that|the|its) slot|every allied character on (?:that|the|its) slot/i,
+    );
+    // Producer decision Q3(c): the key figure's printed strength is doubled.
+    expect(section).toMatch(/key figure[\s\S]{0,160}double|double[\s\S]{0,80}key figure/i);
+    // Producer decision Q1: the named enemy loses the authored value.
+    expect(section).toMatch(/named enemy[\s\S]{0,160}(?:loses|reduced|shav|−|minus)/i);
+    // No-battle sweep when the enemy takes an undefended moment slot.
+    expect(section).toMatch(/no battle|without (?:a )?battle/i);
+    expect(section).toMatch(/sweep|swept/i);
+    // One moment per slot.
+    expect(section).toMatch(
+      /one moment (?:per|may occupy|in) (?:a |each )?slot|at most one moment (?:per|in|on) (?:a |each )?slot|a slot (?:holds|may hold) at most one moment/i,
+    );
+  });
+
+  it.fails('the design page rule section states the slot-bound rule and retires the figure-attached claims', () => {
+    const section = ruleSection();
+
+    expect(section).toMatch(
+      /single[- ]year|year of the moment|\[year, year\]|both (?:its )?birth and death year/i,
+    );
+    expect(section).toMatch(/allied/i);
+    expect(section).toMatch(/key figure[\s\S]{0,160}double|double[\s\S]{0,80}key figure/i);
+    expect(section).toMatch(/named enemy/i);
+    expect(section).toMatch(/no battle|without (?:a )?battle/i);
+    expect(section).toMatch(/sweep|swept/i);
+    expect(section).toMatch(
+      /one moment (?:per|may occupy|in) (?:a |each )?slot|at most one moment (?:per|in|on) (?:a |each )?slot|a slot (?:holds|may hold) at most one moment/i,
+    );
+
+    // The retired figure-attached wording must not survive the sweep.
+    expect(DESIGN).not.toMatch(/slots hold figures, not moments/i);
+    expect(DESIGN).not.toMatch(/never opens an empty slot/i);
+  });
+});

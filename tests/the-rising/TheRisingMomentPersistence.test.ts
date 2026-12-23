@@ -40,7 +40,12 @@ import {
   serializeRisingStateVersioned,
 } from '../../src/TheRisingSaveLoad';
 import { buildAttritionState } from './attritionFixtures';
-import { BOOST_MOMENT, CHAMPION_ID, FIXTURE_SPIRIT_MOMENTS } from './momentFixtures';
+import {
+  ADVERSARY_BOOST_MOMENT,
+  BOOST_MOMENT,
+  CHAMPION_ID,
+  FIXTURE_SPIRIT_MOMENTS,
+} from './momentFixtures';
 
 /** The `play-moment` event the play-moment slice adds (see TheRisingPlayMoment.test.ts). */
 function playMoment(momentId: string, targetFigureId: string): RisingEvent {
@@ -124,5 +129,43 @@ describe('moment state v7 — the moment-bearing state round-trips (AC3)', () =>
       ),
     };
     expect(isRisingState(wellFormed)).toBe(true);
+  });
+});
+
+// ── Slot-bound moment persistence (RISE-0MX0J5QPK006FPCE contract slice) ───
+//
+// Red-pinned with `it.fails` until the slot-bound implementation slice lands
+// (RISE-0MV5QQZDD00112QN). The slot-bound state stores the moment on the slot
+// (`playerMomentId` / `adversaryMomentId`) rather than on a placement.
+
+describe('moment state — slot-bound round-trip and structural guard (AC5)', () => {
+  it.fails('round-trips slot-bound moments through serialize/deserialise', () => {
+    const base = createInitialState({ seed: 'slot-moment-round-trip' });
+    const state = {
+      ...base,
+      board: base.board.map((slot, index) => {
+        if (index === 1) return { ...slot, playerMomentId: BOOST_MOMENT.id };
+        if (index === 3) return { ...slot, adversaryMomentId: ADVERSARY_BOOST_MOMENT.id };
+        return slot;
+      }),
+    } as unknown as RisingState;
+
+    const restored = deserializeRisingStateVersioned(serializeRisingStateVersioned(state));
+    expect(restored).toEqual(state);
+    expect(isRisingState(restored)).toBe(true);
+    expect(
+      (restored.board[1] as unknown as { readonly playerMomentId?: string }).playerMomentId,
+    ).toBe(BOOST_MOMENT.id);
+  });
+
+  it.fails('rejects a malformed slot-bound moment id (structural guard)', () => {
+    const base = createInitialState({ seed: 'slot-moment-guard' });
+    const malformed = {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index === 2 ? { ...slot, playerMomentId: 42 } : slot,
+      ),
+    } as unknown as RisingState;
+    expect(isRisingState(malformed)).toBe(false);
   });
 });

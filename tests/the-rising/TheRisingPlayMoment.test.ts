@@ -34,7 +34,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { transition, type RisingState } from '../../src/TheRisingState';
+import { transition, type RisingEvent, type RisingState } from '../../src/TheRisingState';
 import {
   evaluateSupportBonus,
   resolveBoardFaceOffs,
@@ -51,6 +51,7 @@ import {
   HELPER_ID,
   REDUCE_MOMENT,
   REDUCED_ADVERSARY_ID,
+  SECOND_BOOST_MOMENT,
 } from './momentFixtures';
 
 /**
@@ -273,5 +274,95 @@ describe('worked example 3b — a boost-then-loss VP award', () => {
     expect(faceOff.playerRemovedStrength).toBe(3);
     expect(resolution.adversaryVpGained).toBe(3);
     expect(resolution.playerVpGained).toBe(0);
+  });
+});
+
+// ── Slot-bound moments (RISE-0MX0J5QPK006FPCE contract slice) ──────────────
+//
+// Red-pinned with `it.fails` until the slot-bound implementation slices land
+// (RISE-0MV5QQZDD00112QN). A moment now plays onto a **slot**, lifts every
+// allied character there, and doubles the key figure's printed strength.
+
+/** Play a moment onto a board slot through the slot-targeted event. */
+function playMomentToSlot(
+  state: RisingState,
+  momentId: string,
+  slotIndex: number,
+): RisingState {
+  const result = transition(
+    state,
+    { type: 'play-moment', momentId, slotIndex } as unknown as RisingEvent,
+    FIXTURE_MOMENT_DECK,
+  );
+  expect(result.result.legal).toBe(true);
+  return result.state;
+}
+
+describe('slot-bound moment — worked arithmetic through the resolver (AC1/AC3)', () => {
+  it.fails('lifts the whole allied stack and doubles the key figure into the face-off total', () => {
+    const base = buildAttritionState([
+      {
+        side: 'player',
+        slotIndex: 2,
+        members: [
+          { cardId: CHAMPION_ID, strength: 2, birthYear: 1153, deathYear: 1224 },
+          { cardId: HELPER_ID, strength: 3, birthYear: 1150, deathYear: 1219 },
+        ],
+      },
+      {
+        side: 'adversary',
+        slotIndex: 2,
+        members: [{ cardId: ADVERSARY_CHAMPION_ID, strength: 3, birthYear: 1166, deathYear: 1216 }],
+      },
+    ]);
+    const played = playMomentToSlot(
+      { ...base, hand: [BOOST_MOMENT.id] },
+      BOOST_MOMENT.id,
+      2,
+    );
+
+    // Champion (key figure) doubles 2 → 4; helper takes the +1 aura 3 → 4.
+    expect(foldedStrength(played, CHAMPION_ID)).toBe(4);
+    expect(foldedStrength(played, HELPER_ID)).toBe(4);
+
+    const { resolution, faceOff } = resolveSlot(played);
+    expect(faceOff.playerStrength).toBe(8);
+    expect(faceOff.adversaryStrength).toBe(3);
+    expect(faceOff.playerTotal).toBe(8);
+    expect(faceOff.adversaryTotal).toBe(3);
+    expect(faceOff.outcome).toBe('player');
+    expect(faceOff.vpBasisCardIds).toEqual([ADVERSARY_CHAMPION_ID]);
+    expect(resolution.playerVpGained).toBe(3);
+    expect(resolution.adversaryVpGained).toBe(0);
+  });
+
+  it.fails('enforces the one-moment-per-slot cap through the play-moment transition', () => {
+    const base = buildAttritionState([
+      {
+        side: 'player',
+        slotIndex: 2,
+        members: [{ cardId: CHAMPION_ID, strength: 2, birthYear: 1153, deathYear: 1224 }],
+      },
+    ]);
+    const first = playMomentToSlot(
+      { ...base, hand: [BOOST_MOMENT.id, SECOND_BOOST_MOMENT.id] },
+      BOOST_MOMENT.id,
+      2,
+    );
+    expect(
+      (first.board[2] as unknown as { readonly playerMomentId?: string }).playerMomentId,
+    ).toBe(BOOST_MOMENT.id);
+
+    const second = transition(
+      first,
+      {
+        type: 'play-moment',
+        momentId: SECOND_BOOST_MOMENT.id,
+        slotIndex: 2,
+      } as unknown as RisingEvent,
+      FIXTURE_MOMENT_DECK,
+    );
+    expect(second.result.legal).toBe(false);
+    expect(second.state.hand).toContain(SECOND_BOOST_MOMENT.id);
   });
 });

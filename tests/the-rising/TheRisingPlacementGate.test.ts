@@ -26,7 +26,8 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { ADVERSARIES, ROSTER, deathYear } from '../../src/TheRisingContent';
+import * as contentModule from '../../src/TheRisingContent';
+import { ADVERSARIES, MOMENT_CARDS, ROSTER, deathYear } from '../../src/TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
   createInitialState,
@@ -47,6 +48,16 @@ import {
   orderSpiritPlay,
   stateBoardToLoopBoard,
 } from '../../src/TheRisingRules';
+import {
+  ADVERSARY_CHAMPION_ID,
+  BOOST_MOMENT,
+  CHAMPION_ID,
+  EARLY_MOMENT,
+  LATE_MOMENT,
+  REDUCE_MOMENT,
+  REDUCED_ADVERSARY_ID,
+  type ContractMomentCard,
+} from './momentFixtures';
 
 /** Anna Parnell (1852–1911, adult window 1872–1911). */
 const ANNA = 'anna-parnell';
@@ -631,3 +642,171 @@ describe('own-stack additions are gated by coexistence alone (RISE-0MW6M3LBD001P
 function rangeYearsSubset(years: readonly number[], slots: readonly number[]): readonly number[] {
   return slots.map((slot) => years[slot]);
 }
+
+// ── Moment candidates through the single placement gate ────────────────────
+//
+// Red-pinned with `it.fails` for the slot-bound moment contract
+// (RISE-0MX0J5QPK006FPCE). A moment is presented to the one gate through
+// `momentGateFigure` with the single-year window `[year, year]`; the gate
+// refuses it in an enemy-held slot (a moment cannot contest), allows it to open
+// an empty slot in timeline order or join its owner's slot, and reads the
+// moment's year in the combined ordering.
+
+interface MomentGateFigureShape {
+  readonly name: string;
+  readonly dateRange: { readonly from: number; readonly to: number };
+}
+
+function momentGateFigure(moment: ContractMomentCard): MomentGateFigureShape {
+  const helper = (
+    contentModule as unknown as {
+      readonly momentGateFigure?: (card: unknown) => MomentGateFigureShape;
+    }
+  ).momentGateFigure;
+  if (typeof helper !== 'function') {
+    throw new Error('momentGateFigure is not exported from TheRisingContent yet.');
+  }
+  return helper(moment);
+}
+
+function momentYear(card: (typeof MOMENT_CARDS)[number]): number {
+  const year = (card as unknown as { readonly year?: unknown }).year;
+  if (typeof year !== 'number') {
+    throw new Error(`Moment "${card.id}" does not carry a numeric year yet.`);
+  }
+  return year;
+}
+
+describe('TheRisingPlacementGate — moment candidates (AC2)', () => {
+  it.fails('refuses a moment in an enemy-held slot and allows its owner’s slot', () => {
+    const enemyHeld = boardState({ cards: { 2: { adversary: ADVERSARY_CHAMPION_ID } } });
+    const enemyBoard = stateBoardToLoopBoard(enemyHeld);
+    expect(
+      evaluatePlacementGate({
+        board: enemyBoard,
+        slotIndex: 2,
+        candidate: momentGateFigure(BOOST_MOMENT) as never,
+        contested: true,
+        ownOccupied: false,
+        opposing: adversary(ADVERSARY_CHAMPION_ID),
+      }).legal,
+    ).toBe(false);
+
+    const ownSlot = boardState({ cards: { 2: { player: CHAMPION_ID } } });
+    const ownBoard = stateBoardToLoopBoard(ownSlot);
+    expect(
+      evaluatePlacementGate({
+        board: ownBoard,
+        slotIndex: 2,
+        candidate: momentGateFigure(BOOST_MOMENT) as never,
+        contested: false,
+        ownOccupied: true,
+        opposing: null,
+        ownMembers: [spirit(CHAMPION_ID)],
+      }).legal,
+    ).toBe(true);
+
+    // A contested slot the owner already holds may be joined (the named-enemy
+    // debuff applies there).
+    const contestedOwner = boardState({
+      cards: { 2: { player: CHAMPION_ID, adversary: REDUCED_ADVERSARY_ID } },
+    });
+    const contestedBoard = stateBoardToLoopBoard(contestedOwner);
+    expect(
+      evaluatePlacementGate({
+        board: contestedBoard,
+        slotIndex: 2,
+        candidate: momentGateFigure(REDUCE_MOMENT) as never,
+        contested: true,
+        ownOccupied: true,
+        opposing: adversary(REDUCED_ADVERSARY_ID),
+        ownMembers: [spirit(CHAMPION_ID)],
+      }).legal,
+    ).toBe(true);
+  });
+
+  it.fails('gates a moment’s own-slot join on its single-year window', () => {
+    const state = boardState({ cards: { 2: { player: CHAMPION_ID } } });
+    const board = stateBoardToLoopBoard(state);
+    // Champion's adult window is [1173, 1224]; a 1150 moment cannot join.
+    expect(
+      evaluatePlacementGate({
+        board,
+        slotIndex: 2,
+        candidate: momentGateFigure(EARLY_MOMENT) as never,
+        contested: false,
+        ownOccupied: true,
+        opposing: null,
+        ownMembers: [spirit(CHAMPION_ID)],
+      }).legal,
+    ).toBe(false);
+  });
+
+  it.fails('reads the moment’s year in the combined timeline ordering', () => {
+    // Champion dies 1224 in slot 3: a 1250 moment in slot 1 is out of order,
+    // a 1150 moment in slot 1 is in order.
+    const rightBoard = stateBoardToLoopBoard(
+      boardState({ cards: { 3: { player: CHAMPION_ID } } }),
+    );
+    expect(
+      evaluatePlacementGate({
+        board: rightBoard,
+        slotIndex: 1,
+        candidate: momentGateFigure(LATE_MOMENT) as never,
+        contested: false,
+        ownOccupied: false,
+        opposing: null,
+      }).legal,
+    ).toBe(false);
+    expect(
+      evaluatePlacementGate({
+        board: rightBoard,
+        slotIndex: 1,
+        candidate: momentGateFigure(EARLY_MOMENT) as never,
+        contested: false,
+        ownOccupied: false,
+        opposing: null,
+      }).legal,
+    ).toBe(true);
+
+    // A 1150 moment right of the 1224 champion breaks left → right order.
+    const leftBoard = stateBoardToLoopBoard(
+      boardState({ cards: { 0: { player: CHAMPION_ID } } }),
+    );
+    expect(
+      evaluatePlacementGate({
+        board: leftBoard,
+        slotIndex: 2,
+        candidate: momentGateFigure(EARLY_MOMENT) as never,
+        contested: false,
+        ownOccupied: false,
+        opposing: null,
+      }).legal,
+    ).toBe(false);
+  });
+
+  it.fails('routes canPlaceFromHand for a moment to the same gate verdicts', () => {
+    const moment = MOMENT_CARDS.find((card) => card.id === 'moment-strongbow-waterford')!;
+    const year = momentYear(moment);
+    const ally = ROSTER.spirits.find(
+      (figure) => figure.dateRange.from + 20 <= year && year <= figure.dateRange.to,
+    );
+    const enemy = ADVERSARIES.find(
+      (figure) => figure.dateRange.from + 20 <= year && year <= figure.dateRange.to,
+    );
+    expect(ally, `no spirit is alive at the moment year ${year}`).toBeDefined();
+    expect(enemy, `no adversary is alive at the moment year ${year}`).toBeDefined();
+
+    const ownState = boardState({
+      cards: { 2: { player: ally!.id } },
+      hand: [moment.id],
+    });
+    expect(canPlaceFromHand(ownState, moment.id, 2).legal).toBe(true);
+
+    const enemyState = boardState({
+      cards: { 2: { adversary: enemy!.id } },
+      hand: [moment.id],
+    });
+    expect(canPlaceFromHand(enemyState, moment.id, 2).legal).toBe(false);
+  });
+});
