@@ -432,24 +432,38 @@ describe('moment card tooltip composition (RISE-0MWJ74HD700475S1)', () => {
       expect(content).toContain(
         moment.polarity === 'single' ? 'Single-person' : 'Two-person',
       );
-      // The value line uses the shared signed formatter.
+      // The value line uses the shared signed formatter, read from the card's
+      // own side (RISE-0MXSTT9P7006MGNO AC1): a spirit two-person card spells
+      // `+N spirit / −N adversary`, an adversary card mirrors it.
       expect(lines).toContain(
         moment.polarity === 'single'
           ? `Value: +${moment.value} strength`
-          : `Value: +${moment.value} spirit / ${MOMENT_MINUS_SIGN}${moment.value} adversary`,
+          : moment.side === 'spirit'
+            ? `Value: +${moment.value} spirit / ${MOMENT_MINUS_SIGN}${moment.value} adversary`
+            : `Value: +${moment.value} adversary / ${MOMENT_MINUS_SIGN}${moment.value} spirit`,
       );
     }
   });
 
   it('states the single-person rule as positive-only', () => {
-    expect(momentPolarityRule('single', 1)).toBe(
+    // Positive-only on either deck side (RISE-0MXSTT9P7006MGNO AC2).
+    expect(momentPolarityRule('single', 1, 'spirit')).toBe(
+      'Single-person: adds +1 strength to the figure it is played on (positive only).',
+    );
+    expect(momentPolarityRule('single', 1, 'adversary')).toBe(
       'Single-person: adds +1 strength to the figure it is played on (positive only).',
     );
   });
 
-  it('states the two-person rule with +N on the spirit and −N on the adversary', () => {
-    expect(momentPolarityRule('two-person', 2)).toBe(
+  it('states the two-person rule with +N on the spirit and −N on the adversary for a spirit card', () => {
+    expect(momentPolarityRule('two-person', 2, 'spirit')).toBe(
       `Two-person: play on either participant — +2 strength on the spirit participant, ${MOMENT_MINUS_SIGN}2 on the adversary participant.`,
+    );
+  });
+
+  it('mirrors the two-person rule for an adversary card (RISE-0MXSTT9P7006MGNO AC1)', () => {
+    expect(momentPolarityRule('two-person', 2, 'adversary')).toBe(
+      `Two-person: play on either participant — +2 strength on the adversary participant, ${MOMENT_MINUS_SIGN}2 on the spirit participant.`,
     );
   });
 
@@ -465,7 +479,7 @@ describe('moment card tooltip composition (RISE-0MWJ74HD700475S1)', () => {
     const blankIndex = lines.indexOf('');
     expect(blankIndex).toBeGreaterThan(0);
     expect(lines[blankIndex + 1]).toBe(
-      momentPolarityRule(moment.polarity, moment.value),
+      momentPolarityRule(moment.polarity, moment.value, moment.side),
     );
   });
 });
@@ -506,7 +520,7 @@ describe('card tooltip — attached moment (RISE-0MWTXTO86004BKXJ)', () => {
     expect(content).toContain(`Value: +${moment.value} strength`);
     // The full historical text is present unmodified.
     expect(content).toContain(flatten(moment.text));
-    expect(content).toContain(momentPolarityRule(moment.polarity, moment.value));
+    expect(content).toContain(momentPolarityRule(moment.polarity, moment.value, moment.side));
   });
 
   it('leaves an unattached card’s tooltip byte-identical (regression)', () => {

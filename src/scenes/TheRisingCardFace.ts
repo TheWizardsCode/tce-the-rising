@@ -67,6 +67,7 @@
  */
 
 import { effectiveStrength } from '../TheRisingState';
+import type { MomentSide } from '../TheRisingContent';
 
 /** Width of a rendered card face, in logical pixels (132 = 96 × 1.375). */
 export const CARD_FACE_WIDTH = 132;
@@ -477,6 +478,44 @@ export interface MomentValueFace {
   readonly value: number;
   /** Whether the moment is single-person (positive-only) or two-person. */
   readonly polarity: 'single' | 'two-person';
+  /**
+   * The deck side the card is authored on. A two-person moment's polarity copy
+   * reads from this side (`RISE-0MXSTT9P7006MGNO` AC1/AC3): the card's own
+   * side receives `+N`, the opposing side `−N`, mirroring
+   * `momentSignedValueForCard` in `TheRisingContent`.
+   */
+  readonly side: MomentSide;
+}
+
+/**
+ * The signed value a moment applies to the participant on `participantSide`,
+ * read from the card's own side.
+ *
+ * The presentation-side twin of `momentSignedValueForCard` (`TheRisingContent`)
+ * for the structural {@link MomentValueFace} subset: a single-person moment is
+ * positive-only, a two-person moment gives `+moment.value` to the participant
+ * on the card's own side and `−moment.value` to the opposing one — the mirror
+ * `momentSignedValueForCard` folds (`RISE-0MXSTT9P7006MGNO` AC3). Every moment
+ * polarity label routes through here and through
+ * {@link formatSignedMomentValue}, so no copy path re-derives a sign locally;
+ * `tests/the-rising/MomentPolarityAgreement.test.ts` pins the agreement with
+ * the rules helper on every shipped card.
+ */
+export function momentSignedValueForParticipant(
+  moment: MomentValueFace,
+  participantSide: MomentSide,
+): number {
+  if (moment.polarity === 'single') return moment.value;
+  return moment.side === participantSide ? moment.value : -moment.value;
+}
+
+/** Render the signed value a moment applies to one participant side. */
+function formatParticipantSignedValue(
+  moment: MomentValueFace,
+  participantSide: MomentSide,
+): string {
+  const signed = momentSignedValueForParticipant(moment, participantSide);
+  return formatSignedMomentValue(Math.abs(signed), signed < 0);
 }
 
 /**
@@ -500,25 +539,34 @@ export function momentBadgeLabel(moment: MomentValueFace): string {
 /**
  * The signed value label attached to one participant's portrait side.
  *
- * A two-person moment's `+N` attaches to the **spirit** participant and its `−N`
- * to the **adversary** participant (`RISE-0MWJ74HD700475S1` AC4).
+ * The label carries the signed value the rules actually apply to that
+ * participant, read from the card's own side
+ * ({@link momentSignedValueForParticipant}): a spirit two-person card puts
+ * `+N` on the **spirit** participant and `−N` on the **adversary** participant
+ * (`RISE-0MWJ74HD700475S1` AC4), while an adversary two-person card mirrors
+ * the reading (`RISE-0MXSTT9P7006MGNO` AC1). A single-person moment is
+ * positive-only on either side.
  *
- * @param value The moment's strength magnitude.
- * @param side Which participant the label sits beside.
+ * @param moment The moment whose value is labelled.
+ * @param participantSide Which participant the label sits beside.
  */
 export function momentParticipantValueLabel(
-  value: number,
-  side: 'spirit' | 'adversary',
+  moment: MomentValueFace,
+  participantSide: MomentSide,
 ): string {
-  return formatSignedMomentValue(value, side === 'adversary');
+  return formatParticipantSignedValue(moment, participantSide);
 }
 
 /**
  * The signed value as a phrase, for the face text and the tooltip.
  *
- * A single-person moment reads `+N strength`; a two-person moment reads
- * `+N spirit / −N adversary`. Every number comes from
- * {@link formatSignedMomentValue}, the same helper the badge consumes.
+ * A single-person moment reads `+N strength`; a two-person moment spells each
+ * participant's signed value from the card's own side
+ * ({@link momentSignedValueForParticipant}): a spirit card reads
+ * `+N spirit / −N adversary`, an adversary card mirrors it
+ * `+N adversary / −N spirit` (`RISE-0MXSTT9P7006MGNO` AC1). Every number
+ * comes from {@link formatSignedMomentValue}, the same helper the badge
+ * consumes.
  *
  * @param moment The moment whose value is described.
  */
@@ -526,10 +574,14 @@ export function momentValuePhrase(moment: MomentValueFace): string {
   if (moment.polarity === 'single') {
     return `${formatSignedMomentValue(moment.value)} strength`;
   }
-  return `${formatSignedMomentValue(moment.value)} spirit / ${formatSignedMomentValue(
-    moment.value,
-    true,
-  )} adversary`;
+  // The positive half reads first on either deck side: a spirit card keeps the
+  // shipped `+N spirit / −N adversary` wording byte-for-byte, an adversary
+  // card mirrors it `+N adversary / −N spirit`.
+  const opposing: MomentSide = moment.side === 'spirit' ? 'adversary' : 'spirit';
+  return `${formatParticipantSignedValue(moment, moment.side)} ${moment.side} / ${formatParticipantSignedValue(
+    moment,
+    opposing,
+  )} ${opposing}`;
 }
 
 /**

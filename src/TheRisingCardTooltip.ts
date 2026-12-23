@@ -38,7 +38,7 @@
  * @module TheRisingCardTooltip
  */
 
-import type { Adversary, MomentCard, Spirit } from './TheRisingContent';
+import type { Adversary, MomentCard, MomentSide, Spirit } from './TheRisingContent';
 import { effectiveStrength } from './TheRisingState';
 import { formatSignedMomentValue, momentValuePhrase } from './scenes/TheRisingCardFace';
 
@@ -451,6 +451,12 @@ export interface MomentTooltipSource {
   readonly value: number;
   /** Whether the moment is single-person or two-person. */
   readonly polarity: 'single' | 'two-person';
+  /**
+   * The deck side the card is authored on. The two-person polarity copy reads
+   * from this side (`RISE-0MXSTT9P7006MGNO` AC1/AC3), mirroring
+   * `momentSignedValueForCard` in the rules layer.
+   */
+  readonly side: MomentSide;
 }
 
 /**
@@ -470,6 +476,7 @@ export function momentTooltipSource(
     figures: figureNames,
     value: moment.value,
     polarity: moment.polarity,
+    side: moment.side,
   };
 }
 
@@ -481,24 +488,32 @@ export function momentTooltipSource(
  * player reading the tooltip and looking at the badge can never see two
  * different values (`RISE-0MWJ74HD700475S1` AC2, AC5).
  *
+ * A two-person rule reads from the card's own side (`RISE-0MXSTT9P7006MGNO`
+ * AC1): the card's own participant receives `+N` and the opposing participant
+ * `−N`, so a spirit card spells `+N` on the spirit participant and an
+ * adversary card mirrors it.
+ *
  * @param polarity Whether the moment is single-person or two-person.
  * @param value The moment's strength magnitude.
+ * @param side The deck side the card is authored on.
  */
 export function momentPolarityRule(
   polarity: 'single' | 'two-person',
   value: number,
+  side: MomentSide,
 ): string {
   if (polarity === 'single') {
     return `Single-person: adds ${formatSignedMomentValue(
       value,
     )} strength to the figure it is played on (positive only).`;
   }
+  const opposing: MomentSide = side === 'spirit' ? 'adversary' : 'spirit';
   return `Two-person: play on either participant — ${formatSignedMomentValue(
     value,
-  )} strength on the spirit participant, ${formatSignedMomentValue(
+  )} strength on the ${side} participant, ${formatSignedMomentValue(
     value,
     true,
-  )} on the adversary participant.`;
+  )} on the ${opposing} participant.`;
 }
 
 /**
@@ -522,7 +537,7 @@ export function momentTooltipLines(source: MomentTooltipSource): readonly string
     `Value: ${momentValuePhrase(source)}`,
     source.text,
     '',
-    momentPolarityRule(source.polarity, source.value),
+    momentPolarityRule(source.polarity, source.value, source.side),
   ];
 }
 

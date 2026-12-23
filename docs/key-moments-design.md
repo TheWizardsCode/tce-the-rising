@@ -101,20 +101,26 @@ ones, produced by the three design forks the producer resolved:
   shared formatter (`formatSignedMomentValue`, `+N` / `−N` with U+2212) feeds
   the badge, the moment text and the tooltip, so they can never disagree. A
   single-person moment badges `+N`; a two-person moment badges `±N` and writes
-  `+N spirit / −N adversary` into its text.
+  its polarity phrase into its text **read from the card's own side**
+  (RISE-0MXSTT9P7006MGNO): a spirit card writes `+N spirit / −N adversary`,
+  an adversary card mirrors it `+N adversary / −N spirit`, agreeing with the
+  rules reading (`momentSignedValueForCard`).
 - **Art (producer Q2: reuse manifest).** The art region shows the involved
   figure's portrait from the existing portrait manifest
   (`src/TheRisingPortraits.ts`, `src/data/portraits.json`) — a sourced portrait
   or its emblem fallback. A single-person moment shows one portrait; a
-  two-person moment shows **both participants side by side** (producer Q3), the
-  spirit participant on the left with `+N` and the adversary on the right with
-  `−N`, so the polarity fork reads on the face. Each side-by-side region keeps
+  two-person moment shows **both participants side by side** (producer Q3),
+  the spirit participant on the left and the adversary on the right, each
+  labelled with the signed value the card's own side applies to that
+  participant (`+N` on the card's side, `−N` on the opposing one —
+  RISE-0MXSTT9P7006MGNO), so the polarity fork reads on the face. Each side-by-side region keeps
   the canonical 140:190 portrait aspect ratio.
 - **Tooltip fields.** The tooltip composes the **full historical text**, the
   **figures involved** and the **polarity rule** (single-person: positive-only;
-  two-person: play on either participant, `+N` on the spirit, `−N` on the
-  adversary), width-wrapped inside the shared `CARD_TOOLTIP_MAX_WIDTH_PX`
-  budget. The composition lives in `src/TheRisingCardTooltip.ts`
+  two-person: play on either participant, `+N` on the card's own-side
+  participant and `−N` on the opposing one — an adversary card mirrors the
+  spirit wording, RISE-0MXSTT9P7006MGNO), width-wrapped inside the shared
+  `CARD_TOOLTIP_MAX_WIDTH_PX` budget. The composition lives in `src/TheRisingCardTooltip.ts`
   (`momentTooltipContent` / `momentPolarityRule`).
 - **Attached-moment tooltip (RISE-0MWTXTO86004BKXJ).** Once a moment is played
   onto a board figure it attaches to that figure, and the host figure's tooltip
@@ -160,8 +166,10 @@ ones, produced by the three design forks the producer resolved:
     the bubble route through the same signed formatter and are pinned to agree
     per card side (`momentValuePhrase`, `attachedMomentLines`). On a mirrored
     adversary two-person card the bubble follows the rules reading
-    (`momentSignedValueForCard`); the side-blind tooltip polarity copy for
-    those cards is tracked separately (RISE-0MXSTT9P7006MGNO).
+    (`momentSignedValueForCard`). The face phrase, tooltip `Value:` line,
+    polarity-rule sentence and per-participant portrait labels now read from
+    the card's own side too, and an all-shipped-cards agreement test pins
+    every card's copy against the rules helper (RISE-0MXSTT9P7006MGNO).
 
 ## Deck sourcing
 
@@ -408,4 +416,5 @@ balance sweep.
 | Adversary (AI) moment policy | The win-first, deterministic moment judgement (RISE-0MWJHR4IQ000MHPU) | Shipped |
 | In-game Help → Key Moments copy | Player-facing help section mirroring this design (RISE-0MWJ74O1E009NYXW) | Shipped |
 | Board moment bubble | Signed `+N`/`−N` bubble under a figure's strength badge; badge keeps `authored − reduction` (RISE-0MXN08L9B000GJVM) | Shipped |
+| Mirrored polarity copy | Two-person face phrase, tooltip value line, polarity rule and portrait labels read from the card's own side, pinned against `momentSignedValueForCard` (RISE-0MXSTT9P7006MGNO) | Shipped |
 | Balance sweeps for the 1–2 range | Measure ties, the damage exchange, VP inflation, removal rate and adversary fairness (RISE-0MWJ74OJI001RR53) | Shipped — [`rising-sweep-250-key-moments`](balance/rising-sweep-250-key-moments/key-moments.md) |

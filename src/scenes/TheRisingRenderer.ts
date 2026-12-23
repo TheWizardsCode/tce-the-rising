@@ -2518,9 +2518,10 @@ export class TheRisingRenderer {
    *
    * One participant fills {@link CARD_MOMENT_SINGLE_ART_REGION}; a two-person
    * moment paints both participants side by side in
-   * {@link CARD_MOMENT_DUAL_ART_REGIONS}, ordered spirit-left (the `+N` side)
-   * and adversary-right (the `−N` side) so the polarity fork reads on the face
-   * (`RISE-0MWJ74HD700475S1` AC4). Every participant resolves through the
+   * {@link CARD_MOMENT_DUAL_ART_REGIONS}, ordered spirit-left and
+   * adversary-right (`RISE-0MWJ74HD700475S1` AC4); each portrait's label
+   * carries the signed value the card's own side applies to that participant
+   * (`RISE-0MXSTT9P7006MGNO` AC1), so the polarity fork reads on the face. Every participant resolves through the
    * portrait manifest by figure id ({@link momentParticipantPortraits}); an
    * unmapped id paints the neutral placeholder rather than a missing texture.
    */
@@ -2541,7 +2542,7 @@ export class TheRisingRenderer {
           .text(
             anchor.x,
             anchor.y,
-            momentParticipantValueLabel(moment.value, participant.side),
+            momentParticipantValueLabel(moment, participant.side),
             {
               fontSize: `${MOMENT_SIDE_VALUE_FONT_SIZE}px`,
               fontStyle: 'bold',

@@ -768,20 +768,35 @@ describe('moment card face metrics and value formatting (RISE-0MWJ74HD700475S1)'
   });
 
   it('badges a single-person moment positively and a two-person moment as a fork', () => {
-    expect(momentBadgeLabel({ value: 1, polarity: 'single' })).toBe('+1');
-    expect(momentBadgeLabel({ value: 2, polarity: 'single' })).toBe('+2');
-    expect(momentBadgeLabel({ value: 1, polarity: 'two-person' })).toBe('±1');
+    // The badge is side-neutral: a ±N fork reads the same on either deck side.
+    expect(momentBadgeLabel({ value: 1, polarity: 'single', side: 'spirit' })).toBe('+1');
+    expect(momentBadgeLabel({ value: 2, polarity: 'single', side: 'adversary' })).toBe('+2');
+    expect(momentBadgeLabel({ value: 1, polarity: 'two-person', side: 'spirit' })).toBe('±1');
+    expect(momentBadgeLabel({ value: 1, polarity: 'two-person', side: 'adversary' })).toBe('±1');
   });
 
-  it('attaches +N to the spirit participant and -N to the adversary participant', () => {
-    expect(momentParticipantValueLabel(1, 'spirit')).toBe('+1');
-    expect(momentParticipantValueLabel(1, 'adversary')).toBe(`${MOMENT_MINUS_SIGN}1`);
+  it('attaches the signed value each participant actually receives, read from the card’s own side', () => {
+    // A spirit card strengthens the spirit participant (+N) and weakens the
+    // adversary participant (−N).
+    const spiritCard: MomentValueFace = { value: 1, polarity: 'two-person', side: 'spirit' };
+    expect(momentParticipantValueLabel(spiritCard, 'spirit')).toBe('+1');
+    expect(momentParticipantValueLabel(spiritCard, 'adversary')).toBe(`${MOMENT_MINUS_SIGN}1`);
+    // An adversary two-person card mirrors the reading (RISE-0MXSTT9P7006MGNO).
+    const adversaryCard: MomentValueFace = { value: 2, polarity: 'two-person', side: 'adversary' };
+    expect(momentParticipantValueLabel(adversaryCard, 'adversary')).toBe('+2');
+    expect(momentParticipantValueLabel(adversaryCard, 'spirit')).toBe(`${MOMENT_MINUS_SIGN}2`);
+    // A single-person moment stays positive-only on either side.
+    const singleSpirit: MomentValueFace = { value: 1, polarity: 'single', side: 'spirit' };
+    const singleAdversary: MomentValueFace = { value: 1, polarity: 'single', side: 'adversary' };
+    expect(momentParticipantValueLabel(singleSpirit, 'adversary')).toBe('+1');
+    expect(momentParticipantValueLabel(singleAdversary, 'spirit')).toBe('+1');
   });
 
   it('writes the value into the moment text from the same formatter as the badge', () => {
     const single: MomentValueFace & { text: string } = {
       value: 1,
       polarity: 'single',
+      side: 'spirit',
       text: 'A moment happened.',
     };
     expect(momentFaceText(single)).toBe('+1 strength — A moment happened.');
@@ -791,6 +806,7 @@ describe('moment card face metrics and value formatting (RISE-0MWJ74HD700475S1)'
     const two: MomentValueFace & { text: string } = {
       value: 2,
       polarity: 'two-person',
+      side: 'spirit',
       text: 'A meeting happened.',
     };
     expect(momentFaceText(two)).toBe(
@@ -800,6 +816,22 @@ describe('moment card face metrics and value formatting (RISE-0MWJ74HD700475S1)'
       `+2 spirit / ${MOMENT_MINUS_SIGN}2 adversary`,
     );
     expect(momentBadgeLabel(two)).toBe('±2');
+
+    // An adversary two-person card mirrors the phrase (RISE-0MXSTT9P7006MGNO
+    // AC1); the badge stays the side-neutral ±N fork.
+    const mirrored: MomentValueFace & { text: string } = {
+      value: 2,
+      polarity: 'two-person',
+      side: 'adversary',
+      text: 'A meeting happened.',
+    };
+    expect(momentFaceText(mirrored)).toBe(
+      `+2 adversary / ${MOMENT_MINUS_SIGN}2 spirit — A meeting happened.`,
+    );
+    expect(momentValuePhrase(mirrored)).toBe(
+      `+2 adversary / ${MOMENT_MINUS_SIGN}2 spirit`,
+    );
+    expect(momentBadgeLabel(mirrored)).toBe('±2');
   });
 
   it('fits a portrait inside each split region without distortion', () => {
