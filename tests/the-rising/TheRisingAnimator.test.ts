@@ -1686,6 +1686,17 @@ describe('duelExchangePlan (AC4/AC5)', () => {
     expect(last.defenderStrength).toBe(0);
   });
 
+  it('never lands a combatant on its final strength before the last exchange (RISE-0MX4X34EN009SCCL)', () => {
+    // A mutual wipe's pair (the winner's strength-1 champion wiped by a
+    // strength-3 blow) ends both cards on zero. The attacker's attrition must
+    // reach zero on the last exchange, so the last clash lands both cards on
+    // their recorded final together — never finishing the beat early with the
+    // defender still standing at 1.
+    const plan = duelExchangePlan(1, 0, 3, 0);
+    expect(plan.map((step) => step.defenderStrength)).toEqual([2, 1, 0]);
+    expect(plan.map((step) => step.attackerStrength)).toEqual([1, 1, 0]);
+  });
+
   it('stays within the recorded step budget for a decided step', () => {
     const plan = duelExchangePlan(3, 2, 3, 0);
     // One crumble (the defender) and plan.length exchanges must fit.
@@ -7293,6 +7304,365 @@ describe('per-exchange defeated-card attribution (RISE-0MX0NRP72008GKRR)', () =>
         path: 'reduced',
         painted: expected,
       });
+    }
+  });
+});
+
+// ── Mutual-wipe decided face-off exit beat (RISE-0MX4X34EN009SCCL) ───────────
+//
+// A **mutual wipe** is a decided step (one side still wins on totals) whose
+// exchange destroys the winning side's own contested stack as well, so both
+// combatants' cards leave the board. The losing champion already crumbles
+// through the pair's defeat exit; the wiped-out winner must play the same
+// shared crumble exit beat instead of blinking away when the arena stage
+// clears (its card is removed, so the settled repaint leaves it out and the
+// arena tail's `alreadyPresented` skips it).
+describe('mutual-wipe decided face-off exit beat (RISE-0MX4X34EN009SCCL)', () => {
+  const layout = createTheRisingLayout(THE_RISING_LAYOUT, THE_RISING_VIEWPORT);
+  const bands = {
+    adversaryRow: layout.arena.adversaryRow,
+    playerRow: layout.arena.playerRow,
+  };
+
+  const emptySupport: SupportBonus = {
+    helpers: [],
+    helperIds: [],
+    totalStrength: 0,
+    bonus: 0,
+  };
+
+  function member(cardId: string, strength: number, stackIndex: number): FaceOffStackMember {
+    return { cardId, strength, deathYear: 1000 + stackIndex, stackIndex };
+  }
+
+  /**
+   * The rules layer's mutual-wipe record: the player wins on totals (4 vs 3)
+   * while the adversary's strength-3 blow destroys the player's own contested
+   * champion `p1` (1 → 0) and spills onto the strength-3 supporter `sup`
+   * (3 → 1, survives). Both contested champions leave the board; a removed
+   * card carries no `strengthReductions` entry, only its removal.
+   */
+  function mutualWipeStep(): ImmediateFaceOffStep {
+    return {
+      slotIndex: REPORTED_FACE_OFF_SLOT,
+      playerId: 'p1',
+      adversaryId: 'a3',
+      playerStrength: 1,
+      adversaryStrength: 3,
+      playerMembers: [member('p1', 1, 0)],
+      adversaryMembers: [member('a3', 3, 0)],
+      playerBaseStrength: 1,
+      adversaryBaseStrength: 3,
+      playerSupport: {
+        helpers: [{ cardId: 'sup', slotIndex: 1, strength: 3 }],
+        helperIds: ['sup'],
+        totalStrength: 3,
+        bonus: 3,
+      },
+      adversarySupport: emptySupport,
+      playerTotal: 4,
+      adversaryTotal: 3,
+      tie: false,
+      outcome: 'player',
+      winner: 'player',
+      loser: 'adversary',
+      loserCardId: 'a3',
+      // A mutual wipe awards nothing to either side (Q8).
+      playerVp: 0,
+      adversaryVp: 0,
+      bothCardVp: false,
+      ownStrengthVp: 0,
+      removedCardIds: ['p1', 'a3'],
+      disposals: [],
+      exchange: {
+        player: {
+          dealt: 4,
+          absorbed: [
+            {
+              cardId: 'p1',
+              side: 'player',
+              slotIndex: REPORTED_FACE_OFF_SLOT,
+              stackIndex: 0,
+              strengthBefore: 1,
+              strengthAfter: 0,
+              removed: true,
+            },
+            {
+              cardId: 'sup',
+              side: 'player',
+              slotIndex: 1,
+              stackIndex: 0,
+              strengthBefore: 3,
+              strengthAfter: 1,
+              removed: false,
+            },
+          ],
+          discarded: 0,
+        },
+        adversary: {
+          dealt: 3,
+          absorbed: [
+            {
+              cardId: 'a3',
+              side: 'adversary',
+              slotIndex: REPORTED_FACE_OFF_SLOT,
+              stackIndex: 0,
+              strengthBefore: 3,
+              strengthAfter: 0,
+              removed: true,
+            },
+          ],
+          discarded: 1,
+        },
+      },
+      strengthReductions: [
+        {
+          cardId: 'sup',
+          side: 'player',
+          slotIndex: 1,
+          stackIndex: 0,
+          strengthBefore: 3,
+          strengthAfter: 1,
+        },
+      ],
+      shifted: false,
+    };
+  }
+
+  /**
+   * The same record as a pre-record fixture that reports no absorption exchange
+   * (both `absorbed` lists empty), so the sequence falls back to row pairing.
+   */
+  function mutualWipeRowPairedStep(): ImmediateFaceOffStep {
+    return {
+      ...mutualWipeStep(),
+      exchange: {
+        player: { dealt: 0, absorbed: [], discarded: 0 },
+        adversary: { dealt: 0, absorbed: [], discarded: 0 },
+      },
+    };
+  }
+
+  /** A decided step where the winner's own contested stack survives: 2 vs 1. */
+  function winnerSurvivesStep(): ImmediateFaceOffStep {
+    const base = mutualWipeStep();
+    return {
+      ...base,
+      playerStrength: 2,
+      playerBaseStrength: 2,
+      playerMembers: [member('p1', 2, 0)],
+      playerSupport: emptySupport,
+      playerTotal: 2,
+      adversaryStrength: 1,
+      adversaryBaseStrength: 1,
+      adversaryMembers: [member('a3', 1, 0)],
+      adversaryTotal: 1,
+      playerVp: 1,
+      removedCardIds: ['a3'],
+      exchange: {
+        player: {
+          dealt: 2,
+          absorbed: [
+            {
+              cardId: 'p1',
+              side: 'player',
+              slotIndex: REPORTED_FACE_OFF_SLOT,
+              stackIndex: 0,
+              strengthBefore: 2,
+              strengthAfter: 1,
+              removed: false,
+            },
+          ],
+          discarded: 0,
+        },
+        adversary: {
+          dealt: 1,
+          absorbed: [
+            {
+              cardId: 'a3',
+              side: 'adversary',
+              slotIndex: REPORTED_FACE_OFF_SLOT,
+              stackIndex: 0,
+              strengthBefore: 1,
+              strengthAfter: 0,
+              removed: true,
+            },
+          ],
+          discarded: 1,
+        },
+      },
+      strengthReductions: [
+        {
+          cardId: 'p1',
+          side: 'player',
+          slotIndex: REPORTED_FACE_OFF_SLOT,
+          stackIndex: 0,
+          strengthBefore: 2,
+          strengthAfter: 1,
+        },
+      ],
+    };
+  }
+
+  interface DrivenArena {
+    readonly rows: ReturnType<typeof composeArenaRows>;
+    readonly sequence: ArenaDuelSequence;
+    readonly sprites: Map<string, ArenaRowSprite>;
+    readonly repaints: Array<{ cardId: string; side: 'player' | 'adversary'; strength: number }>;
+    readonly scene: FakeScene;
+  }
+
+  /** Drive one step through the real arena duel chain over inert row sprites. */
+  function driveArena(step: ImmediateFaceOffStep): DrivenArena {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const rows = composeArenaRows(step, bands);
+    const sequence = arenaDuelSequence(rows, step);
+    const sprites = new Map<string, ArenaRowSprite>(
+      [...rows.player, ...rows.adversary].map((card) => [
+        `${card.side}:${card.cardId}`,
+        { x: card.seat.x, y: card.seat.y, setScale: vi.fn() },
+      ]),
+    );
+    const repaints: DrivenArena['repaints'] = [];
+    const combatant = (side: 'player' | 'adversary', cardId: string): never => {
+      const row = rows[side].find((card) => card.cardId === cardId)!;
+      return {
+        cardId,
+        side,
+        slotIndex: row.slotIndex,
+        sprite: sprites.get(`${side}:${cardId}`)!,
+        displayedStrength: row.strength,
+      } as never;
+    };
+    const settled = vi.fn();
+    animator.duelPairs({
+      sequence,
+      resolvePair: (pair) => ({
+        attacker: combatant(pair.attackerSide, pair.attackerCardId),
+        defender: combatant(pair.defenderSide, pair.defenderCardId),
+      }),
+      resolveStraggler: (straggler) =>
+        sprites.get(`${straggler.side}:${straggler.cardId}`) as never,
+      onStrengthChange: (cardId, side, _slotIndex, strength) => {
+        repaints.push({ cardId, side, strength });
+      },
+      onComplete: settled,
+    });
+    drainArena(scene, settled);
+    return { rows, sequence, sprites, repaints, scene };
+  }
+
+  it('pins the wiped winner\'s pair final strength to zero on the record-driven path (AC1/AC4)', () => {
+    const step = mutualWipeStep();
+    const sequence = arenaDuelSequence(composeArenaRows(step, bands), step);
+
+    // The wiped-out winner's absorbed point is a pair of its own and lands on
+    // zero — the record removed the card, so it is destroyed like a defender.
+    const wipedWinnerPairs = sequence.pairs.filter((pair) => pair.attackerCardId === 'p1');
+    expect(wipedWinnerPairs).toHaveLength(1);
+    expect(wipedWinnerPairs[0]).toMatchObject({
+      attackerSide: 'player',
+      defenderSide: 'adversary',
+      attackerFinalStrength: 0,
+    });
+    // The losing champion's own final point lands on zero too.
+    expect(sequence.pairs[sequence.pairs.length - 1]!.defenderFinalStrength).toBe(0);
+  });
+
+  it('pins the wiped winner\'s pair final strength to zero on the row-paired fallback (AC4)', () => {
+    const step = mutualWipeRowPairedStep();
+    const sequence = arenaDuelSequence(composeArenaRows(step, bands), step);
+
+    // No absorption exchange record: the decided fallback pairs the rows
+    // weakest-first. The removed winner still reads zero — never its composed
+    // pre-resolution strength.
+    expect(sequence.tie).toBe(false);
+    expect(sequence.pairs).toHaveLength(1);
+    expect(sequence.pairs[0]).toMatchObject({
+      attackerCardId: 'p1',
+      defenderCardId: 'a3',
+      attackerFinalStrength: 0,
+      defenderFinalStrength: 0,
+    });
+    // The surviving supporter is unpaired and reports its recorded truth.
+    expect(sequence.stragglers).toEqual([
+      {
+        cardId: 'sup',
+        side: 'player',
+        finalStrength: 1,
+        removed: false,
+        slotIndex: 1,
+      },
+    ]);
+  });
+
+  it('crumbles both the wiped winner and the loser in the animator (AC1)', () => {
+    // Both the record-driven shape and the row-paired fallback must present
+    // both exit beats; the fallback is the shape that used to crumble only
+    // the defender.
+    for (const [shape, step] of [
+      ['record-driven', mutualWipeStep()],
+      ['row-paired fallback', mutualWipeRowPairedStep()],
+    ] as const) {
+      const { sprites, scene } = driveArena(step);
+      const p1 = sprites.get('player:p1')!;
+      const a3 = sprites.get('adversary:a3')!;
+      expect(
+        { shape, crumbles: crumbleTweensFor(scene, p1).length },
+      ).toEqual({ shape, crumbles: 1 });
+      expect(
+        { shape, crumbles: crumbleTweensFor(scene, a3).length },
+      ).toEqual({ shape, crumbles: 1 });
+      // The surviving supporter never leaves.
+      expect(
+        { shape, crumbles: crumbleTweensFor(scene, sprites.get('player:sup')!).length },
+      ).toEqual({ shape, crumbles: 0 });
+      // Each crumbled card is thrown clear of its own row: the player's card
+      // down and away, the adversary's up and away.
+      const throwFor = (target: ArenaRowSprite) =>
+        scene.tweens.add.mock.calls
+          .map(([options]) => options as Record<string, unknown>)
+          .filter(
+            (options) =>
+              options.targets === target && options.duration === RISING_THROW_DURATION,
+          );
+      expect({ shape, throws: throwFor(p1).map((options) => options.y) }).toEqual({
+        shape,
+        throws: [p1.y + RISING_THROW_DISTANCE],
+      });
+      expect({ shape, throws: throwFor(a3).map((options) => options.y) }).toEqual({
+        shape,
+        throws: [a3.y - RISING_THROW_DISTANCE],
+      });
+    }
+  });
+
+  it('keeps a decided step where the winner survives unchanged: one crumble and the repainted survivor (AC3)', () => {
+    const step = winnerSurvivesStep();
+    const { sequence, sprites, scene, repaints } = driveArena(step);
+
+    expect(sequence.pairs).toEqual([
+      expect.objectContaining({
+        attackerCardId: 'p1',
+        defenderCardId: 'a3',
+        attackerFinalStrength: 1,
+        defenderFinalStrength: 0,
+      }),
+    ]);
+    expect(crumbleTweensFor(scene, sprites.get('player:p1')!)).toHaveLength(0);
+    expect(crumbleTweensFor(scene, sprites.get('adversary:a3')!)).toHaveLength(1);
+    // The surviving winner is repainted to its truthful reduced strength.
+    expect(repaints.filter((repaint) => repaint.cardId === 'p1')).toEqual([
+      { cardId: 'p1', side: 'player', strength: 1 },
+    ]);
+  });
+
+  it('never rewrites the resolution record: presentation only (AC5)', () => {
+    for (const step of [mutualWipeStep(), mutualWipeRowPairedStep()]) {
+      const before = JSON.stringify(step);
+      driveArena(step);
+      expect(JSON.stringify(step)).toBe(before);
     }
   });
 });

@@ -310,6 +310,15 @@ survivors and lets the cards the record removed leave with their exit beat. A
 step that reports no exchange (a tie, or a fixture built before the exchange
 existed) falls back to the pre-record row pairing.
 
+**A mutual wipe's card leaves visibly too (RISE-0MX4X34EN009SCCL).** When the
+exchange destroys the winning side's own contested stack, that removed winner is
+as destroyed as the loser: its strength falls to zero on the recorded exchange
+and it plays the shared crumple-and-throw exit beat beside the losing card,
+rather than blinking away when the arena stage clears. A decided step where the
+winner survives is unchanged — one crumble, the winner repainted to its recorded
+reduced strength — and a draw still plays its single mutual clash with both
+cards crumbling.
+
 ## Repositioning a stack on the timeline
 
 A stack on the shared board is not fixed: the player may **reposition the whole

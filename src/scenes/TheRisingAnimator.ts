@@ -1461,7 +1461,14 @@ export function arenaDuelSequence(
       defenderCardId: defender.cardId,
       attackerSide: winnerSide,
       defenderSide: loserSide,
-      attackerFinalStrength: arenaRowFinalStrength(attacker, step),
+      // A removed winner is destroyed as surely as the loser: the record wiped
+      // its own contested stack out (a mutual wipe), so its final strength is
+      // zero and it crumbles out beside the loser — never its composed
+      // pre-resolution strength (RISE-0MX4X34EN009SCCL). A surviving winner
+      // keeps its recorded reduced strength.
+      attackerFinalStrength: attacker.removed
+        ? 0
+        : arenaRowFinalStrength(attacker, step),
       defenderFinalStrength: 0,
       attackerSlotIndex: attacker.slotIndex,
       defenderSlotIndex: defender.slotIndex,
@@ -1760,7 +1767,9 @@ export interface DuelExchangeStep {
  * The defender (the loser) falls from its displayed strength to its final value
  * (zero on a decided step) **one point per exchange**; the attacker (the
  * winner) falls only by the damage it actually absorbed, spread evenly across
- * the same exchanges. The number of exchanges is the defender's point swing
+ * the same exchanges and landing on its final value on the last exchange (a
+ * wiped-out winner lands on zero with the defender, never early). The number
+ * of exchanges is the defender's point swing
  * (at least one), and each exchange's duration comes from the named shrinking
  * cadence ({@link duelExchangeDuration}).
  *
@@ -1790,9 +1799,19 @@ export function duelExchangePlan(
     const defenderStrength = isLast
       ? defenderTo
       : Math.round(defenderFrom + (defenderTo - defenderFrom) * progress);
+    // A non-final exchange never lands the attacker on its final value: the
+    // defender falls one point per exchange, and a pair that destroys both
+    // cards (a mutual wipe) must land both on zero on the last exchange
+    // together rather than stranding the defender when the attacker arrives at
+    // zero early (RISE-0MX4X34EN009SCCL).
     const attackerStrength = isLast
       ? attackerTo
-      : Math.round(attackerFrom + (attackerTo - attackerFrom) * progress);
+      : attackerFrom > attackerTo
+        ? Math.max(
+            attackerTo + 1,
+            Math.round(attackerFrom + (attackerTo - attackerFrom) * progress),
+          )
+        : Math.round(attackerFrom + (attackerTo - attackerFrom) * progress);
     plan.push({
       index,
       duration: duelExchangeDuration(index),
