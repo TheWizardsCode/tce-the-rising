@@ -967,6 +967,20 @@ or unit run never counts as one. `npm run test:smoke` is not wired in this
 repository (it points at a missing `scripts/run-smoke-tests.sh`; tracked
 separately).
 
+**Browser specs drive pointer drags through the shared completion-driven
+helper** `tests/the-rising/dragGestures.ts` (`dragGesture` / `startDragGesture` /
+`moveDragPointer` / `releaseDragGesture`) — never a fixed sleep per beat. A
+drag is a *frame-loop* event (the 5 px `DRAG_THRESHOLD` for `dragstart`, the
+200 ms snap-back and 240 ms reorder tweens for the outcome), so on a
+CPU-starved host a `setTimeout` beat races the loop and the same spec passes
+on an idle machine and fails on a loaded one
+(RISE-0MXHG3T32005V1FY, RISE-0MX7O0XGD004UTIA). The helper waits for the
+gesture's own observable progress (`TheRisingTurnController.isCardDragInFlight`,
+then the pressed card's tweens), fails loudly when a drag never starts, and
+spends **one** 30 s budget per gesture so a wedged loop fails as an assertion
+instead of hanging to the browser project's 60 s `testTimeout` — see
+[docs/dev/unit-test-timings.md](docs/dev/unit-test-timings.md#browser-suite-pointer-drags).
+
 Run the game locally in watch mode:
 
 ```bash

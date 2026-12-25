@@ -23,10 +23,13 @@
  *      a hand card, for that card's snap-back / reorder tween to finish before
  *      the assertions run.
  *
- * `setTimeout` is used only as the poll interval inside a bounded wait. Every
- * bound is below the browser project's 60 s `testTimeout` (`vite.config.ts`),
- * so a wedged frame loop surfaces as a loud assertion failure rather than
- * hanging the run.
+ * `setTimeout` is used only as the poll interval inside a bounded wait. One
+ * gesture owns **one** wall-clock budget (`DRAG_SETTLE_LIMIT_MS`, 30 s) shared
+ * by all of its beats — the deadline is absolute, so a wedged frame loop fails
+ * the gesture once, well below the browser project's 60 s `testTimeout`
+ * (`vite.config.ts`), instead of spending a fresh ceiling per beat and running
+ * past the test timeout. A stuck wait therefore surfaces as a loud assertion
+ * failure rather than hanging the run.
  *
  * @module dragGestures
  */
@@ -40,11 +43,14 @@ export interface DragPoint {
 }
 
 /**
- * Wall-clock ceiling (ms) for one beat of a completion-driven drag.
+ * Wall-clock ceiling (ms) for a **whole** completion-driven drag gesture.
  *
- * A generous multiple of the slowest beat (the 240 ms reorder tween) that still
- * keeps a wedged frame loop below the browser project's 60 s `testTimeout`, so
- * a stuck gesture fails as an assertion instead of hanging the run.
+ * One gesture owns one budget, not one per beat: the deadline is absolute, so
+ * a wedged frame loop fails the gesture once inside this ceiling. That keeps
+ * the worst case (a start, a drag end and a tween settle that never arrive)
+ * below the browser project's 60 s `testTimeout`, so a stuck gesture fails as
+ * an assertion instead of hanging the run. The value is a generous multiple of
+ * the slowest beat (the 240 ms reorder tween).
  */
 export const DRAG_SETTLE_LIMIT_MS = 30_000;
 
@@ -66,6 +72,25 @@ const HAND_REST_MATCH_TOLERANCE_PX = 3;
 /** Dispatched pointer event type. */
 type PointerType = 'mousedown' | 'mousemove' | 'mouseup';
 
+/**
+ * An absolute wall-clock deadline shared by every beat of one gesture.
+ *
+ * A split gesture (`startDragGesture` … `releaseDragGesture`) passes the same
+ * budget to both so the *gesture* — not each call — is bounded.
+ */
+export interface DragBudget {
+  /** Absolute `Date.now()` deadline (ms). Every beat fails once it is passed. */
+  readonly deadline: number;
+}
+
+/**
+ * Create a budget for one gesture, `limitMs` from now (default
+ * `DRAG_SETTLE_LIMIT_MS`).
+ */
+export function dragBudget(limitMs: number = DRAG_SETTLE_LIMIT_MS): DragBudget {
+  return { deadline: Date.now() + limitMs };
+}
+
 /** Options shared by the gesture helpers below. */
 export interface DragGestureOptions {
   /**
@@ -75,6 +100,11 @@ export interface DragGestureOptions {
   readonly midDrag?: () => void | Promise<void>;
   /** Overrides `DRAG_SETTLE_LIMIT_MS` (used by the failure-path spec). */
   readonly limitMs?: number;
+  /**
+   * Shared deadline for a gesture split across several calls; a fresh budget
+   * (`limitMs`, else `DRAG_SETTLE_LIMIT_MS`) is used when omitted.
+   */
+  readonly budget?: DragBudget;
 }
 
 /**
@@ -117,17 +147,26 @@ export function nextFrame(): Promise<void> {
   });
 }
 
-/** Poll `predicate` up to `wallLimitMs`; returns the final predicate value. */
+/** Poll `predicate` until `budget` runs out; returns the final predicate value. */
 async function waitForGestureCondition(
   predicate: () => boolean,
-  wallLimitMs: number,
+  budget: DragBudget,
 ): Promise<boolean> {
-  const deadline = Date.now() + wallLimitMs;
-  while (Date.now() < deadline) {
+  while (Date.now() < budget.deadline) {
     if (predicate()) return true;
     await new Promise((resolve) => setTimeout(resolve, DRAG_POLL_INTERVAL_MS));
   }
   return predicate();
+}
+
+/** The budget a call runs under: the caller's, else a fresh one. */
+function gestureBudget(options: DragGestureOptions): DragBudget {
+  return options.budget ?? dragBudget(options.limitMs ?? DRAG_SETTLE_LIMIT_MS);
+}
+
+/** The configured ceiling a call reports in its failure message (ms). */
+function gestureLimitMs(options: DragGestureOptions): number {
+  return options.limitMs ?? DRAG_SETTLE_LIMIT_MS;
 }
 
 /**
@@ -172,13 +211,17 @@ function dragInFlight(scene: TheRisingScene): () => boolean {
  *
  * Throws when the gesture never starts: a coalesced press + move must not be
  * left asserting on a board that never saw a drag.
+ *
+ * Returns the budget the gesture ran under so a split gesture
+ * (`startDragGesture` … `releaseDragGesture`) can pass it to the release and
+ * keep the *whole* gesture inside one ceiling.
  */
 export async function startDragGesture(
   scene: TheRisingScene,
   from: DragPoint,
   options: DragGestureOptions = {},
-): Promise<void> {
-  const limitMs = options.limitMs ?? DRAG_SETTLE_LIMIT_MS;
+): Promise<DragBudget> {
+  const budget = gestureBudget(options);
   const started = dragInFlight(scene);
 
   dispatchDragPointer(scene, 'mousedown', from);
@@ -186,14 +229,13 @@ export async function startDragGesture(
 
   // Nudge past the manager's 5 px threshold and repeat the move (a real
   // gesture is a stream of moves) until the drag actually follows the pointer.
-  const deadline = Date.now() + limitMs;
   while (!started()) {
-    if (Date.now() >= deadline) {
+    if (Date.now() >= budget.deadline) {
       // Release so a stuck press does not leak into the next spec.
       dispatchDragPointer(scene, 'mouseup', from);
       throw new Error(
         `[drag-gesture] the synthetic drag from (${from.x}, ${from.y}) never started `
-        + `within ${limitMs} ms: no drag reached in-flight state. A starved frame `
+        + `within ${gestureLimitMs(options)} ms: no drag reached in-flight state. A starved frame `
         + 'loop can coalesce the press and the move into one frame; the spec must '
         + 'fail loudly rather than assert on a board that never saw a drag.',
       );
@@ -201,6 +243,8 @@ export async function startDragGesture(
     dispatchDragPointer(scene, 'mousemove', { x: from.x + 12, y: from.y });
     await nextFrame();
   }
+
+  return budget;
 }
 
 /** Move the in-flight pointer to `to` and let the scene process it. */
@@ -216,8 +260,9 @@ export async function moveDragPointer(
  * Release at `to` and wait for the gesture's outcome.
  *
  * `from` is the original press point (used to detect a hand-card source so the
- * snap-back / reorder tween is awaited). An optional `settle` predicate adds a
- * caller-specific outcome wait, e.g. the card reaching the pile.
+ * snap-back / reorder tween is awaited). Both waits share the gesture's one
+ * budget, so a wedged loop fails inside `DRAG_SETTLE_LIMIT_MS` rather than
+ * paying a fresh ceiling per wait.
  */
 export async function releaseDragGesture(
   scene: TheRisingScene,
@@ -225,15 +270,15 @@ export async function releaseDragGesture(
   to: DragPoint,
   options: DragGestureOptions = {},
 ): Promise<void> {
-  const limitMs = options.limitMs ?? DRAG_SETTLE_LIMIT_MS;
+  const budget = gestureBudget(options);
   const started = dragInFlight(scene);
 
   dispatchDragPointer(scene, 'mouseup', to);
 
-  if (!(await waitForGestureCondition(() => !started(), limitMs))) {
+  if (!(await waitForGestureCondition(() => !started(), budget))) {
     throw new Error(
       `[drag-gesture] the drag released at (${to.x}, ${to.y}) never ended within `
-      + `${limitMs} ms: the drag manager kept it in flight.`,
+      + `${gestureLimitMs(options)} ms: the drag manager kept it in flight.`,
     );
   }
 
@@ -249,12 +294,12 @@ export async function releaseDragGesture(
   if (pressed) {
     const settled = await waitForGestureCondition(
       () => scene.tweens.getTweensOf(pressed).every((tween) => !tween.isPlaying()),
-      limitMs,
+      budget,
     );
     if (!settled) {
       throw new Error(
         `[drag-gesture] the pressed card's settle tween (snap-back/reorder) never `
-        + `finished within ${limitMs} ms after release.`,
+        + `finished within ${gestureLimitMs(options)} ms after release.`,
       );
     }
   }
@@ -265,7 +310,9 @@ export async function releaseDragGesture(
  * Drive a complete press → move → release drag from `from` to `to`.
  *
  * Completion-driven: the press waits for a real drag to start, the release
- * waits for the drag to end and the pressed hand card (if any) to settle.
+ * waits for the drag to end and the pressed hand card (if any) to settle. The
+ * whole gesture shares one budget, so its worst case stays inside
+ * `DRAG_SETTLE_LIMIT_MS` and below the browser project's `testTimeout`.
  */
 export async function dragGesture(
   scene: TheRisingScene,
@@ -273,11 +320,14 @@ export async function dragGesture(
   to: DragPoint,
   options: DragGestureOptions = {},
 ): Promise<void> {
-  await startDragGesture(scene, from, options);
+  // One deadline for every beat: a wedged loop fails once, inside the ceiling.
+  const budget = gestureBudget(options);
+  const shared: DragGestureOptions = { ...options, budget };
+  await startDragGesture(scene, from, shared);
   await moveDragPointer(scene, to);
   // The mid-gesture hook runs with the pointer over the target and the drop
   // still pending, matching the split press/move/assert/release sequences it
   // replaces.
   if (options.midDrag) await options.midDrag();
-  await releaseDragGesture(scene, from, to, options);
+  await releaseDragGesture(scene, from, to, shared);
 }

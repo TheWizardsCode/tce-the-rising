@@ -514,15 +514,6 @@ async function clickPointerAt(
   await settlePointer();
 }
 
-/** Drive a real pointer drag from one scene coordinate to another. */
-async function dragPointerBetween(
-  scene: TheRisingScene,
-  from: { x: number; y: number },
-  to: { x: number; y: number },
-): Promise<void> {
-  await dragGesture(scene, from, to);
-}
-
 /**
  * A scene-space point of a card face, from a card-local (centre-relative) point.
  *
@@ -762,17 +753,6 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
   }
 
-  /** Simulate a full drag gesture from (sx,sy) to (dx,dy) at scene coordinates. */
-  async function simulateDrag(
-    scene: TheRisingScene,
-    sx: number,
-    sy: number,
-    dx: number,
-    dy: number,
-  ): Promise<void> {
-    await dragGesture(scene, { x: sx, y: sy }, { x: dx, y: dy });
-  }
-
   function sleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
@@ -899,7 +879,7 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
     const target = scene.boardRenderer.boardSlots()[2];
     expect(source).toBeTruthy();
 
-    await simulateDrag(scene, source!.x, source!.y, target.x, target.y);
+    await dragGesture(scene, { x: source!.x, y: source!.y }, { x: target.x, y: target.y });
 
     expect(topOfStack(scene.risingState.board, 2, 'player')?.spiritId).toBe(EARLIEST);
     expect(scene.risingState.hand).not.toContain(EARLIEST);
@@ -2406,17 +2386,6 @@ describe('TheRisingScene ordered-placement highlights (AC4, RISE-0MVLJDUTM006NQI
     scene.turnController.refresh();
   }
 
-  /** Simulate a full drag gesture from (sx,sy) to (dx,dy) at scene coordinates. */
-  async function simulateDrag(
-    scene: TheRisingScene,
-    sx: number,
-    sy: number,
-    dx: number,
-    dy: number,
-  ): Promise<void> {
-    await dragGesture(scene, { x: sx, y: sy }, { x: dx, y: dy });
-  }
-
   /**
    * A board where the player has hugh-de-lacy (d. 1243) at slot 1 and the hand
    * holds aoife-mac-murrough (d. 1188): only slot 0 keeps the row
@@ -2457,7 +2426,7 @@ describe('TheRisingScene ordered-placement highlights (AC4, RISE-0MVLJDUTM006NQI
     const source = scene.boardRenderer.handView.getBasePosition(0);
     const target = scene.boardRenderer.boardSlots()[3];
     expect(source).toBeTruthy();
-    await simulateDrag(scene, source!.x, source!.y, target.x, target.y);
+    await dragGesture(scene, { x: source!.x, y: source!.y }, { x: target.x, y: target.y });
     expect(scene.risingState.board[3]?.player).toEqual([]);
     expect(scene.risingState.hand).toContain(LATEST);
 
@@ -2524,7 +2493,7 @@ describe('TheRisingScene ordered-placement highlights (AC4, RISE-0MVLJDUTM006NQI
     const source = scene.boardRenderer.handView.getBasePosition(0);
     const target = scene.boardRenderer.boardSlots()[3];
     expect(source).toBeTruthy();
-    await simulateDrag(scene, source!.x, source!.y, target.x, target.y);
+    await dragGesture(scene, { x: source!.x, y: source!.y }, { x: target.x, y: target.y });
     expect(scene.risingState.board[3]?.player).toEqual([]);
     expect(scene.risingState.hand).toContain(LATEST);
 
@@ -2614,16 +2583,6 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
       bubbles: true, cancelable: true, view: window, button: 0,
     }));
     await new Promise((resolve) => setTimeout(resolve, 60));
-  }
-
-  async function simulateDrag(
-    scene: TheRisingScene,
-    sx: number,
-    sy: number,
-    dx: number,
-    dy: number,
-  ): Promise<void> {
-    await dragGesture(scene, { x: sx, y: sy }, { x: dx, y: dy });
   }
 
   /** A deterministic session: one hand card, a card in the draw deck. */
@@ -2731,13 +2690,7 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
     const source = scene.boardRenderer.handView.getBasePosition(0);
     expect(source).toBeTruthy();
 
-    await simulateDrag(
-      scene,
-      source!.x,
-      source!.y,
-      layout.discard.center.x,
-      layout.discard.center.y,
-    );
+    await dragGesture(scene, { x: source!.x, y: source!.y }, { x: layout.discard.center.x, y: layout.discard.center.y });
 
     expect(scene.risingState.hand).not.toContain(EARLIEST);
     expect(scene.risingState.playerDiscard).toContain(EARLIEST);
@@ -2770,13 +2723,7 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
     }
     const source = scene.boardRenderer.handView.getBasePosition(0);
     expect(source).toBeTruthy();
-    await simulateDrag(
-      scene,
-      source!.x,
-      source!.y,
-      layout.discard.center.x,
-      layout.discard.center.y,
-    );
+    await dragGesture(scene, { x: source!.x, y: source!.y }, { x: layout.discard.center.x, y: layout.discard.center.y });
 
     // All three cards land **in hand order** — deliberately not death-year
     // order (aoife died before ruaidri) — and the hand shrank by the batch
@@ -2808,13 +2755,7 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
     expect(scene.turnController.handleHandCardClick(1).legal).toBe(true);
     const source = scene.boardRenderer.handView.getBasePosition(2);
     expect(source).toBeTruthy();
-    await simulateDrag(
-      scene,
-      source!.x,
-      source!.y,
-      layout.discard.center.x,
-      layout.discard.center.y,
-    );
+    await dragGesture(scene, { x: source!.x, y: source!.y }, { x: layout.discard.center.x, y: layout.discard.center.y });
 
     expect(scene.risingState.playerDiscard).toEqual([LATEST]);
     expect(scene.risingState.hand).toEqual([EARLIEST, MIDDLE]);
@@ -2834,13 +2775,7 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
     }
     const source = scene.boardRenderer.handView.getBasePosition(0);
     expect(source).toBeTruthy();
-    await simulateDrag(
-      scene,
-      source!.x,
-      source!.y,
-      layout.discard.center.x,
-      layout.discard.center.y,
-    );
+    await dragGesture(scene, { x: source!.x, y: source!.y }, { x: layout.discard.center.x, y: layout.discard.center.y });
 
     // The refusal surfaces the rules reason through the single rejection
     // choke point (the reason toast).
@@ -3155,13 +3090,7 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
     const source = scene.boardRenderer.handView.getBasePosition(0);
     expect(source).toBeTruthy();
 
-    await simulateDrag(
-      scene,
-      source!.x,
-      source!.y,
-      layout.discard.center.x,
-      layout.discard.center.y,
-    );
+    await dragGesture(scene, { x: source!.x, y: source!.y }, { x: layout.discard.center.x, y: layout.discard.center.y });
 
     expect(scene.risingState.hand).not.toContain(SPIRIT_MOMENT);
     expect(scene.risingState.playerDiscard).toContain(SPIRIT_MOMENT);
@@ -3348,22 +3277,6 @@ describe('TheRisingScene retire interaction (RISE-0MWKLL251002V7K8)', () => {
       });
   }
 
-  /**
-   * Drag a real pointer to a destination, run `midDrag` while the drag's
-   * drop-target paints are live, then release.
-   *
-   * The mid-drag window is where a drag advertises where it may land, so it is
-   * the only place a spec can observe which targets the gesture highlights.
-   */
-  async function dragWithMidpoint(
-    scene: TheRisingScene,
-    from: { x: number; y: number },
-    to: { x: number; y: number },
-    midDrag: () => void,
-  ): Promise<void> {
-    await dragGesture(scene, from, to, { midDrag });
-  }
-
   it('AC1 (parent AC2) — a card-face click selects the whole uncontested stack and a discard-pile click retires it', async () => {
     const scene = await bootScene();
     setState(scene, retireableState());
@@ -3414,19 +3327,14 @@ describe('TheRisingScene retire interaction (RISE-0MWKLL251002V7K8)', () => {
     const undoBefore = scene.turnController.undoRedo.undoSize;
     const adversaryRound = vi.spyOn(scene.turnController, 'startAdversaryTurn');
 
-    await dragWithMidpoint(
-      scene,
-      { x: stackTop.x, y: stackTop.y },
-      layout.discard.center,
-      () => {
+    await dragGesture(scene, { x: stackTop.x, y: stackTop.y }, layout.discard.center, { midDrag: () => {
         // Mid-drag the stack advertises **both** of its destinations: the
         // discard pile accepts it (the retire) and its adjacent empty slots
         // highlight (the move) — one payload, one drop, the destination decides
         // the action (RISE-0MWMBS11V007QUB4).
         expect(highlightedSlots(scene)).toEqual([1]);
         expect(targetIndicatorSlots(scene)).toEqual([]);
-      },
-    );
+      } });
 
     // The drop retired the same stack the click path retires, as one action.
     expect(scene.risingState.board[0]?.player).toEqual([]);
@@ -3519,7 +3427,7 @@ describe('TheRisingScene retire interaction (RISE-0MWKLL251002V7K8)', () => {
     const stackTop = scene.boardRenderer.findBoardCard('player', 0)!;
     const slot = scene.boardRenderer.boardSlots()[3];
 
-    await dragPointerBetween(scene, { x: stackTop.x, y: stackTop.y }, { x: slot.x, y: slot.y });
+    await dragGesture(scene, { x: stackTop.x, y: stackTop.y }, { x: slot.x, y: slot.y });
 
     // The refusal is explained on the same toast surface the hand-drag uses and
     // names where a timeline card may go (its own discard pile).
@@ -3614,16 +3522,6 @@ describe('TheRisingScene hand reorder drag (RISE-0MWCQA5VB003H029)', () => {
     scene.turnController.refresh();
   }
 
-  async function simulateDrag(
-    scene: TheRisingScene,
-    sx: number,
-    sy: number,
-    dx: number,
-    dy: number,
-  ): Promise<void> {
-    await dragGesture(scene, { x: sx, y: sy }, { x: dx, y: dy });
-  }
-
   /** Card ids in the order the hand row paints them. */
   function renderedHandOrder(scene: TheRisingScene): string[] {
     return scene.boardRenderer.handView
@@ -3644,7 +3542,7 @@ describe('TheRisingScene hand reorder drag (RISE-0MWCQA5VB003H029)', () => {
     const last = view.getBasePosition(2)!;
     // Aim just right of the last card's centre so the engine's insertion
     // geometry resolves the end of the row.
-    await simulateDrag(scene, source.x, source.y, last.x + 20, last.y);
+    await dragGesture(scene, { x: source.x, y: source.y }, { x: last.x + 20, y: last.y });
 
     expect(scene.risingState.hand).toEqual([MIDDLE, LATEST, EARLIEST]);
     expect(renderedHandOrder(scene)).toEqual([MIDDLE, LATEST, EARLIEST]);
@@ -3662,7 +3560,7 @@ describe('TheRisingScene hand reorder drag (RISE-0MWCQA5VB003H029)', () => {
     const source = view.getBasePosition(1)!;
 
     // A small drag that still resolves to the card's own slot.
-    await simulateDrag(scene, source.x, source.y, source.x + 8, source.y);
+    await dragGesture(scene, { x: source.x, y: source.y }, { x: source.x + 8, y: source.y });
 
     expect(scene.risingState.hand).toEqual([EARLIEST, MIDDLE, LATEST]);
     expect(renderedHandOrder(scene)).toEqual([EARLIEST, MIDDLE, LATEST]);
@@ -3681,8 +3579,7 @@ describe('TheRisingScene hand reorder drag (RISE-0MWCQA5VB003H029)', () => {
     // reproduce that flat shape, not apply its default reorder tilt.
     expect(handRotations().map(Math.abs)).toEqual([expect.closeTo(0, 6), expect.closeTo(0, 6), expect.closeTo(0, 6)]);
 
-    await simulateDrag(scene, view.getBasePosition(0)!.x, view.getBasePosition(0)!.y,
-      view.getBasePosition(2)!.x + 20, view.getBasePosition(2)!.y);
+    await dragGesture(scene, { x: view.getBasePosition(0)!.x, y: view.getBasePosition(0)!.y }, { x: view.getBasePosition(2)!.x + 20, y: view.getBasePosition(2)!.y });
     expect(scene.risingState.hand).toEqual([MIDDLE, LATEST, EARLIEST]);
 
     // After the animated re-layout every card is still flat: the reorder
@@ -3702,7 +3599,7 @@ describe('TheRisingScene hand reorder drag (RISE-0MWCQA5VB003H029)', () => {
     const source = view.getBasePosition(0)!;
     const last = view.getBasePosition(2)!;
 
-    await simulateDrag(scene, source.x, source.y, last.x + 20, last.y);
+    await dragGesture(scene, { x: source.x, y: source.y }, { x: last.x + 20, y: last.y });
     expect(scene.risingState.hand).toEqual([MIDDLE, LATEST, EARLIEST]);
 
     expect(scene.turnController.undo()).toBe(true);
@@ -3718,13 +3615,12 @@ describe('TheRisingScene hand reorder drag (RISE-0MWCQA5VB003H029)', () => {
     const view = scene.boardRenderer.handView;
 
     // Reorder so LATEST sits in the middle, then play it from there.
-    await simulateDrag(scene, view.getBasePosition(0)!.x, view.getBasePosition(0)!.y,
-      view.getBasePosition(2)!.x + 20, view.getBasePosition(2)!.y);
+    await dragGesture(scene, { x: view.getBasePosition(0)!.x, y: view.getBasePosition(0)!.y }, { x: view.getBasePosition(2)!.x + 20, y: view.getBasePosition(2)!.y });
     expect(scene.risingState.hand).toEqual([MIDDLE, LATEST, EARLIEST]);
 
     const source = view.getBasePosition(1)!;
     const target = scene.boardRenderer.boardSlots()[2];
-    await simulateDrag(scene, source.x, source.y, target.x, target.y);
+    await dragGesture(scene, { x: source.x, y: source.y }, { x: target.x, y: target.y });
 
     expect(topOfStack(scene.risingState.board, 2, 'player')?.spiritId).toBe(LATEST);
     expect(scene.risingState.hand).not.toContain(LATEST);
@@ -7542,24 +7438,6 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
   }
 
   /**
-   * Simulate a full drag gesture from (sx,sy) to (dx,dy) at scene coordinates.
-   *
-   * Completion-driven, not sleep-driven (RISE-0MX7G1GXA002U2BI,
-   * RISE-0MXHG3T32005V1FY): `./dragGestures` waits for the drag to start and
-   * for the snap-back/reorder tween to settle, so a starved frame loop can
-   * neither coalesce the beats nor outlive the tween.
-   */
-  async function simulateDrag(
-    scene: TheRisingScene,
-    sx: number,
-    sy: number,
-    dx: number,
-    dy: number,
-  ): Promise<void> {
-    await dragGesture(scene, { x: sx, y: sy }, { x: dx, y: dy });
-  }
-
-  /**
    * The live reason toasts on the scene, read from the display list at the
    * shared toast depth — the same surface the player sees, so a wrong depth
    * (an obscured toast) fails the spec.
@@ -7689,7 +7567,7 @@ describe('TheRisingScene rejection reason toast (RISE-0MVPXGKNR001EN3Y)', () => 
     const source = scene.boardRenderer.handView.getBasePosition(0);
     const target = scene.boardRenderer.boardSlots()[3];
     expect(source).toBeTruthy();
-    await simulateDrag(scene, source!.x, source!.y, target.x, target.y);
+    await dragGesture(scene, { x: source!.x, y: source!.y }, { x: target.x, y: target.y });
 
     // Await the player-visible refusal before inspecting the choke point: the
     // reason is raised from the drag manager's snap-back completion, so the
@@ -7889,17 +7767,6 @@ describe('TheRisingScene timeline drop guidance (RISE-0MVN2GP71001C6M5)', () => 
     scene.turnController.refresh();
   }
 
-  /** Simulate a full drag gesture from (sx,sy) to (dx,dy) at scene coordinates. */
-  async function simulateDrag(
-    scene: TheRisingScene,
-    sx: number,
-    sy: number,
-    dx: number,
-    dy: number,
-  ): Promise<void> {
-    await dragGesture(scene, { x: sx, y: sy }, { x: dx, y: dy });
-  }
-
   /** The live reason toasts on the scene (the surface the player sees). */
   function toastsIn(scene: TheRisingScene): Phaser.GameObjects.Text[] {
     return scene.children.list.filter(
@@ -8045,7 +7912,7 @@ describe('TheRisingScene timeline drop guidance (RISE-0MVN2GP71001C6M5)', () => 
 
     // Hold the card over the timeline: the guidance is visible for the whole
     // drag, before any release decision is made.
-    await startDragGesture(scene, { x: source!.x, y: source!.y });
+    const budget = await startDragGesture(scene, { x: source!.x, y: source!.y });
     await moveDragPointer(scene, { x: target.x, y: target.y });
     expect(highlightedSlots(scene)).toEqual([0]);
 
@@ -8053,6 +7920,7 @@ describe('TheRisingScene timeline drop guidance (RISE-0MVN2GP71001C6M5)', () => 
       scene,
       { x: source!.x, y: source!.y },
       { x: target.x, y: target.y },
+      { budget },
     );
     expect(highlightedSlots(scene)).toEqual([]);
   });
@@ -8098,7 +7966,7 @@ describe('TheRisingScene timeline drop guidance (RISE-0MVN2GP71001C6M5)', () => 
     // card height is 81.5 px) but still inside the visible timeline row, and
     // exactly the kind of near miss that used to shake the card and say
     // nothing at all.
-    await simulateDrag(scene, source!.x, source!.y, slot.x, slot.y + 90);
+    await dragGesture(scene, { x: source!.x, y: source!.y }, { x: slot.x, y: slot.y + 90 });
 
     expect(await waitForCondition(() => !scene.risingState.hand.includes(LATEST), TOAST_APPEAR_LIMIT_MS)).toBe(true);
     expect(toastTexts(scene)).toEqual([]);
@@ -8111,7 +7979,7 @@ describe('TheRisingScene timeline drop guidance (RISE-0MVN2GP71001C6M5)', () => 
     const target = scene.boardRenderer.boardSlots()[3];
     expect(source).toBeTruthy();
 
-    await simulateDrag(scene, source!.x, source!.y, target.x, target.y);
+    await dragGesture(scene, { x: source!.x, y: source!.y }, { x: target.x, y: target.y });
 
     const expected = applyPlay(scene.risingState, LATEST, 3);
     expect(expected.result.legal).toBe(false);
@@ -8143,7 +8011,7 @@ describe('TheRisingScene timeline drop guidance (RISE-0MVN2GP71001C6M5)', () => 
 
     // Put it back: released inside the player's own hand row, which is not a
     // drop target. Returning the card is a cancel, not an illegal move.
-    await simulateDrag(scene, source!.x, source!.y, handRow.center.x, handRow.center.y);
+    await dragGesture(scene, { x: source!.x, y: source!.y }, { x: handRow.center.x, y: handRow.center.y });
 
     expect(rejectSpy).not.toHaveBeenCalled();
     expect(toastTexts(scene)).toEqual([]);
@@ -8160,7 +8028,7 @@ describe('TheRisingScene timeline drop guidance (RISE-0MVN2GP71001C6M5)', () => 
 
     // Released over the HUD strip (above the timeline): a miss, so the player
     // is told where a card can go instead of seeing an unexplained shake.
-    await simulateDrag(scene, source!.x, source!.y, layout.hud.playerVp.x, layout.hud.playerVp.y);
+    await dragGesture(scene, { x: source!.x, y: source!.y }, { x: layout.hud.playerVp.x, y: layout.hud.playerVp.y });
 
     expect(rejectSpy).toHaveBeenCalled();
     expect(await waitForCondition(() => toastTexts(scene).length > 0, TOAST_APPEAR_LIMIT_MS)).toBe(true);
@@ -8906,10 +8774,12 @@ describe('TheRisingScene multi-card selection and drag landing (RISE-0MVSRUFHX00
     dx: number,
     dy: number,
   ): Promise<() => Promise<void>> {
-    await startDragGesture(scene, { x: sx, y: sy });
+    // One budget for the whole split gesture: the release shares the start's
+    // deadline so the pair stays inside one ceiling (RISE-0MX7O0XGD004UTIA).
+    const budget = await startDragGesture(scene, { x: sx, y: sy });
     await moveDragPointer(scene, { x: dx, y: dy });
     return async () => {
-      await releaseDragGesture(scene, { x: sx, y: sy }, { x: dx, y: dy });
+      await releaseDragGesture(scene, { x: sx, y: sy }, { x: dx, y: dy }, { budget });
     };
   }
 
@@ -9553,7 +9423,7 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
     expect(occupying).toBeTruthy();
     const aim = cardFacePoint(occupying, { x: 0, y: 0 });
     const pressed = renderer.handView.getBasePosition(0)!;
-    await dragPointerBetween(scene, { x: pressed.x, y: pressed.y }, aim);
+    await dragGesture(scene, { x: pressed.x, y: pressed.y }, aim);
 
     expect(playerStack(scene, OCCUPIED_SLOT)).toEqual(
       (expected.state.board[OCCUPIED_SLOT]?.player ?? []).map((member) => member.spiritId),
@@ -9576,7 +9446,7 @@ describe('TheRisingScene occupied-slot click and drop landing (RISE-0MWBX8G3M004
     expect(adversary).toBeTruthy();
     const aim = cardFacePoint(adversary, { x: 0, y: 0 });
     const pressed = renderer.handView.getBasePosition(0)!;
-    await dragPointerBetween(scene, { x: pressed.x, y: pressed.y }, aim);
+    await dragGesture(scene, { x: pressed.x, y: pressed.y }, aim);
     // The contested landing settles at the flight's landing plus the face-off
     // hold, so wait for the gate before reading the settled board.
     await waitForResolutionRelease(scene);
@@ -9835,7 +9705,7 @@ describe('TheRisingScene timeline stack repositioning (RISE-0MWJNMYZ4002CK5V)', 
     const from = cardFacePoint(card, { x: 0, y: 0 });
     const target = scene.boardRenderer.boardSlots()[1];
 
-    await dragPointerBetween(scene, from, { x: target.x, y: target.y });
+    await dragGesture(scene, from, { x: target.x, y: target.y });
     await waitMs(80);
 
     expect(playerStack(scene, SOURCE_SLOT)).toEqual([]);
@@ -10083,7 +9953,7 @@ describe('TheRisingScene card tooltip dismissal and gestures (RISE-0MVRM9VTH007R
     await hoverPointerTo(scene, accent.x, accent.y);
     expect(tooltipNode()!.style.display).toBe('block');
 
-    await dragPointerBetween(scene, accent, { x: slot.x, y: slot.y });
+    await dragGesture(scene, accent, { x: slot.x, y: slot.y });
     // The drop gesture is unchanged: the card left the hand for the timeline.
     expect(scene.risingState.hand).not.toContain(EARLIEST);
     // No tooltip survives the drop.
@@ -10421,7 +10291,7 @@ describe('TheRisingScene empty-slot highlight baseline (RISE-0MVWNYW66003SMNL)',
       const source = scene.boardRenderer.handView.getBasePosition(FIXTURE_HAND_INDEX);
       expect(source).toBeTruthy();
       const handRow = scene.boardRenderer.getLayout().hand;
-      await startDragGesture(scene, { x: source!.x, y: source!.y });
+      const budget = await startDragGesture(scene, { x: source!.x, y: source!.y });
       await moveDragPointer(scene, { x: handRow.center.x, y: handRow.center.y });
       const dragHighlights = highlightedSlots(scene);
       expect(dragHighlights).toEqual(scene.turnController.getValidDropSlots(data));
@@ -10434,6 +10304,7 @@ describe('TheRisingScene empty-slot highlight baseline (RISE-0MVWNYW66003SMNL)',
         scene,
         { x: source!.x, y: source!.y },
         { x: handRow.center.x, y: handRow.center.y },
+        { budget },
       );
       expect(highlightedSlots(scene)).toEqual([]);
       expect(scene.risingState.hand).toContain(FIXTURE_SPIRIT_ID);
@@ -11334,13 +11205,14 @@ describe('TheRisingScene indicator lifecycle (RISE-0MVWNZ5UK005K20M)', () => {
     expect(lifecycleIndicatorSlots(scene)).toEqual([]);
     const source = scene.boardRenderer.handView.getBasePosition(FIXTURE_HAND_INDEX)!;
     const handRow = scene.boardRenderer.getLayout().hand;
-    await startDragGesture(scene, { x: source.x, y: source.y });
+    const budget = await startDragGesture(scene, { x: source.x, y: source.y });
     await moveDragPointer(scene, { x: handRow.center.x, y: handRow.center.y });
     expect(lifecycleIndicatorSlots(scene).length).toBeGreaterThan(0);
     await releaseDragGesture(
       scene,
       { x: source.x, y: source.y },
       { x: handRow.center.x, y: handRow.center.y },
+      { budget },
     );
     expect(lifecycleIndicatorSlots(scene)).toEqual([]);
 
@@ -14368,7 +14240,7 @@ describe('TheRisingScene right-click context menu (RISE-0MWO84HVY0073X0D)', () =
     const gestureUndoBefore = scene.turnController.undoRedo.undoSize;
     const gestureEventsBefore = transcriptTypes(scene).length;
     const source = faceCentre(handFace(scene, 0));
-    await dragPointerBetween(scene, source, layout.discard.center);
+    await dragGesture(scene, source, layout.discard.center);
     expect(await waitForCondition(
       () => scene.risingState.playerDiscard.includes(EARLIEST),
       SCENE_WAIT_WALL_LIMIT_MS,
@@ -16307,7 +16179,7 @@ describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', ()
       // input.
       const handCard = scene.boardRenderer.handView.getBasePosition(1)!;
       const boardSlot = scene.boardRenderer.boardSlots()[0]!;
-      await dragPointerBetween(scene, { x: handCard.x, y: handCard.y }, { x: boardSlot.x, y: boardSlot.y });
+      await dragGesture(scene, { x: handCard.x, y: handCard.y }, { x: boardSlot.x, y: boardSlot.y });
       expect(serializeRisingState(scene.risingState)).toBe(stateBefore);
 
       // No closes the dialog and accepts input again.

@@ -1,6 +1,6 @@
 /**
  * Adoption contract for the shared completion-driven drag helper
- * (RISE-0MXHG3T32005V1FY).
+ * (RISE-0MXHG3T32005V1FY, RISE-0MX7O0XGD004UTIA).
  *
  * `./dragGestures` waits for the gesture's own observable progress — a drag in
  * flight before the move, the drag's end plus the pressed card's snap-back /
@@ -11,10 +11,13 @@
  *
  * The browser specs prove the behaviour; this spec pins the **shape** that
  * makes the behaviour hold, so a later edit cannot quietly reintroduce a local
- * pointer-dispatch body or a fixed drag beat:
+ * pointer-dispatch body, a per-describe gesture copy or a fixed drag beat:
  *
- *   1. every local drag helper delegates to `./dragGestures`;
- *   2. none of them dispatches its own pointer events or sleeps a beat;
+ *   1. the per-describe copies (`simulateDrag`, `dragPointerBetween`,
+ *      `dragWithMidpoint`) are gone — one gesture implementation, in
+ *      `./dragGestures`;
+ *   2. the one remaining local split helper (`dragAndHold`) delegates to the
+ *      shared beats and paces none of them itself;
  *   3. the one deliberate exception — the right-button gesture that must never
  *      start a drag — paces its beats with `nextFrame`, not a fixed sleep.
  *
@@ -28,13 +31,15 @@ import { describe, expect, it } from 'vitest';
 
 const SPEC = path.join(__dirname, 'the-rising-interaction.browser.test.ts');
 
-/** The local drag helpers the interaction spec must keep delegating. */
-const DELEGATING_HELPERS = [
-  'dragPointerBetween',
+/** The per-describe gesture copies that must not come back. */
+const REMOVED_HELPERS = [
   'simulateDrag',
+  'dragPointerBetween',
   'dragWithMidpoint',
-  'dragAndHold',
 ] as const;
+
+/** The local split helper that stays, delegating to the shared beats. */
+const SPLIT_HELPER = 'dragAndHold';
 
 const SHARED_HELPER_CALL =
   /\b(dragGesture|startDragGesture|moveDragPointer|releaseDragGesture|nextFrame)\(/;
@@ -74,16 +79,32 @@ function functionBodies(source: string, name: string): string[] {
 }
 
 describe('drag helper adoption (interaction spec)', () => {
-  it.each(DELEGATING_HELPERS)('%s delegates to ./dragGestures and paces no beat itself', (name) => {
-    const bodies = functionBodies(SOURCE, name);
-    expect(bodies.length, `${name} must exist in the interaction spec`).toBeGreaterThan(0);
+  it.each(REMOVED_HELPERS)('%s is gone — one gesture implementation, in ./dragGestures', (name) => {
+    expect(
+      functionBodies(SOURCE, name),
+      `${name} must not come back: the interaction spec must call ./dragGestures directly`,
+    ).toHaveLength(0);
+    expect(SOURCE, `${name} must not be called from a spec either`).not.toContain(`${name}(`);
+  });
+
+  it(`${SPLIT_HELPER} delegates to ./dragGestures and paces no beat itself`, () => {
+    const bodies = functionBodies(SOURCE, SPLIT_HELPER);
+    expect(bodies.length, `${SPLIT_HELPER} must exist in the interaction spec`).toBeGreaterThan(0);
 
     for (const body of bodies) {
-      expect(body, `${name} must use the shared helper`).toMatch(SHARED_HELPER_CALL);
-      expect(body, `${name} must not dispatch pointer events itself`).not.toContain('dispatchEvent(');
-      expect(body, `${name} must not sleep a drag beat`).not.toContain('setTimeout(');
-      expect(body, `${name} must not sleep a drag beat`).not.toMatch(/\bsleep\(/);
+      expect(body, `${SPLIT_HELPER} must use the shared helper`).toMatch(SHARED_HELPER_CALL);
+      expect(body, `${SPLIT_HELPER} must not dispatch pointer events itself`).not.toContain('dispatchEvent(');
+      expect(body, `${SPLIT_HELPER} must not sleep a drag beat`).not.toContain('setTimeout(');
+      expect(body, `${SPLIT_HELPER} must not sleep a drag beat`).not.toMatch(/\bsleep\(/);
     }
+  });
+
+  it('every drag in the interaction spec goes through the shared helper', () => {
+    // The shared gesture is imported and used at the drag call sites; the
+    // spec's own pointer-dispatch helper is left for clicks and hovers only.
+    expect(SOURCE, 'the spec must import the shared gesture').toContain("from './dragGestures'");
+    const gestures = SOURCE.match(/\bdragGesture\(/g) ?? [];
+    expect(gestures.length, 'the spec must drive its drags with dragGesture').toBeGreaterThan(0);
   });
 
   it('the right-button non-drag gesture beats on frames, not fixed sleeps', () => {

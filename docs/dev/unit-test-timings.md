@@ -294,3 +294,39 @@ R3).
   (12.7 s) and `rising-key-moments-sweep-evidence.test.ts` (5.5 s) are evidence
   files but far cheaper than the excluded eight, so the fast profile keeps them:
   the threshold, not the filename, decides.
+
+## Browser-suite pointer drags
+
+The browser project's `testTimeout` is **60 s** (`vite.config.ts`). A browser
+spec that simulates a pointer drag cannot pace itself by wall clock: a drag's
+observable progress is driven by the Phaser **frame loop** — `dragstart` only
+fires once a move passes the drag manager's 5 px threshold
+(`HandView.DRAG_THRESHOLD`), a refused drop's reason is reported from the
+snap-back tween's completion (`DEFAULT_SNAP_BACK_DURATION`, 200 ms of *tween*
+time) and a hand reorder settles over `REORDER_ANIMATION_MS` (240 ms). On a
+CPU-starved host a fixed `setTimeout` per beat races the loop, so the same spec
+passes on an idle machine and fails (or hangs) on a loaded one
+(RISE-0MX7G1GXA002U2BI, RISE-0MXHG3T32005V1FY, RISE-0MX7O0XGD004UTIA).
+
+Every simulated drag therefore goes through the one shared
+completion-driven helper `tests/the-rising/dragGestures.ts`
+(`dragGesture` / `startDragGesture` / `moveDragPointer` / `releaseDragGesture`):
+
+- **No fixed-sleep beat.** The helper waits for the gesture's own observable
+  progress — `TheRisingTurnController.isCardDragInFlight` (set for every
+  payload kind: hand card and board stack) before the release, then the drag's
+  end and the pressed hand card's tweens after it. `setTimeout` survives only
+  as the poll interval inside a bounded wait.
+- **Loud failure on a no-start.** A gesture that never reaches in-flight state
+  throws, so a coalesced press + move can never leave a spec asserting on a
+  board that never saw a drag.
+- **One budget per gesture.** `DRAG_SETTLE_LIMIT_MS = 30_000` is the ceiling
+  for the **whole** gesture, not per beat: a start, a drag end and a tween
+  settle that never arrive fail once, 30 s < the 60 s `testTimeout`. Paying a
+  fresh ceiling per beat (3 × 30 s) would outgrow the timeout and turn a stuck
+  wait into a vitest kill rather than the helper's assertion.
+
+The adoption and budget contracts are pinned by unit specs
+(`tests/the-rising/drag-gestures-adoption.test.ts`,
+`tests/the-rising/drag-gestures-budget.test.ts`), and the failure path by the
+browser spec `tests/the-rising/the-rising-drag-gestures.browser.test.ts`.
