@@ -105,6 +105,25 @@ export function arenaWonState(): RisingState {
 }
 
 /**
+ * **Stacked won** — john-de-courcy (3) joins richard-de-clare-strongbow (3) in a
+ * two-member player stack in slot 2 and beats strongbow (2), 6:2. Both player
+ * members survive the 2-point absorption (one keeps a reduced strength), so the
+ * arena returns two members of one fanned stack (RISE-0MXC9YP6L0019ZAL).
+ */
+export function arenaStackedWonState(): RisingState {
+  return fixtureState({
+    seed: 'arena-outcome-stacked-won',
+    hand: [ARENA_FIXTURE_PLAYED_CARD],
+    board: {
+      [ARENA_FIXTURE_SLOT]: slot(
+        [{ spiritId: 'richard-de-clare-strongbow', year: 1130 }],
+        ['strongbow'],
+      ),
+    },
+  });
+}
+
+/**
  * **Lost** — aoife-mac-murrough (1) loses to king-john (3) in slot 2 with no
  * helpers. The decided class the arena routes today.
  */

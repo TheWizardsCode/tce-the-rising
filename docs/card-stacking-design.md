@@ -600,10 +600,19 @@ carry it are part of the shipped look and are pinned by tests
   keep their rotations, the stand-in ghosts (`createDisposalFlightGhost`) are
   fresh containers that are upright by default, and the lunge/slash/crumble
   beats move position only. Presentation only: no rules state, VP, transcript
-  or undo/redo behaviour changes. Restoring each survivor's **fan offset** (the
-  position half of its resting pose) is a separate concern — cards still return
-  to the slot centre — tracked by RISE-0MXC9YP6L0019ZAL rather than widened
-  into this fix.
+  or undo/redo behaviour changes.
+- **A returned stack member lands on its fan offset (RISE-0MXC9YP6L0019ZAL).**
+  `presentArenaStep` captures each staged card's pre-lift `x`/`y` — the settled
+  fanned resting position — and supplies it as the `ArenaReturnMove`'s `to`, so
+  a survivor of a stacked face-off returns to its own member of the fan rather
+  than the slot centre and the pile settles straight back into its run instead
+  of briefly overlapping until the next repaint. The position is captured in
+  the controller (the animator stays geometry-free), keyed by side and card id
+  so a conveyor shift cannot carry a stale slot index, and the same `to` serves
+  the full-motion tween and the reduced-motion snap (`stageClear`). A
+  single-member stack's offset is `0`, so it still lands on the slot centre;
+  the board fan itself is unchanged. Presentation only: no rules state, VP,
+  transcript, save or undo/redo behaviour changes.
 - **A board stack fans and tilts.** A slot's side renders as a **centred fan**:
   its members lay out as the core engine's **centred hand row**
   (`layoutCardPositions`), so an odd depth keeps its middle member upright on

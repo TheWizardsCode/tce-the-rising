@@ -42,12 +42,15 @@ import { RISING_CASCADE_HOLD } from '../../src/scenes/TheRisingAnimator';
 import {
   THE_RISING_LAYOUT,
   THE_RISING_VIEWPORT,
+  boardSlotFanBudget,
   createTheRisingLayout,
+  stackFanSpreads,
 } from '../../src/scenes/TheRisingLayoutAdapter';
 import { TheRisingTurnController } from '../../src/scenes/TheRisingTurnController';
 import {
   ARENA_FIXTURE_SLOT,
   arenaLostState,
+  arenaStackedWonState,
   arenaWonState,
 } from './arenaStandOffFixtures';
 
@@ -102,10 +105,30 @@ type PresentationEvent =
   | { readonly kind: 'cascade' }
   | { readonly kind: 'gate-release' };
 
+/** One survivor return recorded from a `stageClear` beat. */
+interface RecordedReturnMove {
+  readonly target: unknown;
+  readonly from: { x: number; y: number };
+  readonly to: { x: number; y: number };
+  readonly depth: number;
+}
+
+/** One `stageClear` beat, with the returns the controller supplied. */
+interface RecordedStageClear {
+  readonly returns: readonly RecordedReturnMove[];
+}
+
 interface HarnessOptions {
   readonly reducedMotion?: boolean;
   /** Board card ids whose live board sprite cannot be resolved (degradation). */
   readonly missingBoardSprites?: ReadonlySet<string>;
+  /**
+   * Model the renderer's fan offsets on the painted board rest position
+   * (RISE-0MXC9YP6L0019ZAL): multi-member stacks repaint fanned, so the
+   * pre-lift resting position of each member is off the slot centre. Defaults
+   * off, keeping the older simplified slot-centre rest for the placement specs.
+   */
+  readonly fanStackLayout?: boolean;
 }
 
 /**
@@ -123,15 +146,18 @@ interface HarnessOptions {
 function makeHarness(initial: RisingState, options: HarnessOptions = {}) {
   const reducedMotion = options.reducedMotion ?? false;
   const missing = options.missingBoardSprites ?? new Set<string>();
+  const fanStackLayout = options.fanStackLayout ?? false;
   let current = initial;
 
   const events: PresentationEvent[] = [];
   const flights: RecordedFlight[] = [];
+  const stageClears: RecordedStageClear[] = [];
   const timers: { offset: number; fn: () => void; fired: boolean }[] = [];
   const boardSprites = new Map<string, { x: number; y: number }>();
   // The real arena bands, so the arena path is reachable with the shipped
   // geometry rather than a fixture-only shape.
   const layout = createTheRisingLayout(THE_RISING_LAYOUT, THE_RISING_VIEWPORT);
+  const fanBudget = boardSlotFanBudget(layout.board, BOARD_SLOT_COUNT);
   const arenaBands = {
     adversaryRow: layout.arena.adversaryRow,
     playerRow: layout.arena.playerRow,
@@ -163,21 +189,32 @@ function makeHarness(initial: RisingState, options: HarnessOptions = {}) {
     return sprite;
   };
 
-  /** Simulate a repaint: every board sprite returns to its slot cell. */
+  /**
+   * Simulate a repaint: every board sprite returns to its slot cell, with each
+   * stack member at the fan offset the renderer paints (a single-member stack's
+   * offset is 0, the slot centre).
+   */
   const resetBoardSprites = (state: RisingState): void => {
     for (const slot of Array.from({ length: BOARD_SLOT_COUNT }, (_value, index) => index)) {
-      for (const member of state.board[slot]!.player) {
+      const centre = slotCentre(slot);
+      const player = state.board[slot]!.player;
+      const playerSpreads = fanStackLayout
+        ? stackFanSpreads(player.length, { budget: fanBudget })
+        : [];
+      player.forEach((member, index) => {
         const sprite = spriteFor('player', (member as { spiritId: string }).spiritId);
-        const centre = slotCentre(slot);
-        sprite.x = centre.x;
+        sprite.x = centre.x + (playerSpreads[index]?.offset ?? 0);
         sprite.y = centre.y;
-      }
-      for (const member of state.board[slot]!.adversary) {
+      });
+      const adversary = state.board[slot]!.adversary;
+      const adversarySpreads = fanStackLayout
+        ? stackFanSpreads(adversary.length, { budget: fanBudget })
+        : [];
+      adversary.forEach((member, index) => {
         const sprite = spriteFor('adversary', (member as { adversaryId: string }).adversaryId);
-        const centre = slotCentre(slot);
-        sprite.x = centre.x;
+        sprite.x = centre.x + (adversarySpreads[index]?.offset ?? 0);
         sprite.y = centre.y;
-      }
+      });
     }
   };
 
@@ -287,8 +324,10 @@ function makeHarness(initial: RisingState, options: HarnessOptions = {}) {
     }),
     stageClear: vi.fn((beat: {
       hideBackdrop?: (settled: () => void) => void;
+      returns?: readonly RecordedReturnMove[];
       onComplete?: () => void;
     }) => {
+      stageClears.push({ returns: beat.returns ?? [] });
       beat.hideBackdrop?.(() => undefined);
       beat.onComplete?.();
     }),
@@ -394,6 +433,8 @@ function makeHarness(initial: RisingState, options: HarnessOptions = {}) {
     renderer,
     animator,
     flights,
+    stageClears,
+    fanBudget,
     events,
     get current(): RisingState {
       return current;
@@ -778,6 +819,78 @@ describe('Reduced motion settles uncontested placements instantly (AC5)', () => 
     expect(harness.boundaries()).toBe(1);
     expect(harness.settles()).toBe(1);
     expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+  });
+});
+
+describe('Survivors return to their fanned resting position (RISE-0MXC9YP6L0019ZAL)', () => {
+  /** The stacked-won fixture's two survivor returns from the settled clear beat. */
+  function stackedReturns(harness: Harness): readonly RecordedReturnMove[] {
+    expect(harness.stageClears).toHaveLength(1);
+    return harness.stageClears[0]!.returns;
+  }
+
+  it('AC1 — each survivor of a stacked face-off returns to its own fan offset, not the slot centre', () => {
+    const harness = makeHarness(arenaStackedWonState(), { fanStackLayout: true });
+    const flight = startContestedPlay(harness);
+    settleContestedPlay(harness, flight);
+
+    const centre = slotCentre(ARENA_FIXTURE_SLOT);
+    const spreads = stackFanSpreads(2, { budget: harness.fanBudget });
+    // The fixture really is fanned: both members sit off the slot centre.
+    expect(spreads).toHaveLength(2);
+    expect(Math.abs(spreads[0]!.offset)).toBeGreaterThan(0);
+    expect(spreads[1]!.offset).toBeCloseTo(-spreads[0]!.offset, 5);
+
+    const returns = stackedReturns(harness);
+    // The losing adversary never returns; both player stack members do, in the
+    // arena row's weakest-first order (richard 3, then john 3 — the collected
+    // stack order breaks the tie).
+    expect(returns).toHaveLength(2);
+    expect(returns[0]!.to.x).toBeCloseTo(centre.x + spreads[0]!.offset, 5);
+    expect(returns[1]!.to.x).toBeCloseTo(centre.x + spreads[1]!.offset, 5);
+    // Neither survivor lands on the slot centre any more: the pile does not
+    // briefly overlap until the next repaint.
+    expect(returns[0]!.to.x).not.toBeCloseTo(centre.x, 1);
+    expect(returns[1]!.to.x).not.toBeCloseTo(centre.x, 1);
+    expect(returns[0]!.to.x).not.toBeCloseTo(returns[1]!.to.x, 1);
+    // The captured resting position (the sprite's pre-lift pose) is what the
+    // return targets; the flight still starts at the arena row seat.
+    const bottom = harness.renderer.findBoardCardAtSlot(
+      'player',
+      'richard-de-clare-strongbow',
+    );
+    expect(bottom?.sprite.x).toBeCloseTo(returns[0]!.to.x, 5);
+    expect(returns[0]!.from.y).not.toBeCloseTo(centre.y, 1);
+  });
+
+  it('AC2 — under reduced motion the snap returns each survivor to its own fan offset', () => {
+    const harness = makeHarness(arenaStackedWonState(), {
+      reducedMotion: true,
+      fanStackLayout: true,
+    });
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(ARENA_FIXTURE_SLOT).legal).toBe(true);
+
+    const centre = slotCentre(ARENA_FIXTURE_SLOT);
+    const spreads = stackFanSpreads(2, { budget: harness.fanBudget });
+    const returns = stackedReturns(harness);
+    expect(returns).toHaveLength(2);
+    expect(returns[0]!.to.x).toBeCloseTo(centre.x + spreads[0]!.offset, 5);
+    expect(returns[1]!.to.x).toBeCloseTo(centre.x + spreads[1]!.offset, 5);
+    expect(returns[0]!.to.x).not.toBeCloseTo(centre.x, 1);
+  });
+
+  it('AC3 — a single-member stack still returns to the slot centre', () => {
+    const harness = makeHarness(arenaWonState());
+    const flight = startContestedPlay(harness);
+    settleContestedPlay(harness, flight);
+
+    const centre = slotCentre(ARENA_FIXTURE_SLOT);
+    const returns = stackedReturns(harness);
+    expect(returns).toHaveLength(1);
+    expect(returns[0]!.to.x).toBeCloseTo(centre.x, 5);
+    expect(returns[0]!.to.y).toBeCloseTo(centre.y, 5);
   });
 });
 

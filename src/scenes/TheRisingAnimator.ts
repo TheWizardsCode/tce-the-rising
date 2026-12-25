@@ -1661,7 +1661,8 @@ export interface ArenaDuelPairsOptions {
  * RISE-0MWGQM4OP00977W7).
  *
  * The caller delivers the card's display object and both positions — the arena
- * seat it stands on and the timeline slot it returns to — plus the board depth
+ * seat it stands on and the timeline resting position it returns to (the slot
+ * centre, or the member's fanned offset within a stack) — plus the board depth
  * it regains, so the animator re-derives neither the card nor the geometry.
  * Cards the resolution removed never get one: they do not return (AC3).
  *
@@ -1675,7 +1676,11 @@ export interface ArenaReturnMove {
   readonly target: RisingCardTarget;
   /** The arena seat the card stands on when the clear starts. */
   readonly from: { readonly x: number; readonly y: number };
-  /** The timeline slot the card returns to. */
+  /**
+   * The timeline resting position the card returns to: the slot centre, or the
+   * stack member's fanned resting offset the caller captured before the lift
+   * (RISE-0MXC9YP6L0019ZAL).
+   */
   readonly to: { readonly x: number; readonly y: number };
   /** The board depth the card regains on landing (it rode the row depth). */
   readonly depth: number;
@@ -1707,7 +1712,7 @@ export interface StageClearOptions {
    * `hideArenaBackdrop` completion.
    */
   readonly hideBackdrop: (onCleared: () => void) => void;
-  /** One flight home per surviving card, from its row seat to its slot. */
+  /** One flight home per surviving card, from its row seat to its resting position. */
   readonly returns: readonly ArenaReturnMove[];
   /** Called once the fade and every return have settled. */
   readonly onComplete?: () => void;

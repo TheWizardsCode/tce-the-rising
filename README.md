@@ -1890,9 +1890,13 @@ enough that each stage can be followed:
     home to their timeline slots and depths over
     `RISING_ARENA_CARD_RETURN_DURATION` (600 ms), **regaining the rotation they
     held before the lift** (tweened home in full motion, snapped under reduced
-    motion) — the animator keeps each card's resting rotation from the lift and
-    consumes it on the return, so the arena never leaves the timeline fan
-    flattened — settling on `RISING_ARENA_STAGE_CLEAR_MS` (600 ms). Only the
+    motion) and landing on their **fanned resting positions** — the stack
+    member's own fan offset, not the slot centre (RISE-0MXC9YP6L0019ZAL): the
+    controller captures each card's pre-lift fan position and supplies it as
+    the return target, while the animator keeps each card's resting rotation
+    from the lift and consumes it on the return, so the arena never leaves the
+    timeline fan flattened or overlapping — settling on
+    `RISING_ARENA_STAGE_CLEAR_MS` (600 ms). Only the
     survivors fly home — a card
     the record removed never returns. It has already left with its exit beat
     (the crumple and throw above, or a disposal flight), so the clear reveals a

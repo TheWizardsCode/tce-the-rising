@@ -226,6 +226,7 @@ import {
   arenaDecidedWithSupportState,
   arenaLostState,
   arenaRoleTieSlotZeroState,
+  arenaStackedWonState,
   arenaTieState,
   arenaTieWithSupportState,
   arenaWonState,
@@ -4049,6 +4050,16 @@ describe('TheRisingScene arena backdrop and stage reveal (parent AC1, RISE-0MWGQ
     return state;
   }
 
+  /** Wait until the gated face-off presentation releases player input. */
+  async function waitForResolutionRelease(scene: TheRisingScene): Promise<void> {
+    expect(
+      await waitForCondition(
+        () => !scene.turnController.isResolutionSequencePlaying,
+        SCENE_WAIT_WALL_LIMIT_MS,
+      ),
+    ).toBe(true);
+  }
+
   /**
    * A board with one contesting card per side, plus a hand card that is **not**
    * part of the contest — the tableau card the obscured screen must cover.
@@ -4343,6 +4354,77 @@ describe('TheRisingScene arena backdrop and stage reveal (parent AC1, RISE-0MWGQ
       expect(card.y).toBeCloseTo(pose.y, 1);
       expect(card.rotation).toBeCloseTo(pose.rotation, 5);
     }
+  });
+
+  /**
+   * RISE-0MXC9YP6L0019ZAL AC1/AC2/AC3 — the survivor of a **stacked** face-off
+   * lands on its own member of the fan, not the slot centre, in both the
+   * tweened return and the reduced-motion snap.
+   */
+  it('AC1 — survivors of a stacked face-off return to their fan offsets, not the slot centre', async () => {
+    const scene = await bootScene();
+    setState(scene, arenaStackedWonState());
+    const slot = scene.boardRenderer.boardSlots()[ARENA_FIXTURE_SLOT]!;
+    const budget = boardSlotFanBudget(
+      scene.boardRenderer.getLayout().board,
+      BOARD_SLOT_COUNT,
+    );
+    const spreads = stackFanSpreads(2, { budget });
+    expect(Math.abs(spreads[0]!.offset)).toBeGreaterThan(0);
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(ARENA_FIXTURE_SLOT).legal).toBe(true);
+    await waitForResolutionRelease(scene);
+
+    const survivors = scene.boardRenderer.findBoardStack('player', ARENA_FIXTURE_SLOT);
+    expect(survivors).toHaveLength(2);
+    survivors.forEach((card, index) => {
+      expect(card.x).toBeCloseTo(slot.x + spreads[index]!.offset, 1);
+      expect(card.y).toBeCloseTo(slot.y + RISING_BOARD_CARD_OFFSET, 1);
+    });
+    // A returned stack member sits off the slot centre, so the pile does not
+    // overlap until the next repaint.
+    expect(Math.abs(survivors[0]!.x - slot.x)).toBeGreaterThan(1);
+    expect(survivors[0]!.x).not.toBeCloseTo(survivors[1]!.x, 0);
+  });
+
+  it('AC3 — a single-member stack survivor still lands on the slot centre', async () => {
+    const scene = await bootScene();
+    setState(scene, arenaWonState());
+    const slot = scene.boardRenderer.boardSlots()[ARENA_FIXTURE_SLOT]!;
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(ARENA_FIXTURE_SLOT).legal).toBe(true);
+    await waitForResolutionRelease(scene);
+
+    const lone = scene.boardRenderer.findBoardStack('player', ARENA_FIXTURE_SLOT);
+    expect(lone).toHaveLength(1);
+    expect(lone[0]!.x).toBeCloseTo(slot.x, 1);
+    expect(lone[0]!.y).toBeCloseTo(slot.y + RISING_BOARD_CARD_OFFSET, 1);
+  });
+
+  it('AC2 — under reduced motion a stacked survivor snaps straight to its fan offset', async () => {
+    localStorage.setItem('tce-ui-reduced-motion', 'true');
+    const scene = await bootScene();
+    setState(scene, arenaStackedWonState());
+    const slot = scene.boardRenderer.boardSlots()[ARENA_FIXTURE_SLOT]!;
+    const budget = boardSlotFanBudget(
+      scene.boardRenderer.getLayout().board,
+      BOARD_SLOT_COUNT,
+    );
+    const spreads = stackFanSpreads(2, { budget });
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(ARENA_FIXTURE_SLOT).legal).toBe(true);
+    await waitForResolutionRelease(scene);
+
+    const survivors = scene.boardRenderer.findBoardStack('player', ARENA_FIXTURE_SLOT);
+    expect(survivors).toHaveLength(2);
+    survivors.forEach((card, index) => {
+      expect(card.x).toBeCloseTo(slot.x + spreads[index]!.offset, 1);
+      expect(card.y).toBeCloseTo(slot.y + RISING_BOARD_CARD_OFFSET, 1);
+    });
+    expect(Math.abs(survivors[0]!.x - slot.x)).toBeGreaterThan(1);
   });
 
   /**

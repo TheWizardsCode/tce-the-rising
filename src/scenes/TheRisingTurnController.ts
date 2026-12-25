@@ -4163,13 +4163,28 @@ export class TheRisingTurnController {
       );
     }
 
+    // Resting-position capture (RISE-0MXC9YP6L0019ZAL): capture each staged
+    // card's pre-lift `x`/`y` — the settled fanned resting position the renderer
+    // painted — so a survivor's return lands on its own member of the fan
+    // rather than the slot centre. Keyed by side and card id, so a conveyor
+    // shift cannot carry a stale slot index; the map lives for this step only,
+    // so a later stage re-captures afresh. A removed card never reaches
+    // `returns`, and a card with no captured pose keeps the slot/seat fallback.
+    // Presentation only: no rules state is read or written.
+    const restingPositions = new Map<string, { readonly x: number; readonly y: number }>();
+    const lifts = stagedCards.map((stagedCard) => {
+      const from = { x: stagedCard.sprite.x, y: stagedCard.sprite.y };
+      restingPositions.set(`${stagedCard.side}:${stagedCard.card.cardId}`, from);
+      return {
+        target: stagedCard.sprite as unknown as RisingCardTarget,
+        from,
+        to: { x: stagedCard.card.seat.x, y: stagedCard.card.seat.y },
+      };
+    });
+
     this.animator.stageReveal({
       revealBackdrop: (settled) => this.renderer.revealArenaBackdrop(settled),
-      lifts: stagedCards.map((stagedCard) => ({
-        target: stagedCard.sprite as unknown as RisingCardTarget,
-        from: { x: stagedCard.sprite.x, y: stagedCard.sprite.y },
-        to: { x: stagedCard.card.seat.x, y: stagedCard.card.seat.y },
-      })),
+      lifts,
       onComplete: () => {
         // The both-card award the legacy beat carried still pops on the stage
         // (AC5): the arena changes the choreography, not the feedback.
@@ -4255,7 +4270,8 @@ export class TheRisingTurnController {
               .filter((entry) => !entry.card.removed)
               .map((entry) => {
                 const slot = boardSlots[entry.card.slotIndex];
-                const to = slot
+                const resting = restingPositions.get(`${entry.side}:${entry.card.cardId}`);
+                const to = resting ?? (slot
                   ? {
                       x: slot.x,
                       y: slot.y
@@ -4263,7 +4279,7 @@ export class TheRisingTurnController {
                           ? RISING_BOARD_CARD_OFFSET
                           : -RISING_BOARD_CARD_OFFSET),
                     }
-                  : { x: entry.card.seat.x, y: entry.card.seat.y };
+                  : { x: entry.card.seat.x, y: entry.card.seat.y });
                 return {
                   target: entry.sprite as unknown as RisingCardTarget,
                   from: { x: entry.card.seat.x, y: entry.card.seat.y },
