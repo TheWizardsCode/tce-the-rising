@@ -34,7 +34,9 @@ import {
   buildRisingHelpSections,
   defaultRisingHelpValues,
 } from '../../src/TheRisingHelpContent';
+import { momentPolarityRule } from '../../src/TheRisingCardTooltip';
 import { getTurnDraw } from '../../src/TheRisingTurnDraw';
+import { MOMENT_MINUS_SIGN } from '../../src/scenes/TheRisingCardFace';
 
 function readRepoFile(relativePath: string): string {
   return readFileSync(
@@ -381,5 +383,57 @@ describe('docs — the face-off confirmation gate is documented (RISE-0MXUB0WG80
     // The supporting rules sections stay untouched by the presentation change.
     expect(STACKING_DESIGN).toMatch(/RISE-0MXUB0ULW007RC7A/);
     expect(STACKING_DESIGN).toMatch(/RISE-0MXUB0V7M0068KB9/);
+  });
+});
+
+/**
+ * The Key Moments polarity copy was spirit-facing only while every adversary
+ * two-person moment card mirrors the reading on its own face (RISE-
+ * 0MXSTT9P7006MGNO, `momentSignedValueForCard`). The help text must therefore
+ * describe the **card's own-side** reading, so it agrees with both deck sides
+ * and with the tooltip's `momentPolarityRule` (RISE-0MXZYW8B1004KPUH).
+ */
+describe('help content — Key Moments polarity is own-side for both deck sides (RISE-0MXZYW8B1004KPUH)', () => {
+  /** The single help paragraph that states the moment polarity rule. */
+  function polaritySentence(): string {
+    const line = sectionBody('Key Moments')
+      .split('\n')
+      .map((candidate) => candidate.trim())
+      .find((candidate) => candidate.includes('Polarity decides who a moment helps'));
+    if (!line) {
+      throw new Error('the Key Moments section must state the polarity rule');
+    }
+    return line;
+  }
+
+  it('states the polarity as read from the card’s own side', () => {
+    const sentence = polaritySentence();
+
+    expect(sentence).toMatch(/read from the card'?s own side/i);
+    // The card's side gains and the opposing participant loses, whichever side
+    // holds the card — not one fixed spirit-facing reading.
+    expect(sentence).toMatch(/own side receives `\+N`/i);
+    expect(sentence).toMatch(/opposing participant `−N`/i);
+  });
+
+  it('agrees with the shipped tooltip polarity rule for both deck sides', () => {
+    const sentence = polaritySentence();
+
+    for (const side of ['spirit', 'adversary'] as const) {
+      const opposing = side === 'spirit' ? 'adversary' : 'spirit';
+      // One source of truth: the tooltip puts the positive value on the card's
+      // own participant and the negative on the opposing one …
+      const rule = momentPolarityRule('two-person', 2, side);
+      expect(rule).toContain(`+2 strength on the ${side} participant`);
+      expect(rule).toContain(`${MOMENT_MINUS_SIGN}2 on the ${opposing} participant`);
+      // … and the help copy reads the same participant order for that side.
+      expect(sentence).toContain(`\`+N\` ${side} / \`${MOMENT_MINUS_SIGN}N\` ${opposing}`);
+    }
+
+    // The spirit-facing-only claim is gone: no sentence hands `+N` to the
+    // spirit participant unconditionally.
+    expect(sentence).not.toMatch(
+      /with `\+N` strength on the spirit participant and `−N` on the adversary participant/,
+    );
   });
 });
