@@ -20,7 +20,6 @@
  * the repository's own files.
  */
 
-import { spawnSync } from 'node:child_process';
 import {
   copyFileSync,
   mkdtempSync,
@@ -35,6 +34,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BALANCE_EXIT_CODES } from '../../src/TheRisingBalanceToolkit';
+import { spawnCli } from './cliSpawn';
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const SCRIPT = join(REPOSITORY_ROOT, 'scripts/rising-strength-balance.ts');
@@ -69,20 +69,18 @@ afterEach(() => {
   }
 });
 
+/**
+ * Spawn the balance CLI through the shared bounded helper, so a starved or
+ * wedged `tsx` child fails in bounded time with a diagnosable message
+ * (command, budget, captured stderr) instead of burning the unit project's
+ * 2,400,000 ms ceiling (`docs/dev/unit-test-timings.md`,
+ * `tests/the-rising/cliSpawn.ts`).
+ */
 function runCli(args: readonly string[]): CliRun {
-  const result = spawnSync(TSX, [SCRIPT, ...args], {
+  return spawnCli(TSX, [SCRIPT, ...args], {
     cwd: REPOSITORY_ROOT,
-    encoding: 'utf8',
     env: { ...process.env, GAMES_CONFIG: 'game' },
   });
-  if (result.error) {
-    throw result.error;
-  }
-  return {
-    status: result.status ?? -1,
-    stdout: result.stdout ?? '',
-    stderr: result.stderr ?? '',
-  };
 }
 
 /**

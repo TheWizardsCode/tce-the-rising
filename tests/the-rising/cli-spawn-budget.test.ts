@@ -19,15 +19,15 @@
  *
  * The bounded helper itself lands with F3 (RISE-0MY3YV32Q003FFE9), which
  * decides the budget value; this spec pins the invariant (an explicit bound,
- * below the unit ceiling), never an exact number. Until F3 lands, the
- * contract is unmet on today's tree — no bound and no helper exist.
+ * below the unit ceiling), never an exact number.
  *
  * **Red-pinned with `it.fails`** per the repo's test-first convention
  * (RISE-0MV5QQZDD00112QN, as in `TheRisingPlayMoment.test.ts`): each pin
- * asserts the contract is currently unmet, keeping the suite green between
- * F2 and F3 (the red run is recorded on the work item). When F3 lands the
- * bounded helper, **flip these `it.fails` to `it`** — the flip obligation is
- * recorded on F3 — and every case then passes against the helper.
+ * asserted the contract was unmet, keeping the suite green between F2 and F3
+ * (the red run is recorded on the work item). F3 has landed the bounded
+ * helper (`tests/the-rising/cliSpawn.ts`), so the pins are flipped from
+ * `it.fails` to `it` — the flip obligation was recorded on F3 — and every
+ * case now passes against the helper.
  *
  * @module tests/the-rising/cli-spawn-budget.test
  */
@@ -48,7 +48,7 @@ function unitProjectTestTimeoutMs(config: string): number {
 }
 
 describe('balance CLI subprocess spawn budget', () => {
-  it.fails('the bounded spawn helper declares a budget below the unit project ceiling', () => {
+  it('the bounded spawn helper declares a budget below the unit project ceiling', () => {
     expect(
       existsSync(HELPER),
       'the CLI specs need a shared bounded spawn helper (tests/the-rising/cliSpawn.ts, F3 RISE-0MY3YV32Q003FFE9): ' +
@@ -74,7 +74,7 @@ describe('balance CLI subprocess spawn budget', () => {
     ).toBeLessThan(limit);
   });
 
-  it.fails('runCli in the balance CLI spec routes through the bounded helper', () => {
+  it('runCli in the balance CLI spec routes through the bounded helper', () => {
     const source = readFileSync(BALANCE_CLI_SPEC, 'utf8');
     expect(
       source,
@@ -90,7 +90,7 @@ describe('balance CLI subprocess spawn budget', () => {
     ).toContain('spawnCli(');
   });
 
-  it.fails('a deliberately hung child is bounded with a message naming the budget', async () => {
+  it('a deliberately hung child is bounded with a message naming the budget', async () => {
     // The behavioural proof: a non-terminating child through the bounded
     // helper must throw inside ~2x its budget, never at the vitest ceiling.
     const BUDGET_MS = 1_000;

@@ -14,7 +14,6 @@
  * hand-checkable fixtures to prove both exit-code branches deterministically.
  */
 
-import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +30,7 @@ import {
   renderSpreadReport,
   spreadExitCode,
 } from '../../scripts/rising-era-spread';
+import { spawnCli } from './cliSpawn';
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const SCRIPT = join(REPOSITORY_ROOT, 'scripts/rising-era-spread.ts');
@@ -42,20 +42,12 @@ interface CliRun {
   readonly stderr: string;
 }
 
+/** Bounded via the shared CLI spawn helper (`tests/the-rising/cliSpawn.ts`). */
 function runCli(args: readonly string[]): CliRun {
-  const result = spawnSync(TSX, [SCRIPT, ...args], {
+  return spawnCli(TSX, [SCRIPT, ...args], {
     cwd: REPOSITORY_ROOT,
-    encoding: 'utf8',
     env: { ...process.env, GAMES_CONFIG: 'game' },
   });
-  if (result.error) {
-    throw result.error;
-  }
-  return {
-    status: result.status ?? -1,
-    stdout: result.stdout ?? '',
-    stderr: result.stderr ?? '',
-  };
 }
 
 /** A synthetic in-tolerance report: 8 cards over 2 eras, mean 4, deviations ±1. */

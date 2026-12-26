@@ -132,6 +132,41 @@ removed so the specs inherit the 2,400,000 ms ceiling.
 the config and the specs as text and fails on any per-test timeout below the
 ceiling.
 
+## CLI subprocess spawn budget (RISE-0MY3YV32Q003FFE9, parent RISE-0MY3W6C0B00759L2)
+
+> **Rule:** every CLI spec that spawns a transpiling child (`tsx` / a script
+> through `node`) routes the spawn through the shared bounded helper
+> `tests/the-rising/cliSpawn.ts` (`spawnCli`). A bare `spawnSync` with no
+> `timeout` must never be the shape of a CLI spec's invocation: a starved or
+> wedged child then burns the unit project's whole **2,400,000 ms**
+> `testTimeout` ceiling and fails the spec with the unattributable
+> `Error: Test timed out in 2400000ms`.
+
+**Measurements behind the rule.** The balance CLI spec
+(`tests/the-rising/rising-strength-balance-cli.test.ts`) runs nominally in
+**7.7 s** for its 9 specs — ~**0.86 s per spec**. Under host contention the
+same work degrades sharply: one CLI invocation measured **2.6 s** on a host
+at load average ~25 (RISE-0MY3YUWFF003YPYZ, verification verdict), and a
+triage timeout originally misattributed the degradation to the product. The
+helper's per-invocation budget is **`CLI_SPAWN_TIMEOUT_MS = 120_000`** —
+~46× the measured contention figure — and stays well below the unit ceiling:
+even ten timed-out invocations cost 1,200,000 ms, half the 2,400,000 ms
+ceiling, and the **first** one already fails diagnosably (command, arguments,
+budget, captured stderr) instead of letting vitest kill the test.
+
+Fast pure-git/shell/python spawns are exempt by measurement, not by habit:
+`pre-push-hook`, `engine-sync-dev`, `test-extension-profiles` and
+`test-config-changed-scope` spawn local git plumbing, `sh` hooks over
+throwaway repos and `python3 -c` selector snippets — no transpiling child, no
+tsx startup tax — and stay bounded by their own nature (the audit is recorded
+as a comment on RISE-0MY3YV32Q003FFE9).
+
+The contract is pinned by `tests/the-rising/cli-spawn-budget.test.ts`
+(RISE-0MY3YV1HT002103U): the helper declares a budget strictly below the unit
+ceiling parsed from `vite.config.ts`, `runCli` in the balance CLI spec routes
+through the helper, and a deliberately hung child fails within ~2× its
+budget with the budget named in the error.
+
 ### Committed-batch budget: one batch per test, measured (RISE-0MXIX7D8K002QF65, 2026-12-11)
 
 The two specs that re-drive the committed 250-seed batch exhausted the
