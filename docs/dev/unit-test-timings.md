@@ -297,7 +297,20 @@ R3).
 
 ## Browser-suite pointer drags
 
-The browser project's `testTimeout` is **60 s** (`vite.config.ts`). A browser
+The browser project's `testTimeout` is **60 s** (`vite.config.ts`). Its
+`hookTimeout` is **120 s** — 2× the test budget (RISE-0MY3O155B0092G6O, parent
+RISE-0MY3LB4K9005BH84). The rule: **browser hooks declare `hookTimeout` ≥ the
+browser `testTimeout`; the 30 s browser-mode default is not a budget.** Without
+an explicit `hookTimeout`, the project's teardown hooks (`afterEach` →
+`destroyPhaserGame` + `await clearTurnCheckpoint`) inherit Vitest's
+browser-mode default of 30 000 ms — half the test budget — and host contention
+failed them with `Error: Hook timed out in 30000ms` in the pre-push full suite
+(load average 26–60), manufacturing critical test-failure work items out of a
+ten-second teardown overrun. The shape is pinned by
+`tests/the-rising/test-browser-hook-budget.test.ts`. A hook still overrunning
+120 s is a real teardown hang, not contention.
+
+A browser
 spec that simulates a pointer drag cannot pace itself by wall clock: a drag's
 observable progress is driven by the Phaser **frame loop** — `dragstart` only
 fires once a move passes the drag manager's 5 px threshold

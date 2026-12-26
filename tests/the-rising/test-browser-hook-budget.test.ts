@@ -14,11 +14,11 @@
  * `testTimeout`, so a future `testTimeout` raise can never leave the hooks on
  * Vitest's 30 s browser default.
  *
- * RED-PINNED: the `browser` project declares no `hookTimeout` today, so the
- * assertion below is expected to fail. It is marked `it.fails` (the repo's
- * test-first convention, RISE-0MV5QQZDD00112QN) so `dev` stays green while the
- * gap is pinned; RISE-0MY3O155B0092G6O adds `hookTimeout` and flips `it.fails`
- * to `it`.
+ * RED-PINNED at intake: the `browser` project declared no `hookTimeout`, so
+ * the assertion below was marked `it.fails` (the repo's test-first
+ * convention, RISE-0MV5QQZDD00112QN) so `dev` stayed green while the gap was
+ * pinned; RISE-0MY3O155B0092G6O added `hookTimeout: 120_000` and flipped
+ * `it.fails` to `it`.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -55,7 +55,7 @@ describe('browser project — hook budget (RISE-0MY3O0YKN001XO1Y)', () => {
     expect(testTimeout!, 'the browser project testTimeout must be positive').toBeGreaterThan(0);
   });
 
-  it.fails('declares an explicit hookTimeout at or above its testTimeout', () => {
+  it('declares an explicit hookTimeout at or above its testTimeout', () => {
     expect(
       hookTimeout,
       'the browser project must declare an explicit hookTimeout (missing today: hooks fall back to Vitest’s 30 s browser-mode default)',

@@ -978,7 +978,10 @@ on an idle machine and fails on a loaded one
 gesture's own observable progress (`TheRisingTurnController.isCardDragInFlight`,
 then the pressed card's tweens), fails loudly when a drag never starts, and
 spends **one** 30 s budget per gesture so a wedged loop fails as an assertion
-instead of hanging to the browser project's 60 s `testTimeout` — see
+instead of hanging to the browser project's 60 s `testTimeout` — and the
+browser project's teardown hooks carry an explicit 120 s `hookTimeout` (2× the
+test budget) so host contention cannot fail them on Vitest's 30 s browser-mode
+default — see
 [docs/dev/unit-test-timings.md](docs/dev/unit-test-timings.md#browser-suite-pointer-drags).
 
 Run the game locally in watch mode:

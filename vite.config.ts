@@ -137,6 +137,19 @@ export default defineConfig(({ mode }) => ({
           fileParallelism: false,
           sequence: { concurrent: false },
           testTimeout: 60_000,
+          // Raised hook budget (RISE-0MY3O155B0092G6O, parent
+          // RISE-0MY3LB4K9005BH84): with no explicit `hookTimeout`, this
+          // project's teardown hooks (`afterEach` → `destroyPhaserGame` +
+          // `await clearTurnCheckpoint`) inherit Vitest's browser-mode
+          // default of 30 000 ms — half the 60 s test budget above — and a
+          // contended host failed them with `Error: Hook timed out in
+          // 30000ms` in the pre-push full suite (load average 26–60). The
+          // hooks run after the test has already consumed its budget, so
+          // they get a contention-sized budget of their own: 120 000 ms,
+          // 2× the `testTimeout`. A hook still overrunning this is a real
+          // teardown hang, not contention. Shape pinned by
+          // tests/the-rising/test-browser-hook-budget.test.ts.
+          hookTimeout: 120_000,
           browser: {
             enabled: true,
             provider: playwright(),
