@@ -136,20 +136,40 @@ export default defineConfig(({ mode }) => ({
           include: ['tests/**/*.browser.test.ts'],
           fileParallelism: false,
           sequence: { concurrent: false },
-          testTimeout: 60_000,
+          // Raised 60 000 ms -> 240 000 ms (RISE-0MY3ZVNVW0073CWU, parent
+          // RISE-0MY3Z5C4Y0083GEE): the scaffold value (60 000 ms) sat
+          // **below** the bounded waits its own specs declare — the AC8
+          // disposal-flight spec's 90 000 ms boot bound plus the 5 000 ms
+          // `SCENE_BOOT_GUARD_MARGIN_MS` is a 95 000 ms wait — so a contended
+          // host (load average 77–86) killed the test with an opaque `Error:
+          // Test timed out in 60000ms` before the boot bound could settle and
+          // report its retryable `did not become active within` diagnostic,
+          // defeating the runner's retry. The new budget covers the 95 000 ms
+          // bound plus two sequential 40 000 ms `waitUntil` ceilings (~175
+          // 000 ms) with headroom; a boot still overrunning 240 000 ms is a
+          // genuine overrun, not the budget. Same contention rationale and
+          // headroom shape as the unit project's `testTimeout` raises above
+          // (`vite.config.ts` lines 100-124: RISE-0MVWIE76A007SC4K,
+          // RISE-0MW6MIT3K006ODLN, RISE-0MW7V58ZP0058NMI). Ordering pinned by
+          // tests/the-rising/test-browser-wait-budget.test.ts: every bounded
+          // wait (boot bound + guard margin) must sit below this budget.
+          testTimeout: 240_000,
           // Raised hook budget (RISE-0MY3O155B0092G6O, parent
           // RISE-0MY3LB4K9005BH84): with no explicit `hookTimeout`, this
           // project's teardown hooks (`afterEach` → `destroyPhaserGame` +
           // `await clearTurnCheckpoint`) inherit Vitest's browser-mode
-          // default of 30 000 ms — half the 60 s test budget above — and a
-          // contended host failed them with `Error: Hook timed out in
+          // default of 30 000 ms — half the 60 s test budget of the day —
+          // and a contended host failed them with `Error: Hook timed out in
           // 30000ms` in the pre-push full suite (load average 26–60). The
           // hooks run after the test has already consumed its budget, so
-          // they get a contention-sized budget of their own: 120 000 ms,
-          // 2× the `testTimeout`. A hook still overrunning this is a real
-          // teardown hang, not contention. Shape pinned by
-          // tests/the-rising/test-browser-hook-budget.test.ts.
-          hookTimeout: 120_000,
+          // they get a contention-sized budget of their own. Raised again
+          // 120 000 ms -> 300 000 ms (RISE-0MY3ZVNVW0073CWU) to keep the
+          // pairing coherent with the `testTimeout` raise above: 300 000 ms
+          // hook budget over the 240 000 ms test budget (`hookTimeout >=
+          // testTimeout`, with headroom for contention). A hook still
+          // overrunning this is a real teardown hang, not contention. Shape
+          // pinned by tests/the-rising/test-browser-hook-budget.test.ts.
+          hookTimeout: 300_000,
           browser: {
             enabled: true,
             provider: playwright(),

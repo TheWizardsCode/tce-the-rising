@@ -26,9 +26,9 @@
  * `setTimeout` is used only as the poll interval inside a bounded wait. One
  * gesture owns **one** wall-clock budget (`DRAG_SETTLE_LIMIT_MS`, 30 s) shared
  * by all of its beats — the deadline is absolute, so a wedged frame loop fails
- * the gesture once, well below the browser project's 60 s `testTimeout`
- * (`vite.config.ts`), instead of spending a fresh ceiling per beat and running
- * past the test timeout. A stuck wait therefore surfaces as a loud assertion
+ * the gesture once, well below the browser project's configured `testTimeout`
+ * (240 s, `vite.config.ts`), instead of spending a fresh ceiling per beat and
+ * running past the test timeout. A stuck wait therefore surfaces as a loud assertion
  * failure rather than hanging the run.
  *
  * @module dragGestures
@@ -48,8 +48,9 @@ export interface DragPoint {
  * One gesture owns one budget, not one per beat: the deadline is absolute, so
  * a wedged frame loop fails the gesture once inside this ceiling. That keeps
  * the worst case (a start, a drag end and a tween settle that never arrive)
- * below the browser project's 60 s `testTimeout`, so a stuck gesture fails as
- * an assertion instead of hanging the run. The value is a generous multiple of
+ * below the browser project's configured `testTimeout` (240 s,
+ * `vite.config.ts`), so a stuck gesture fails as an assertion instead of
+ * hanging the run. The value is a generous multiple of
  * the slowest beat (the 240 ms reorder tween).
  */
 export const DRAG_SETTLE_LIMIT_MS = 30_000;

@@ -2,12 +2,14 @@
  * Hook-budget contract for the browser vitest project (RISE-0MY3O0YKN001XO1Y,
  * parent RISE-0MY3LB4K9005BH84).
  *
- * The `browser` project sets `testTimeout: 60_000` but declares no
- * `hookTimeout`, so its teardown hooks (`afterEach` → `destroyPhaserGame` +
- * `await clearTurnCheckpoint`) inherit Vitest's browser-mode default of
+ * At intake the `browser` project set a 60 000 ms `testTimeout` but declared
+ * no `hookTimeout`, so its teardown hooks (`afterEach` → `destroyPhaserGame` +
+ * `await clearTurnCheckpoint`) inherited Vitest's browser-mode default of
  * 30 000 ms — half the budget of the tests they clean up after. Under
  * contention that produced `Error: Hook timed out in 30000ms at afterEach` in
- * the pre-push full suite.
+ * the pre-push full suite. The budget is now 240 000 ms with `hookTimeout:
+ * 300_000` (RISE-0MY3ZVNVW0073CWU); the assertion reads the config, so it
+ * holds for any pairing.
  *
  * This pins the config shape, mirroring `drag-gestures-budget.test.ts`: the
  * `browser` project must declare an explicit `hookTimeout` at or above its own

@@ -331,8 +331,9 @@ const SCENE_WAIT_POLL_INTERVAL_MS = 25;
  * (RISE-0MVDZIAIC001619J, RISE-0MVK155EU0030ZP6).
  *
  * 40 s is a generous multiple of the longest wait's nominal pacing (~5.4 s),
- * and it keeps a genuinely stuck wait below the browser project's 60 s test
- * timeout (`vite.config.ts`) so the failure surfaces as an assertion.
+ * and it keeps a genuinely stuck wait below the browser project's configured
+ * test timeout (240 s, `vite.config.ts`) so the failure surfaces as an
+ * assertion.
  */
 const SCENE_WAIT_WALL_LIMIT_MS = 40_000;
 
@@ -6935,9 +6936,9 @@ describe('TheRisingScene card stack hover raise (RISE-0MW11SN8O005WV49)', () => 
    * expire before a single frame runs (RISE-0MW6M69LE004Z0QG AC5).
    *
    * The wait is bounded (`SCENE_FRAMES_CEILING_MS`, below the browser project's
-   * 60 s `testTimeout`): a bare `scene.events.once(UPDATE)` never settles when
-   * the frame loop is starved or the scene is destroyed, which hung the whole
-   * browser stage (RISE-0MXM676ZB005RKO5).
+   * configured `testTimeout`): a bare `scene.events.once(UPDATE)` never
+   * settles when the frame loop is starved or the scene is destroyed, which
+   * hung the whole browser stage (RISE-0MXM676ZB005RKO5).
    */
   async function settleFrames(scene: TheRisingScene, frames = 3): Promise<void> {
     await waitForSceneFrames(scene, frames);

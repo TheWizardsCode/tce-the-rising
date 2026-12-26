@@ -11,9 +11,9 @@
  * Every wait here therefore races the `UPDATE` event against a wall-clock
  * ceiling and fails loudly with a `[scene-frames]` diagnostic naming the
  * starvation failure mode when it elapses. The ceiling is far above a healthy
- * frame cadence and below the browser project's 60 s `testTimeout`
- * (`vite.config.ts`), so a stuck frame loop surfaces as this diagnostic rather
- * than an opaque timeout or a hang.
+ * frame cadence and below the browser project's configured `testTimeout`
+ * (240 s, `vite.config.ts`), so a stuck frame loop surfaces as this
+ * diagnostic rather than an opaque timeout or a hang.
  *
  * The scene surface is structurally typed (no Phaser import) so the bound is
  * unit-testable in the node `unit` project against a fake event source.
@@ -31,8 +31,9 @@ export const SCENE_UPDATE_EVENT = 'update';
  * Wall-clock ceiling (ms) for the whole requested sequence of `UPDATE` ticks.
  *
  * Three ticks at a healthy 60 fps cadence take ~50 ms; 30 s is ~600x that and
- * stays below the browser project's 60 s `testTimeout`, so a starved frame
- * loop fails with this diagnostic instead of hanging.
+ * stays below the browser project's configured `testTimeout` (240 s,
+ * `vite.config.ts`), so a starved frame loop fails with this diagnostic
+ * instead of hanging.
  */
 export const SCENE_FRAMES_CEILING_MS = 30_000;
 

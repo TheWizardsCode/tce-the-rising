@@ -48,9 +48,9 @@ import { destroyPhaserGame } from '@core-tests/helpers/phaserCanvasPool';
  *
  * The fade's nominal duration is 500 ms; this is 40x that, so a host whose
  * render loop is starved by several concurrent suites still passes, while a
- * genuinely stuck tween fails here, below the browser project's 60 s
- * `testTimeout` (`vite.config.ts`), so it surfaces as this diagnostic rather
- * than an opaque timeout (RISE-0MX61YAUI0054N7M).
+ * genuinely stuck tween fails here, below the browser project's configured
+ * `testTimeout` (240 s, `vite.config.ts`), so it surfaces as this diagnostic
+ * rather than an opaque timeout (RISE-0MX61YAUI0054N7M).
  */
 const REVEAL_COMPLETION_DEADLINE_MS = 20_000;
 

@@ -9,6 +9,8 @@
  * ceiling* when no tick arrives (if the bound were ever removed, the
  * never-emitting case would hang and time the test out).
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   SCENE_FRAMES_CEILING_MS,
@@ -16,6 +18,26 @@ import {
   waitForSceneFrames,
   type SceneUpdateSource,
 } from './sceneFrames';
+
+const CONFIG = path.join(__dirname, '../../vite.config.ts');
+
+/**
+ * The browser project's `testTimeout` (ms), parsed from the vite config text
+ * (same shape as `tests/the-rising/drag-gestures-budget.test.ts`). The pin
+ * asserts against the configured budget, not a hard-coded figure, so raising
+ * the budget (RISE-0MY3ZVNVW0073CWU: 60 000 -> 240 000) never silently
+ * invalidates this contract.
+ */
+function browserProjectTestTimeoutMs(config: string): number {
+  const start = config.indexOf("name: 'browser'");
+  expect(
+    start,
+    "vite.config.ts must declare a project named 'browser'",
+  ).toBeGreaterThanOrEqual(0);
+  const match = /testTimeout:\s*([\d_]+)/.exec(config.slice(start));
+  expect(match, "the browser project's testTimeout must be readable").toBeTruthy();
+  return Number(match![1]!.replace(/_/g, ''));
+}
 
 /** A minimal fake Phaser scene events emitter with `once`/`off` semantics. */
 function fakeScene(): {
@@ -99,9 +121,11 @@ describe('waitForSceneFrames', () => {
     );
   });
 
-  it('keeps the default ceiling below the browser project 60 s testTimeout', () => {
+  it('keeps the default ceiling below the browser project testTimeout', () => {
     expect(SCENE_FRAMES_CEILING_MS).toBeGreaterThan(0);
-    expect(SCENE_FRAMES_CEILING_MS).toBeLessThan(60_000);
+    expect(SCENE_FRAMES_CEILING_MS).toBeLessThan(
+      browserProjectTestTimeoutMs(fs.readFileSync(CONFIG, 'utf8')),
+    );
   });
 
   it('rejects an invalid frame count or ceiling instead of waiting unbounded', async () => {

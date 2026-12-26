@@ -2,15 +2,16 @@
  * Wall-clock budget contract for the shared completion-driven drag helper
  * (RISE-0MX7O0XGD004UTIA AC4).
  *
- * The browser project's `testTimeout` is 60 s (`vite.config.ts`). A wedged
+ * The browser project's `testTimeout` is read from `vite.config.ts` (240 s
+ * since RISE-0MY3ZVNVW0073CWU; 60 s when this contract landed). A wedged
  * frame loop must fail the *gesture* as a loud assertion **inside** that
  * timeout, or the run hangs until vitest kills the test instead — which is
  * exactly the "passes on an idle machine, hangs on a loaded one" failure this
  * hardening exists to remove.
  *
  * The trap this pins: applying the ceiling per beat (start + drag end + tween
- * settle = 3 × 30 s) silently outgrows the 60 s test timeout, so one gesture
- * must own **one** budget, not one per beat.
+ * settle = 3 × 30 s) silently outgrows the test timeout, so one gesture must
+ * own **one** budget, not one per beat.
  */
 import fs from 'node:fs';
 import path from 'node:path';
