@@ -2973,38 +2973,44 @@ export class TheRisingTurnController {
 
     const releaseOnNo = (): void => {
       this.renderer.setHandSelection([], HAND_SELECTION_LIFT);
-      this.resolutionSequenceActive = false;
+      this.releaseResolutionGate();
     };
-    const choice = this.onFaceOffConfirmation!(request);
-    void Promise.resolve(choice).then(
-      (accepted) => {
-        if (accepted) {
-          // The staged preview's sprites are about to be repainted away by
-          // the existing sequence, so stop their tweens first.
-          this.animator.cancelSupportPreview(staging);
-          this.commitLegalPlay(state, played, play, slotIndex, sources);
-          return;
-        }
-        this.animator.returnSupportPreview(
-          staging.map((move) => ({
-            target: move.target,
-            from: move.to,
-            to: move.from,
-          })),
-          releaseOnNo,
-        );
-      },
-      () => {
-        this.animator.returnSupportPreview(
-          staging.map((move) => ({
-            target: move.target,
-            from: move.to,
-            to: move.from,
-          })),
-          releaseOnNo,
-        );
-      },
-    );
+    const returnStaged = (): void => {
+      // Nothing to animate home when no support was staged: release at once so
+      // an empty return timeline can never hang the gate (AC1).
+      if (staging.length === 0) {
+        releaseOnNo();
+        return;
+      }
+      this.animator.returnSupportPreview(
+        staging.map((move) => ({
+          target: move.target,
+          from: move.to,
+          to: move.from,
+        })),
+        releaseOnNo,
+      );
+    };
+    const accepted = (ok: boolean): void => {
+      if (ok) {
+        // The staged preview's sprites are about to be repainted away by
+        // the existing sequence, so stop their tweens first.
+        this.animator.cancelSupportPreview(staging);
+        this.commitLegalPlay(state, played, play, slotIndex, sources);
+        return;
+      }
+      returnStaged();
+    };
+    let choice: Promise<boolean> | boolean;
+    try {
+      choice = this.onFaceOffConfirmation!(request);
+    } catch {
+      // A hook that throws synchronously is a failed confirmation: return the
+      // staged cards and release the gate, exactly as a rejected promise does.
+      returnStaged();
+      return legalAction();
+    }
+    void Promise.resolve(choice).then(accepted, returnStaged);
     return legalAction();
   }
 
@@ -3709,6 +3715,14 @@ export class TheRisingTurnController {
     this.lastImmediateResolution = cascade.resolution;
     const steps = cascade.resolution.steps;
     if (steps.length === 0) {
+      // A zero-step (voided) cascade presents nothing: release any gate still
+      // held by an earlier step of this action (the confirmation gate), so the
+      // settled board accepts the next action (RISE-0MY6734P7003EDQV).
+      if (this.resolutionSequenceActive) {
+        this.deferResolutionContinuation(onContinue);
+        this.releaseResolutionGate();
+        return;
+      }
       onContinue();
       return;
     }
@@ -3732,20 +3746,7 @@ export class TheRisingTurnController {
     const release = (): void => {
       if (released) return;
       released = true;
-      this.pendingGateRelease = null;
-      this.renderer.clearFaceOffIndications?.();
-      // Safety net: a pile held for a disposal flight is released at the latest
-      // by the gate release, so an interrupted flight can never strand a
-      // pending top card on the pile (AC7).
-      for (const side of [...this.pendingDisposalLandings.keys()]) {
-        this.pendingDisposalLandings.delete(side);
-        this.renderer.releaseDiscardPile(side);
-      }
-      this.resolutionSequenceActive = false;
-      const continuation = this.pendingResolutionContinuation;
-      this.pendingResolutionContinuation = null;
-      continuation?.();
-      this.onResolutionSequenceReleased?.();
+      this.releaseResolutionGate();
     };
     // The last step's arena tail starts its disposal flights on its final beat;
     // hold the gate release until they land, so the safety net above never cuts
@@ -4699,6 +4700,35 @@ export class TheRisingTurnController {
     const release = this.pendingGateRelease;
     this.pendingGateRelease = null;
     release?.();
+  }
+
+  /**
+   * Release the held resolution gate exactly once: clear the face-off
+   * indications, flush any pending disposal piles, run the deferred
+   * continuation and notify the release hook, then open the gate.
+   *
+   * Idempotent: a gate that is not held is left untouched, so a duplicate or
+   * spurious release can never fire the hook twice or cut a live flight/beat
+   * short. Shared by every exit of a held sequence — the stepped cascade's
+   * arena tail, the zero-step cascade and the confirmation cancel/reject path
+   * (RISE-0MY6734P7003EDQV).
+   */
+  private releaseResolutionGate(): void {
+    if (!this.resolutionSequenceActive) return;
+    this.pendingGateRelease = null;
+    this.renderer.clearFaceOffIndications?.();
+    // Safety net: a pile held for a disposal flight is released at the latest
+    // by the gate release, so an interrupted flight can never strand a
+    // pending top card on the pile (AC7).
+    for (const side of [...this.pendingDisposalLandings.keys()]) {
+      this.pendingDisposalLandings.delete(side);
+      this.renderer.releaseDiscardPile(side);
+    }
+    this.resolutionSequenceActive = false;
+    const continuation = this.pendingResolutionContinuation;
+    this.pendingResolutionContinuation = null;
+    continuation?.();
+    this.onResolutionSequenceReleased?.();
   }
 
   /**

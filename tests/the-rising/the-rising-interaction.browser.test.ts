@@ -16548,14 +16548,14 @@ describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', ()
 
   // ── Confirmed zero-step contest: the board must accept the next action ──
   //
-  // Red-pinned with `it.fails` (RISE-0MY6733K60025THV, parent
-  // RISE-0MY64VLOY006PHWN AC2). A hand-built legacy board holds a slot whose
-  // player and adversary cards cannot coexist, so the confirmed face-off
-  // resolves to zero steps (the resolver's void guard). The confirmation gate
-  // must still be released so the next player action is accepted rather than
-  // refused with "The end-of-round resolution is still playing.". Flip
-  // `it.fails` to `it` when RISE-0MY6734P7003EDQV lands.
-  it.fails(
+  // Green since RISE-0MY6734P7003EDQV released the gate on the zero-step
+  // branch (RISE-0MY6733K60025THV, parent RISE-0MY64VLOY006PHWN AC2). A
+  // hand-built legacy board holds a slot whose player and adversary cards
+  // cannot coexist, so the confirmed face-off resolves to zero steps (the
+  // resolver's void guard). The confirmation gate must still be released so the
+  // next player action is accepted rather than refused with "The end-of-round
+  // resolution is still playing.".
+  it(
     'parent AC2 — a confirmed face-off that resolves to zero steps releases the board for a follow-up player action',
     async () => {
       const VOIDED_SLOT = 2;

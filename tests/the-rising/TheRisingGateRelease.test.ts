@@ -106,6 +106,44 @@ interface HarnessOptions {
   readonly reducedMotion?: boolean;
   /** `false` models a headless/replay renderer with no arena to paint. */
   readonly arena?: boolean;
+  /**
+   * Confirmation hook installed on the controller. Omitted leaves the
+   * controller hookless, so contested plays commit directly.
+   */
+  readonly onFaceOffConfirmation?: (request: unknown) => Promise<boolean> | boolean;
+}
+
+/**
+ * A voided slot: a player and adversary stack that cannot coexist, so the
+ * resolver returns zero steps. Hugh O'Neill coexists with the adversary, so the
+ * provisional play is legal and opens the confirmation gate.
+ */
+function voidedSlotState(): RisingState {
+  const base = createInitialState({
+    seed: 'gate-release-voided',
+    drawDeck: ['cathal-crobhdearg'],
+    startingHand: [],
+    adversaryDeck: ['maurice-fitzgerald-offaly'],
+    adversaryHand: [],
+  });
+  return {
+    ...base,
+    board: [
+      { player: [], adversary: [] },
+      { player: [], adversary: [] },
+      {
+        player: [
+          { spiritId: 'sorley-boy-macdonnell', eraId: 'gaelic-resurgence', year: 1505 },
+        ],
+        adversary: [{ adversaryId: 'james-ussher', eraId: 'plantation-cromwell' }],
+      },
+      { player: [], adversary: [] },
+      { player: [], adversary: [] },
+    ],
+    hand: ['hugh-oneill', 'grace-omalley'],
+    playerVp: 0,
+    adversaryVp: 0,
+  };
 }
 
 /**
@@ -119,6 +157,7 @@ interface HarnessOptions {
 function makeHarness(initial: RisingState, options: HarnessOptions = {}) {
   const reducedMotion = options.reducedMotion ?? false;
   const arena = options.arena ?? true;
+  const onFaceOffConfirmation = options.onFaceOffConfirmation;
   let current = initial;
 
   const timers: Timer[] = [];
@@ -287,6 +326,13 @@ function makeHarness(initial: RisingState, options: HarnessOptions = {}) {
     endDragFan: vi.fn(),
     moveDragFan: vi.fn(),
     slideStackMove: vi.fn(),
+    stageSupportPreview: vi.fn(),
+    cancelSupportPreview: vi.fn(),
+    returnSupportPreview: vi.fn(
+      (_moves: readonly unknown[], onComplete?: () => void) => {
+        onComplete?.();
+      },
+    ),
   };
 
   const scene = {
@@ -319,6 +365,7 @@ function makeHarness(initial: RisingState, options: HarnessOptions = {}) {
     onResolutionSequenceReleased: vi.fn(() => {
       gateReleases.push(timers.length);
     }),
+    ...(onFaceOffConfirmation ? { onFaceOffConfirmation } : {}),
   });
 
   const fireOffset = (offset: number): boolean => {
@@ -355,6 +402,16 @@ function makeHarness(initial: RisingState, options: HarnessOptions = {}) {
       if (index === -1) return false;
       const onComplete = pendingStageClears[index]!;
       pendingStageClears[index] = undefined;
+      onComplete();
+      return true;
+    },
+    /** Complete the oldest stage clear, firing its hook twice (duplicate). */
+    completeStageClearTwice: (): boolean => {
+      const index = pendingStageClears.findIndex((entry) => typeof entry === 'function');
+      if (index === -1) return false;
+      const onComplete = pendingStageClears[index]!;
+      pendingStageClears[index] = undefined;
+      onComplete();
       onComplete();
       return true;
     },
@@ -505,6 +562,145 @@ describe('resolution gate release follows the arena tail (RISE-0MXAV59A5008X14P)
       expect(harness.pendingStageClearCount(), 'step 1 waits on its stage clear').toBe(1);
       expect(harness.controller.isResolutionSequencePlaying).toBe(true);
       expect(harness.completeStageClear(), 'step 1 stage clear completes').toBe(true);
+      expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+      expect(harness.gateReleaseCount()).toBe(1);
+    } finally {
+      resetSlot0ShiftOverride();
+    }
+  });
+});
+
+/** Let an already-resolved confirmation promise drain its continuation. */
+async function drainConfirmation(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+}
+
+describe('resolution gate release on every confirmed contest (RISE-0MY6734P7003EDQV)', () => {
+  it('releases the gate once on a confirmed zero-step cascade and accepts the next action', async () => {
+    const onFaceOffConfirmation = vi.fn(() => Promise.resolve(true));
+    const harness = makeHarness(voidedSlotState(), { onFaceOffConfirmation });
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(
+      harness.controller.handleBoardSlotClick(2).legal,
+      'the provisional play opens the confirmation gate',
+    ).toBe(true);
+    expect(onFaceOffConfirmation).toHaveBeenCalledTimes(1);
+    expect(harness.controller.isResolutionSequencePlaying, 'the gate is held pending the choice')
+      .toBe(true);
+
+    await drainConfirmation();
+
+    expect(harness.controller.lastImmediateResolution?.steps, 'the slot voids to zero steps')
+      .toHaveLength(0);
+    expect(harness.controller.isResolutionSequencePlaying, 'the zero-step cascade releases the gate')
+      .toBe(false);
+    expect(harness.gateReleaseCount(), 'the release hook fires exactly once').toBe(1);
+    expect(harness.pendingTimers(), 'no beat timers are left pending').toEqual([]);
+
+    const followUp = harness.controller.handleHandCardClick(0);
+    expect(followUp.legal, followUp.legal ? '' : followUp.reason).toBe(true);
+  });
+
+  it('releases the same zero-step path without an onFaceOffConfirmation hook', () => {
+    const harness = makeHarness(voidedSlotState());
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(2).legal).toBe(true);
+    expect(harness.controller.lastImmediateResolution?.steps).toHaveLength(0);
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+    // The gate was never held, so no release notification is claimed.
+    expect(harness.gateReleaseCount()).toBe(0);
+
+    const followUp = harness.controller.handleHandCardClick(0);
+    expect(followUp.legal, followUp.legal ? '' : followUp.reason).toBe(true);
+  });
+
+  it('releases the gate once when the player chooses No', async () => {
+    const harness = makeHarness(voidedSlotState(), {
+      onFaceOffConfirmation: () => false,
+    });
+    const before = harness.current;
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(2).legal).toBe(true);
+    expect(harness.controller.isResolutionSequencePlaying).toBe(true);
+
+    await drainConfirmation();
+
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+    expect(harness.gateReleaseCount()).toBe(1);
+    expect(harness.current, 'a rejected choice leaves the rules state untouched').toBe(before);
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+  });
+
+  it('releases the gate once when the confirmation promise rejects', async () => {
+    const harness = makeHarness(voidedSlotState(), {
+      onFaceOffConfirmation: () => Promise.reject(new Error('dialog closed')),
+    });
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(2).legal).toBe(true);
+    expect(harness.controller.isResolutionSequencePlaying).toBe(true);
+
+    await drainConfirmation();
+
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+    expect(harness.gateReleaseCount()).toBe(1);
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+  });
+
+  it('releases the gate once when the confirmation hook throws synchronously', () => {
+    const harness = makeHarness(voidedSlotState(), {
+      onFaceOffConfirmation: () => {
+        throw new Error('dialog unavailable');
+      },
+    });
+
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(2).legal).toBe(true);
+
+    expect(harness.controller.isResolutionSequencePlaying).toBe(false);
+    expect(harness.gateReleaseCount()).toBe(1);
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+  });
+
+  it('holds the gate through a confirmed stepped cascade and releases once on the last tail', async () => {
+    setSlot0ShiftOverride(true);
+    try {
+      const harness = makeHarness(cascadeState(), {
+        onFaceOffConfirmation: () => true,
+      });
+
+      expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+      expect(harness.controller.handleBoardSlotClick(0).legal).toBe(true);
+      expect(harness.controller.isResolutionSequencePlaying).toBe(true);
+      await drainConfirmation();
+      expect(harness.controller.lastImmediateResolution?.steps).toHaveLength(2);
+
+      // The accepted play hands the gate to the stepped cascade: it stays held
+      // until the final step's arena tail settles, never released early.
+      expect(harness.controller.isResolutionSequencePlaying).toBe(true);
+      expect(harness.gateReleaseCount()).toBe(0);
+      const flight = harness.flights[0];
+      expect(flight, 'the contested placement flies').toBeDefined();
+      flight!.onComplete?.();
+      expect(harness.fireOffset(RISING_CASCADE_HOLD), 'the hold opens the cascade').toBe(true);
+
+      expect(harness.fireOffset(0), 'step 0 starts').toBe(true);
+      expect(harness.pendingStageClearCount()).toBe(1);
+      expect(harness.completeStageClear(), 'step 0 stage clear completes').toBe(true);
+      expect(harness.controller.isResolutionSequencePlaying, 'step 1 is still pending').toBe(true);
+      expect(harness.gateReleaseCount()).toBe(0);
+
+      expect(harness.fireOffset(1800), 'step 1 starts').toBe(true);
+      expect(harness.pendingStageClearCount(), 'the last step waits on its stage clear').toBe(1);
+      expect(harness.controller.isResolutionSequencePlaying).toBe(true);
+      expect(harness.gateReleaseCount()).toBe(0);
+
+      // A duplicate completion of the final tail cannot release twice.
+      expect(harness.completeStageClearTwice()).toBe(true);
       expect(harness.controller.isResolutionSequencePlaying).toBe(false);
       expect(harness.gateReleaseCount()).toBe(1);
     } finally {
