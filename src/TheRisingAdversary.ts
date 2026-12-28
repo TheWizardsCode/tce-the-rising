@@ -2460,37 +2460,12 @@ export function scoreMomentPlay(
     return null;
   }
 
-  const roster = options.roster ?? ROSTER;
-  const deck = options.deck ?? ADVERSARIES;
-  const beforeBoard = stateBoardToLoopBoard(state, roster, deck, momentDeck);
-  // The candidate must pass the same single placement gate the
-  // `adversary-play-moment` transition applies (the moment's single-year
-  // window, coexistence and the no-contest rule): a slot held by the player
-  // that the adversary does not also hold is not a legal moment target, and
-  // the chooser must never rank a play the transition would reject.
-  const ownMembers = stackMembers(state.board, target.slotIndex, 'adversary')
-    .map((member) => deck.find((candidate) => candidate.id === member.adversaryId))
-    .filter((member): member is Adversary => member !== undefined);
-  const enemyPlacement = topOfStack(state.board, target.slotIndex, 'player');
-  const opposing = enemyPlacement
-    ? roster.spirits.find((candidate) => candidate.id === enemyPlacement.spiritId) ?? null
-    : null;
-  const gate = evaluatePlacementGate({
-    board: beforeBoard,
-    slotIndex: target.slotIndex,
-    candidate: momentGateFigure(moment),
-    contested: stackDepth(state.board, target.slotIndex, 'player') > 0,
-    ownOccupied: stackDepth(state.board, target.slotIndex, 'adversary') > 0,
-    opposing,
-    ownMembers,
-  });
-  if (!gate.legal) {
-    return null;
-  }
-
   const targetSide: MomentSide = target.side === 'player' ? 'spirit' : 'adversary';
   const signedValue = momentAdversarySignedValue(moment, targetSide);
 
+  const roster = options.roster ?? ROSTER;
+  const deck = options.deck ?? ADVERSARIES;
+  const beforeBoard = stateBoardToLoopBoard(state, roster, deck, momentDeck);
   const before = momentSlotTotals(beforeBoard, target.slotIndex);
   const after = momentSlotTotals(
     loopBoardAfterMoment(beforeBoard, targetFigureId, signedValue),
@@ -2539,6 +2514,52 @@ export function scoreMomentPlay(
 }
 
 /**
+ * Whether the adversary's moment `momentId` may legally be placed into
+ * `slotIndex` under the same single placement gate the `adversary-play-moment`
+ * transition applies: the moment's single-year window, coexistence with the
+ * adversary's own stack (and the opposing card on a contested slot), and the
+ * no-contest rule (a slot held by the player that the adversary does not also
+ * hold is not a legal moment target).
+ *
+ * Kept beside the chooser rather than inside {@link scoreMomentPlay} so the
+ * price function stays the pure pricing seam the slot-targeted pricing slice
+ * replaces, while the chooser never ranks a play the transition would reject.
+ */
+function adversaryMomentSlotLegal(
+  state: RisingState,
+  momentId: string,
+  slotIndex: number,
+  options: AdversaryTurnOptions,
+): boolean {
+  if (!isValidSlotIndex(slotIndex)) {
+    return false;
+  }
+  const momentDeck = options.momentDeck ?? MOMENT_CARDS;
+  const moment = findMomentById(momentId, momentDeck);
+  if (moment === undefined) {
+    return false;
+  }
+  const roster = options.roster ?? ROSTER;
+  const deck = options.deck ?? ADVERSARIES;
+  const ownMembers = stackMembers(state.board, slotIndex, 'adversary')
+    .map((member) => deck.find((candidate) => candidate.id === member.adversaryId))
+    .filter((member): member is Adversary => member !== undefined);
+  const enemyPlacement = topOfStack(state.board, slotIndex, 'player');
+  const opposing = enemyPlacement
+    ? roster.spirits.find((candidate) => candidate.id === enemyPlacement.spiritId) ?? null
+    : null;
+  return evaluatePlacementGate({
+    board: stateBoardToLoopBoard(state, roster, deck, momentDeck),
+    slotIndex,
+    candidate: momentGateFigure(moment),
+    contested: stackDepth(state.board, slotIndex, 'player') > 0,
+    ownOccupied: stackDepth(state.board, slotIndex, 'adversary') > 0,
+    opposing,
+    ownMembers,
+  }).legal;
+}
+
+/**
  * The deterministic moment chooser — the rung's one-action selection
  * (RISE-0MWJHR4IQ000MHPU, parent RISE-0MWJ74NH1007PB8W).
  *
@@ -2579,6 +2600,12 @@ export function adversaryChooseMoment(
     for (let figureIndex = 0; figureIndex < moment.figures.length; figureIndex += 1) {
       const score = scoreMomentPlay(state, momentId, moment.figures[figureIndex], options);
       if (score === null || !score.admissible) {
+        continue;
+      }
+      // A moment is placed into a slot under the single placement gate and may
+      // not contest an enemy-held slot; never rank a play the transition would
+      // reject.
+      if (!adversaryMomentSlotLegal(state, momentId, score.slotIndex, options)) {
         continue;
       }
       if (

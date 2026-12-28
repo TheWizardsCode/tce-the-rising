@@ -1289,6 +1289,25 @@ describe('TheRisingScene retired mechanics (F9, AC5)', () => {
     return scene;
   }
 
+  /** Replace the scene's state and repaint (the controller reads via closure). */
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  /** A shipped single-person spirit moment, and the figure it names. */
+  const SINGLE_MOMENT = 'moment-strongbow-waterford';
+  const SINGLE_MOMENT_FIGURE = 'richard-de-clare-strongbow';
+
+  /** A valid player placement for a roster spirit (era and debut year). */
+  function placementOfSpirit(spiritId: string): { spiritId: string; eraId: string; year: number } {
+    const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+    if (!spirit) throw new Error(`roster is missing spirit ${spiritId}`);
+    return { spiritId, eraId: spirit.eraId, year: spirit.dateRange.from };
+  }
+
   it('AC5 — the conversation, Memory/Insight, timeline and Spirit Row are gone', async () => {
     const scene = await bootScene();
 
@@ -15645,7 +15664,7 @@ describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', ()
       ],
     },
     finalSerializedState:
-      '{"version":8,"phase":"idle","seed":3562421826,"turn":1,"drawDeck":["cathal-crobhdearg"],"hand":["hugh-de-lacy"],"playerDiscard":[],"board":[{"player":[],"adversary":[]},{"player":[],"adversary":[]},{"player":[],"adversary":[]},{"player":[{"spiritId":"richard-de-clare-strongbow","eraId":"norman-lordship","year":1130,"strengthReduction":2}],"adversary":[]},{"player":[],"adversary":[]}],"cloudedSpiritIds":[],"lastPlacedSpiritId":"john-de-courcy","lastFaceOff":{"slotIndex":2,"spiritId":"john-de-courcy","adversaryId":"king-john","spiritStrength":3,"playerTotal":10,"adversaryTotal":9,"outcome":"player","loserRemoved":"adversary","playerVp":0,"adversaryVp":0,"direction":"player-play","spiritMembers":[{"cardId":"john-de-courcy","strength":3,"deathYear":1219,"stackIndex":0}],"adversaryMembers":[{"cardId":"king-john","strength":3,"deathYear":1216,"stackIndex":0}],"spiritBaseStrength":3,"adversaryBaseStrength":3,"removedCardIds":["john-de-courcy","aoife-mac-murrough","ruaidri-ua-conchobair","diarmait-mac-murchada","king-john","henry-ii","william-marshal","william-de-burgh"],"vpBasisCardIds":[]},"finalChance":null,"adversaryDeck":["maurice-fitzgerald-offaly"],"adversaryHand":[],"adversaryDiscard":[],"activeAdversaryId":null,"playerVp":0,"adversaryVp":0,"gameOver":false}',
+      '{"version":9,"phase":"idle","seed":3562421826,"turn":1,"drawDeck":["cathal-crobhdearg"],"hand":["hugh-de-lacy"],"playerDiscard":[],"board":[{"player":[],"adversary":[]},{"player":[],"adversary":[]},{"player":[],"adversary":[]},{"player":[{"spiritId":"richard-de-clare-strongbow","eraId":"norman-lordship","year":1130,"strengthReduction":2}],"adversary":[]},{"player":[],"adversary":[]}],"cloudedSpiritIds":[],"lastPlacedSpiritId":"john-de-courcy","lastFaceOff":{"slotIndex":2,"spiritId":"john-de-courcy","adversaryId":"king-john","spiritStrength":3,"playerTotal":10,"adversaryTotal":9,"outcome":"player","loserRemoved":"adversary","playerVp":0,"adversaryVp":0,"direction":"player-play","spiritMembers":[{"cardId":"john-de-courcy","strength":3,"deathYear":1219,"stackIndex":0}],"adversaryMembers":[{"cardId":"king-john","strength":3,"deathYear":1216,"stackIndex":0}],"spiritBaseStrength":3,"adversaryBaseStrength":3,"removedCardIds":["john-de-courcy","aoife-mac-murrough","ruaidri-ua-conchobair","diarmait-mac-murchada","king-john","henry-ii","william-marshal","william-de-burgh"],"vpBasisCardIds":[]},"finalChance":null,"adversaryDeck":["maurice-fitzgerald-offaly"],"adversaryHand":[],"adversaryDiscard":[],"activeAdversaryId":null,"playerVp":0,"adversaryVp":0,"gameOver":false}',
   };
 
   beforeEach(async () => {

@@ -538,10 +538,14 @@ describe('The Rising — the adversary’s moment decision rule (RISE-0MWJHQYEI0
     // A moment in hand is **never** a placement candidate: it cannot open a
     // slot and it is not a figure, so the chooser must not lay it down as a
     // legacy unknown card. This is what keeps the discard rung reachable.
+    // Slot 4 also holds the adversary's `fx-adversary-2` (adult window
+    // `[1160,1200]`, overlapping the fixture moment's year 1160), so the
+    // slot-bound moment is a legal play on a contested slot the adversary
+    // already holds; `fx-adversary-5` stays unplaceable.
     const discardState = momentPolicyState({
       board: boardWith([
         [0, { player: 'fx-spirit-3' }],
-        [4, { player: 'fx-spirit-1' }],
+        [4, { player: 'fx-spirit-1', adversary: 'fx-adversary-2' }],
       ]),
       hand: [FX_MIRROR_C.id, 'fx-adversary-5'],
       deck: [],
