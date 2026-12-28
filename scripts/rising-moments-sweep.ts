@@ -64,6 +64,7 @@ import {
   type MomentPlayRecord,
   type PlayerPolicy,
 } from '../tests/the-rising/risingMatchHarness';
+import { runSeedChunksParallel } from './rising-sweep-parallel';
 
 /** How many seeds the committed batch holds (the established sweep batch). */
 export const DEFAULT_SWEEP_SEEDS = 250;
@@ -201,7 +202,7 @@ function adversaryGateOption(
 }
 
 /** Run the figure-only baseline arm for one seed. */
-function runBaselineArm(seed: Seed, options: SweepOptions): HeadlessMatchSummary {
+export function runBaselineArm(seed: Seed, options: SweepOptions): HeadlessMatchSummary {
   return runHeadlessMatch(seed, {
     playerPolicy: options.playerPolicy,
     adversaryOptions: adversaryGateOption(options),
@@ -209,7 +210,7 @@ function runBaselineArm(seed: Seed, options: SweepOptions): HeadlessMatchSummary
 }
 
 /** Run the moments arm for one seed: composed decks, both sides play moments. */
-function runMomentsArm(seed: Seed, options: SweepOptions): HeadlessMatchSummary {
+export function runMomentsArm(seed: Seed, options: SweepOptions): HeadlessMatchSummary {
   return runHeadlessMatch(seed, {
     playerPolicy: options.playerPolicy,
     playerMoments: true,
@@ -805,8 +806,16 @@ export function renderSweepMarkdown(report: SweepReport): string {
 export function main(): void {
   const options = parseArgs(process.argv.slice(2));
   const seeds = sweepSeeds(options.seeds, options.seedPrefix);
-  const baselineSummaries = seeds.map((seed) => runBaselineArm(seed, options));
-  const momentsSummaries = seeds.map((seed) => runMomentsArm(seed, options));
+  const baselineSummaries = runSeedChunksParallel<HeadlessMatchSummary>(
+    seeds,
+    { kind: 'moments', arm: 'baseline', options },
+    (chunkSeeds) => chunkSeeds.map((seed) => runBaselineArm(seed, options)),
+  );
+  const momentsSummaries = runSeedChunksParallel<HeadlessMatchSummary>(
+    seeds,
+    { kind: 'moments', arm: 'moments', options },
+    (chunkSeeds) => chunkSeeds.map((seed) => runMomentsArm(seed, options)),
+  );
   const report = buildSweepReport(baselineSummaries, momentsSummaries, options);
 
   if (options.writeDir !== null) {

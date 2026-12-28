@@ -3560,11 +3560,10 @@ export interface HeadlessSweepSummary {
  * path are named in {@link HeadlessSweepSummary.maskedStallSeeds}, which is what
  * makes the pre-ordered-placement baseline provable (AC2/AC3/AC4).
  */
-export function runHeadlessSweep(
-  seeds: readonly Seed[],
+export function summariseSweepSummaries(
+  summaries: readonly HeadlessMatchSummary[],
   options: HeadlessMatchOptions = {},
 ): HeadlessSweepSummary {
-  const summaries = seeds.map((seed) => runHeadlessMatch(seed, options));
   const cadence = summariseCadence(summaries);
   const stacking = summariseStacking(
     summaries,
@@ -3632,6 +3631,23 @@ export function runHeadlessSweep(
     stacking,
     finalChances: summariseFinalChances(summaries),
   };
+}
+
+/**
+ * Run a batch of headless matches and aggregate the cadence **and** the
+ * dead-end (masked-stall) counts.
+ *
+ * Pure measurement: every match goes through {@link runHeadlessMatch}, so the
+ * same seeds always yield the same summary. Seeds that took the masked-stall
+ * path are named in {@link HeadlessSweepSummary.maskedStallSeeds}, which is what
+ * makes the pre-ordered-placement baseline provable (AC2/AC3/AC4).
+ */
+export function runHeadlessSweep(
+  seeds: readonly Seed[],
+  options: HeadlessMatchOptions = {},
+): HeadlessSweepSummary {
+  const summaries = seeds.map((seed) => runHeadlessMatch(seed, options));
+  return summariseSweepSummaries(summaries, options);
 }
 
 // ── Zone audit (RISE-0MVPXOACP002W94Z, AC4) ─────────────────

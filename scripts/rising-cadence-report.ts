@@ -160,7 +160,6 @@ import { getFaceOffSupportSweep } from '../src/TheRisingSupportSweep';
 import { getTimelineVictory } from '../src/TheRisingTimelineVictory';
 import {
   DEFAULT_STRATEGIC_PLAYER_WEIGHTS,
-  runHeadlessSweep,
   sweepSeeds,
   type HeadlessMatchSummary,
   type HeadlessSweepSummary,
@@ -169,6 +168,7 @@ import {
   type StackingSummary,
   type StrategicPlayerWeights,
 } from '../tests/the-rising/risingMatchHarness';
+import { runHeadlessSweepParallel } from './rising-sweep-parallel';
 
 /**
  * How many seeds of the committed batch the payload records per-match, so a spec
@@ -2566,7 +2566,7 @@ export function runWeightSensitivity(options: ReportOptions): WeightSensitivityR
   } as const;
   const results = weightSensitivityCells().map((cell) => ({
     cell,
-    sweep: runHeadlessSweep(seeds, {
+    sweep: runHeadlessSweepParallel(seeds, {
       playerPolicy: 'strategic',
       playerWeights: cellWeightOverride(cell),
       adversaryOptions,
@@ -2726,7 +2726,7 @@ export function main(): void {
     ...(options.onePly ? { searched: false } : {}),
   } as const;
   const sweepStartedAt = performance.now();
-  const sweep = runHeadlessSweep(seeds, {
+  const sweep = runHeadlessSweepParallel(seeds, {
     playerPolicy: options.playerPolicy,
     playerWeights: options.playerWeightOverrides,
     adversaryOptions,
@@ -2738,7 +2738,7 @@ export function main(): void {
   // behind (RISE-0MW3N3LMI0081XZ7 AC2). The threshold is derived, never
   // hand-picked, so it is provably above this batch's deepest reachable stack.
   const triggerCompanionSweep = options.triggerCompanion
-    ? runHeadlessSweep(seeds, {
+    ? runHeadlessSweepParallel(seeds, {
         playerPolicy: options.playerPolicy,
         playerWeights: options.playerWeightOverrides,
         adversaryOptions: {
@@ -2759,7 +2759,7 @@ export function main(): void {
     ? [...PROGRESSION_MECHANICS]
         .filter((mechanic) => mechanic !== sweep.cadence.mechanic)
         .map((mechanic) =>
-          runHeadlessSweep(seeds, {
+          runHeadlessSweepParallel(seeds, {
             mechanic,
             playerPolicy: options.playerPolicy,
             playerWeights: options.playerWeightOverrides,
@@ -2775,7 +2775,7 @@ export function main(): void {
     sweep:
       weight === options.slotZeroWeight
         ? sweep
-        : runHeadlessSweep(seeds, {
+        : runHeadlessSweepParallel(seeds, {
           playerPolicy: options.playerPolicy,
           playerWeights: options.playerWeightOverrides,
           adversaryOptions: { ...adversaryOptions, slotZeroContestWeight: weight },
