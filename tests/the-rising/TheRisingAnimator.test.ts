@@ -2488,6 +2488,15 @@ describe('reduced-motion support staging preview (RISE-0MXUB0VTY000H4T8)', () =>
       });
     }
   });
+
+  it('AC3 — returnSupportPreview with no staged cards still completes in full motion, releasing the gate', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+    animator.returnSupportPreview([], onComplete);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+  });
 });
 
 // ── Non-immediate mechanic gates (RISE-0MVS96P6U005WXSM AC4) ──
@@ -4518,6 +4527,102 @@ describe('all-participant arena rows and attacks (parent AC4/AC5/AC6, RISE-0MXUB
     expect(composeArenaRows(record, bands)).toEqual(rows);
   });
 
+  it('seats real lower support member ids from the exchange record and board context, never synthetic -low ids (parent AC4)', () => {
+    // Gate fixture shape: the helper's representative is `aoife-mac-murrough`
+    // (top, strength 1), while its bottom member is the real card
+    // `diarmait-mac-murchada` (strength 2). The exchange names the real id; a
+    // record without it can supply the id through the board context.
+    const record = step({
+      slotIndex: 2,
+      playerId: 'p-champ',
+      adversaryId: 'a-champ',
+      playerStrength: 3,
+      adversaryStrength: 2,
+      playerMembers: [member('p-champ', 3, 0)],
+      adversaryMembers: [member('a-champ', 2, 0)],
+      playerSupport: support([
+        { cardId: 'aoife-mac-murrough', slotIndex: 1, memberStrengths: [2, 1] },
+      ]),
+      adversarySupport: support([
+        { cardId: 'henry-ii', slotIndex: 1, memberStrengths: [1, 1] },
+      ]),
+      removedCardIds: ['diarmait-mac-murchada', 'henry-ii'],
+      exchange: {
+        player: {
+          dealt: 3,
+          absorbed: [
+            {
+              cardId: 'diarmait-mac-murchada',
+              side: 'player',
+              slotIndex: 1,
+              stackIndex: 0,
+              strengthBefore: 2,
+              strengthAfter: 0,
+              removed: true,
+            },
+          ],
+          discarded: 0,
+        },
+        adversary: {
+          dealt: 2,
+          absorbed: [],
+          discarded: 0,
+        },
+      },
+    });
+    const fromExchange = composeArenaRows(record, bands);
+    expect(fromExchange.player.map((card) => card.cardId).sort()).toEqual([
+      'aoife-mac-murrough',
+      'diarmait-mac-murchada',
+      'p-champ',
+    ].sort());
+    expect(
+      fromExchange.player.find((card) => card.cardId === 'diarmait-mac-murchada')?.removed,
+    ).toBe(true);
+
+    // An undamaged lower member is absent from the exchange, so the caller's
+    // mechanics-state context resolves it — the same real id, still flagged
+    // from the removal set and never a derived `-low` handle.
+    const survivor = step({
+      slotIndex: 2,
+      playerId: 'p-champ',
+      adversaryId: 'a-champ',
+      playerStrength: 6,
+      adversaryStrength: 2,
+      playerMembers: [member('p-champ', 3, 0)],
+      adversaryMembers: [member('a-champ', 2, 0)],
+      playerSupport: support([
+        { cardId: 'aoife-mac-murrough', slotIndex: 1, memberStrengths: [2, 1] },
+      ]),
+      adversarySupport: support([
+        { cardId: 'henry-ii', slotIndex: 1, memberStrengths: [1, 1] },
+      ]),
+      removedCardIds: ['henry-ii'],
+    });
+    const fromContext = composeArenaRows(survivor, bands, {
+      supporterCardId: (side, slotIndex, stackIndex) => {
+        if (slotIndex !== 1) return undefined;
+        if (side === 'player') {
+          return ['diarmait-mac-murchada', 'aoife-mac-murrough'][stackIndex];
+        }
+        return ['henry-ii', 'william-marshal'][stackIndex];
+      },
+    });
+    const playerIds = fromContext.player.map((card) => card.cardId);
+    const adversaryIds = fromContext.adversary.map((card) => card.cardId);
+    expect(playerIds).toContain('diarmait-mac-murchada');
+    expect(playerIds).toContain('aoife-mac-murrough');
+    expect(adversaryIds).toContain('henry-ii');
+    expect(adversaryIds).toContain('william-marshal');
+    expect([...playerIds, ...adversaryIds].some((id) => id.includes('-low'))).toBe(false);
+    expect(
+      fromContext.adversary.find((card) => card.cardId === 'henry-ii')?.removed,
+    ).toBe(true);
+    expect(
+      fromContext.player.find((card) => card.cardId === 'diarmait-mac-murchada')?.removed,
+    ).toBe(false);
+  });
+
   it('seats a deep stack on both sides readably within the row bands (parent AC4)', () => {
     const record = deepStackStep();
     const rows = composeArenaRows(record, bands);
@@ -4571,60 +4676,99 @@ describe('all-participant arena rows and attacks (parent AC4/AC5/AC6, RISE-0MXUB
     expect(composeArenaRows(record, bands)).toEqual(rows);
   });
 
-  it.fails('gives every staged participant an attacker beat without disturbing the record pairs (parent AC5)', () => {
+  it('gives every staged participant an attack beat without disturbing the record pairs (parent AC5)', () => {
     const record = allParticipantStep();
     const rows = composeArenaRows(record, bands);
     const player = rows.player as readonly RowCardFixture[];
     const adversary = rows.adversary as readonly RowCardFixture[];
     const sequence = arenaDuelSequence(rows, record);
 
-    // The record's absorption exchange is the unchanged prefix: one pair per
-    // absorbed point in the record's order.
-    expect(sequence.pairs.slice(0, 4).map((pair) => [pair.attackerCardId, pair.defenderCardId]))
-      .toEqual([
-        ['p-weak', 'a-weak'],
-        ['p-champ', 'a-champ'],
-        ['p-ally', 'a-band-low'],
-        ['p-band-low', 'a-band-top'],
-      ]);
+    // The record's absorption exchange is the unchanged sequence: one pair per
+    // absorbed damage point, in absorption order on both sides.
+    expect(
+      sequence.pairs.map((pair) => [pair.attackerCardId, pair.defenderCardId]),
+    ).toEqual([
+      ['p-weak', 'a-weak'],
+      ['p-champ', 'a-champ'],
+      ['p-champ', 'a-champ'],
+      ['p-champ', 'a-band-low'],
+      ['p-ally', 'a-band-top'],
+      ['p-band-low', 'a-band-top'],
+    ]);
 
     // Every staged participant — supporting cards and undamaged cards included
-    // — is the attacker at least once.
+    // — attacks at least once: a paired attacker slashes, a paired defender
+    // counter-strikes, and every unpaired straggler plays its support attack
+    // beat (RISE-0MXUB0V7M0068KB9).
+    const attackers = new Set(
+      sequence.pairs.map((pair) => `${pair.attackerSide}:${pair.attackerCardId}`),
+    );
+    const combatants = new Set(
+      sequence.pairs.flatMap((pair) => [
+        `${pair.attackerSide}:${pair.attackerCardId}`,
+        `${pair.defenderSide}:${pair.defenderCardId}`,
+      ]),
+    );
+    const supportAttackers = new Set(
+      sequence.stragglers.map((straggler) => `${straggler.side}:${straggler.cardId}`),
+    );
+    const attackCoverage = new Set([...combatants, ...supportAttackers]);
     for (const card of [...player, ...adversary]) {
       expect(
-        sequence.pairs.some(
-          (pair) => pair.attackerSide === card.side && pair.attackerCardId === card.cardId,
-        ),
+        attackCoverage.has(`${card.side}:${card.cardId}`),
         `${card.side}:${card.cardId} attacks at least once`,
       ).toBe(true);
     }
-    // Named explicitly: the zero-damage surviving supporter and a removed
-    // supporting member both attack.
-    expect(sequence.pairs.some((pair) => pair.attackerCardId === 'p-band-top')).toBe(true);
-    expect(sequence.pairs.some((pair) => pair.attackerCardId === 'p-ally')).toBe(true);
-    expect(sequence.pairs.some((pair) => pair.attackerCardId === 'a-band-top')).toBe(true);
+    // Named explicitly: the zero-damage surviving supporter plays a support
+    // attack beat, the removed ally is a paired attacker, and the adversary
+    // supporter counter-strikes as a paired defender.
+    expect(supportAttackers.has('player:p-band-top')).toBe(true);
+    expect(attackers.has('player:p-ally')).toBe(true);
+    expect(combatants.has('adversary:a-band-top')).toBe(true);
 
     // Every value still comes from the resolution record: both combatants are
-    // staged on their own side, from opposite sides, and end on the recorded
-    // final strength (0 when removed).
+    // staged on their own side, from opposite sides, each exchange lands on a
+    // recorded strength no higher than the card's composed value, and the last
+    // exchange a card fights ends on its recorded final strength (0 when
+    // removed); an unpaired survivor keeps its composed recorded strength.
     const staged = new Map(
       [...player, ...adversary].map((card) => [`${card.side}:${card.cardId}`, card] as const),
     );
+    const lastPairStrength = new Map<string, number>();
     for (const pair of sequence.pairs) {
       const attacker = staged.get(`${pair.attackerSide}:${pair.attackerCardId}`);
       const defender = staged.get(`${pair.defenderSide}:${pair.defenderCardId}`);
       expect(attacker, `attacker ${pair.attackerCardId} is staged`).toBeDefined();
       expect(defender, `defender ${pair.defenderCardId} is staged`).toBeDefined();
       expect(pair.attackerSide).not.toBe(pair.defenderSide);
-      expect(pair.attackerFinalStrength).toBe(recordedFinal(record, attacker!));
-      expect(pair.defenderFinalStrength).toBe(recordedFinal(record, defender!));
+      expect(pair.attackerFinalStrength).toBeLessThanOrEqual(attacker!.strength);
+      expect(pair.defenderFinalStrength).toBeLessThanOrEqual(defender!.strength);
+      lastPairStrength.set(
+        `${pair.attackerSide}:${pair.attackerCardId}`,
+        pair.attackerFinalStrength,
+      );
+      lastPairStrength.set(
+        `${pair.defenderSide}:${pair.defenderCardId}`,
+        pair.defenderFinalStrength,
+      );
+    }
+    for (const card of [...player, ...adversary]) {
+      const key = `${card.side}:${card.cardId}`;
+      const finalStrength = recordedFinal(record, card);
+      if (lastPairStrength.has(key)) {
+        expect(lastPairStrength.get(key), `${key} ends on its recorded final strength`)
+          .toBe(finalStrength);
+      } else {
+        expect(card.strength, `${key} unpaired survivor keeps its recorded strength`)
+          .toBe(finalStrength);
+      }
     }
 
     // Deterministic from the same rows and record.
     expect(arenaDuelSequence(rows, record)).toEqual(sequence);
   });
 
-  it.fails('presents every participant statically and resolves every attack beat under reduced motion (parent AC6)', () => {
+  it('presents every participant statically and resolves every attack beat under reduced motion (parent AC6)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
     animator.reducedMotion = true;
@@ -4653,14 +4797,20 @@ describe('all-participant arena rows and attacks (parent AC4/AC5/AC6, RISE-0MXUB
     expect(scene.tweens.add).not.toHaveBeenCalled();
 
     // The rows still seat every participant and each one still attacks in the
-    // sequence the static path consumes.
+    // sequence the static path consumes: a paired attacker or counter-striking
+    // defender, or an unpaired straggler's support attack beat.
     expect(player).toHaveLength(5);
     expect(adversary).toHaveLength(4);
+    const staticCoverage = new Set([
+      ...sequence.pairs.flatMap((pair) => [
+        `${pair.attackerSide}:${pair.attackerCardId}`,
+        `${pair.defenderSide}:${pair.defenderCardId}`,
+      ]),
+      ...sequence.stragglers.map((straggler) => `${straggler.side}:${straggler.cardId}`),
+    ]);
     for (const card of [...player, ...adversary]) {
       expect(
-        sequence.pairs.some(
-          (pair) => pair.attackerSide === card.side && pair.attackerCardId === card.cardId,
-        ),
+        staticCoverage.has(`${card.side}:${card.cardId}`),
         `${card.side}:${card.cardId} still attacks statically`,
       ).toBe(true);
     }

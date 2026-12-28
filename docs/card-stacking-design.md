@@ -502,11 +502,11 @@ selection.
   `balance/support-sweep-ruleset-decision.md`).
   The **presentation** names the stack's cards individually — `+5 (3+1+1)` for
   a 3/1/1 helper — in both the panel read-out and the events log, while the
-  bonus still reads the summed strength once per stack and the arena stages the
-  stack's representative card. Naming the members is what keeps the
-  read-out honest: the arena shows one card, so a summed figure alone read to the
-  player as one card's worth of help (RISE-0MWJPCUQY001WV1G, documented
-  RISE-0MWJP9I3F002SR5B).
+  bonus still reads the summed strength once per stack and the arena stages
+  every member of the stack. Naming the members is what keeps the read-out
+  honest and one-to-one with the cards the arena stages, so a summed figure
+  never reads to the player as one card's worth of help
+  (RISE-0MWJPCUQY001WV1G, documented RISE-0MWJP9I3F002SR5B).
 - **Mechanic parity.** Both shipped mechanics (`progressiveFaceOff` and
   `instantFaceOff`) use the same summed arithmetic and whole-stack removal.
   Under `instantFaceOff` every member of both stacks is disposed of per card —
@@ -741,8 +741,8 @@ appear after the interaction ended. **Leaving always restores**: on
 - **The support read-out names a helper's members (RISE-0MWJP9I3F002SR5B).**
   When a contributing neighbour is a **stack**, the face-off panel's support
   line and the events log name its cards individually in stack order —
-  `+5 (3+1+1)` for a 3/1/1 helper — matching the single **representative card**
-  the arena stages for it. The bonus still reads the stack's summed
+  `+5 (3+1+1)` for a 3/1/1 helper — with the arena staging **every member** of
+  that stack. The bonus still reads the stack's summed
   base strength **once**, and the summed `strength` remains the fallback for a
   record without per-member detail, so a one-member helper still reads exactly
   its own figure. The panel and the log derive their text from the same
@@ -775,11 +775,14 @@ supporting cards from `evaluateSupportBonus`'s `SupportBonus.helpers`, expanded
 to **every member** of each contributing stack from the record's
 `memberStrengths` (bottom → top), with the record's summed `strength` as the
 fallback for a one-member helper or a record without per-member detail. The
-derived `-low` / `-low-<n>` ids that seat a lower member of a multi-card helper
-are a **presentation-only naming fallback**: the record's strengths stay
-authoritative, and no derived id ever feeds the rules layer. A supporter the
-resolution removes is staged like any participant and flagged, so the card that
-took part is visible and its removal still plays.
+lower members of a multi-card helper take their **real** card ids from the
+resolution record (the exchange's absorption entries and the pre-resolution
+mechanics state), so live sprites, ghosts, badges and recorded damage all agree
+on the card that took part; the derived `-low` / `-low-<n>` ids remain only a
+**presentation-only naming fallback** for a record with neither source, and no
+derived id ever feeds the rules layer. A supporter the resolution removes is
+staged like any participant and flagged, so the card that took part is visible
+and its removal still plays.
 
 **A stack still fights as one body.** A stacked helper contributes its summed
 base strength **once**, exactly as the rule above describes; the arena simply

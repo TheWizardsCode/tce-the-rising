@@ -1024,19 +1024,31 @@ interface SupportStackMember {
  * a presentation-only naming fallback: the record's strengths stay
  * authoritative, and the ids never feed the rules layer.
  */
-function supporterStackMembers(helper: SupportHelper): readonly SupportStackMember[] {
+function supporterStackMembers(
+  helper: SupportHelper,
+  resolveCardId?: (index: number, fallbackId: string) => string,
+): readonly SupportStackMember[] {
   const strengths = helper.memberStrengths && helper.memberStrengths.length > 0
     ? helper.memberStrengths
     : [helper.strength];
   if (strengths.length === 1) {
-    return [{ cardId: helper.cardId, strength: strengths[0]! }];
+    return [{
+      cardId: resolveCardId ? resolveCardId(0, helper.cardId) : helper.cardId,
+      strength: strengths[0]!,
+    }];
   }
   const base = helper.cardId.replace(/-top$/, '');
   return strengths.map((strength, index) => {
     // Stack order is bottom → top; the top member is the representative.
-    if (index === strengths.length - 1) return { cardId: helper.cardId, strength };
-    if (index === 0) return { cardId: `${base}-low`, strength };
-    return { cardId: `${base}-low-${index}`, strength };
+    const fallback = index === strengths.length - 1
+      ? helper.cardId
+      : index === 0
+        ? `${base}-low`
+        : `${base}-low-${index}`;
+    return {
+      cardId: resolveCardId ? resolveCardId(index, fallback) : fallback,
+      strength,
+    };
   });
 }
 
@@ -1066,6 +1078,11 @@ function composeArenaSideRow(
   contestedSlotIndex: number,
   removed: ReadonlySet<string>,
   band: RisingBandLayout,
+  resolveSupporterCardId?: (
+    helper: SupportHelper,
+    index: number,
+    fallbackId: string,
+  ) => string,
 ): readonly ArenaRowCard[] {
   const candidates: ArenaRowCandidate[] = [];
   // The entire contesting stack is staged — both stacks, every member, because
@@ -1085,7 +1102,11 @@ function composeArenaSideRow(
   // The record's removal filter is deliberately gone; the `removed` flag
   // carries the removal from here, never an omission from the row.
   for (const helper of support.helpers) {
-    for (const member of supporterStackMembers(helper)) {
+    const members = resolveSupporterCardId
+      ? supporterStackMembers(helper, (index, fallback) =>
+          resolveSupporterCardId(helper, index, fallback))
+      : supporterStackMembers(helper);
+    for (const member of members) {
       candidates.push({
         cardId: member.cardId,
         strength: member.strength,
@@ -1113,6 +1134,23 @@ function composeArenaSideRow(
 }
 
 /**
+ * Optional rules-state context for {@link composeArenaRows}: resolves a
+ * supporting stack member's real card id when the record itself carries no id
+ * for it (an undamaged lower member, which has no exchange absorption entry).
+ *
+ * The callback reads the caller's pre-resolution mechanics state (the stack at
+ * that side/slot/index) — never the visual display list — so a composed row
+ * always names the real card the board holds.
+ */
+export interface ArenaRowCompositionContext {
+  readonly supporterCardId?: (
+    side: BoardSide,
+    slotIndex: number,
+    stackIndex: number,
+  ) => string | undefined;
+}
+
+/**
  * Compose the two arena rows for one face-off resolution step (parent AC2,
  * RISE-0MWGQLV5R009KMA3; all-participant rows, RISE-0MXUB0ULW007RC7A).
  *
@@ -1134,8 +1172,32 @@ export function composeArenaRows(
     readonly adversaryRow: RisingBandLayout;
     readonly playerRow: RisingBandLayout;
   },
+  context?: ArenaRowCompositionContext,
 ): ArenaRows {
   const removed = new Set(step.removedCardIds);
+  // The absorption record names every card the exchange damaged, by its real
+  // card id, side, slot and stack index — the authoritative source for a
+  // multi-member supporting stack's lower member ids. The context fills the
+  // remaining undamaged members from the pre-resolution mechanics state; only
+  // a record with neither falls back to the presentation-only derived id.
+  const exchangeMemberIds = new Map<string, string>();
+  for (const side of ['player', 'adversary'] as const) {
+    for (const entry of step.exchange?.[side]?.absorbed ?? []) {
+      exchangeMemberIds.set(
+        `${side}:${entry.slotIndex}:${entry.stackIndex}`,
+        entry.cardId,
+      );
+    }
+  }
+  const resolveSupporterCardId = (
+    side: BoardSide,
+    helper: SupportHelper,
+    index: number,
+    fallbackId: string,
+  ): string =>
+    exchangeMemberIds.get(`${side}:${helper.slotIndex}:${index}`)
+    ?? context?.supporterCardId?.(side, helper.slotIndex, index)
+    ?? fallbackId;
   return {
     adversary: composeArenaSideRow(
       'adversary',
@@ -1144,6 +1206,8 @@ export function composeArenaRows(
       step.slotIndex,
       removed,
       rows.adversaryRow,
+      (helper, index, fallback) =>
+        resolveSupporterCardId('adversary', helper, index, fallback),
     ),
     player: composeArenaSideRow(
       'player',
@@ -1152,6 +1216,8 @@ export function composeArenaRows(
       step.slotIndex,
       removed,
       rows.playerRow,
+      (helper, index, fallback) =>
+        resolveSupporterCardId('player', helper, index, fallback),
     ),
   };
 }
@@ -2993,6 +3059,10 @@ export class TheRisingAnimator {
     moves: readonly TimelineShiftCardMove[],
     onComplete?: () => void,
   ): void {
+    if (moves.length === 0) {
+      onComplete?.();
+      return;
+    }
     if (this.reducedMotion) {
       for (const move of moves) {
         move.target.x = move.to.x;
@@ -3256,6 +3326,18 @@ export class TheRisingAnimator {
           pair.defenderSide,
           pair.defenderSlotIndex,
           pair.defenderFinalStrength,
+        );
+      }
+      // An unpaired survivor settles at its recorded final strength too: it
+      // performs its support attack beat statically on the same tick, so its
+      // badge must show the record's value rather than an earlier composition.
+      for (const straggler of sequence.stragglers) {
+        if (straggler.removed) continue;
+        settle(
+          straggler.cardId,
+          straggler.side,
+          straggler.slotIndex ?? 0,
+          straggler.finalStrength,
         );
       }
       for (const entry of settlement.values()) {

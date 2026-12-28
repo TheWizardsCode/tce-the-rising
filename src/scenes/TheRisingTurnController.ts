@@ -3770,6 +3770,7 @@ export class TheRisingTurnController {
           cascade.next,
           flights,
           isLast ? requestRelease : undefined,
+          beforeCascade,
         );
         if (isLast && staged) arenaTailPending = true;
       });
@@ -3827,6 +3828,7 @@ export class TheRisingTurnController {
     settled: RisingState,
     disposalFlights: readonly CapturedDisposal[] = [],
     onArenaSettled?: () => void,
+    preResolution?: RisingState,
   ): boolean {
     const battle: SlotFaceOff = {
       slotIndex: step.slotIndex,
@@ -3938,7 +3940,15 @@ export class TheRisingTurnController {
     // Under reduced motion the arena is still shown — statically (parent AC5,
     // producer Q3: B): no fade, no lift, no strokes, no flights, and it
     // settles on this same tick.
-    if (this.presentArenaStep(step, slotCentre, disposalFlights, onArenaSettled)) {
+    if (
+      this.presentArenaStep(
+        step,
+        slotCentre,
+        disposalFlights,
+        onArenaSettled,
+        preResolution,
+      )
+    ) {
       return true;
     }
 
@@ -4137,6 +4147,7 @@ export class TheRisingTurnController {
     slotCentre: { readonly x: number; readonly y: number } | undefined,
     disposalFlights: readonly CapturedDisposal[],
     onArenaSettled?: () => void,
+    preResolution?: RisingState,
   ): boolean {
     const layout = this.renderer.getLayout();
     const arenaBands = layout?.arena;
@@ -4152,10 +4163,26 @@ export class TheRisingTurnController {
     ) {
       return false;
     }
-    const rows: ArenaRows = composeArenaRows(step, {
-      adversaryRow: arenaBands.adversaryRow,
-      playerRow: arenaBands.playerRow,
-    });
+    const rows: ArenaRows = composeArenaRows(
+      step,
+      {
+        adversaryRow: arenaBands.adversaryRow,
+        playerRow: arenaBands.playerRow,
+      },
+      preResolution
+        ? {
+            supporterCardId: (side, slotIndex, stackIndex) => {
+              const member = stackMembers(
+                preResolution.board,
+                slotIndex,
+                side,
+              )[stackIndex];
+              if (!member) return undefined;
+              return 'spiritId' in member ? member.spiritId : member.adversaryId;
+            },
+          }
+        : undefined,
+    );
 
     // Resolve every composed row card onto its live sprite **by card id** — the
     // record names cards, and a shift can move a slot between record and

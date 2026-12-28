@@ -16074,6 +16074,76 @@ describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', ()
   );
 
   it(
+    'AC4 — every member of both sides\' support stacks is staged in the arena by its real card id, removed lower members included',
+    async () => {
+      const scene = await bootScene(true);
+      setState(scene, gateState());
+      const ghostCalls: string[] = [];
+      const realGhost = scene.boardRenderer.createDisposalFlightGhost.bind(
+        scene.boardRenderer,
+      );
+      vi.spyOn(scene.boardRenderer, 'createDisposalFlightGhost').mockImplementation(
+        (side, cardId, source, displayedStrength) => {
+          ghostCalls.push(`${side}:${cardId}`);
+          return realGhost(side, cardId, source, displayedStrength);
+        },
+      );
+
+      const beats = playContestedPlacement(scene);
+      const dialog = confirmationDialogOf(scene);
+      expect(dialog.prompt, 'the Initiate Face-Off? dialog opens').toHaveLength(1);
+      expect(dialog.yes).toHaveLength(1);
+      await clickDialogAction(scene, dialog.yes[0]!);
+      expect(
+        await waitForCondition(
+          () => !scene.turnController.isResolutionSequencePlaying,
+          RESOLUTION_WAIT_LIMIT_MS,
+        ),
+        'the confirmed resolution releases its gate',
+      ).toBe(true);
+
+      // Every participant — both contested stacks and every member of every
+      // contributing support stack on both sides — is lifted into its row.
+      const lifts = (
+        beats.stageReveal.mock.calls[0]?.[0] as {
+          readonly lifts?: readonly {
+            readonly target: { getData?: (key: string) => unknown };
+          }[];
+        }
+      ).lifts ?? [];
+      const participantIds = [
+        ...SUPPORT_STACKS.flatMap((stack) => stack.memberIds),
+        PLAYED_CARD,
+        'king-john',
+      ].sort();
+      expect(lifts).toHaveLength(participantIds.length);
+      // The settled board keeps only the surviving supporter; every other
+      // participant — including the removed lower members of the multi-card
+      // support stacks — is staged under its own real card id.
+      const expectedGhostCalls = [
+        'player:john-de-courcy',
+        'player:diarmait-mac-murchada',
+        'player:aoife-mac-murrough',
+        'player:ruaidri-ua-conchobair',
+        'adversary:king-john',
+        'adversary:henry-ii',
+        'adversary:william-marshal',
+        'adversary:william-de-burgh',
+      ].sort();
+      expect([...ghostCalls].sort()).toEqual(expectedGhostCalls);
+      const liveLiftIds = lifts
+        .map((lift) => lift.target.getData?.('cardId'))
+        .filter((id): id is string => typeof id === 'string');
+      const stagedCardIds = [
+        ...liveLiftIds,
+        ...ghostCalls.map((key) => key.slice(key.indexOf(':') + 1)),
+      ];
+      expect([...new Set(stagedCardIds)].sort()).toEqual(participantIds);
+      expect(stagedCardIds.some((id) => id.includes('-low'))).toBe(false);
+    },
+  );
+
+  it(
     'AC3 — No leaves the board, hand, deck, VP, turn state, undo stack and transcript byte-for-byte equal to the pre-drop snapshot',
     async () => {
       const scene = await bootScene();

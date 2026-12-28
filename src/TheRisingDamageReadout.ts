@@ -91,8 +91,8 @@ export function formatExchangeStrength(
  * **Per-member detail.** A helper that carries
  * {@link SupportBonus.helpers}[].memberStrengths names each of its stack's
  * cards in stack order (`+5 (3+1+1)` for a 3/1/1 stack) instead of one summed
- * figure, so the read-out matches the single representative card the
- * arena stages for it. The summed `strength` stays the fallback for a
+ * figure, so the read-out matches the arena, which stages every member of
+ * that stack. The summed `strength` stays the fallback for a
  * record without per-member detail (a one-member stack still reads exactly its
  * own strength).
  */

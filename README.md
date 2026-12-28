@@ -395,7 +395,7 @@ card reads as its own contributor instead of part of a summed blob. The stack's
 year) and in the **face-off panel**, which states each side's total, its `×N`
 member count and its **support read-out** — the per-member form `+5 (3+1+1)`
 when a 3/3/1 neighbour stack lends +2, naming each contributing card exactly
-as the single representative card the arena stages for it — so dropping the
+as the arena stages every member of that stack — so dropping the
 face total loses no face-off information.
 At rest every overlapping grouping follows one pinned **z-order contract**:
 **left → right = back → front** — a hand row (either side) steps its depth by
@@ -629,8 +629,8 @@ strength, not the retired `ceil(3 / 2) = 2`.
 **How the read-out names a helper.** The face-off panel's support line and the
 events log name each contributing helper's **per-member** strengths in stack
 order — `+5 (3+1+1)` for a 3/1/1 neighbour stack — rather than one summed figure,
-so the help shown matches the single **representative card** the arena stages
-for it (RISE-0MWJPCUQY001WV1G). A stacked neighbour still contributes
+so the help shown matches the arena, which stages every member of that stack
+(RISE-0MWJPCUQY001WV1G). A stacked neighbour still contributes
 **once** with its **summed base strength**, and a one-member helper still reads
 exactly its own strength. The read-out is presentation only — the totals, the
 victory points and every removal rule are unchanged.
