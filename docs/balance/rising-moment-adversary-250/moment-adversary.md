@@ -1,6 +1,6 @@
 # Moment-aware adversary measurement
 
-Generated 2026-12-28T11:58:01.461Z from base commit `81c8195d` by `scripts/rising-moment-adversary-report.ts`.
+Generated 2026-12-28T14:48:23.055Z from base commit `7b279afe` by `scripts/rising-moment-adversary-report.ts`.
 
 ## Sample
 
@@ -14,9 +14,9 @@ Generated 2026-12-28T11:58:01.461Z from base commit `81c8195d` by `scripts/risin
 
 ## Win-rate fairness
 
-- Player win rate (a level **match-level** VP standing counts as a win — decision D2): 88.8% — 222 wins, 9 match-level ties
-- Adversary win rate: 11.2% — 28 wins
-- Average victory points: player 19.792, adversary 9.984 (spread 9.808)
+- Player win rate (a level **match-level** VP standing counts as a win — decision D2): 88.4% — 221 wins, 8 match-level ties
+- Adversary win rate: 11.6% — 29 wins
+- Average victory points: player 19.532, adversary 9.932 (spread 9.6)
 
 ## Moment-play frequency
 

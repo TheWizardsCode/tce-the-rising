@@ -330,14 +330,18 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // there) is a genuine rules change that moves the measured figures; both
   // moment evidence payloads were re-measured on the clean base commit
   // `c2ade411` / `81c8195d` and these pins track that deliberate re-record.
+  // Re-recorded again for RISE-0MX0J5T04005WR00: the key figure doubles its
+  // printed strength in place of the bonus and the named enemy loses `value`,
+  // moving the measured figures once more.
   'docs/balance/rising-sweep-250-key-moments/key-moments.json':
-    '4ff80f8d4025312fc08d455ab05b63f8c93c86ae18245b3f8d11d9041c2b0d13',
+    '37cb10adc9b8316c44dee4fe92932a488f943fdb110758d5749bf6b1d3e5446a',
   // Re-recorded under the symmetric damage-exchange ruleset and now part of
   // the labelled corpus: the directory has no `rising-sweep-` prefix, so the
   // name-based enumeration used to skip it entirely (RISE-0MWT9SM3M0003GC3).
-  // Re-recorded for the slot-bound moment ruleset (RISE-0MX0J5RV4003ZQDF).
+  // Re-recorded for the slot-bound moment ruleset (RISE-0MX0J5RV4003ZQDF) and
+  // again for key-figure doubling / named-enemy debuff (RISE-0MX0J5T04005WR00).
   'docs/balance/rising-moment-adversary-250/moment-adversary.json':
-    '7693b5eb9f70a188fbea53d1cc151e985036276c0e1ce3bd77c8e36a0b5f1138',
+    '803b25845801a839462dcec7cf49973579d6e65ed7f2152a7b30b94df9371b2d',
   // RISE-0MWX1XQJH001NUUY: the fresh 250-seed sweep the restored cadence bands
   // are derived from — deliberate corpus growth (a new payload, pinned here per
   // the AC3 note above), not a rewrite of a historical figure.
