@@ -92,7 +92,7 @@ import {
 } from '../../src/TheRisingAdversary';
 import { drawCard } from '../../src/TheRisingEconomy';
 import { ADVERSARIES, ROSTER, deathYear } from '../../src/TheRisingContent';
-import type { Seed } from '../../src/TheRisingContent';
+import type { Adversary, Seed } from '../../src/TheRisingContent';
 import {
   getProgressionMechanic,
   setProgressionMechanicOverride,
@@ -110,7 +110,7 @@ import {
   HAND_CAP,
   createInitialState,
   stackDepth,
-  topOfStack,
+  stackMembers,
   transition,
   type RisingState,
   type SpiritPlacement,
@@ -300,17 +300,18 @@ function playerPlacementLegal(
   if (!spirit) {
     return true;
   }
-  const adversaryId = topOfStack(state.board, slotIndex, 'adversary')?.adversaryId;
-  const opposing = adversaryId
-    ? ADVERSARIES.find((candidate) => candidate.id === adversaryId) ?? null
-    : null;
+  // Every resolvable member of the opposing (adversary) stack, bottom → top
+  // (RISE-0MY67343I006PUSX).
+  const opposingMembers = stackMembers(state.board, slotIndex, 'adversary')
+    .map((member) => ADVERSARIES.find((candidate) => candidate.id === member.adversaryId))
+    .filter((member): member is Adversary => member !== undefined);
   return evaluatePlacementGate({
     board,
     slotIndex,
     candidate: spirit,
-    contested: adversaryId !== undefined,
+    contested: stackDepth(state.board, slotIndex, 'adversary') > 0,
     ownOccupied: stackDepth(state.board, slotIndex, 'player') > 0,
-    opposing,
+    opposingMembers,
   }).legal;
 }
 

@@ -3077,17 +3077,17 @@ describe('TheRisingRules — moveStackOnTimeline', () => {
 
 // ── The contested gate reads every member of the opposing stack ──
 //
-// Red-pinned with `it.fails` (RISE-0MY6733K60025THV, parent
-// RISE-0MY64VLOY006PHWN AC1). The reported play: Máire Rua O'Brien and
+// Green since RISE-0MY67343I006PUSX widened the gate to the whole opposing
+// stack (parent RISE-0MY64VLOY006PHWN AC1); the regression was red-pinned here
+// by RISE-0MY6733K60025THV. The reported play: Máire Rua O'Brien and
 // Eoghan Rua Ó Néill into a slot whose adversary stack holds James Ussher
 // over Robert Devereux, 2nd Earl of Essex. Both player cards coexist with
 // the top card (Ussher) but neither with the buried Devereux, so the play can
-// never resolve a face-off — today's top-card-only gate admits it and the
-// resolver then voids the slot. Flip `it.fails` to `it` when
-// RISE-0MY67343I006PUSX widens the gate to the whole opposing stack.
+// never resolve a face-off — the gate now refuses it up front, naming the
+// buried figure.
 
 describe('TheRisingRules — the contested gate reads every member of the opposing stack (RISE-0MY6733K60025THV)', () => {
-  it.fails('refuses the reported play against a stack with a buried non-contemporary, naming the buried figure', () => {
+  it('refuses the reported play against a stack with a buried non-contemporary, naming the buried figure', () => {
     const CONTESTED_SLOT = 2;
     const PLAY: readonly string[] = ['maire-rua-obrien', 'owen-roe-oneill'];
     const base = createInitialState({

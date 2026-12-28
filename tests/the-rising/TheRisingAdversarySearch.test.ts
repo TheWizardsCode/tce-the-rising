@@ -801,3 +801,59 @@ describe('adversary search — epoch alignment and force concentration (2026-12-
     expect(withTerm - withoutTerm).toBeCloseTo(CONCENTRATION_WEIGHT * (16 - 8), 6);
   });
 });
+
+// ── The search's legality probe reads the whole opposing stack (RISE-0MY67343I006PUSX) ──
+//
+// The reply model's gate (`replyGateLegal`) delegates to the shared placement
+// gate, so the search never prices a player reply that meets the adversary's
+// top card but not a buried member of that stack — a play the resolver would
+// void (parent RISE-0MVWXDQ16003427T's follow-up, RISE-0MY64VLOY006PHWN AC1/AC4).
+
+describe('adversary search — the reply gate reads the whole opposing stack (RISE-0MY67343I006PUSX)', () => {
+  /** A state whose slot 2 carries the given adversary stack (bottom → top). */
+  function stackedContest(adversaryIds: readonly string[]): RisingState {
+    const base = createInitialState({
+      seed: 'search-stacked-contest',
+      drawDeck: [],
+      startingHand: [],
+      adversaryDeck: [],
+      adversaryHand: [],
+    });
+    const board: BoardSlot[] = base.board.map((slot, index) =>
+      index === 2
+        ? {
+            ...slot,
+            adversary: adversaryIds.map((adversaryId) => ({
+              adversaryId,
+              eraId: 'norman-lordship',
+            })),
+          }
+        : slot,
+    );
+    return { ...base, board, phase: 'place' };
+  }
+
+  /** Whether `cardId` has a gate-legal single-card reply into `slotIndex`. */
+  function replyIntoSlot(
+    replies: ReturnType<typeof enumeratePlayerReplies>,
+    cardId: string,
+    slotIndex: number,
+  ): boolean {
+    return replies.some((reply) => reply.cardId === cardId && reply.slotIndex === slotIndex);
+  }
+
+  it('excludes a reply that meets the top card but not a buried adversary member', () => {
+    // Henry II (adult 1153–1189) buried under King John (adult 1186–1216);
+    // Hugh de Lacy (adult 1196–1243) meets only the top card.
+    const stacked = stackedContest(['henry-ii', 'king-john']);
+    const topOnly = stackedContest(['king-john']);
+    expect(
+      replyIntoSlot(enumeratePlayerReplies(stacked), 'hugh-de-lacy', 2),
+      'the buried Henry II rules the reply out',
+    ).toBe(false);
+    expect(
+      replyIntoSlot(enumeratePlayerReplies(topOnly), 'hugh-de-lacy', 2),
+      'the top card alone admits the reply — the buried member is the blocker',
+    ).toBe(true);
+  });
+});

@@ -3167,7 +3167,7 @@ describe('TheRisingState — the adversary shares the player’s placement gate 
           candidate: spiritFigure('asenath-nicholson'),
           contested: true,
           ownOccupied: false,
-          opposing: adversaryFigure('george-wyndham'),
+          opposingMembers: [adversaryFigure('george-wyndham')],
         }),
       ),
     );
@@ -3179,7 +3179,7 @@ describe('TheRisingState — the adversary shares the player’s placement gate 
           candidate: adversaryFigure('george-wyndham'),
           contested: true,
           ownOccupied: false,
-          opposing: spiritFigure('asenath-nicholson'),
+          opposingMembers: [spiritFigure('asenath-nicholson')],
         }),
       ),
     );
@@ -3229,7 +3229,7 @@ describe('TheRisingState — the adversary shares the player’s placement gate 
           candidate: spiritFigure('john-de-courcy'),
           contested: false,
           ownOccupied: false,
-          opposing: null,
+          opposingMembers: [],
         }),
       ),
     );
@@ -3241,7 +3241,7 @@ describe('TheRisingState — the adversary shares the player’s placement gate 
           candidate: adversaryFigure('william-marshal'),
           contested: false,
           ownOccupied: false,
-          opposing: null,
+          opposingMembers: [],
         }),
       ),
     );
@@ -4061,5 +4061,67 @@ describe('TheRisingState — final-chance grant (schema v8)', () => {
     expect(applied[0]!.finalChance).toBeNull(); // the post-break state in this fixture
     expect(applied[1]).toEqual(before);
     expect(applied[1]!.finalChance).toEqual(before.finalChance);
+  });
+});
+
+// ── The contest gate reads the whole opposing stack (RISE-0MY67343I006PUSX) ──
+//
+// Both state-machine rejection helpers (`playerPlayRejection` /
+// `adversaryPlayRejection`) decide through the shared placement gate, so the
+// widened opposing-stack rule holds for either side playing: a play that meets
+// the opposing top card but not a buried member is refused with the buried
+// figure named (parent RISE-0MY64VLOY006PHWN AC1/AC4).
+
+describe('TheRisingState — the contest gate reads the whole opposing stack (RISE-0MY67343I006PUSX)', () => {
+  it('refuses a player play when a buried adversary member blocks it', () => {
+    // Henry II (adult 1153–1189) buried under King John (adult 1186–1216);
+    // Hugh de Lacy (adult 1196–1243) meets only the top card.
+    const base = createInitialState({ startingHand: ['hugh-de-lacy'], drawDeck: [] });
+    const board = base.board.map((slot, index) =>
+      index === 2
+        ? { ...slot, adversary: [adversaryCard('henry-ii'), adversaryCard('king-john')] }
+        : slot,
+    );
+    const state: RisingState = { ...base, board, phase: 'place' };
+    const outcome = transition(state, {
+      type: 'place-spirit',
+      slotIndex: 2,
+      placement: placement('hugh-de-lacy', 1176),
+    });
+    expect(outcome.result.legal).toBe(false);
+    if (outcome.result.legal) throw new Error('expected the buried member to refuse the play');
+    expect(outcome.result.reason).toContain('Henry II');
+    expect(outcome.state).toBe(state);
+  });
+
+  it('refuses an adversary play when a buried player member blocks it', () => {
+    // Diarmait Mac Murchada (adult 1130–1171) buried under Ruaidrí Ua
+    // Conchobair (adult 1136–1198); William de Burgh (adult 1180–1206) meets
+    // only the top card.
+    const base = createInitialState({
+      adversaryHand: ['william-de-burgh'],
+      adversaryDeck: [],
+      drawDeck: [],
+    });
+    const board = base.board.map((slot, index) =>
+      index === 2
+        ? {
+            ...slot,
+            player: [
+              placement('diarmait-mac-murchada', 1110),
+              placement('ruaidri-ua-conchobair', 1116),
+            ],
+          }
+        : slot,
+    );
+    const state: RisingState = { ...base, board, phase: 'place' };
+    const outcome = transition(state, {
+      type: 'adversary-play',
+      placements: [{ slotIndex: 2, placement: adversaryCard('william-de-burgh') }],
+    });
+    expect(outcome.result.legal).toBe(false);
+    if (outcome.result.legal) throw new Error('expected the buried member to refuse the play');
+    expect(outcome.result.reason).toContain('Diarmait Mac Murchada');
+    expect(outcome.state).toBe(state);
   });
 });

@@ -87,7 +87,6 @@ import {
   slotMomentId,
   stackMembers,
   stackDepth,
-  topOfStack,
   transition,
   timelineShiftDistance,
   isDrawFollowUpPhase,
@@ -162,7 +161,8 @@ export {
  *
  * - **Eligibility** — every card of the play must share an adult year with
  *   every card already in the target stack, with every other card of the play,
- *   and — when the slot is contested — with the opposing card. In a
+ *   and — when the slot is contested — with **every** member of the opposing
+ *   stack. In a
  *   **contested** slot the play-internal requirement is relaxed: the cards need
  *   only coexist with the opposing figure and the player's existing stack
  *   members, so combining force in a face-off is one decisive action even when
@@ -235,10 +235,9 @@ export function canPlaceFromHand(
     if (targetSlot.playerMomentId !== undefined || targetSlot.adversaryMomentId !== undefined) {
       return illegalAction(`Slot ${slotIndex} already holds a moment.`);
     }
-    const opposingPlacement = topOfStack(state.board, slotIndex, 'adversary');
-    const opposing = opposingPlacement
-      ? ADVERSARIES.find((figure) => figure.id === opposingPlacement.adversaryId) ?? null
-      : null;
+    const opposingMembers = stackMembers(state.board, slotIndex, 'adversary')
+      .map((member) => ADVERSARIES.find((figure) => figure.id === member.adversaryId))
+      .filter((member): member is Adversary => member !== undefined);
     const ownMembers = stackMembers(state.board, slotIndex, 'player')
       .map((member) => roster.spirits.find((candidate) => candidate.id === member.spiritId))
       .filter((member): member is Spirit => member !== undefined);
@@ -246,9 +245,9 @@ export function canPlaceFromHand(
       board: stateBoardToLoopBoard(state, roster),
       slotIndex,
       candidate: momentGateFigure(moment),
-      contested: opposingPlacement !== null,
+      contested: stackDepth(state.board, slotIndex, 'adversary') > 0,
       ownOccupied: stackDepth(state.board, slotIndex, 'player') > 0,
-      opposing,
+      opposingMembers,
       ownMembers,
     });
   }
@@ -281,7 +280,14 @@ export function canPlaceFromHand(
   if (!isValidSlotIndex(slotIndex)) {
     return illegalAction(`Slot ${slotIndex} is not a valid board slot.`);
   }
-  const opposing = topOfStack(state.board, slotIndex, 'adversary');
+  // Every resolvable member of the opposing stack in the slot, bottom → top:
+  // a contest is legal only when the play could have met **all** of them, not
+  // just the top card (RISE-0MY67343I006PUSX). Unresolvable members (legacy
+  // fixtures) are skipped — the gate treats an unknown figure as contestable
+  // rather than inventing a lifespan.
+  const opposingMembers = stackMembers(state.board, slotIndex, 'adversary')
+    .map((member) => ADVERSARIES.find((figure) => figure.id === member.adversaryId))
+    .filter((member): member is Adversary => member !== undefined);
   // The side's own stack already in the slot: stacking lets a play extend it,
   // so every card of the play must coexist with every member. Unresolvable
   // members (legacy fixtures) are skipped — the gate treats an unknown figure
@@ -299,15 +305,13 @@ export function canPlaceFromHand(
     board: stateBoardToLoopBoard(state, roster),
     slotIndex,
     candidate: figures[0],
-    contested: opposing !== null,
+    contested: stackDepth(state.board, slotIndex, 'adversary') > 0,
     // Raw own-side occupancy: a slot the player already holds is a stack
     // target, not an ordered opening (RISE-0MW6M3LBD001PDSW). `ownMembers`
     // (the resolvable subset) cannot stand in for this — an unresolvable own
     // card still occupies the slot.
     ownOccupied: stackDepth(state.board, slotIndex, 'player') > 0,
-    opposing: opposing
-      ? ADVERSARIES.find((figure) => figure.id === opposing.adversaryId) ?? null
-      : null,
+    opposingMembers,
     playmates: figures.slice(1),
     ownMembers,
   });

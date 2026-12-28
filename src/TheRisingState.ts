@@ -1808,8 +1808,9 @@ function orderingBoard(board: readonly BoardSlot[]): LoopBoard {
  * gate ({@link ./TheRisingOrdering.evaluatePlacementGate},
  * RISE-0MVPAAGM3008OJAB, play signature RISE-0MVSRUDCV0061WH0): a slot the
  * adversary already holds is a **face-off** gated by coexistence alone — legal
- * whenever every card of the play could have been alive alongside the opposing
- * figure and the player's own stack members, whatever the death years of cards
+ * whenever every card of the play could have been alive alongside every member
+ * of the opposing stack and the player's own stack members, whatever the death
+ * years of cards
  * in other slots; the play's cards need not coexist with each other in a
  * face-off (RISE-0MVXY2465002GQP8) — a slot the player already holds is a
  * **stack target** likewise gated by coexistence alone (RISE-0MW6M3LBD001PDSW),
@@ -1846,19 +1847,21 @@ function playerPlayRejection(
   const ownMembers = stackMembers(board, slotIndex, 'player')
     .map((member) => ROSTER.spirits.find((candidate) => candidate.id === member.spiritId))
     .filter((member): member is Spirit => member !== undefined);
-  const adversaryPlacement = topOfStack(board, slotIndex, 'adversary');
-  const opposing = adversaryPlacement
-    ? ADVERSARIES.find((candidate) => candidate.id === adversaryPlacement.adversaryId) ?? null
-    : null;
+  // Every resolvable member of the opposing stack, bottom → top: a face-off
+  // must be possible against all of them, not just the top card
+  // (RISE-0MY67343I006PUSX).
+  const opposingMembers = stackMembers(board, slotIndex, 'adversary')
+    .map((member) => ADVERSARIES.find((candidate) => candidate.id === member.adversaryId))
+    .filter((member): member is Adversary => member !== undefined);
   const gate = evaluatePlacementGate({
     board: orderingBoard(board),
     slotIndex,
     candidate: play[0],
-    contested: adversaryPlacement !== null,
+    contested: stackDepth(board, slotIndex, 'adversary') > 0,
     // Raw own-side occupancy: a slot the player already holds is a stack
     // target gated by coexistence alone (RISE-0MW6M3LBD001PDSW).
     ownOccupied: stackDepth(board, slotIndex, 'player') > 0,
-    opposing,
+    opposingMembers,
     playmates: play.slice(1),
     ownMembers,
   });
@@ -1873,7 +1876,8 @@ function playerPlayRejection(
  * ({@link ./TheRisingOrdering.evaluatePlacementGate},
  * RISE-0MVPAAGM3008OJAB, play signature RISE-0MVSRUDCV0061WH0): a slot the
  * player already holds is a **face-off** gated by coexistence alone — every card
- * of the play must overlap the opposing figure and the adversary's own stack
+ * of the play must overlap every member of the opposing stack and the
+ * adversary's own stack
  * members, but not each other (RISE-0MVXY2465002GQP8) — a slot the adversary
  * already holds is a **stack target** likewise gated by coexistence alone
  * (RISE-0MW6M3LBD001PDSW), while an **empty slot (free on both sides)** keeps the
@@ -1907,19 +1911,21 @@ function adversaryPlayRejection(
   const ownMembers = stackMembers(board, slotIndex, 'adversary')
     .map((member) => ADVERSARIES.find((candidate) => candidate.id === member.adversaryId))
     .filter((member): member is Adversary => member !== undefined);
-  const playerPlacement = topOfStack(board, slotIndex, 'player');
-  const spirit = playerPlacement
-    ? ROSTER.spirits.find((candidate) => candidate.id === playerPlacement.spiritId) ?? null
-    : null;
+  // Every resolvable member of the opposing stack, bottom → top: a face-off
+  // must be possible against all of them, not just the top card
+  // (RISE-0MY67343I006PUSX).
+  const opposingMembers = stackMembers(board, slotIndex, 'player')
+    .map((member) => ROSTER.spirits.find((candidate) => candidate.id === member.spiritId))
+    .filter((member): member is Spirit => member !== undefined);
   const gate = evaluatePlacementGate({
     board: orderingBoard(board),
     slotIndex,
     candidate: play[0],
-    contested: playerPlacement !== null,
+    contested: stackDepth(board, slotIndex, 'player') > 0,
     // Raw own-side occupancy: a slot the adversary already holds is a stack
     // target gated by coexistence alone (RISE-0MW6M3LBD001PDSW).
     ownOccupied: stackDepth(board, slotIndex, 'adversary') > 0,
-    opposing: spirit,
+    opposingMembers,
     playmates: play.slice(1),
     ownMembers,
   });
@@ -2429,16 +2435,19 @@ function applyMomentPlay(
           ),
     )
     .filter((member): member is Spirit | Adversary => member !== undefined);
-  const enemyPlacement = topOfStack(state.board, slotIndex, enemySide);
-  const opposing = enemyPlacement
-    ? (enemySide === 'player'
+  // Every resolvable member of the opposing stack, bottom → top: a moment may
+  // only contest figures it coexists with **all** of (RISE-0MY67343I006PUSX).
+  const opposingMembers = stackMembers(state.board, slotIndex, enemySide)
+    .map((member) =>
+      enemySide === 'player'
         ? ROSTER.spirits.find(
-            (candidate) => candidate.id === (enemyPlacement as SpiritPlacement).spiritId,
+            (candidate) => candidate.id === (member as SpiritPlacement).spiritId,
           )
         : ADVERSARIES.find(
-            (candidate) => candidate.id === (enemyPlacement as AdversaryPlacement).adversaryId,
-          )) ?? null
-    : null;
+            (candidate) => candidate.id === (member as AdversaryPlacement).adversaryId,
+          ),
+    )
+    .filter((member): member is Spirit | Adversary => member !== undefined);
   // The single placement gate: the moment's single-year window `[year, year]`
   // is the only year comparison, and it also refuses an enemy-held contest.
   const gate = evaluatePlacementGate({
@@ -2447,7 +2456,7 @@ function applyMomentPlay(
     candidate: momentGateFigure(moment),
     contested: enemyOccupied,
     ownOccupied,
-    opposing,
+    opposingMembers,
     ownMembers,
   });
   if (!gate.legal) {

@@ -341,6 +341,7 @@ import {
   type MomentPolarity,
   type MomentSide,
   type Roster,
+  type Spirit,
 } from './TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
@@ -354,7 +355,6 @@ import {
   retireRejection,
   stackDepth,
   stackMembers,
-  topOfStack,
   transition,
   type BoardSlot,
   type RisingState,
@@ -2572,12 +2572,16 @@ export function scoreMomentPlay(
 }
 
 /**
- * Whether the adversary's moment `moment` may legally be bound into
- * `slotIndex` under the same single placement gate the
- * `adversary-play-moment` transition applies: the moment's single-year window,
- * coexistence with the adversary's own stack (and the opposing card on a
- * contested slot), and the no-contest rule (a slot held by the player that the
- * adversary does not also hold is not a legal moment target).
+ * Whether the adversary's moment `momentId` may legally be placed into
+ * `slotIndex` under the same single placement gate the `adversary-play-moment`
+ * transition applies: the moment's single-year window, coexistence with the
+ * adversary's own stack (and every member of the opposing stack on a contested
+ * slot), and the no-contest rule (a slot held by the player that the adversary
+ * does not also hold is not a legal moment target).
+ *
+ * Kept beside the chooser rather than inside {@link scoreMomentPlay} so the
+ * price function stays the pure pricing seam the slot-targeted pricing slice
+ * replaces, while the chooser never ranks a play the transition would reject.
  */
 function adversaryMomentSlotLegal(
   state: RisingState,
@@ -2594,17 +2598,19 @@ function adversaryMomentSlotLegal(
   const ownMembers = stackMembers(state.board, slotIndex, 'adversary')
     .map((member) => deck.find((candidate) => candidate.id === member.adversaryId))
     .filter((member): member is Adversary => member !== undefined);
-  const enemyPlacement = topOfStack(state.board, slotIndex, 'player');
-  const opposing = enemyPlacement
-    ? roster.spirits.find((candidate) => candidate.id === enemyPlacement.spiritId) ?? null
-    : null;
+  // Every resolvable member of the opposing (player) stack, bottom → top: a
+  // moment may only face figures it coexists with **all** of
+  // (RISE-0MY67343I006PUSX).
+  const opposingMembers = stackMembers(state.board, slotIndex, 'player')
+    .map((member) => roster.spirits.find((candidate) => candidate.id === member.spiritId))
+    .filter((member): member is Spirit => member !== undefined);
   return evaluatePlacementGate({
     board: stateBoardToLoopBoard(state, roster, deck, momentDeck),
     slotIndex,
     candidate: momentGateFigure(moment),
     contested: stackDepth(state.board, slotIndex, 'player') > 0,
     ownOccupied: stackDepth(state.board, slotIndex, 'adversary') > 0,
-    opposing,
+    opposingMembers,
     ownMembers,
   }).legal;
 }
@@ -3358,8 +3364,9 @@ export function isAdversaryCardOnBoard(state: RisingState, adversaryId: string):
  * the player's `canPlaceFromHand` agree by construction:
  *
  * - a slot the player already holds is a **face-off**, gated by coexistence
- *   alone — every card of the play must overlap the opposing figure and every
- *   existing member of the adversary's own stack, while the play's cards need
+ *   alone — every card of the play must overlap every member of the opposing
+ *   stack and every existing member of the adversary's own stack, while the
+ *   play's cards need
  *   not overlap each other (RISE-0MVXY2465002GQP8). A legal contest may leave
  *   the combined shared timeline non-monotonic (the accepted trade-off).
  *   The contested-slot exception is **symmetric**: the same relaxed pair rule
@@ -3410,19 +3417,20 @@ export function isPlayGateLegal(
   const ownMembers = stackMembers(state.board, slotIndex, 'adversary')
     .map((member) => deck.find((candidate) => candidate.id === member.adversaryId))
     .filter((member): member is Adversary => member !== undefined);
-  const playerPlacement = topOfStack(state.board, slotIndex, 'player');
-  const opposing = playerPlacement
-    ? (roster.spirits.find((candidate) => candidate.id === playerPlacement.spiritId) ?? null)
-    : null;
+  // Every resolvable member of the opposing (player) stack, bottom → top
+  // (RISE-0MY67343I006PUSX).
+  const opposingMembers = stackMembers(state.board, slotIndex, 'player')
+    .map((member) => roster.spirits.find((candidate) => candidate.id === member.spiritId))
+    .filter((member): member is Spirit => member !== undefined);
   return evaluatePlacementGate({
     board: stateBoardToLoopBoard(state, roster, deck),
     slotIndex,
     candidate: play[0],
-    contested: playerPlacement !== null,
+    contested: stackDepth(state.board, slotIndex, 'player') > 0,
     // Raw own-side occupancy: a slot the adversary already holds is a stack
     // target gated by coexistence alone (RISE-0MW6M3LBD001PDSW).
     ownOccupied: stackDepth(state.board, slotIndex, 'adversary') > 0,
-    opposing,
+    opposingMembers,
     playmates: play.slice(1),
     ownMembers,
   }).legal;

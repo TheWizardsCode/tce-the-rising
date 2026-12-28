@@ -1609,17 +1609,18 @@ function playerPlacementLegal(
   if (!spirit) {
     return true;
   }
-  const adversaryId = topOfStack(state.board, slotIndex, 'adversary')?.adversaryId;
-  const opposing = adversaryId
-    ? ADVERSARIES.find((candidate) => candidate.id === adversaryId) ?? null
-    : null;
+  // Every resolvable member of the opposing (adversary) stack, bottom → top
+  // (RISE-0MY67343I006PUSX).
+  const opposingMembers = stackMembers(state.board, slotIndex, 'adversary')
+    .map((member) => ADVERSARIES.find((candidate) => candidate.id === member.adversaryId))
+    .filter((member): member is Adversary => member !== undefined);
   return evaluatePlacementGate({
     board,
     slotIndex,
     candidate: spirit,
-    contested: adversaryId !== undefined,
+    contested: stackDepth(state.board, slotIndex, 'adversary') > 0,
     ownOccupied: stackDepth(state.board, slotIndex, 'player') > 0,
-    opposing,
+    opposingMembers,
   }).legal;
 }
 
@@ -1842,17 +1843,18 @@ function playerPlayGateLegal(
   const ownMembers = stackMembers(state.board, slotIndex, 'player')
     .map((member) => ROSTER.spirits.find((candidate) => candidate.id === member.spiritId))
     .filter((member): member is Spirit => member !== undefined);
-  const adversaryId = topOfStack(state.board, slotIndex, 'adversary')?.adversaryId;
-  const opposing = adversaryId
-    ? ADVERSARIES.find((candidate) => candidate.id === adversaryId) ?? null
-    : null;
+  // Every resolvable member of the opposing (adversary) stack, bottom → top
+  // (RISE-0MY67343I006PUSX).
+  const opposingMembers = stackMembers(state.board, slotIndex, 'adversary')
+    .map((member) => ADVERSARIES.find((candidate) => candidate.id === member.adversaryId))
+    .filter((member): member is Adversary => member !== undefined);
   return evaluatePlacementGate({
     board,
     slotIndex,
     candidate: play[0]!,
-    contested: adversaryId !== undefined,
+    contested: stackDepth(state.board, slotIndex, 'adversary') > 0,
     ownOccupied: stackDepth(state.board, slotIndex, 'player') > 0,
-    opposing,
+    opposingMembers,
     playmates: play.slice(1),
     ownMembers,
   }).legal;

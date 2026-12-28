@@ -30,6 +30,7 @@ import {
   evaluateAdversaryPlay,
   evaluateSlotRetakeExpectation,
   hasLegalOrderedAdversaryPlacement,
+  isPlayGateLegal,
   playAdversaryRound,
   orderAdversaryPlay,
   type AdversaryRoundResult,
@@ -971,5 +972,45 @@ describe('The Rising — the retire rung requires a clear advantage (RISE-0MX0NW
     expect(adversaryChooseRetire(later, { retireAdvantageThreshold: 0 })).toEqual({
       slotIndex: 4,
     });
+  });
+});
+
+// ── The contest gate reads the whole opposing stack (RISE-0MY67343I006PUSX) ──
+//
+// The policy's candidate gate (`isPlayGateLegal`) delegates to the shared
+// placement gate, so the adversary search never admits a play that meets the
+// player's top card but not a buried member of that stack
+// (parent RISE-0MY64VLOY006PHWN AC1/AC4).
+
+describe('TheRisingAdversary — the policy gate reads the whole opposing stack (RISE-0MY67343I006PUSX)', () => {
+  it('refuses a candidate play that meets the player top card but not a buried member', () => {
+    // Diarmait Mac Murchada (adult 1130–1171) is buried under Ruaidrí Ua
+    // Conchobair (adult 1136–1198). William de Burgh (adult 1180–1206) meets
+    // Ruaidrí but not Diarmait.
+    const base = createInitialState({
+      seed: 'stacked-contest-gate',
+      drawDeck: [],
+      startingHand: [],
+      adversaryDeck: [],
+      adversaryHand: ['william-de-burgh'],
+    });
+    const playerStack: BoardSlot['player'] = [
+      { spiritId: 'diarmait-mac-murchada', eraId: 'norman-lordship', year: 1110 },
+      { spiritId: 'ruaidri-ua-conchobair', eraId: 'norman-lordship', year: 1116 },
+    ];
+    const board = base.board.map((slot, index) =>
+      index === 2 ? { ...slot, player: playerStack } : slot,
+    );
+    const state: RisingState = { ...base, board, phase: 'place' };
+    expect(isPlayGateLegal(state, 2, ['william-de-burgh'], {})).toBe(false);
+    // The same stack cut to its top card alone admits the play — the buried
+    // member is the blocker.
+    const topOnly: RisingState = {
+      ...state,
+      board: state.board.map((slot, index) =>
+        index === 2 ? { ...slot, player: [playerStack[1]!] } : slot,
+      ),
+    };
+    expect(isPlayGateLegal(topOnly, 2, ['william-de-burgh'], {})).toBe(true);
   });
 });

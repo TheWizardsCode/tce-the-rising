@@ -32,7 +32,7 @@ import {
   BOARD_SLOT_COUNT,
   createInitialState,
   stackDepth,
-  topOfStack,
+  stackMembers,
   transition,
   type BoardSlot,
   type RisingState,
@@ -131,27 +131,29 @@ function boardState(options: {
 
 /** The gate verdict the player gate must reproduce for `spiritId`@`slotIndex`. */
 function playerGate(state: RisingState, spiritId: string, slotIndex: number) {
-  const opposingId = topOfStack(state.board, slotIndex, 'adversary')?.adversaryId;
+  const opposingMembers = stackMembers(state.board, slotIndex, 'adversary')
+    .map((member) => adversary(member.adversaryId));
   return evaluatePlacementGate({
     board: stateBoardToLoopBoard(state),
     slotIndex,
     candidate: spirit(spiritId),
-    contested: opposingId !== undefined,
+    contested: stackDepth(state.board, slotIndex, 'adversary') > 0,
     ownOccupied: stackDepth(state.board, slotIndex, 'player') > 0,
-    opposing: opposingId ? adversary(opposingId) : null,
+    opposingMembers,
   });
 }
 
 /** The gate verdict the adversary transition must reproduce for `adversaryId`@`slotIndex`. */
 function adversaryGate(state: RisingState, adversaryId: string, slotIndex: number) {
-  const opposingId = topOfStack(state.board, slotIndex, 'player')?.spiritId;
+  const opposingMembers = stackMembers(state.board, slotIndex, 'player')
+    .map((member) => spirit(member.spiritId));
   return evaluatePlacementGate({
     board: stateBoardToLoopBoard(state),
     slotIndex,
     candidate: adversary(adversaryId),
-    contested: opposingId !== undefined,
+    contested: stackDepth(state.board, slotIndex, 'player') > 0,
     ownOccupied: stackDepth(state.board, slotIndex, 'adversary') > 0,
-    opposing: opposingId ? spirit(opposingId) : null,
+    opposingMembers,
   });
 }
 
@@ -290,7 +292,7 @@ describe('TheRisingPlacementGate — the helper validates a whole play (RISE-0MV
       candidate: spirit(DAVITT),
       contested: false,
       ownOccupied: false,
-      opposing: null,
+      opposingMembers: [],
       playmates: [spirit('maud-gonne')],
       ownMembers: [],
     });
@@ -312,7 +314,7 @@ describe('TheRisingPlacementGate — the helper validates a whole play (RISE-0MV
       candidate: spirit(DAVITT),
       contested: false,
       ownOccupied: true,
-      opposing: null,
+      opposingMembers: [],
       playmates: [spirit('thomas-francis-meagher')],
       ownMembers: [spirit(ANNA)],
     });
@@ -351,7 +353,7 @@ describe('TheRisingPlacementGate — contested-slot stacking (RISE-0MVXY2465002G
         candidate: spirit(MEAGHER),
         contested: true,
         ownOccupied: false,
-        opposing: adversary(occupantId),
+        opposingMembers: [adversary(occupantId)],
         playmates: [spirit(ANNA)],
       });
       expect(gate.legal).toBe(true);
@@ -385,7 +387,7 @@ describe('TheRisingPlacementGate — contested-slot stacking (RISE-0MVXY2465002G
       candidate: spirit(MEAGHER),
       contested: true,
       ownOccupied: false,
-      opposing: null,
+      opposingMembers: [],
       playmates: [spirit(ANNA)],
     });
     expect(multi.legal).toBe(true);
@@ -397,7 +399,7 @@ describe('TheRisingPlacementGate — contested-slot stacking (RISE-0MVXY2465002G
           candidate: spirit(id),
           contested: true,
           ownOccupied: false,
-          opposing: null,
+          opposingMembers: [],
         }).legal,
         id,
       ).toBe(true);
@@ -410,7 +412,7 @@ describe('TheRisingPlacementGate — contested-slot stacking (RISE-0MVXY2465002G
     // shipped contest copy naming both figures.
     const contest = findPlayCoexistenceConflict({
       play: [spirit(MEAGHER), spirit(ANNA)],
-      opposing: adversary(CARSON),
+      opposingMembers: [adversary(CARSON)],
       contested: true,
     });
     expect(contest).toEqual({
@@ -423,7 +425,7 @@ describe('TheRisingPlacementGate — contested-slot stacking (RISE-0MVXY2465002G
     const stack = findPlayCoexistenceConflict({
       play: [spirit('james-butler-ormond')],
       members: [spirit(ANNA)],
-      opposing: adversary(CARSON),
+      opposingMembers: [adversary(CARSON)],
       contested: true,
     });
     expect(stack?.scope).toBe('stack');
@@ -448,7 +450,7 @@ describe('TheRisingPlacementGate — contested-slot stacking (RISE-0MVXY2465002G
         candidate: figure,
         contested: true,
         ownOccupied: false,
-        opposing: carson,
+        opposingMembers: [carson],
       });
       expect(gate.legal, figure.id).toBe(mayContestFigures(figure, carson));
     }
@@ -463,7 +465,7 @@ describe('TheRisingPlacementGate — contested-slot stacking (RISE-0MVXY2465002G
         candidate: figure,
         contested: true,
         ownOccupied: false,
-        opposing: anna,
+        opposingMembers: [anna],
       });
       expect(gate.legal, figure.id).toBe(mayContestFigures(figure, anna));
     }
@@ -688,7 +690,7 @@ describe('TheRisingPlacementGate — moment candidates (AC2)', () => {
         candidate: momentGateFigure(BOOST_MOMENT) as never,
         contested: true,
         ownOccupied: false,
-        opposing: adversary(ADVERSARY_CHAMPION_ID),
+        opposingMembers: [adversary(ADVERSARY_CHAMPION_ID)],
       }).legal,
     ).toBe(false);
 
@@ -701,7 +703,7 @@ describe('TheRisingPlacementGate — moment candidates (AC2)', () => {
         candidate: momentGateFigure(BOOST_MOMENT) as never,
         contested: false,
         ownOccupied: true,
-        opposing: null,
+        opposingMembers: [],
         ownMembers: [spirit(CHAMPION_ID)],
       }).legal,
     ).toBe(true);
@@ -719,7 +721,7 @@ describe('TheRisingPlacementGate — moment candidates (AC2)', () => {
         candidate: momentGateFigure(REDUCE_MOMENT) as never,
         contested: true,
         ownOccupied: true,
-        opposing: adversary(REDUCED_ADVERSARY_ID),
+        opposingMembers: [adversary(REDUCED_ADVERSARY_ID)],
         ownMembers: [spirit(CHAMPION_ID)],
       }).legal,
     ).toBe(true);
@@ -736,7 +738,7 @@ describe('TheRisingPlacementGate — moment candidates (AC2)', () => {
         candidate: momentGateFigure(EARLY_MOMENT) as never,
         contested: false,
         ownOccupied: true,
-        opposing: null,
+        opposingMembers: [],
         ownMembers: [spirit(CHAMPION_ID)],
       }).legal,
     ).toBe(false);
@@ -755,7 +757,7 @@ describe('TheRisingPlacementGate — moment candidates (AC2)', () => {
         candidate: momentGateFigure(LATE_MOMENT) as never,
         contested: false,
         ownOccupied: false,
-        opposing: null,
+        opposingMembers: [],
       }).legal,
     ).toBe(false);
     expect(
@@ -765,7 +767,7 @@ describe('TheRisingPlacementGate — moment candidates (AC2)', () => {
         candidate: momentGateFigure(EARLY_MOMENT) as never,
         contested: false,
         ownOccupied: false,
-        opposing: null,
+        opposingMembers: [],
       }).legal,
     ).toBe(true);
 
@@ -780,7 +782,7 @@ describe('TheRisingPlacementGate — moment candidates (AC2)', () => {
         candidate: momentGateFigure(EARLY_MOMENT) as never,
         contested: false,
         ownOccupied: false,
-        opposing: null,
+        opposingMembers: [],
       }).legal,
     ).toBe(false);
   });
@@ -808,5 +810,168 @@ describe('TheRisingPlacementGate — moment candidates (AC2)', () => {
       hand: [moment.id],
     });
     expect(canPlaceFromHand(enemyState, moment.id, 2).legal).toBe(false);
+  });
+});
+
+// ── The contested gate reads the whole opposing stack (RISE-0MY67343I006PUSX) ──
+//
+// A contested slot is a face-off against the opposing **stack**, so a play must
+// coexist with every resolvable member of it — not just the top card. A card
+// that meets only the top of a stacked opposing slot could never form a face-off
+// the resolver accepts (`stacksCannotCoexist` voids it), which is the reported
+// "Face-Off failed" defect (parent RISE-0MVWXDQ16003427T's follow-up,
+// RISE-0MY64VLOY006PHWN AC1/AC4).
+
+describe('TheRisingPlacementGate — the contested gate reads the whole opposing stack (RISE-0MY67343I006PUSX)', () => {
+  /** Henry II of England (adult 1153–1189) — the **buried** adversary member. */
+  const HENRY_II = 'henry-ii';
+  /** John, King of England (adult 1186–1216) — the adversary **top** card. */
+  const KING_JOHN = 'king-john';
+  /** Hugh de Lacy (adult 1196–1243) — meets King John but not the buried Henry II. */
+  const HUGH_DE_LACY = 'hugh-de-lacy';
+
+  /** A state whose slot 2 carries the named stacks, in bottom → top order. */
+  function stateWithStacks(options: {
+    readonly adversaryIds?: readonly string[];
+    readonly playerIds?: readonly string[];
+    readonly hand?: readonly string[];
+  }): RisingState {
+    const base = createInitialState({
+      drawDeck: [],
+      adversaryDeck: [],
+      startingHand: [...(options.hand ?? [])],
+    });
+    const board = base.board.map((slot, index) =>
+      index === 2
+        ? {
+            ...slot,
+            player: (options.playerIds ?? []).map((id) => {
+              const figure = spirit(id);
+              return { spiritId: figure.id, eraId: figure.eraId, year: figure.dateRange.from };
+            }),
+            adversary: (options.adversaryIds ?? []).map((id) => {
+              const figure = adversary(id);
+              return { adversaryId: figure.id, eraId: figure.eraId };
+            }),
+          }
+        : slot,
+    );
+    return { ...base, board, phase: 'place' };
+  }
+
+  it('names the buried opposing member through findPlayCoexistenceConflict', () => {
+    const conflict = findPlayCoexistenceConflict({
+      play: [spirit(HUGH_DE_LACY)],
+      opposingMembers: [adversary(HENRY_II), adversary(KING_JOHN)],
+      contested: true,
+    });
+    expect(conflict).toEqual({
+      card: spirit(HUGH_DE_LACY),
+      other: adversary(HENRY_II),
+      scope: 'contest',
+    });
+  });
+
+  it('scans the opposing stack bottom → top, so the blocking member is deterministic', () => {
+    // Máire Rua O'Brien (adult 1635–1686) meets neither Robert Devereux
+    // (1585–1601) nor Edward Carson (1874–1916); the first member in the
+    // supplied bottom → top order is the one named.
+    const bottomFirst = findPlayCoexistenceConflict({
+      play: [spirit('maire-rua-obrien')],
+      opposingMembers: [adversary('robert-devereux-essex'), adversary(CARSON)],
+      contested: true,
+    });
+    expect(bottomFirst?.other).toEqual(adversary('robert-devereux-essex'));
+    const reversed = findPlayCoexistenceConflict({
+      play: [spirit('maire-rua-obrien')],
+      opposingMembers: [adversary(CARSON), adversary('robert-devereux-essex')],
+      contested: true,
+    });
+    expect(reversed?.other).toEqual(adversary(CARSON));
+  });
+
+  it('refuses a card that meets the top card but not a buried opposing member', () => {
+    const state = stateWithStacks({
+      adversaryIds: [HENRY_II, KING_JOHN],
+      hand: [HUGH_DE_LACY],
+    });
+    // The top card alone admits the play — the buried member is the blocker.
+    const topOnly = evaluatePlacementGate({
+      board: stateBoardToLoopBoard(state),
+      slotIndex: 2,
+      candidate: spirit(HUGH_DE_LACY),
+      contested: true,
+      ownOccupied: false,
+      opposingMembers: [adversary(KING_JOHN)],
+    });
+    expect(topOnly.legal).toBe(true);
+
+    const played = applyPlay(state, HUGH_DE_LACY, 2);
+    expect(played.result.legal).toBe(false);
+    if (played.result.legal) throw new Error('expected the widened gate to refuse the play');
+    expect(played.result.reason).toContain('Henry II');
+    expect(played.result.reason).toContain('Hugh de Lacy');
+    expect(canPlaceFromHand(state, HUGH_DE_LACY, 2)).toEqual(played.result);
+    // Nothing is placed.
+    expect(played.state).toBe(state);
+    expect(stackMembers(played.state.board, 2, 'player')).toEqual([]);
+  });
+
+  it('refuses a play whose playmate meets only the top card of the opposing stack', () => {
+    // Aodh Mór Ó Néill (adult 1570–1616) and Máire Rua O'Brien (1635–1686)
+    // need not coexist with each other in a face-off (RISE-0MVXY2465002GQP8),
+    // but each must coexist with every opposing member. The buried Robert
+    // Devereux (1585–1601) blocks Máire while the top James Ussher admits both.
+    const state = stateWithStacks({
+      adversaryIds: ['robert-devereux-essex', 'james-ussher'],
+      hand: ['hugh-oneill', 'maire-rua-obrien'],
+    });
+    const result = canPlaceFromHand(state, ['hugh-oneill', 'maire-rua-obrien'], 2);
+    expect(result.legal).toBe(false);
+    if (result.legal) throw new Error('expected the buried member to refuse the play');
+    expect(result.reason).toContain('Robert Devereux');
+  });
+
+  it('reads every resolvable member while an unresolvable opposing id stays contestable', () => {
+    // A legacy unresolvable top over a resolvable buried non-contemporary: the
+    // buried member still refuses the play, and the unknown occupant adds no
+    // conflict of its own.
+    const mixed = stateWithStacks({ hand: [HUGH_DE_LACY] });
+    const withLegacyTop: RisingState = {
+      ...mixed,
+      board: mixed.board.map((slot, index) =>
+        index === 2
+          ? {
+              ...slot,
+              adversary: [
+                { adversaryId: HENRY_II, eraId: 'norman-lordship' },
+                { adversaryId: 'legacy-unknown-foe', eraId: 'norman-lordship' },
+              ],
+            }
+          : slot,
+      ),
+    };
+    const refused = canPlaceFromHand(withLegacyTop, HUGH_DE_LACY, 2);
+    expect(refused.legal).toBe(false);
+    if (refused.legal) throw new Error('expected the resolvable buried member to refuse');
+    expect(refused.reason).toContain('Henry II');
+
+    // Only unresolvable opposing ids: nothing can be proven impossible, so the
+    // slot stays contestable (the defensive convention).
+    const unknownOnly: RisingState = {
+      ...mixed,
+      board: mixed.board.map((slot, index) =>
+        index === 2
+          ? {
+              ...slot,
+              adversary: [
+                { adversaryId: 'legacy-unknown-a', eraId: 'norman-lordship' },
+                { adversaryId: 'legacy-unknown-b', eraId: 'norman-lordship' },
+              ],
+            }
+          : slot,
+      ),
+    };
+    expect(canPlaceFromHand(unknownOnly, HUGH_DE_LACY, 2).legal).toBe(true);
   });
 });
