@@ -332,6 +332,7 @@ import {
   findMomentById,
   isMomentId,
   momentGateFigure,
+  momentParticipants,
   momentSignedValueForCard,
   type Adversary,
   type AdversaryDeck,
@@ -2446,8 +2447,15 @@ export function scoreMomentPlay(
   if (target === null) {
     return null; // the figure is not on the board
   }
-  // The target must be one of the moment's own participants …
-  if (!moment.figures.includes(targetFigureId)) {
+  // The target must be one of the moment's own participant roles — the key
+  // figure or (for a two-person moment) the named enemy — read through the
+  // shared participant helper.
+  const roles = momentParticipants(
+    moment,
+    options.roster ?? ROSTER,
+    options.deck ?? ADVERSARIES,
+  );
+  if (targetFigureId !== roles.keyFigure && targetFigureId !== roles.namedEnemy) {
     return null;
   }
   // … and a slot carries at most one moment across both sides.

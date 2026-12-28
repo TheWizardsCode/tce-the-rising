@@ -432,38 +432,37 @@ describe('moment card tooltip composition (RISE-0MWJ74HD700475S1)', () => {
       expect(content).toContain(
         moment.polarity === 'single' ? 'Single-person' : 'Two-person',
       );
-      // The value line uses the shared signed formatter, read from the card's
-      // own side (RISE-0MXSTT9P7006MGNO AC1): a spirit two-person card spells
-      // `+N spirit / −N adversary`, an adversary card mirrors it.
+      // The value line uses the shared authored-value read, restated from the
+      // card's own side: the key figure doubles and the named enemy is reduced.
       expect(lines).toContain(
         moment.polarity === 'single'
           ? `Value: +${moment.value} strength`
           : moment.side === 'spirit'
-            ? `Value: +${moment.value} spirit / ${MOMENT_MINUS_SIGN}${moment.value} adversary`
-            : `Value: +${moment.value} adversary / ${MOMENT_MINUS_SIGN}${moment.value} spirit`,
+            ? `Value: allies +${moment.value} / key figure spirit doubled / named enemy adversary ${MOMENT_MINUS_SIGN}${moment.value}`
+            : `Value: allies +${moment.value} / key figure adversary doubled / named enemy spirit ${MOMENT_MINUS_SIGN}${moment.value}`,
       );
     }
   });
 
-  it('states the single-person rule as positive-only', () => {
-    // Positive-only on either deck side (RISE-0MXSTT9P7006MGNO AC2).
+  it('states the single-person rule as positive-only with a doubled key figure', () => {
+    // Positive-only on either deck side; the key figure doubles and no enemy is named.
     expect(momentPolarityRule('single', 1, 'spirit')).toBe(
-      'Single-person: place on a timeline slot — every allied character on that slot adds +1 strength (positive only).',
+      'Single-person: place on a timeline slot — every allied character on that slot adds +1 strength; its key figure doubles its printed strength in place of the bonus (positive only, no named enemy).',
     );
     expect(momentPolarityRule('single', 1, 'adversary')).toBe(
-      'Single-person: place on a timeline slot — every allied character on that slot adds +1 strength (positive only).',
+      'Single-person: place on a timeline slot — every allied character on that slot adds +1 strength; its key figure doubles its printed strength in place of the bonus (positive only, no named enemy).',
     );
   });
 
-  it('states the two-person rule with +N on the spirit and −N on the adversary for a spirit card', () => {
+  it('states the two-person rule as key figure doubled and named enemy reduced for a spirit card', () => {
     expect(momentPolarityRule('two-person', 2, 'spirit')).toBe(
-      `Two-person: place on a timeline slot — every allied character on that slot adds +2 strength; +2 strength on the spirit participant, ${MOMENT_MINUS_SIGN}2 on the adversary participant.`,
+      `Two-person: place on a timeline slot — every allied character on that slot adds +2 strength; the key figure (spirit participant) doubles its printed strength in place of the bonus, and the named enemy (adversary participant) is reduced by 2 strength.`,
     );
   });
 
   it('mirrors the two-person rule for an adversary card (RISE-0MXSTT9P7006MGNO AC1)', () => {
     expect(momentPolarityRule('two-person', 2, 'adversary')).toBe(
-      `Two-person: place on a timeline slot — every allied character on that slot adds +2 strength; +2 strength on the adversary participant, ${MOMENT_MINUS_SIGN}2 on the spirit participant.`,
+      `Two-person: place on a timeline slot — every allied character on that slot adds +2 strength; the key figure (adversary participant) doubles its printed strength in place of the bonus, and the named enemy (spirit participant) is reduced by 2 strength.`,
     );
   });
 

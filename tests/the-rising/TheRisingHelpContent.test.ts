@@ -392,13 +392,14 @@ describe('docs — the face-off confirmation gate is documented (RISE-0MXUB0WG80
 });
 
 /**
- * The Key Moments polarity copy was spirit-facing only while every adversary
- * two-person moment card mirrors the reading on its own face (RISE-
- * 0MXSTT9P7006MGNO, `momentSignedValueForCard`). The help text must therefore
- * describe the **card's own-side** reading, so it agrees with both deck sides
- * and with the tooltip's `momentPolarityRule` (RISE-0MXZYW8B1004KPUH).
+ * The Key Moments copy states the slot-aura strength model: every allied
+ * character gains the authored value, the card's own-side participant is the
+ * key figure whose printed strength doubles in place of the bonus, and the
+ * opposing participant is the named enemy which loses the authored value.
+ * The help text must agree with the tooltip's `momentPolarityRule` for both
+ * deck sides.
  */
-describe('help content — Key Moments polarity is own-side for both deck sides (RISE-0MXZYW8B1004KPUH)', () => {
+describe('help content — Key Moments states doubling, named-enemy debuff and own-side polarity', () => {
   /** The single help paragraph that states the moment polarity rule. */
   function polaritySentence(): string {
     const line = sectionBody('Key Moments')
@@ -411,14 +412,27 @@ describe('help content — Key Moments polarity is own-side for both deck sides 
     return line;
   }
 
+  it('states the aura, doubled key figure and named-enemy reduction', () => {
+    const body = sectionBody('Key Moments');
+
+    expect(body).toMatch(/every allied character on that slot/i);
+    expect(body).toMatch(/key figure[\s\S]{0,120}doubl/i);
+    expect(body).toMatch(/named enemy[\s\S]{0,120}(?:loses|reduced)/i);
+    // A single-person moment names no enemy, so it debuffs no one.
+    expect(body).toMatch(/single-person moment names no (?:named )?enemy/i);
+  });
+
   it('states the polarity as read from the card’s own side', () => {
     const sentence = polaritySentence();
 
     expect(sentence).toMatch(/read from the card'?s own side/i);
-    // The card's side gains and the opposing participant loses, whichever side
-    // holds the card — not one fixed spirit-facing reading.
-    expect(sentence).toMatch(/own side receives `\+N`/i);
-    expect(sentence).toMatch(/opposing participant `−N`/i);
+    // The card's own participant is the doubled key figure and the opposing
+    // participant the debuffed named enemy, whichever side holds the card.
+    expect(sentence).toMatch(/own(?:-| )side participant[^.]{0,60}key figure/i);
+    expect(sentence).toMatch(/opposing participant[^.]{0,60}named enemy/i);
+    // The old whole-side `+N`/`−N` polarity claim is gone.
+    expect(sentence).not.toMatch(/own side receives `\+N`/i);
+    expect(sentence).not.toMatch(/opposing participant `−N`/i);
   });
 
   it('agrees with the shipped tooltip polarity rule for both deck sides', () => {
@@ -426,19 +440,16 @@ describe('help content — Key Moments polarity is own-side for both deck sides 
 
     for (const side of ['spirit', 'adversary'] as const) {
       const opposing = side === 'spirit' ? 'adversary' : 'spirit';
-      // One source of truth: the tooltip puts the positive value on the card's
-      // own participant and the negative on the opposing one …
+      // One source of truth: the tooltip names the card's own participant as
+      // the doubled key figure and the opposing one as the reduced named enemy …
       const rule = momentPolarityRule('two-person', 2, side);
-      expect(rule).toContain(`+2 strength on the ${side} participant`);
-      expect(rule).toContain(`${MOMENT_MINUS_SIGN}2 on the ${opposing} participant`);
+      expect(rule).toContain(`the key figure (${side} participant) doubles`);
+      expect(rule).toContain(`the named enemy (${opposing} participant) is reduced`);
       // … and the help copy reads the same participant order for that side.
-      expect(sentence).toContain(`\`+N\` ${side} / \`${MOMENT_MINUS_SIGN}N\` ${opposing}`);
+      expect(sentence).toContain(`key figure ${side} doubled`);
+      expect(sentence).toContain(
+        `named enemy ${opposing} \`${MOMENT_MINUS_SIGN}N\``,
+      );
     }
-
-    // The spirit-facing-only claim is gone: no sentence hands `+N` to the
-    // spirit participant unconditionally.
-    expect(sentence).not.toMatch(
-      /with `\+N` strength on the spirit participant and `−N` on the adversary participant/,
-    );
   });
 });

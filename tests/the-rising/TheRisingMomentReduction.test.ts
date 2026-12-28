@@ -183,9 +183,9 @@ function resolveAndFold(state: RisingState): {
 }
 
 describe('moment + reduction — the effective-strength model', () => {
-  it('a +N moment absorbs N more damage before removal', () => {
-    // The champion's authored strength is 2; the `+1` moment raises the base to
-    // 3, so it stands for one more point of reduction than its authored 2.
+  it('a key-figure moment doubles the base before removal', () => {
+    // The champion's authored strength is 2; the key-figure moment doubles it
+    // to 4, so each point of reduction takes one off that doubled total.
     const strengths = [0, 1, 2, 3].map((reduction) =>
       foldedStrength(
         withMomentAndReduction(
@@ -198,13 +198,13 @@ describe('moment + reduction — the effective-strength model', () => {
         CHAMPION_ID,
       ),
     );
-    // authored 2 + moment 1 − reduction, floored at 0.
-    expect(strengths).toEqual([3, 2, 1, 0]);
+    // authored 2 doubled to 4 − reduction, floored at 0.
+    expect(strengths).toEqual([4, 3, 2, 1]);
   });
 
-  it('an adversary’s own moment lifts its whole stack before reduction', () => {
-    // The adversary champion's authored strength is 3; its own `+2` moment
-    // raises the base to 5, so each point of reduction takes one off that total.
+  it('an adversary’s own moment doubles its key figure before reduction', () => {
+    // The adversary champion's authored strength is 3; its own moment doubles
+    // the base to 6, so each point of reduction takes one off that total.
     const strengths = [0, 1, 2, 3, 4, 5].map((reduction) =>
       foldedStrength(
         withMomentAndReduction(
@@ -217,8 +217,8 @@ describe('moment + reduction — the effective-strength model', () => {
         ADVERSARY_CHAMPION_ID,
       ),
     );
-    // authored 3 + moment 2 − reduction, floored at 0.
-    expect(strengths).toEqual([5, 4, 3, 2, 1, 0]);
+    // authored 3 doubled to 6 − reduction, floored at 0.
+    expect(strengths).toEqual([6, 5, 4, 3, 2, 1]);
   });
 
   it('reports the moment separately so the support bonus can recover the authored value', () => {
@@ -229,15 +229,15 @@ describe('moment + reduction — the effective-strength model', () => {
       BOOST_MOMENT.id,
       0,
     );
-    expect(foldedMomentStrength(state, CHAMPION_ID)).toBe(1);
+    expect(foldedMomentStrength(state, CHAMPION_ID)).toBe(2);
     // The support bonus never reads the moment: `strength − momentStrength` is
     // the authored effective value the bonus recovers.
     expect(foldedStrength(state, CHAMPION_ID) - (foldedMomentStrength(state, CHAMPION_ID) ?? 0)).toBe(2);
   });
 
   it('keeps an over-reduced moment-carrying survivor standing at the moment-inclusive value', () => {
-    // Authored 3, `+2` moment, persisted reduction 4: the reduction alone would
-    // floor the figure at zero, but the raised base leaves it standing at 1.
+    // Authored 3 doubled to 6, persisted reduction 4: the reduction alone would
+    // floor the authored figure at zero, but the doubled base leaves it at 2.
     const state = withMomentAndReduction(
       contestedState(CHAMPION, ADVERSARY_CHAMPION),
       'adversary',
@@ -245,16 +245,16 @@ describe('moment + reduction — the effective-strength model', () => {
       ADVERSARY_BOOST2_MOMENT.id,
       4,
     );
-    expect(foldedStrength(state, ADVERSARY_CHAMPION_ID)).toBe(1);
+    expect(foldedStrength(state, ADVERSARY_CHAMPION_ID)).toBe(2);
   });
 });
 
 describe('moment + reduction — reaching zero is a removal the fold accepts', () => {
   it('reports a +N moment-boosted figure reduced to zero as a removal, and the fold accepts the step', () => {
-    // Authored 3, `+2` moment, reduction 4: the figure stands at 1, so the
-    // opponent's damage takes it to exactly zero. At zero it is **removed**, not
-    // reduced — the fold therefore has no reduction to weigh against the
-    // moment-inclusive ceiling of 5 and accepts the step.
+    // Authored 3 doubled to 6, reduction 4: the figure stands at 2, so the
+    // opponent's 2 damage takes it to exactly zero. At zero it is **removed**,
+    // not reduced — the fold therefore has no reduction to weigh against the
+    // moment-inclusive ceiling.
     const state = withMomentAndReduction(
       contestedState(CHAMPION, ADVERSARY_CHAMPION),
       'adversary',
@@ -275,9 +275,9 @@ describe('moment + reduction — reaching zero is a removal the fold accepts', (
   });
 
   it('reports a moment-boosted figure reduced to zero as a removal, and the fold accepts the step', () => {
-    // Authored 2, `+1` moment, persisted reduction 2: the champion stands at 1,
-    // so the opposing strength-3 champion takes it to exactly zero and removes
-    // it rather than reporting a reduction.
+    // Authored 2 doubled to 4, persisted reduction 2: the champion stands at 2,
+    // so the opposing strength-3 champion takes it to zero and removes it
+    // rather than reporting a reduction.
     const state = withMomentAndReduction(
       contestedState(CHAMPION, ADVERSARY_CHAMPION),
       'player',
@@ -299,7 +299,7 @@ describe('moment + reduction — reaching zero is a removal the fold accepts', (
 
 describe('moment + reduction — rules-board round trip', () => {
   it('keeps an over-reduced, moment-carrying survivor’s persisted reduction', () => {
-    // Authored 3, `+2` moment, reduction 4 (past the authored strength). A
+    // Authored 3 doubled to 6, reduction 4 (past the authored strength). A
     // round trip that clamped the reduction back to the authored strength would
     // turn 4 into 3 and the next rules read would advertise the wrong strength.
     const state = withMomentAndReduction(
@@ -329,7 +329,7 @@ describe('moment + reduction — rules-board round trip', () => {
     );
     expect(
       reboarded.cards.find((card) => card.cardId === ADVERSARY_CHAMPION_ID)?.strength,
-    ).toBe(1);
+    ).toBe(2);
   });
 });
 
@@ -355,8 +355,8 @@ describe('stackStrength — the state layer reads the member\u2019s moment', () 
     );
   }
 
-  it('adds a +N moment to the stack total', () => {
-    // The champion's authored strength is 2; the `+1` moment raises it to 3.
+  it('adds the key figure’s doubled moment to the stack total', () => {
+    // The champion's authored strength is 2; the key-figure moment doubles it to 4.
     const state = withMomentAndReduction(
       contestedState(CHAMPION, ADVERSARY_CHAMPION),
       'player',
@@ -364,11 +364,11 @@ describe('stackStrength — the state layer reads the member\u2019s moment', () 
       BOOST_MOMENT.id,
       0,
     );
-    expect(totalStrength(state, 'player')).toBe(3);
+    expect(totalStrength(state, 'player')).toBe(4);
   });
 
   it('applies the persisted reduction to the moment-inclusive total', () => {
-    // authored 2 + moment 1 − reduction 1 = 2, not `authored 2 − reduction 1`.
+    // authored 2 doubled to 4 − reduction 1 = 3, not `authored 2 − reduction 1`.
     const state = withMomentAndReduction(
       contestedState(CHAMPION, ADVERSARY_CHAMPION),
       'player',
@@ -376,11 +376,11 @@ describe('stackStrength — the state layer reads the member\u2019s moment', () 
       BOOST_MOMENT.id,
       1,
     );
-    expect(totalStrength(state, 'player')).toBe(2);
+    expect(totalStrength(state, 'player')).toBe(3);
   });
 
   it('adds the adversary’s own moment to its stack total', () => {
-    // The adversary champion's authored strength is 3; its `+2` moment raises it.
+    // The adversary champion's authored strength is 3; its moment doubles it to 6.
     const state = withMomentAndReduction(
       contestedState(CHAMPION, ADVERSARY_CHAMPION),
       'adversary',
@@ -388,17 +388,17 @@ describe('stackStrength — the state layer reads the member\u2019s moment', () 
       ADVERSARY_BOOST2_MOMENT.id,
       0,
     );
-    expect(totalStrength(state, 'adversary')).toBe(5);
+    expect(totalStrength(state, 'adversary')).toBe(6);
   });
 
   it('floors the moment-inclusive total at zero', () => {
-    // authored 2 + moment 1 − reduction 3 floors at 0, never a negative total.
+    // authored 2 doubled to 4 − reduction 4 floors at 0, never a negative total.
     const state = withMomentAndReduction(
       contestedState(CHAMPION, ADVERSARY_CHAMPION),
       'player',
       CHAMPION_ID,
       BOOST_MOMENT.id,
-      3,
+      4,
     );
     expect(totalStrength(state, 'player')).toBe(0);
   });

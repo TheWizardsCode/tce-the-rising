@@ -775,15 +775,15 @@ describe('moment card face metrics and value formatting (RISE-0MWJ74HD700475S1)'
     expect(momentBadgeLabel({ value: 1, polarity: 'two-person', side: 'adversary' })).toBe('±1');
   });
 
-  it('attaches the signed value each participant actually receives, read from the card’s own side', () => {
-    // A spirit card strengthens the spirit participant (+N) and weakens the
-    // adversary participant (−N).
+  it('labels each participant from the card’s own side — key figure doubled, named enemy reduced', () => {
+    // A spirit card doubles its spirit key figure and reduces its adversary
+    // named enemy by the authored value.
     const spiritCard: MomentValueFace = { value: 1, polarity: 'two-person', side: 'spirit' };
-    expect(momentParticipantValueLabel(spiritCard, 'spirit')).toBe('+1');
+    expect(momentParticipantValueLabel(spiritCard, 'spirit')).toBe('\u00d72');
     expect(momentParticipantValueLabel(spiritCard, 'adversary')).toBe(`${MOMENT_MINUS_SIGN}1`);
     // An adversary two-person card mirrors the reading (RISE-0MXSTT9P7006MGNO).
     const adversaryCard: MomentValueFace = { value: 2, polarity: 'two-person', side: 'adversary' };
-    expect(momentParticipantValueLabel(adversaryCard, 'adversary')).toBe('+2');
+    expect(momentParticipantValueLabel(adversaryCard, 'adversary')).toBe('\u00d72');
     expect(momentParticipantValueLabel(adversaryCard, 'spirit')).toBe(`${MOMENT_MINUS_SIGN}2`);
     // A single-person moment stays positive-only on either side.
     const singleSpirit: MomentValueFace = { value: 1, polarity: 'single', side: 'spirit' };
@@ -810,10 +810,10 @@ describe('moment card face metrics and value formatting (RISE-0MWJ74HD700475S1)'
       text: 'A meeting happened.',
     };
     expect(momentFaceText(two)).toBe(
-      `+2 spirit / ${MOMENT_MINUS_SIGN}2 adversary — A meeting happened.`,
+      `allies +2 / key figure spirit doubled / named enemy adversary ${MOMENT_MINUS_SIGN}2 — A meeting happened.`,
     );
     expect(momentValuePhrase(two)).toBe(
-      `+2 spirit / ${MOMENT_MINUS_SIGN}2 adversary`,
+      `allies +2 / key figure spirit doubled / named enemy adversary ${MOMENT_MINUS_SIGN}2`,
     );
     expect(momentBadgeLabel(two)).toBe('±2');
 
@@ -826,10 +826,10 @@ describe('moment card face metrics and value formatting (RISE-0MWJ74HD700475S1)'
       text: 'A meeting happened.',
     };
     expect(momentFaceText(mirrored)).toBe(
-      `+2 adversary / ${MOMENT_MINUS_SIGN}2 spirit — A meeting happened.`,
+      `allies +2 / key figure adversary doubled / named enemy spirit ${MOMENT_MINUS_SIGN}2 — A meeting happened.`,
     );
     expect(momentValuePhrase(mirrored)).toBe(
-      `+2 adversary / ${MOMENT_MINUS_SIGN}2 spirit`,
+      `allies +2 / key figure adversary doubled / named enemy spirit ${MOMENT_MINUS_SIGN}2`,
     );
     expect(momentBadgeLabel(mirrored)).toBe('±2');
   });

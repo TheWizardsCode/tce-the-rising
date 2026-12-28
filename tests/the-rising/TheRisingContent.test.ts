@@ -30,6 +30,7 @@ import {
   getSpiritsByEra,
   isMomentId,
   lifetimesOverlap,
+  momentParticipants,
   seedToNumber,
   selectSpirits,
   validateAdversaries,
@@ -1597,6 +1598,28 @@ describe('TheRisingContent — moment deck content (RISE-0MWJ74D7Z001TDJ3)', () 
           .filter((eraId) => eraIds.has(eraId)),
       );
       expect(covered.size, `side "${side}" must cover all seven era chapters`).toBe(eraIds.size);
+    }
+  });
+
+  it('resolves every moment card’s key figure and named enemy from figures and side', () => {
+    const spiritIds = new Set(SPIRITS.map((spirit) => spirit.id));
+    const adversaryIds = new Set(ADVERSARIES.map((adversary) => adversary.id));
+    for (const card of MOMENT_CARDS) {
+      const { keyFigure, namedEnemy } = momentParticipants(card);
+      expect(keyFigure, `${card.id} must name a key figure`).not.toBeNull();
+      const keyIsSpirit = spiritIds.has(keyFigure!);
+      const keyIsAdversary = adversaryIds.has(keyFigure!);
+      expect(keyIsSpirit || keyIsAdversary, `${card.id} key figure must resolve`).toBe(true);
+      expect(keyIsSpirit ? 'spirit' : 'adversary', `${card.id} key figure side`).toBe(card.side);
+      if (card.polarity === 'single') {
+        expect(namedEnemy, `${card.id} single-person names no enemy`).toBeNull();
+      } else {
+        expect(namedEnemy, `${card.id} two-person names an enemy`).not.toBeNull();
+        const enemyIsSpirit = spiritIds.has(namedEnemy!);
+        expect(enemyIsSpirit ? 'spirit' : 'adversary', `${card.id} named enemy side`).not.toBe(
+          card.side,
+        );
+      }
     }
   });
 

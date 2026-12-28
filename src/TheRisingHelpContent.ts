@@ -101,9 +101,12 @@
  * **timeline slot** under the character placement gate (its authored year is a
  * single-year window, so it may open an empty slot or join the owner's slot but
  * never an enemy-held slot), the moment's authored value being **added to every
- * allied character on that slot** — so it raises the victory points a losing
- * card concedes and is consumed by the face-off damage exchange like authored
- * base strength, and a figure reduced to zero leaves the board — a moment's
+ * allied character on that slot**, the card's own-side **key figure** doubling
+ * its printed base strength in place of that bonus, and a two-person moment's
+ * opposing **named enemy** losing the authored value (a single-person moment
+ * names no enemy) — so it raises the victory points a losing card concedes and
+ * is consumed by the face-off damage exchange like authored base strength,
+ * and a figure reduced to zero leaves the board — a moment's
  * **not-a-character** status (it never counts towards the whole-timeline wall
  * victory and never enters the support bonus), the **single-person
  * positive-only** and **two-person** polarity, the one-moment-per-slot cap, and

@@ -308,9 +308,10 @@ export interface MomentCard {
    */
   readonly figures: readonly string[];
   /**
-   * The strength magnitude (1–2): a single-person moment adds `+value`; a
-   * two-person moment reads `+value` on the spirit participant and `−value`
-   * on the adversary participant.
+   * The authored strength magnitude (1–2) of the slot aura: every allied
+   * character on the moment's slot gains `+value`, the key figure doubles its
+   * own printed strength in place of that bonus, and a two-person moment's
+   * named enemy loses `value` when it stands on the slot's opposing side.
    */
   readonly value: MomentValue;
   /** Single-person (positive-only) or two-person (`+N` spirit / `−N` adversary). */
@@ -497,6 +498,91 @@ export function figureSideById(
   if (roster.spirits.some((spirit) => spirit.id === figureId)) return 'spirit';
   if (deck.some((adversary) => adversary.id === figureId)) return 'adversary';
   return null;
+}
+
+/**
+ * The two participant roles a moment card names, resolved from its
+ * {@link MomentCard.figures} and {@link MomentCard.side}.
+ *
+ * A moment's **key figure** is the participant on the card's own (placing)
+ * side: the single figure of a single-person moment, or the spirit participant
+ * of a `side: 'spirit'` two-person moment and the adversary participant of a
+ * `side: 'adversary'` one. Its own printed base strength is **doubled** in
+ * place of the `+value` slot aura. A two-person moment's **named enemy** is its
+ * other participant (the opposing side), which loses the authored `value` when
+ * it stands on the slot's opposing side; a single-person moment names no enemy.
+ *
+ * This is the one helper the rules layer, the tooltip and the adversary policy
+ * share to turn a card's declared figures into those two roles, so no consumer
+ * re-derives a role from the figure list order or a hard-coded side.
+ *
+ * @param moment The moment card whose participants are resolved.
+ * @param roster The roster to search (defaults to {@link ROSTER}).
+ * @param deck   The adversary deck to search (defaults to {@link ADVERSARIES}).
+ * @returns The key-figure and named-enemy ids, or `null` when a role is absent.
+ */
+export interface MomentParticipants {
+  /** The participant on the card's own side whose printed strength doubles. */
+  readonly keyFigure: string | null;
+  /** The opposing participant of a two-person moment that loses `value`. */
+  readonly namedEnemy: string | null;
+}
+
+export function momentParticipants(
+  moment: MomentCard,
+  roster: Roster = ROSTER,
+  deck: AdversaryDeck = ADVERSARIES,
+): MomentParticipants {
+  let keyFigure: string | null = null;
+  let namedEnemy: string | null = null;
+  for (const figureId of moment.figures) {
+    const side = figureSideById(figureId, roster, deck);
+    if (side === null) continue;
+    if (side === moment.side) {
+      if (keyFigure === null) keyFigure = figureId;
+    } else if (moment.polarity === 'two-person' && namedEnemy === null) {
+      namedEnemy = figureId;
+    }
+  }
+  return { keyFigure, namedEnemy };
+}
+
+/**
+ * The base-strength adjustment a slot-bound moment applies to one figure.
+ *
+ * This is the single-sourced strength read the rules layer, the state
+ * layer's stack total and the resolve-slot ceiling all consume:
+ *
+ * - an **allied** figure on the moment's side gains the authored `value`,
+ *   except the moment's **key figure**, which doubles its own printed
+ *   `authoredStrength` in place of that bonus;
+ * - an **opposing** figure receives `-value` only when it is the two-person
+ *   moment's **named enemy**, and `0` otherwise;
+ * - a single-person moment names no enemy, so no opposing figure is adjusted.
+ *
+ * The result is the delta applied **before** any persisted reduction, so the
+ * effective strength stays `max(0, authoredStrength + adjustment - reduction)`.
+ *
+ * @param moment          The slot-bound moment card.
+ * @param figureId        The figure's id.
+ * @param figureSide      Which side the figure sits on.
+ * @param authoredStrength The figure's printed base strength.
+ * @param roster          The roster to search (defaults to {@link ROSTER}).
+ * @param deck            The adversary deck to search (defaults to {@link ADVERSARIES}).
+ */
+export function momentSlotAdjustment(
+  moment: MomentCard,
+  figureId: string,
+  figureSide: MomentSide,
+  authoredStrength: number,
+  roster: Roster = ROSTER,
+  deck: AdversaryDeck = ADVERSARIES,
+): number {
+  const { keyFigure, namedEnemy } = momentParticipants(moment, roster, deck);
+  if (figureSide === moment.side) {
+    return figureId === keyFigure ? authoredStrength : moment.value;
+  }
+  return figureId === namedEnemy ? -moment.value : 0;
 }
 
 /**

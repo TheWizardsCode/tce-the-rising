@@ -83,6 +83,7 @@ import {
   isMomentId,
   momentGateFigure,
   momentIdsForSide,
+  momentSlotAdjustment,
   seedToNumber,
   type Adversary,
   type AdversaryDeck,
@@ -1445,25 +1446,88 @@ export function stackStrength(
 ): number {
   let total = 0;
   const slot = board[slotIndex];
-  const aura = slot === undefined ? 0 : slotMomentValue(slot, side, momentDeck);
   if (side === 'player') {
     for (const member of stackMembers(board, slotIndex, 'player')) {
       const spirit = roster.spirits.find((candidate) => candidate.id === member.spiritId);
+      const authored = spirit?.strength;
+      const adjustment =
+        slot === undefined || authored === undefined
+          ? 0
+          : slotMomentAdjustmentForFigure(
+              slot,
+              'player',
+              member.spiritId,
+              authored,
+              roster,
+              adversaryDeck,
+              momentDeck,
+            );
       total += effectiveStrength(
-        momentInclusiveBaseStrength(spirit?.strength, aura),
+        authored === undefined ? undefined : authored + adjustment,
         member.strengthReduction,
       );
     }
   } else {
     for (const member of stackMembers(board, slotIndex, 'adversary')) {
       const adversary = adversaryDeck.find((candidate) => candidate.id === member.adversaryId);
+      const authored = adversary?.strength;
+      const adjustment =
+        slot === undefined || authored === undefined
+          ? 0
+          : slotMomentAdjustmentForFigure(
+              slot,
+              'adversary',
+              member.adversaryId,
+              authored,
+              roster,
+              adversaryDeck,
+              momentDeck,
+            );
       total += effectiveStrength(
-        momentInclusiveBaseStrength(adversary?.strength, aura),
+        authored === undefined ? undefined : authored + adjustment,
         member.strengthReduction,
       );
     }
   }
   return total;
+}
+
+/**
+ * The summed base-strength adjustment both slot-bound moments apply to one
+ * figure: the side's own moment aura (including key-figure doubling) plus an
+ * opposing moment's named-enemy debuff, read through the shared
+ * {@link momentSlotAdjustment} helper.
+ */
+function slotMomentAdjustmentForFigure(
+  slot: BoardSlot,
+  side: BoardSide,
+  figureId: string,
+  authoredStrength: number,
+  roster: Roster,
+  adversaryDeck: AdversaryDeck,
+  momentDeck: MomentDeck,
+): number {
+  const figureSide = side === 'player' ? 'spirit' : 'adversary';
+  const allowance = (momentSide: BoardSide): number => {
+    const momentId = slotMomentId(slot, momentSide);
+    if (momentId === undefined) {
+      return 0;
+    }
+    const moment = findMomentById(momentId, momentDeck);
+    if (moment === undefined) {
+      return 0;
+    }
+    return momentSlotAdjustment(
+      moment,
+      figureId,
+      figureSide,
+      authoredStrength,
+      roster,
+      adversaryDeck,
+    );
+  };
+  const opposingSide: BoardSide = side === 'player' ? 'adversary' : 'player';
+  return allowance(side) + allowance(opposingSide);
 }
 
 /**
@@ -1490,22 +1554,6 @@ export function slotMomentValue(
   }
   const moment = findMomentById(momentId, momentDeck);
   return moment?.value ?? 0;
-}
-
-/**
- * A figure's **moment-inclusive** base strength: its authored strength plus the
- * signed value of the moment it carries.
- *
- * The moment adds base strength (`withMoment` in the rules layer), so every
- * persisted reduction reads the raised total. An unknown authored strength
- * (`undefined`) stays `undefined` — the tolerance {@link effectiveStrength}
- * already applies — rather than becoming `NaN`.
- */
-function momentInclusiveBaseStrength(
-  authoredStrength: number | undefined,
-  momentValue: number,
-): number | undefined {
-  return authoredStrength === undefined ? undefined : authoredStrength + momentValue;
 }
 
 /**
@@ -3067,16 +3115,28 @@ export function transition(
         const cumulativeReduction =
           alreadyReduced + (reduction.strengthBefore - reduction.strengthAfter);
         const authored = authoredStrength(reduction.side, reduction.cardId);
-        // A moment adds its signed value to the figure's base strength, so the
-        // reduction ceiling is the moment-inclusive base strength rather than
-        // the roster's authored strength alone (RISE-0MWJHR520002TK0S).
+        // A moment changes the figure's base strength (allied aura, doubled key
+        // figure, or named-enemy debuff), so the reduction ceiling is that
+        // moment-inclusive base strength rather than the roster's authored
+        // strength alone (RISE-0MWJHR520002TK0S).
         const reductionSlotBoard = state.board[reductionSlot]!;
-        const momentValue = slotMomentValue(reductionSlotBoard, reduction.side, momentDeck);
-        const ceiling = (authored ?? 0) + momentValue;
+        const momentAdjustment =
+          authored === undefined
+            ? 0
+            : slotMomentAdjustmentForFigure(
+                reductionSlotBoard,
+                reduction.side,
+                reduction.cardId,
+                authored,
+                ROSTER,
+                ADVERSARIES,
+                momentDeck,
+              );
+        const ceiling = (authored ?? 0) + momentAdjustment;
         if (authored !== undefined && cumulativeReduction >= ceiling) {
           return reject(
             state,
-            momentValue === 0
+            momentAdjustment === 0
               ? `"${reduction.cardId}" would be reduced by ${cumulativeReduction}, at or past its authored strength of ${ceiling}: a member that loses its whole strength is removed from play.`
               : `"${reduction.cardId}" would be reduced by ${cumulativeReduction}, at or past its moment-inclusive base strength of ${ceiling}: a member that loses its whole strength is removed from play.`,
           );

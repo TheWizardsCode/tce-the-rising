@@ -200,9 +200,10 @@ describe('moment bubble sign and label (RISE-0MXN08L9B000GJVM AC1/AC2)', () => {
 });
 
 describe('moment bubble arithmetic split (RISE-0MXN08L9B000GJVM AC3)', () => {
-  // A shipped strength-2 spirit carrying its own shipped +1 single-person
-  // moment: the seed's "strength 2 plus a +1 bubble" case.
-  const spirit = ROSTER.spirits.find((candidate) => candidate.id === 'john-devoy')!;
+  // A shipped strength-2 allied spirit on a slot carrying a +1 single-person
+  // moment whose key figure is absent: the allied aura case. (The key figure's
+  // own doubled strength is pinned by the slot-aura rules tests.)
+  const spirit = ROSTER.spirits.find((candidate) => candidate.id === 'hugh-de-lacy')!;
   const moment = shippedMoment('moment-devoy-catalpa');
 
   function placement(extra: Partial<SpiritPlacement> = {}): SpiritPlacement {
@@ -296,10 +297,10 @@ describe('moment bubble and tooltip value phrase agreement (RISE-0MXN08L9B000GJV
         formatSignedMomentValue(moment.value, true),
       );
       expect(valueLine).toContain(
-        `${formatSignedMomentValue(moment.value)} spirit / ${formatSignedMomentValue(
+        `allies +${moment.value} / key figure spirit doubled / named enemy adversary ${formatSignedMomentValue(
           moment.value,
           true,
-        )} adversary`,
+        )}`,
       );
     }
   });

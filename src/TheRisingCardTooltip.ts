@@ -38,7 +38,7 @@
  * @module TheRisingCardTooltip
  */
 
-import type { Adversary, MomentCard, MomentSide, Spirit } from './TheRisingContent';
+import { momentParticipants, type Adversary, type MomentCard, type MomentSide, type Spirit } from './TheRisingContent';
 import { effectiveStrength } from './TheRisingState';
 import { formatSignedMomentValue, momentValuePhrase } from './scenes/TheRisingCardFace';
 
@@ -453,10 +453,14 @@ export interface MomentTooltipSource {
   readonly polarity: 'single' | 'two-person';
   /**
    * The deck side the card is authored on. The two-person polarity copy reads
-   * from this side (`RISE-0MXSTT9P7006MGNO` AC1/AC3), mirroring
-   * `momentSignedValueForCard` in the rules layer.
+   * from this side (`RISE-0MXSTT9P7006MGNO` AC1/AC3), mirroring the rules
+   * layer's slot-aura read.
    */
   readonly side: MomentSide;
+  /** The key figure's display name (own-side participant whose strength doubles). */
+  readonly keyFigure?: string;
+  /** The named enemy's display name (opposing participant that loses `value`). */
+  readonly namedEnemy?: string;
 }
 
 /**
@@ -470,6 +474,14 @@ export function momentTooltipSource(
   moment: MomentCard,
   figureNames: readonly string[],
 ): MomentTooltipSource {
+  const roles = momentParticipants(moment);
+  const nameOf = (figureId: string | null): string | undefined => {
+    if (figureId === null) return undefined;
+    const index = moment.figures.indexOf(figureId);
+    return index >= 0 ? (figureNames[index] ?? figureId) : figureId;
+  };
+  const keyFigure = nameOf(roles.keyFigure);
+  const namedEnemy = nameOf(roles.namedEnemy);
   return {
     title: moment.title,
     text: moment.text,
@@ -477,6 +489,8 @@ export function momentTooltipSource(
     value: moment.value,
     polarity: moment.polarity,
     side: moment.side,
+    ...(keyFigure === undefined ? {} : { keyFigure }),
+    ...(namedEnemy === undefined ? {} : { namedEnemy }),
   };
 }
 
@@ -486,15 +500,19 @@ export function momentTooltipSource(
  * This is the GDD's deferred "polarity rule" field, written from the same
  * {@link formatSignedMomentValue} helper the face badge and text use, so a
  * player reading the tooltip and looking at the badge can never see two
- * different values (`RISE-0MWJ74HD700475S1` AC2, AC5).
+ * different values (`RISE-0MWJ74HD700475S1` AC2, AC5). It restates the
+ * slot-aura rule: every allied character gains the authored value, the card's
+ * own-side key figure doubles its printed strength in place of that bonus,
+ * and a two-person card's opposing named enemy is reduced by the authored
+ * value (a single-person moment names no enemy).
  *
  * A two-person rule reads from the card's own side (`RISE-0MXSTT9P7006MGNO`
- * AC1): the card's own participant receives `+N` and the opposing participant
- * `−N`, so a spirit card spells `+N` on the spirit participant and an
- * adversary card mirrors it.
+ * AC1): the card's own participant is the doubled key figure and the opposing
+ * participant the reduced named enemy, so an adversary card mirrors the
+ * spirit wording.
  *
  * @param polarity Whether the moment is single-person or two-person.
- * @param value The moment's strength magnitude.
+ * @param value The moment's authored strength magnitude.
  * @param side The deck side the card is authored on.
  */
 export function momentPolarityRule(
@@ -502,18 +520,12 @@ export function momentPolarityRule(
   value: number,
   side: MomentSide,
 ): string {
+  const signed = formatSignedMomentValue(value);
   if (polarity === 'single') {
-    return `Single-person: place on a timeline slot — every allied character on that slot adds ${formatSignedMomentValue(
-      value,
-    )} strength (positive only).`;
+    return `Single-person: place on a timeline slot — every allied character on that slot adds ${signed} strength; its key figure doubles its printed strength in place of the bonus (positive only, no named enemy).`;
   }
   const opposing: MomentSide = side === 'spirit' ? 'adversary' : 'spirit';
-  return `Two-person: place on a timeline slot — every allied character on that slot adds ${formatSignedMomentValue(
-    value,
-  )} strength; ${formatSignedMomentValue(value)} strength on the ${side} participant, ${formatSignedMomentValue(
-    value,
-    true,
-  )} on the ${opposing} participant.`;
+  return `Two-person: place on a timeline slot — every allied character on that slot adds ${signed} strength; the key figure (${side} participant) doubles its printed strength in place of the bonus, and the named enemy (${opposing} participant) is reduced by ${value} strength.`;
 }
 
 /**
@@ -530,7 +542,15 @@ export function momentPolarityRule(
  * @param source The moment facts (figure names already resolved).
  */
 export function momentTooltipLines(source: MomentTooltipSource): readonly string[] {
-  const figures = source.figures.length > 0 ? source.figures.join(', ') : 'unknown';
+  const roleParts: string[] = [];
+  if (source.keyFigure !== undefined) roleParts.push(`${source.keyFigure} (key figure)`);
+  if (source.namedEnemy !== undefined) roleParts.push(`${source.namedEnemy} (named enemy)`);
+  const figures =
+    roleParts.length > 0
+      ? roleParts.join(', ')
+      : source.figures.length > 0
+        ? source.figures.join(', ')
+        : 'unknown';
   return [
     source.title,
     `Figures: ${figures}`,

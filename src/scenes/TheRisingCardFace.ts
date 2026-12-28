@@ -554,6 +554,12 @@ export function momentParticipantValueLabel(
   moment: MomentValueFace,
   participantSide: MomentSide,
 ): string {
+  // The card's own-side participant is the key figure, whose printed strength
+  // doubles in place of the `+value` bonus; the opposing participant is the
+  // named enemy, which loses the authored value.
+  if (moment.polarity === 'two-person' && participantSide === moment.side) {
+    return '\u00d72';
+  }
   return formatParticipantSignedValue(moment, participantSide);
 }
 
@@ -574,14 +580,13 @@ export function momentValuePhrase(moment: MomentValueFace): string {
   if (moment.polarity === 'single') {
     return `${formatSignedMomentValue(moment.value)} strength`;
   }
-  // The positive half reads first on either deck side: a spirit card keeps the
-  // shipped `+N spirit / −N adversary` wording byte-for-byte, an adversary
-  // card mirrors it `+N adversary / −N spirit`.
+  // The aura is side-neutral; the key figure and named enemy roles read from
+  // the card's own side, so an adversary card mirrors the spirit wording.
   const opposing: MomentSide = moment.side === 'spirit' ? 'adversary' : 'spirit';
-  return `${formatParticipantSignedValue(moment, moment.side)} ${moment.side} / ${formatParticipantSignedValue(
-    moment,
-    opposing,
-  )} ${opposing}`;
+  return `allies ${formatSignedMomentValue(moment.value)} / key figure ${moment.side} doubled / named enemy ${opposing} ${formatSignedMomentValue(
+    moment.value,
+    true,
+  )}`;
 }
 
 /**

@@ -152,7 +152,7 @@ describe('moment slot aura — allied characters gain the authored value (AC3)',
 });
 
 describe('moment slot aura — the key figure doubles its printed strength (AC3)', () => {
-  it.fails('reads 2 × authored for the key figure in place of the +value bonus', () => {
+  it('reads 2 × authored for the key figure in place of the +value bonus', () => {
     const base = handState([CHAMPION_ID, HELPER_ID, BOOST_MOMENT.id]);
     const placed = placeSpirits(base, 2, [CHAMPION_ID, HELPER_ID]);
     const played = playMoment(placed, 'player', BOOST_MOMENT.id, 2);
@@ -167,7 +167,7 @@ describe('moment slot aura — the key figure doubles its printed strength (AC3)
 });
 
 describe('moment slot aura — the named enemy loses the authored value (AC3)', () => {
-  it.fails('debuffs the spirit-side moment’s named enemy when it contests the slot', () => {
+  it('debuffs the spirit-side moment’s named enemy when it contests the slot', () => {
     const base = handState([CHAMPION_ID, REDUCE_MOMENT.id], [REDUCED_ADVERSARY_ID]);
     const placed = placeSpirits(base, 2, [CHAMPION_ID]);
     const momentPlayed = playMoment(placed, 'player', REDUCE_MOMENT.id, 2);
@@ -180,7 +180,7 @@ describe('moment slot aura — the named enemy loses the authored value (AC3)', 
     expect(foldedCard(contested, REDUCED_ADVERSARY_ID)?.momentStrength).toBe(-1);
   });
 
-  it.fails('mirrors the rule for the adversary’s own moment', () => {
+  it('mirrors the rule for the adversary’s own moment', () => {
     const base = handState([CHAMPION_ID], [ADVERSARY_CHAMPION_ID, ADVERSARY_REDUCE_MOMENT.id]);
     const adversaryPlaced = placeAdversaries(base, 2, [ADVERSARY_CHAMPION_ID]);
     const momentPlayed = playMoment(
@@ -201,7 +201,7 @@ describe('moment slot aura — the named enemy loses the authored value (AC3)', 
 });
 
 describe('moment slot aura — max(0, authored + momentAdjustment − reduction) (AC3)', () => {
-  it.fails('applies the moment adjustment before the persisted reduction', () => {
+  it('applies the moment adjustment before the persisted reduction', () => {
     const base = handState([CHAMPION_ID, BOOST_MOMENT.id]);
     const placed = placeSpirits(base, 2, [CHAMPION_ID]);
     // Give the champion a persisted reduction of 3: the champion doubles to 4
@@ -227,7 +227,7 @@ describe('moment slot aura — max(0, authored + momentAdjustment − reduction)
 });
 
 describe('moment slot aura — excluded from the support bonus and the wall (AC3)', () => {
-  it.fails('never enters the support bonus even when the helper is the key figure', () => {
+  it('never enters the support bonus even when the helper is the key figure', () => {
     const base = handState([HELPER_ID, CHAMPION_ID, HELPER_BOOST_MOMENT.id]);
     const placed = placeSpirits(base, 1, [HELPER_ID]);
     const withChampion = placeSpirits(placed, 2, [CHAMPION_ID]);

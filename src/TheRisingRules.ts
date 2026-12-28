@@ -72,8 +72,10 @@ import {
   findMomentById,
   isMomentId,
   momentGateFigure,
+  momentSlotAdjustment,
   type Adversary,
   type AdversaryDeck,
+  type MomentCard,
   type MomentDeck,
   type Roster,
   type Spirit,
@@ -818,11 +820,19 @@ export function stateBoardToLoopBoard(
         (candidate) => candidate.id === member.spiritId,
       );
       if (spirit) {
+        const card = figureToBoardCard(spirit, 'player', slot, stackIndex);
         cards.push(
           withPersistedReduction(
             withSlotMoment(
-              figureToBoardCard(spirit, 'player', slot, stackIndex),
-              playerMoment,
+              card,
+              slotMomentAdjustment(
+                card,
+                'player',
+                playerMoment,
+                adversaryMoment,
+                roster,
+                adversaryDeck,
+              ),
             ),
             member.strengthReduction,
           ),
@@ -834,11 +844,19 @@ export function stateBoardToLoopBoard(
         (candidate) => candidate.id === member.adversaryId,
       );
       if (adversary) {
+        const card = figureToBoardCard(adversary, 'adversary', slot, stackIndex);
         cards.push(
           withPersistedReduction(
             withSlotMoment(
-              figureToBoardCard(adversary, 'adversary', slot, stackIndex),
-              adversaryMoment,
+              card,
+              slotMomentAdjustment(
+                card,
+                'adversary',
+                adversaryMoment,
+                playerMoment,
+                roster,
+                adversaryDeck,
+              ),
             ),
             member.strengthReduction,
           ),
@@ -850,14 +868,20 @@ export function stateBoardToLoopBoard(
 }
 
 /**
- * Resolve one slot's bound moment for its owning side: the moment id and the
- * authored value it adds to every allied character on that slot. An absent or
- * unknown id yields `null` (no aura).
+ * Resolve one slot's bound moment for its owning side: the moment id, the
+ * authored value of its slot aura, and the two participant roles
+ * ({@link momentParticipants}) the strength model reads. An absent or unknown
+ * id yields `null` (no aura).
  */
+interface SlotMomentAura {
+  readonly momentId: string;
+  readonly moment: MomentCard;
+}
+
 function slotMomentAura(
   momentId: string | undefined,
   momentDeck: MomentDeck,
-): { readonly momentId: string; readonly value: number } | null {
+): SlotMomentAura | null {
   if (momentId === undefined) {
     return null;
   }
@@ -865,36 +889,93 @@ function slotMomentAura(
   if (moment === undefined) {
     return null;
   }
-  return { momentId, value: moment.value };
+  return { momentId, moment };
 }
 
 /**
- * Attach a slot-bound moment's authored value to an allied `BoardCard`.
+ * The base-strength change a slot's moments apply to one `BoardCard`.
+ *
+ * Every allied character on the owning side's slot gains the authored
+ * `+value` aura, except the moment's **key figure**, whose own printed base
+ * strength is **doubled** in place of the bonus. A two-person moment's
+ * **named enemy** on the opposing side loses the authored `value`. A card that
+ * is neither an ally on a moment-bearing slot nor a named enemy gets `null`,
+ * leaving it byte-identical.
+ */
+interface SlotMomentAdjustment {
+  readonly momentId: string;
+  readonly adjustment: number;
+}
+
+function slotMomentAdjustment(
+  card: BoardCard,
+  cardSide: BoardSide,
+  ownMoment: SlotMomentAura | null,
+  opposingMoment: SlotMomentAura | null,
+  roster: Roster,
+  adversaryDeck: AdversaryDeck,
+): SlotMomentAdjustment | null {
+  const figureSide = cardSide === 'player' ? 'spirit' : 'adversary';
+  let adjustment = 0;
+  let momentId: string | undefined;
+  if (ownMoment !== null) {
+    adjustment += momentSlotAdjustment(
+      ownMoment.moment,
+      card.cardId,
+      figureSide,
+      card.strength,
+      roster,
+      adversaryDeck,
+    );
+    momentId = ownMoment.momentId;
+  }
+  if (opposingMoment !== null) {
+    const opposing = momentSlotAdjustment(
+      opposingMoment.moment,
+      card.cardId,
+      figureSide,
+      card.strength,
+      roster,
+      adversaryDeck,
+    );
+    if (opposing !== 0) {
+      adjustment += opposing;
+      momentId ??= opposingMoment.momentId;
+    }
+  }
+  if (momentId === undefined) {
+    return null;
+  }
+  return { momentId, adjustment };
+}
+
+/**
+ * Attach a slot-bound moment's base-strength adjustment to a `BoardCard`.
  *
  * The card's {@link BoardCard.strength} becomes the **moment-inclusive** base
  * strength the face-off and damage arithmetic read, while
- * {@link BoardCard.momentStrength} carries the authored value alone so the
- * support bonus — which never reads a moment — can recover the authored
- * effective value (`strength − momentStrength`). A slot with no moment leaves
- * the card byte-identical.
+ * {@link BoardCard.momentStrength} carries the adjustment alone so the support
+ * bonus — which never reads a moment — can recover the authored effective value
+ * (`strength − momentStrength`). A card with no adjustment is returned
+ * byte-identical.
  *
- * **Ordering matters (RISE-0MWS1745E00585IX).** This helper adds the moment to
- * the base strength **before** {@link withPersistedReduction} applies the
- * persisted reduction, so the effective value is
- * `max(0, authored + momentValue - reduction)`.
+ * **Ordering matters (RISE-0MWS1745E00585IX).** This helper applies the
+ * adjustment to the base strength **before** {@link withPersistedReduction}
+ * applies the persisted reduction, so the effective value is
+ * `max(0, authored + momentAdjustment − reduction)`.
  */
 function withSlotMoment(
   card: BoardCard,
-  moment: { readonly momentId: string; readonly value: number } | null,
+  adjustment: SlotMomentAdjustment | null,
 ): BoardCard {
-  if (moment === null) {
+  if (adjustment === null) {
     return card;
   }
   return {
     ...card,
-    momentId: moment.momentId,
-    momentStrength: moment.value,
-    strength: card.strength + moment.value,
+    momentId: adjustment.momentId,
+    momentStrength: adjustment.adjustment,
+    strength: card.strength + adjustment.adjustment,
   };
 }
 
