@@ -593,3 +593,47 @@ describe('the manual deck click is superseded with the flag on (AC7)', () => {
     expect(empty.animator.rejectPlacement).toHaveBeenCalledTimes(1);
   });
 });
+
+// ── The parked action window after the automatic draw (rejected-audit fix) ──
+// RISE-0MXN027SG002QVJ9: the automatic draw parks the turn in `draw`, which
+// must behave like the `idle` action window it replaced — a stack move is
+// legal there, not refused with "Cannot move a timeline stack while in phase
+// draw".
+describe('the parked turn-draw phase is a full action window (audit-rejection fix)', () => {
+  const STACK_SPIRIT = ROSTER.spirits[2]!;
+
+  /** An idle player turn whose slot 2 holds a one-card player stack. */
+  function parkedMoveState(): RisingState {
+    const base = playerTurnState();
+    const board = base.board.map((slot, index) =>
+      index === 2
+        ? {
+            ...slot,
+            player: [{ spiritId: STACK_SPIRIT.id, eraId: STACK_SPIRIT.eraId, year: 1110 }],
+          }
+        : slot,
+    );
+    return { ...base, board };
+  }
+
+  it('moves a timeline stack from the parked turn instead of refusing the phase', () => {
+    const harness = makeAutoDrawHarness(parkedMoveState());
+    expect(harness.controller.autoDrawForTurn().legal).toBe(true);
+    harness.completeDraws();
+    expect(harness.current.phase).toBe('draw');
+    expect(harness.current.hand).toEqual([FRONT.id]);
+
+    const moved = harness.controller.handleBoardStackDrop(2, 3);
+
+    expect(moved.legal).toBe(true);
+    expect(harness.animator.rejectPlacement).not.toHaveBeenCalled();
+    expect(harness.current.board[2].player).toEqual([]);
+    expect(harness.current.board[3].player.map((member) => member.spiritId)).toEqual([
+      STACK_SPIRIT.id,
+    ]);
+    // The move consumed the turn's action; the drawn card stays in hand.
+    expect(harness.current.phase).toBe('place');
+    expect(harness.current.hand).toEqual([FRONT.id]);
+    expect(harness.current.drawDeck).toEqual([NEXT.id]);
+  });
+});

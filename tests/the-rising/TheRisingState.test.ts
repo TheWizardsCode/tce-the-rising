@@ -1193,9 +1193,12 @@ describe('TheRisingState — discard action (AC1/AC2)', () => {
   });
 
   it('rejects a discard from draw and game-over with a readable reason (AC2)', () => {
-    // This is the legacy one-action turn: with draw-and-play off a draw ends the
-    // turn, so both discard events refuse the `draw` phase.
+    // This is the legacy one-action turn: with draw-and-play and turn-draw off a
+    // draw ends the turn, so both discard events refuse the `draw` phase.
+    // (With turn-draw on the parked `draw` phase is the full action window,
+    // covered by TheRisingTurnDrawPhaseWindow.)
     setDrawAndPlayOverride(false);
+    setTurnDrawOverride(false);
     try {
       const base = handState(['card']);
       const rejected: ReadonlyArray<{ phase: RisingPhase; pattern: RegExp }> = [
@@ -1220,6 +1223,7 @@ describe('TheRisingState — discard action (AC1/AC2)', () => {
       }
     } finally {
       resetDrawAndPlayOverride();
+      resetTurnDrawOverride();
     }
   });
 
@@ -1594,31 +1598,39 @@ describe('TheRisingState — retire a timeline stack (RISE-0MWKLL0HS006M2HL)', (
   });
 
   it('rejects a retire from draw, discard and game-over with a readable reason (AC2)', () => {
-    const base = boardWithStacks(
-      { ...emptyBoardState(), hand: ['hand-card'], adversaryHand: ['strongbow'] },
-      [
-        { side: 'player', slotIndex: 0, cardIds: [SPIRIT_ID] },
-        { side: 'adversary', slotIndex: 3, cardIds: ['henry-ii'] },
-      ],
-    );
-    const rejectedPhases: ReadonlyArray<{ phase: RisingPhase; pattern: RegExp }> = [
-      { phase: 'draw', pattern: /Cannot retire while in phase "draw"/ },
-      { phase: 'discard', pattern: /Cannot retire while in phase "discard"/ },
-      { phase: 'game-over', pattern: /game is over/i },
-    ];
+    // The `draw` refusal is the pre-turn-draw ruleset: with turn-draw on the
+    // parked `draw` phase admits every action that was legal from `idle`
+    // (TheRisingTurnDrawPhaseWindow).
+    setTurnDrawOverride(false);
+    try {
+      const base = boardWithStacks(
+        { ...emptyBoardState(), hand: ['hand-card'], adversaryHand: ['strongbow'] },
+        [
+          { side: 'player', slotIndex: 0, cardIds: [SPIRIT_ID] },
+          { side: 'adversary', slotIndex: 3, cardIds: ['henry-ii'] },
+        ],
+      );
+      const rejectedPhases: ReadonlyArray<{ phase: RisingPhase; pattern: RegExp }> = [
+        { phase: 'draw', pattern: /Cannot retire while in phase "draw"/ },
+        { phase: 'discard', pattern: /Cannot retire while in phase "discard"/ },
+        { phase: 'game-over', pattern: /game is over/i },
+      ];
 
-    for (const { phase, pattern } of rejectedPhases) {
-      const state: RisingState = { ...base, phase };
-      expectAtomicRejection(
-        applyRetire(state, { type: 'retire-spirit', slotIndex: 0 }),
-        state,
-        pattern,
-      );
-      expectAtomicRejection(
-        applyRetire(state, { type: 'adversary-retire', slotIndex: 3 }),
-        state,
-        pattern,
-      );
+      for (const { phase, pattern } of rejectedPhases) {
+        const state: RisingState = { ...base, phase };
+        expectAtomicRejection(
+          applyRetire(state, { type: 'retire-spirit', slotIndex: 0 }),
+          state,
+          pattern,
+        );
+        expectAtomicRejection(
+          applyRetire(state, { type: 'adversary-retire', slotIndex: 3 }),
+          state,
+          pattern,
+        );
+      }
+    } finally {
+      resetTurnDrawOverride();
     }
   });
 
@@ -1818,9 +1830,10 @@ describe('TheRisingState — batch discard (RISE-0MW3UHJLT002YGCX)', () => {
   });
 
   it('rejects a batch in a phase that forbids a discard, leaving the state untouched (AC2)', () => {
-    // The legacy one-action turn: with draw-and-play off, `draw` forbids a
-    // discard. `game-over` forbids it either way.
+    // The legacy one-action turn: with draw-and-play and turn-draw off, `draw`
+    // forbids a discard. `game-over` forbids it either way.
     setDrawAndPlayOverride(false);
+    setTurnDrawOverride(false);
     try {
       const base = buildDiscardBatchState();
       const phases: readonly RisingPhase[] = ['draw', 'game-over'];
@@ -1840,6 +1853,7 @@ describe('TheRisingState — batch discard (RISE-0MW3UHJLT002YGCX)', () => {
       }
     } finally {
       resetDrawAndPlayOverride();
+      resetTurnDrawOverride();
     }
   });
 
@@ -3566,7 +3580,7 @@ describe('TheRisingState — move-timeline-card transition', () => {
     expect(result.state.adversaryVp).toBe(2);
   });
 
-  it.each(['draw', 'discard', 'game-over'] as const)(
+  it.each(['discard', 'game-over'] as const)(
     'rejects the move in a non-action phase (%s) without mutating state',
     (phase) => {
       const state = { ...stackedIdle(), phase };
@@ -3574,12 +3588,33 @@ describe('TheRisingState — move-timeline-card transition', () => {
       expect(result.result.legal).toBe(false);
       expect(result.state).toBe(state);
       if (!result.result.legal) {
-        // `game-over` is refused by the terminal guard, the other two by the
+        // `game-over` is refused by the terminal guard, the other by the
         // action-phase guard.
         expect(result.result.reason).toMatch(phase === 'game-over' ? /game is over/i : /phase/i);
       }
     },
   );
+
+  it('rejects the move in the draw phase under the legacy ruleset (turn-draw off)', () => {
+    // With turn-draw on the parked `draw` phase is the action window
+    // (TheRisingTurnDrawPhaseWindow); the refusal is the pre-turn-draw ruleset.
+    setTurnDrawOverride(false);
+    try {
+      const state = { ...stackedIdle(), phase: 'draw' as const };
+      const result = transition(state, {
+        type: 'move-timeline-card',
+        sourceSlot: 2,
+        targetSlot: 3,
+      });
+      expect(result.result.legal).toBe(false);
+      expect(result.state).toBe(state);
+      if (!result.result.legal) {
+        expect(result.result.reason).toMatch(/Cannot move a timeline stack while in phase "draw"/);
+      }
+    } finally {
+      resetTurnDrawOverride();
+    }
+  });
 
   it('rejects a non-adjacent target without mutating the board', () => {
     const state = stackedIdle();
@@ -3832,20 +3867,28 @@ describe('TheRisingState — draw-then-act under the draw-and-play flag (RISE-0M
 
   describe('flag off (legacy one-action turn)', () => {
     it('rejects place-spirit and discard-spirit straight after a draw (AC2)', () => {
+      // Both flags off: turn-draw on parks the whole action window in `draw`
+      // (TheRisingTurnDrawPhaseWindow).
       setDrawAndPlayOverride(false);
-      const state = afterDraw();
+      setTurnDrawOverride(false);
+      try {
+        const state = afterDraw();
 
-      const placed = transition(state, {
-        type: 'place-spirit',
-        slotIndex: 0,
-        placement: placement(SPIRIT_ID, 1110),
-      });
-      expect(placed.result.legal).toBe(false);
-      expect(placed.state).toBe(state);
+        const placed = transition(state, {
+          type: 'place-spirit',
+          slotIndex: 0,
+          placement: placement(SPIRIT_ID, 1110),
+        });
+        expect(placed.result.legal).toBe(false);
+        expect(placed.state).toBe(state);
 
-      const discarded = transition(state, { type: 'discard-spirit', spiritId: SPIRIT_ID });
-      expect(discarded.result.legal).toBe(false);
-      expect(discarded.state).toBe(state);
+        const discarded = transition(state, { type: 'discard-spirit', spiritId: SPIRIT_ID });
+        expect(discarded.result.legal).toBe(false);
+        expect(discarded.state).toBe(state);
+      } finally {
+        resetDrawAndPlayOverride();
+        resetTurnDrawOverride();
+      }
     });
 
     it('allows end-turn straight after a draw (the draw is the whole turn) (AC1)', () => {

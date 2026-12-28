@@ -48,6 +48,10 @@ import {
   setDrawAndPlayOverride,
 } from '../../src/TheRisingDrawAndPlay';
 import {
+  resetTurnDrawOverride,
+  setTurnDrawOverride,
+} from '../../src/TheRisingTurnDraw';
+import {
   buildBoardStackMenu,
   buildHandCardMenu,
   type ContextMenuRendererFacts,
@@ -260,9 +264,10 @@ describe('TheRisingContextMenu — legality filtering (AC3)', () => {
   });
 
   it('omits every action when the rules reject both the play and the discard', () => {
-    // Pin the legacy one-action turn: with draw-and-play off the `draw` phase
-    // forbids a discard, so both seams reject and the menu is empty.
+    // Pin the legacy one-action turn: with draw-and-play and turn-draw off the
+    // `draw` phase forbids a discard, so both seams reject and the menu is empty.
     setDrawAndPlayOverride(false);
+    setTurnDrawOverride(false);
     try {
       const state = stateWith({ hand: [DAVITT], phase: 'draw' });
       const menu = buildHandCardMenu(0, state, RENDERER)!;
@@ -271,6 +276,7 @@ describe('TheRisingContextMenu — legality filtering (AC3)', () => {
       expect(menu.detailContent).toContain(spirit(DAVITT).name);
     } finally {
       resetDrawAndPlayOverride();
+      resetTurnDrawOverride();
     }
   });
 

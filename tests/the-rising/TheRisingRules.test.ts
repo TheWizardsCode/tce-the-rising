@@ -3,6 +3,10 @@ import {
   resetDrawAndPlayOverride,
   setDrawAndPlayOverride,
 } from '../../src/TheRisingDrawAndPlay';
+import {
+  resetTurnDrawOverride,
+  setTurnDrawOverride,
+} from '../../src/TheRisingTurnDraw';
 import type { LegalityResult } from '@rule-engine';
 import type {
   Adversary,
@@ -463,9 +467,12 @@ describe('TheRisingRules — ordered placement in canPlaceFromHand (AC1/AC2)', (
         expect(result.reason).toMatch(/phase/);
       }
     }
-    // With the flag off a draw still ends the turn, so a placement after it is
-    // refused exactly as before.
+    // With both flags off (the legacy one-action turn) a draw still ends the
+    // turn, so a placement after it is refused exactly as before. (With
+    // turn-draw on the parked `draw` phase is the full action window —
+    // TheRisingTurnDrawPhaseWindow.)
     setDrawAndPlayOverride(false);
+    setTurnDrawOverride(false);
     try {
       const result = canPlaceFromHand({ ...idle, phase: 'draw' }, A, 2, ROSTER);
       expect(result.legal).toBe(false);
@@ -474,6 +481,7 @@ describe('TheRisingRules — ordered placement in canPlaceFromHand (AC1/AC2)', (
       }
     } finally {
       resetDrawAndPlayOverride();
+      resetTurnDrawOverride();
     }
   });
 

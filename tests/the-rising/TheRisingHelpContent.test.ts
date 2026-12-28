@@ -205,7 +205,12 @@ describe('docs — the turn-draw flag, draw step and End turn are documented (RI
   it('the README turn prose states the automatic opening draw, the settling actions and the legacy deck click', () => {
     expect(README).toMatch(/turn-draw[^]*?opens with the front card of the draw deck \*\*already drawn\*\*/);
     expect(README).toMatch(/below the cap of five and the deck is not empty/);
-    expect(README).toMatch(/settled by a \*\*play\*\*, a \*\*discard\*\*, a \*\*retire\*\* or \*\*End turn\*\*/);
+    expect(README).toMatch(
+      /settled by a \*\*play\*\*, a\s+\*\*discard\*\*, a \*\*retire\*\*, a \*\*timeline move\*\* or \*\*End turn\*\*/,
+    );
+    // The parked turn-draw phase is the whole action window (audit-rejection
+    // fix, RISE-0MXN027SG002QVJ9): a timeline move or moment stays legal there.
+    expect(README).toMatch(/automatic draw parks the turn for your whole action window/);
     expect(README).toMatch(/legacy\s+build[^]*?keeps the \*\*manual deck click\*\*/);
     // The HUD pass is described as a general pass that never draws or moves a card.
     expect(README).toMatch(/\*\*End turn\*\* — the \*\*End turn\*\* button \(between the timeline and your hand/);

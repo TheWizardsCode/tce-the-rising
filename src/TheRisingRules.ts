@@ -86,6 +86,7 @@ import {
   topOfStack,
   transition,
   timelineShiftDistance,
+  isDrawFollowUpPhase,
   type AdversaryPlacement,
   type BoardSlot,
   type FaceOffDirection,
@@ -101,7 +102,6 @@ import { createFaceOffRng } from './TheRisingFaceOffRng';
 import { getSlot0Shift } from './TheRisingSlot0Shift';
 import { getFaceOffSupportSweep } from './TheRisingSupportSweep';
 import { getTimelineVictory } from './TheRisingTimelineVictory';
-import { getDrawAndPlay } from './TheRisingDrawAndPlay';
 
 /**
  * Insight awarded for any correct placement.
@@ -205,8 +205,7 @@ export function canPlaceFromHand(
     // (RISE-0MX1TETZA009I0AG / RISE-0MX1UL05E002TVSJ), so the pre-gate the
     // controller and context menu consult must agree with the `place-spirit`
     // transition rather than refuse the turn it just opened.
-    const drawFollowUp = getDrawAndPlay() && state.phase === 'draw';
-    if (!drawFollowUp) {
+    if (!isDrawFollowUpPhase(state)) {
       return illegalAction(`Cannot place a spirit while in phase "${state.phase}".`);
     }
   }

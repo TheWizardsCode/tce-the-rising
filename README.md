@@ -156,8 +156,11 @@ turn and no end-of-board resolution. The
 
 Under the shipped **turn-draw** default (`VITE_RISING_TURN_DRAW`, on) a turn
 opens with the front card of the draw deck **already drawn** into your hand,
-whenever your hand is below the cap of five and the deck is not empty. A drawn
-turn is settled by a **play**, a **discard**, a **retire** or **End turn** (the
+whenever your hand is below the cap of five and the deck is not empty. The
+automatic draw parks the turn for your whole action window — every action that
+was legal at the start of a turn stays legal, including **moving a timeline
+stack** and **playing a moment** — and a drawn turn is settled by a **play**, a
+**discard**, a **retire**, a **timeline move** or **End turn** (the
 **End turn** pass that hands the round to the adversary without acting), so a turn is
 never stuck after the draw and never spent clicking the deck. The turn-draw
 flag composes with — without depending on — the **draw-and-play** default

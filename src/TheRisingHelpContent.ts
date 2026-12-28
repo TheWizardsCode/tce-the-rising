@@ -177,10 +177,11 @@
  * RISE-0MXN5PEA7004T4E8) documents the shipped default from the parent epic's
  * End turn button and automatic turn-start draw: each player turn opens with
  * the front card already drawn when the hand is below the cap and the deck is
- * not empty, a drawn turn is settled by a play, a discard, a retire or the HUD
- * **End turn** pass (the "nothing worth placing" escape hatch, which never
- * draws and never moves a card), and the legacy manual-draw ruleset keeps the
- * deck click with no End turn button. The copy names the ruleset this build
+ * not empty, the parked turn keeps the whole action window (play, discard,
+ * retire, move a timeline stack, play a moment) and is settled by one of those
+ * actions or the HUD **End turn** pass (the "nothing worth placing" escape
+ * hatch, which never draws and never moves a card), and the legacy manual-draw
+ * ruleset keeps the deck click with no End turn button. The copy names the ruleset this build
  * plays through `{{turnDraw}}` (interpolated from {@link getTurnDraw}),
  * exactly as the timeline-victory and support-sweep copy names theirs, so it
  * never describes a ruleset the build does not play.

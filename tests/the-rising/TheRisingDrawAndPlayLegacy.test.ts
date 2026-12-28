@@ -32,12 +32,25 @@ import {
   resetDrawAndPlayOverride,
   setDrawAndPlayOverride,
 } from '../../src/TheRisingDrawAndPlay';
+import {
+  resetTurnDrawOverride,
+  setTurnDrawOverride,
+} from '../../src/TheRisingTurnDraw';
 
 const SPIRIT = ROSTER.spirits[0]!;
 
 describe('The Rising — flag-off legacy one-action turn (RISE-0MX1ULHRU006VXUJ)', () => {
-  beforeEach(() => setDrawAndPlayOverride(false));
-  afterEach(() => resetDrawAndPlayOverride());
+  // Both flags off is the legacy one-action build: with turn-draw on, the
+  // parked `draw` phase is the full action window and admits a play or discard
+  // (TheRisingTurnDrawPhaseWindow).
+  beforeEach(() => {
+    setDrawAndPlayOverride(false);
+    setTurnDrawOverride(false);
+  });
+  afterEach(() => {
+    resetDrawAndPlayOverride();
+    resetTurnDrawOverride();
+  });
 
   it('resolves the flag off', () => {
     expect(getDrawAndPlay()).toBe(false);

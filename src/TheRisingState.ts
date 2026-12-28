@@ -2212,6 +2212,16 @@ export function retireRejection(
  * refusal and wording. With the flag off the draw-and-play matrix above is
  * untouched.
  *
+ * Turn-draw parked action window (`isTurnDrawActionWindow`,
+ * RISE-0MXN027SG002QVJ9 audit-rejection fix): while the turn-draw flag is on,
+ * the `draw` phase a drawn turn is parked in is the **whole** action window —
+ * every action that was legal from `idle` at turn start (`move-timeline-card`,
+ * `retire-spirit`/`adversary-retire`, `play-moment`/`adversary-play-moment`)
+ * is legal there too, alongside the draw-and-play follow-up place/discard.
+ * A second draw is the one exception: the `draw` transition keeps its
+ * `idle`/`place` gate. With the flag off the parked window does not exist and
+ * the legacy draw-and-play phase matrix is untouched.
+ *
  * Immediate-resolution cadence (`progressiveFaceOff`, RISE-0MVM8CQ6B002KMAZ):
  * `resolve-slot` folds one rules-computed {@link SlotResolution} (removals,
  * VP, `lastFaceOff`) into the state, and `shift-timeline` compacts the
@@ -2372,6 +2382,29 @@ function applyMomentPlay(
   return accept(nextState(board));
 }
 
+/**
+ * Whether the state's `draw` phase is the **follow-up** window: with
+ * draw-and-play or turn-draw a draw parks the turn in `draw` awaiting a place
+ * or a discard (RISE-0MX1UKVAG0091C9L, RISE-0MXN027SG002QVJ9).
+ */
+export function isDrawFollowUpPhase(state: RisingState): boolean {
+  return state.phase === 'draw' && (getDrawAndPlay() || getTurnDraw());
+}
+
+/**
+ * Whether the state's `draw` phase is the **turn-draw parked action window**
+ * (RISE-0MXN027SG002QVJ9, audit-rejection fix). The automatic turn-start draw
+ * parks the turn in `draw` for the player's whole action window (a turn is
+ * "draw, then act or skip"), so every action that was legal from `idle` at
+ * turn start — move a timeline stack, retire, play a moment — is legal there
+ * too. A second draw is the one exception: the `draw` transition keeps its
+ * `idle`/`place` gate (parent A4/A7). With the turn-draw flag off the phase
+ * keeps its legacy draw-and-play meaning (a follow-up place or discard only).
+ */
+export function isTurnDrawActionWindow(state: RisingState): boolean {
+  return state.phase === 'draw' && getTurnDraw();
+}
+
 export function transition(
   state: RisingState,
   event: RisingEvent,
@@ -2382,7 +2415,13 @@ export function transition(
       if (state.phase === 'game-over') {
         return reject(state, 'The game is over.');
       }
-      if (state.phase !== 'idle' && state.phase !== 'place') {
+      // The turn-draw parked window admits a moment exactly as `idle` does
+      // (RISE-0MXN027SG002QVJ9 rejection fix).
+      if (
+        state.phase !== 'idle' &&
+        state.phase !== 'place' &&
+        !isTurnDrawActionWindow(state)
+      ) {
         return reject(
           state,
           `Cannot play a moment while in phase "${state.phase}".`,
@@ -2397,7 +2436,7 @@ export function transition(
       }
       // Under the draw-and-play flag a moment is a legal follow-up to a draw
       // (RISE-0MX1TETZA009I0AG), so the adversary may draw and then play it.
-      const drawFollowUp = getDrawAndPlay() && state.phase === 'draw';
+      const drawFollowUp = isDrawFollowUpPhase(state);
       if (state.phase !== 'idle' && state.phase !== 'place' && !drawFollowUp) {
         return reject(
           state,
@@ -2447,7 +2486,7 @@ export function transition(
       // (RISE-0MX1UKVAG0091C9L), so the `draw` phase is a legal place phase.
       // With the flag off, a draw still ends the turn and cannot be followed
       // by a play.
-      const drawFollowUp = getDrawAndPlay() && state.phase === 'draw';
+      const drawFollowUp = isDrawFollowUpPhase(state);
       if (state.phase !== 'idle' && state.phase !== 'place' && !drawFollowUp) {
         return reject(state, `Cannot place while in phase "${state.phase}".`);
       }
@@ -2522,7 +2561,7 @@ export function transition(
       // discard again without ending the turn (RISE-0MX0HTUAO0023VIJ). Under
       // the draw-and-play flag a discard is also a legal follow-up to a draw
       // (RISE-0MX1UKVAG0091C9L); with the flag off a draw ends the turn.
-      const drawFollowUp = getDrawAndPlay() && state.phase === 'draw';
+      const drawFollowUp = isDrawFollowUpPhase(state);
       if (
         state.phase !== 'idle' &&
         state.phase !== 'place' &&
@@ -2567,7 +2606,7 @@ export function transition(
       // Symmetric to discard-spirit: the adversary may also discard multiple
       // times in a single turn (RISE-0MX0HTUAO0023VIJ). Under the draw-and-play
       // flag a discard is a legal follow-up to a draw (RISE-0MX1TETZA009I0AG).
-      const drawFollowUp = getDrawAndPlay() && state.phase === 'draw';
+      const drawFollowUp = isDrawFollowUpPhase(state);
       if (
         state.phase !== 'idle' &&
         state.phase !== 'place' &&
@@ -2593,7 +2632,13 @@ export function transition(
       if (state.phase === 'game-over') {
         return reject(state, 'The game is over.');
       }
-      if (state.phase !== 'idle' && state.phase !== 'place') {
+      // The turn-draw parked window admits a retire exactly as `idle` does
+      // (RISE-0MXN027SG002QVJ9 rejection fix).
+      if (
+        state.phase !== 'idle' &&
+        state.phase !== 'place' &&
+        !isTurnDrawActionWindow(state)
+      ) {
         return reject(state, `Cannot retire while in phase "${state.phase}".`);
       }
       // Board eligibility comes from the one shared predicate, so a direct
@@ -3270,8 +3315,15 @@ export function transition(
       // phases (the same `idle`/`place` window a placement uses
       // RISE-0MVSRU9I8005A4PU). A draw or discard turn has already spent the
       // action, and a resolution sequence runs inside the caller's cascade —
-      // neither may be interrupted by a reposition.
-      if (state.phase !== 'idle' && state.phase !== 'place') {
+      // neither may be interrupted by a reposition. The turn-draw parked
+      // window is the exception: the automatic turn-start draw parks the whole
+      // action window in `draw`, so a move stays legal there
+      // (RISE-0MXN027SG002QVJ9 rejection fix).
+      if (
+        state.phase !== 'idle' &&
+        state.phase !== 'place' &&
+        !isTurnDrawActionWindow(state)
+      ) {
         return reject(
           state,
           `Cannot move a timeline stack while in phase "${state.phase}".`,

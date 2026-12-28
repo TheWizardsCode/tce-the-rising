@@ -70,6 +70,10 @@ import {
   setDrawAndPlayOverride,
 } from '../../src/TheRisingDrawAndPlay';
 import {
+  resetTurnDrawOverride,
+  setTurnDrawOverride,
+} from '../../src/TheRisingTurnDraw';
+import {
   BOARD_SLOT_COUNT,
   createInitialState,
   type RisingState,
@@ -305,13 +309,17 @@ beforeEach(() => {
   dragRegistry.managers.length = 0;
   dragRegistry.dropZones.length = 0;
   dragRegistry.draggables.length = 0;
-  // The phase-draw refusals below are the pre-draw-and-play ruleset. Pin the
-  // flag instead of inheriting whatever build configuration the run has.
+  // The phase-draw refusals below are the pre-draw-and-play, pre-turn-draw
+  // ruleset (with turn-draw on, the parked `draw` phase is the full action
+  // window — TheRisingTurnDrawPhaseWindow). Pin the flags instead of
+  // inheriting whatever build configuration the run has.
   setDrawAndPlayOverride(false);
+  setTurnDrawOverride(false);
 });
 
 afterEach(() => {
   resetDrawAndPlayOverride();
+  resetTurnDrawOverride();
 });
 
 describe('refused discard drop — the drop target refuses the carried set (AC1)', () => {
