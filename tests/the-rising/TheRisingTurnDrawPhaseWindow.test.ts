@@ -159,7 +159,7 @@ describe('the parked turn-draw `draw` phase is a full action window', () => {
 
     const played = transition(
       state,
-      { type: 'play-moment', momentId: BOOST_MOMENT.id, targetFigureId: CHAMPION_ID },
+      { type: 'play-moment', momentId: BOOST_MOMENT.id, slotIndex: 2 },
       FIXTURE_SPIRIT_MOMENTS,
     );
 
@@ -256,7 +256,7 @@ describe('the legacy rulesets keep their phase rejections', () => {
     ]);
     const played = transition(
       momentState,
-      { type: 'play-moment', momentId: BOOST_MOMENT.id, targetFigureId: CHAMPION_ID },
+      { type: 'play-moment', momentId: BOOST_MOMENT.id, slotIndex: 2 },
       FIXTURE_SPIRIT_MOMENTS,
     );
     expect(played.result.legal).toBe(false);
