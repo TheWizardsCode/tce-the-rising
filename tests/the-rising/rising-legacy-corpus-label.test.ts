@@ -332,16 +332,19 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // `c2ade411` / `81c8195d` and these pins track that deliberate re-record.
   // Re-recorded again for RISE-0MX0J5T04005WR00: the key figure doubles its
   // printed strength in place of the bonus and the named enemy loses `value`,
-  // moving the measured figures once more.
+  // moving the measured figures once more. Re-recorded again for
+  // RISE-0MX0J5U5Y001ZI8G: an undefended slot-bound moment is swept to its
+  // owner's discard pile when the enemy takes the slot, with no face-off.
   'docs/balance/rising-sweep-250-key-moments/key-moments.json':
-    '37cb10adc9b8316c44dee4fe92932a488f943fdb110758d5749bf6b1d3e5446a',
+    '5a0fbccc5144912bea7800f91927f2365a35b415e6b161fa3c05b27ff3ef8b87',
   // Re-recorded under the symmetric damage-exchange ruleset and now part of
   // the labelled corpus: the directory has no `rising-sweep-` prefix, so the
   // name-based enumeration used to skip it entirely (RISE-0MWT9SM3M0003GC3).
-  // Re-recorded for the slot-bound moment ruleset (RISE-0MX0J5RV4003ZQDF) and
-  // again for key-figure doubling / named-enemy debuff (RISE-0MX0J5T04005WR00).
+  // Re-recorded for the slot-bound moment ruleset (RISE-0MX0J5RV4003ZQDF), again
+  // for key-figure doubling / named-enemy debuff (RISE-0MX0J5T04005WR00), and
+  // again for the no-battle sweep rule (RISE-0MX0J5U5Y001ZI8G).
   'docs/balance/rising-moment-adversary-250/moment-adversary.json':
-    '803b25845801a839462dcec7cf49973579d6e65ed7f2152a7b30b94df9371b2d',
+    'd781edef55075761eb2d4df99e66b20fccb76ed3e46364698d0de37551c9ea45',
   // RISE-0MWX1XQJH001NUUY: the fresh 250-seed sweep the restored cadence bands
   // are derived from — deliberate corpus growth (a new payload, pinned here per
   // the AC3 note above), not a rewrite of a historical figure.
