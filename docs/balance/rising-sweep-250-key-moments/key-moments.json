@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-28T12:12:58.848Z",
-  "baseCommit": "c2ade411",
+  "generatedAt": "2026-12-28T14:44:48.218Z",
+  "baseCommit": "63ad959e",
   "mechanic": "progressiveFaceOff",
   "seeds": 250,
   "seedPrefix": "rising-sweep",
@@ -114,60 +114,60 @@
     "moments": {
       "matches": 250,
       "outcomes": {
-        "playerWins": 209,
-        "adversaryWins": 41,
-        "ties": 7,
-        "playerWinRate": 0.836,
-        "adversaryWinRate": 0.164,
-        "averagePlayerVp": 26.32,
-        "averageAdversaryVp": 14.064,
-        "vpSpread": 12.256
+        "playerWins": 213,
+        "adversaryWins": 37,
+        "ties": 8,
+        "playerWinRate": 0.852,
+        "adversaryWinRate": 0.148,
+        "averagePlayerVp": 26.22,
+        "averageAdversaryVp": 14.276,
+        "vpSpread": 11.944
       },
       "faceOffs": {
-        "total": 8629,
-        "ties": 1852,
+        "total": 8624,
+        "ties": 1851,
         "tieRate": 0.2146,
-        "meanPlayerTotal": 2.9323,
-        "meanAdversaryTotal": 2.251,
-        "meanWinningMargin": 1.5843,
+        "meanPlayerTotal": 2.9365,
+        "meanAdversaryTotal": 2.2668,
+        "meanWinningMargin": 1.5994,
         "marginHistogram": {
-          "exactTie": 1852,
-          "one": 3514,
-          "two": 1733,
-          "threeOrMore": 1530
+          "exactTie": 1851,
+          "one": 3498,
+          "two": 1720,
+          "threeOrMore": 1555
         },
-        "wins": 6777,
-        "meanAttritionDamage": 1.6934,
-        "meanAttenuationBudget": 3.3205,
-        "totalRemoved": 13297,
-        "meanRemovedPerFaceOff": 1.541,
+        "wins": 6773,
+        "meanAttritionDamage": 1.6925,
+        "meanAttenuationBudget": 3.3477,
+        "totalRemoved": 13282,
+        "meanRemovedPerFaceOff": 1.5401,
         "removalsBySide": {
-          "player": 6343,
-          "adversary": 6586
+          "player": 6351,
+          "adversary": 6553
         }
       },
       "moments": {
-        "playerFires": 442,
-        "adversaryFires": 149,
+        "playerFires": 443,
+        "adversaryFires": 147,
         "byPolarity": {
-          "single": 552,
+          "single": 551,
           "twoPerson": 39
         },
         "negativeReductions": 0,
         "negativeRemovals": 0,
         "negativeRemovalRate": 0,
         "targets": {
-          "spiritSide": 442,
-          "adversarySide": 149
+          "spiritSide": 443,
+          "adversarySide": 147
         },
         "player": {
-          "plays": 442,
+          "plays": 443,
           "targets": {
-            "spiritSide": 442,
+            "spiritSide": 443,
             "adversarySide": 0
           },
           "byPolarity": {
-            "single": 412,
+            "single": 413,
             "twoPerson": 30
           },
           "targetFigures": [
@@ -176,11 +176,11 @@
               "count": 40
             },
             {
-              "figureId": "diarmait-mac-murchada",
-              "count": 38
+              "figureId": "hugh-roe-odonnell",
+              "count": 40
             },
             {
-              "figureId": "hugh-roe-odonnell",
+              "figureId": "diarmait-mac-murchada",
               "count": 38
             },
             {
@@ -189,7 +189,7 @@
             },
             {
               "figureId": "john-de-courcy",
-              "count": 35
+              "count": 34
             },
             {
               "figureId": "hugh-oneill",
@@ -205,66 +205,70 @@
             },
             {
               "figureId": "felim-oneill-kinard",
-              "count": 14
+              "count": 15
+            },
+            {
+              "figureId": "rory-odonnell",
+              "count": 15
             },
             {
               "figureId": "fiach-mchugh-obyrne",
               "count": 14
             },
             {
-              "figureId": "rory-odonnell",
-              "count": 14
-            },
-            {
               "figureId": "turlough-ocarolan",
-              "count": 14
+              "count": 13
             },
             {
               "figureId": "eibhlin-dubh-ni-chonaill",
-              "count": 13
+              "count": 12
+            },
+            {
+              "figureId": "wolfe-tone",
+              "count": 11
             },
             {
               "figureId": "aogan-o-rahaille",
               "count": 10
             },
             {
-              "figureId": "wolfe-tone",
-              "count": 10
-            },
-            {
-              "figureId": "lord-edward-fitzgerald",
+              "figureId": "geoffrey-keating",
               "count": 9
             },
             {
-              "figureId": "geoffrey-keating",
+              "figureId": "lord-edward-fitzgerald",
               "count": 8
-            },
-            {
-              "figureId": "lady-augusta-gregory",
-              "count": 8
-            },
-            {
-              "figureId": "asenath-nicholson",
-              "count": 7
-            },
-            {
-              "figureId": "brian-merriman",
-              "count": 7
             },
             {
               "figureId": "dubhaltach-mac-fhirbhisigh",
               "count": 7
             },
             {
-              "figureId": "jeremiah-odonovan-rossa",
-              "count": 7
+              "figureId": "asenath-nicholson",
+              "count": 6
             },
             {
-              "figureId": "father-john-murphy",
+              "figureId": "brian-merriman",
               "count": 6
             },
             {
               "figureId": "charles-stewart-parnell",
+              "count": 6
+            },
+            {
+              "figureId": "lady-augusta-gregory",
+              "count": 6
+            },
+            {
+              "figureId": "father-john-murphy",
+              "count": 5
+            },
+            {
+              "figureId": "jeremiah-odonovan-rossa",
+              "count": 5
+            },
+            {
+              "figureId": "jonathan-swift",
               "count": 5
             },
             {
@@ -272,7 +276,7 @@
               "count": 5
             },
             {
-              "figureId": "jonathan-swift",
+              "figureId": "james-stephens",
               "count": 4
             },
             {
@@ -280,8 +284,8 @@
               "count": 3
             },
             {
-              "figureId": "william-smith-obrien",
-              "count": 3
+              "figureId": "anna-parnell",
+              "count": 2
             },
             {
               "figureId": "anne-devlin",
@@ -292,7 +296,7 @@
               "count": 2
             },
             {
-              "figureId": "james-stephens",
+              "figureId": "fanny-parnell",
               "count": 2
             },
             {
@@ -300,7 +304,7 @@
               "count": 2
             },
             {
-              "figureId": "margaret-aylward",
+              "figureId": "michael-davitt",
               "count": 2
             },
             {
@@ -308,8 +312,8 @@
               "count": 2
             },
             {
-              "figureId": "anna-parnell",
-              "count": 1
+              "figureId": "william-smith-obrien",
+              "count": 2
             },
             {
               "figureId": "daniel-oconnell",
@@ -320,58 +324,58 @@
               "count": 1
             },
             {
-              "figureId": "fanny-parnell",
-              "count": 1
-            },
-            {
               "figureId": "james-fintan-lalor",
               "count": 1
             },
             {
-              "figureId": "michael-davitt",
+              "figureId": "margaret-aylward",
+              "count": 1
+            },
+            {
+              "figureId": "patrick-pearse",
               "count": 1
             }
           ],
           "momentCards": [
             {
-              "momentId": "moment-oneill-yellow-ford",
-              "count": 108
-            },
-            {
               "momentId": "moment-strongbow-waterford",
               "count": 104
             },
             {
-              "momentId": "moment-tone-united-irishmen",
-              "count": 45
+              "momentId": "moment-oneill-yellow-ford",
+              "count": 99
             },
             {
               "momentId": "moment-grace-omalley-greenwich",
-              "count": 37
+              "count": 48
             },
             {
-              "momentId": "moment-ruaidri-submission",
-              "count": 28
+              "momentId": "moment-tone-united-irishmen",
+              "count": 42
+            },
+            {
+              "momentId": "moment-owen-roe-benburb",
+              "count": 35
             },
             {
               "momentId": "moment-swift-drapiers-letters",
               "count": 28
             },
             {
-              "momentId": "moment-owen-roe-benburb",
+              "momentId": "moment-devoy-catalpa",
               "count": 27
             },
             {
-              "momentId": "moment-devoy-catalpa",
-              "count": 26
+              "momentId": "moment-ruaidri-submission",
+              "count": 27
             },
             {
               "momentId": "moment-rory-odonnell-flight-of-earls",
-              "count": 19
+              "count": 14
             },
             {
               "momentId": "moment-oconnell-emancipation",
-              "count": 14
+              "count": 12
             },
             {
               "momentId": "moment-pearse-proclamation",
@@ -379,18 +383,18 @@
             },
             {
               "momentId": "moment-parnell-kilmainham",
-              "count": 2
+              "count": 3
             }
           ]
         },
         "adversary": {
-          "plays": 149,
+          "plays": 147,
           "targets": {
             "spiritSide": 0,
-            "adversarySide": 149
+            "adversarySide": 147
           },
           "byPolarity": {
-            "single": 140,
+            "single": 138,
             "twoPerson": 9
           },
           "targetFigures": [
@@ -400,39 +404,39 @@
             },
             {
               "figureId": "robert-devereux-essex",
-              "count": 26
+              "count": 25
             },
             {
               "figureId": "william-iii",
-              "count": 26
+              "count": 25
             },
             {
               "figureId": "oliver-cromwell",
-              "count": 22
-            },
-            {
-              "figureId": "sir-robert-peel",
-              "count": 10
+              "count": 21
             },
             {
               "figureId": "gerard-lake",
               "count": 9
             },
             {
+              "figureId": "sir-robert-peel",
+              "count": 9
+            },
+            {
+              "figureId": "charles-trevelyan",
+              "count": 8
+            },
+            {
               "figureId": "lord-clanricarde",
               "count": 8
             },
             {
-              "figureId": "charles-trevelyan",
-              "count": 7
+              "figureId": "arthur-balfour",
+              "count": 6
             },
             {
               "figureId": "edward-carson",
               "count": 6
-            },
-            {
-              "figureId": "arthur-balfour",
-              "count": 5
             },
             {
               "figureId": "charles-blount-mountjoy",
@@ -446,22 +450,22 @@
             },
             {
               "momentId": "moment-essex-campaign",
-              "count": 26
+              "count": 25
             },
             {
               "momentId": "moment-william-boyne",
-              "count": 26
+              "count": 25
             },
             {
               "momentId": "moment-cromwell-drogheda",
-              "count": 22
-            },
-            {
-              "momentId": "moment-peel-emancipation",
-              "count": 10
+              "count": 21
             },
             {
               "momentId": "moment-lake-vinegar-hill",
+              "count": 9
+            },
+            {
+              "momentId": "moment-peel-emancipation",
               "count": 9
             },
             {
@@ -470,15 +474,15 @@
             },
             {
               "momentId": "moment-trevelyan-relief",
-              "count": 7
+              "count": 8
+            },
+            {
+              "momentId": "moment-balfour-congested-districts",
+              "count": 6
             },
             {
               "momentId": "moment-carson-covenant",
               "count": 6
-            },
-            {
-              "momentId": "moment-balfour-congested-districts",
-              "count": 5
             },
             {
               "momentId": "moment-mountjoy-kinsale",
@@ -490,8 +494,8 @@
       "reducedLossVp": {
         "reducedAdversaryLosses": 0,
         "averageVpConcededByReducedAdversary": 0,
-        "unreducedAdversaryLosses": 4125,
-        "averageVpConcededByUnreducedAdversary": 1.5952
+        "unreducedAdversaryLosses": 4103,
+        "averageVpConcededByUnreducedAdversary": 1.5976
       },
       "deadEnds": {
         "maskedStallMatches": 0,
@@ -503,12 +507,12 @@
   },
   "comparison": {
     "tieRateDelta": -0.0265,
-    "meanWinningMarginDelta": -0.0584,
-    "meanAttritionDamageDelta": -0.0103,
-    "meanAttenuationBudgetDelta": 0.0754,
-    "playerWinRateDelta": 0.284,
-    "adversaryWinRateDelta": -0.284,
-    "totalRemovedDelta": 321
+    "meanWinningMarginDelta": -0.0433,
+    "meanAttritionDamageDelta": -0.0112,
+    "meanAttenuationBudgetDelta": 0.1026,
+    "playerWinRateDelta": 0.3,
+    "adversaryWinRateDelta": -0.3,
+    "totalRemovedDelta": 306
   },
   "decision": null,
   "reproduction": {
@@ -582,32 +586,32 @@
       {
         "arm": "moments",
         "seed": "rising-sweep-1",
-        "turns": 277,
+        "turns": 284,
         "endReason": "timeline-control",
-        "playerVp": 59,
+        "playerVp": 47,
         "adversaryVp": 20,
         "winner": "player",
         "tie": false,
         "faceOffs": 55,
-        "faceOffTies": 9,
-        "playerMomentFires": 3,
+        "faceOffTies": 12,
+        "playerMomentFires": 4,
         "adversaryMomentFires": 0,
-        "cardsRemoved": 83
+        "cardsRemoved": 85
       },
       {
         "arm": "moments",
         "seed": "rising-sweep-2",
-        "turns": 100,
+        "turns": 86,
         "endReason": "timeline-control",
-        "playerVp": 17,
-        "adversaryVp": 6,
+        "playerVp": 16,
+        "adversaryVp": 4,
         "winner": "player",
         "tie": false,
-        "faceOffs": 19,
+        "faceOffs": 17,
         "faceOffTies": 3,
         "playerMomentFires": 1,
         "adversaryMomentFires": 0,
-        "cardsRemoved": 29
+        "cardsRemoved": 26
       }
     ]
   }
