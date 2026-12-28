@@ -262,25 +262,32 @@ judgement** says the moment improves a slot's outcome.
   denial / sacrifice / draw / retire / discard rungs. A winning placement is
   never passed over for a moment; the chooser returns no play while a winning
   placement exists.
-- **Mirrored polarity read from the card as written.** The moment's signed
-  value is read from the card's authored value (never hard-coded):
-  `+N` on the adversary participant and `−N` on the spirit participant of a
-  two-person moment, and positive-only for a single-person moment — the mirror
-  of the player's `momentSignedValueForCard`.
+- **Mirrored polarity read from the card as written.** The moment's authored
+  value is read from the card (never hard-coded) through the same slot-aura
+  read the resolver uses: every allied character on the moment's slot gains
+  `+value`, the key figure's printed base strength is doubled in place of that
+  bonus, and a two-person moment's named enemy loses `value` when it stands on
+  the slot's opposing side — the adversary's mirror of the player's aura.
 - **Weighted-score judgement.** Each candidate moment play — a held moment
-  crossed with one of its participant figures already on the board (either
-  side, with no moment already attached) — is priced as
+  crossed with each board slot, where the slot passes the shared placement
+  gate and carries no moment yet — is priced as
   `net = MOMENT_VERDICT_FLIP_WEIGHT × verdictSteps +
   MOMENT_STRENGTH_DELTA_WEIGHT × strengthDelta +
-  MOMENT_DENIAL_VALUE_WEIGHT × max(0, −signedValue)`: a **verdict flip**
-  (`loss` 0 → `tie` 1 → `win` 2), a **strength delta** (the movement in the
-  adversary's margin across the resolved slot) and a **denial-like value**
-  (the enemy base strength a two-person reduction shaves). The play is
-  **admissible** when the net **exceeds** the documented threshold
-  (`MOMENT_NET_THRESHOLD`, shipped `0` — every strictly-favourable moment is
-  worth the turn), and the best admissible play becomes the turn's single
-  action. The balance sweep for the 1–2 range (RISE-0MWJ74OJI001RR53)
-  measures its fairness.
+  MOMENT_DENIAL_VALUE_WEIGHT × namedEnemyDebuff − sweepPenalty`: a **verdict flip**
+  (`loss` 0 → `tie` 1 → `win` 2), a **strength delta** (the summed
+  allied aura movement including the key-figure doubling and the named-enemy
+  debuff read from the rules layer's slot aura) and a **denial-like value**
+  (the named-enemy debuff magnitude). A slot holding **no allied characters**
+  carries the sweep penalty (`MOMENT_SWEEP_PENALTY`, shipped `1`) because the
+  moment buffs nobody and is swept with no battle when the enemy places there.
+  The play is **admissible** when the net **exceeds** the documented threshold
+  (`MOMENT_NET_THRESHOLD`, shipped `1` — re-tuned on the committed 250-seed
+  `rising-moment-adversary` batch, RISE-0MX0J5VB7006NJHW), and the best
+  admissible play becomes the turn's single action. The re-tune held the
+  shipped weights at `MOMENT_VERDICT_FLIP_WEIGHT = 2`,
+  `MOMENT_STRENGTH_DELTA_WEIGHT = 1` and `MOMENT_DENIAL_VALUE_WEIGHT = 1`.
+  The balance sweep for the 1–2 range (RISE-0MWJ74OJI001RR53) measures its
+  fairness.
 
 ## Worked arithmetic examples
 

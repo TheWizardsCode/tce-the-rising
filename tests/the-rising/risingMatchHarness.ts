@@ -129,6 +129,7 @@ import {
   MOMENT_CARDS,
   findMomentById,
   isMomentId,
+  momentParticipants,
   type MomentDeck,
 } from '../../src/TheRisingContent';
 import { enumerateHandPlays, type HandPlay } from '../../src/TheRisingPlays';
@@ -835,7 +836,10 @@ export interface HarnessRetireRecord {
 export interface MomentPlayRecord {
   /** The moment card played. */
   readonly momentId: string;
-  /** The figure the moment landed on. */
+  /**
+   * The figure the moment landed on, or — for a slot-bound moment — the key
+   * figure when it stands on the slot, else the moment id itself.
+   */
   readonly targetFigureId: string;
   /** The card's polarity subtype (`single` or `two-person`). */
   readonly polarity: MomentPolarity;
@@ -3038,13 +3042,22 @@ function runProgressiveMatch(
         endReason = 'stuck';
         break;
       }
+      const playedCard = findMomentById(round.moment.momentId);
+      const keyFigure = playedCard
+        ? momentParticipants(playedCard).keyFigure
+        : null;
+      const keyFigureOnSlot =
+        keyFigure !== null &&
+        stackMembers(state.board, round.moment.slotIndex, 'adversary').some(
+          (member) => member.adversaryId === keyFigure,
+        );
       momentPlays.push({
         momentId: round.moment.momentId,
-        targetFigureId: round.moment.targetFigureId,
+        targetFigureId: keyFigureOnSlot && keyFigure !== null ? keyFigure : round.moment.momentId,
         polarity: round.moment.polarity,
-        signedValue: round.moment.signedValue,
+        signedValue: playedCard?.value ?? 0,
         slotIndex: round.moment.slotIndex,
-        targetSide: round.moment.targetSide,
+        targetSide: 'adversary',
         removedFigure: false,
       });
       state = played.state;

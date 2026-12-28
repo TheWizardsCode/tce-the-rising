@@ -117,7 +117,7 @@ describe('key-moments docs — the documented weights match the shipped constant
     expect(MOMENT_VERDICT_FLIP_WEIGHT).toBe(2);
     expect(MOMENT_STRENGTH_DELTA_WEIGHT).toBe(1);
     expect(MOMENT_DENIAL_VALUE_WEIGHT).toBe(1);
-    expect(MOMENT_NET_THRESHOLD).toBe(0);
+    expect(MOMENT_NET_THRESHOLD).toBe(1);
 
     // The design page quotes the same three-term formula and the shipped `0`
     // threshold, so a rebalance without a docs update fails here.
@@ -125,7 +125,7 @@ describe('key-moments docs — the documented weights match the shipped constant
     expect(section).toMatch(/verdict flip/i);
     expect(section).toMatch(/strength delta/i);
     expect(section).toMatch(/denial-like value/i);
-    expect(section).toMatch(/MOMENT_NET_THRESHOLD\s*`?,\s*shipped\s+`?0/i);
+    expect(section).toMatch(/MOMENT_NET_THRESHOLD\s*`?,\s*shipped\s+`?1/i);
   });
 
   it('the docs describe the two live exports the rule is built from', () => {

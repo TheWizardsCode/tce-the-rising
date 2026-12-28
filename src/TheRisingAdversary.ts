@@ -333,7 +333,7 @@ import {
   isMomentId,
   momentGateFigure,
   momentParticipants,
-  momentSignedValueForCard,
+  momentSlotAdjustment,
   type Adversary,
   type AdversaryDeck,
   type MomentCard,
@@ -358,7 +358,6 @@ import {
   transition,
   type BoardSlot,
   type RisingState,
-  type StackSide,
 } from './TheRisingState';
 import type { BoardSide } from './TheRisingOrdering';
 import {
@@ -573,6 +572,13 @@ export interface AdversaryTurnOptions {
    * RISE-0MWJHR10Q009U5MR.
    */
   readonly momentThreshold?: number;
+  /**
+   * The fixed penalty charged when a moment is played onto a slot holding **no
+   * allied characters** (defaults to {@link MOMENT_SWEEP_PENALTY}). A moment on
+   * such a slot buffs nobody and is swept when the enemy takes the slot with no
+   * battle, so the price must pay for the likely discard.
+   */
+  readonly momentSweepPenalty?: number;
 }
 
 /** The number of timeline bands (one per board slot). */
@@ -986,14 +992,20 @@ export const FOLLOW_UP_HELD_CERTAINTY = 1;
 
 /**
  * Value of **one verdict step** a moment gains the adversary
- * ({@link scoreMomentPlay}, defaults to `2`).
+ * ({@link scoreMomentPlay}, shipped `2`).
  *
  * A moment's verdict flip prices the swing in the slot's three-state outcome:
  * `loss → tie` and `tie → win` are each one step, `loss → win` is two. The
  * weight scales each step, so a full loss→win flip is worth twice a single
- * band at the default `2`. The ladder is `loss` (`0`), `tie` (`1`), `win`
+ * band at the shipped `2`. The ladder is `loss` (`0`), `tie` (`1`), `win`
  * (`2`); an uncontested slot (`null`) scores `0` steps — there is no contest
  * to flip.
+ *
+ * **250-seed re-tune (RISE-0MX0J5VB7006NJHW).** Re-measured on the committed
+ * `rising-moment-adversary` batch under slot-targeted pricing: lowering this
+ * to `1` left the chosen threshold-1 reading byte-identical (the admissible
+ * plays are strength-delta driven), so the shipped `2` is retained for the
+ * verdict flips the slot aura can still buy.
  *
  * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
  */
@@ -1001,15 +1013,23 @@ export const MOMENT_VERDICT_FLIP_WEIGHT = 2;
 
 /**
  * Value of one point of **adversary-favouring margin** a moment adds to the
- * resolved slot total ({@link scoreMomentPlay}, defaults to `1`).
+ * resolved slot total ({@link scoreMomentPlay}, shipped `1`).
  *
- * A moment changes the target figure's base strength, so the slot's margin —
- * `own total − enemy total`, each the summed base strengths plus the support
- * bonus — moves by the moment's signed value. A `+N` on an own figure and a
- * `−N` on an enemy figure both move the margin the same one point in the
- * adversary's favour; the term prices that movement even when it does not
- * cross a verdict boundary. A moment never enters the support bonus, so the
- * delta is exactly the signed value and never a support swing.
+ * A slot-bound moment changes the slot's margin — `own total − enemy total`,
+ * each the summed base strengths plus the support bonus — through the rules
+ * layer's slot aura: every allied character gains the authored value, the key
+ * figure doubles its printed strength in place of that bonus, and a two-person
+ * moment's named enemy loses the authored value. The term prices that summed
+ * movement even when it does not cross a verdict boundary. A moment never
+ * enters the support bonus, so the delta is the aura movement and never a
+ * support swing.
+ *
+ * **250-seed re-tune (RISE-0MX0J5VB7006NJHW).** Retained at `1`: the shipped
+ * threshold `1` with this weight admits the two-person subtype (3 fires on the
+ * batch, matching the pre-slot baseline) while cutting the moment-happy
+ * threshold-0 reading (`263` fires on `154` seeds) to `139` fires on `106`
+ * seeds; raising the threshold to `2` silenced the two-person subtype
+ * entirely.
  *
  * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
  */
@@ -1017,14 +1037,20 @@ export const MOMENT_STRENGTH_DELTA_WEIGHT = 1;
 
 /**
  * Value of one point of **enemy base strength** a moment shaves
- * ({@link scoreMomentPlay}, defaults to `1`).
+ * ({@link scoreMomentPlay}, shipped `1`).
  *
- * A two-person moment read on the spirit participant subtracts its value from
- * an enemy figure — the denial-like half of the mirrored polarity. The term
- * prices the magnitude of that reduction (`max(0, −signedValue)`), so a boost
- * carries no denial value and a `−N` reduction carries exactly `N`; it is the
- * same kind of term as the denial price's enemy-stack weight, but for a
- * moment the shave is a single figure rather than a whole removed stack.
+ * A two-person moment's **named enemy** on the slot's opposing side loses the
+ * authored value — the denial-like half of the mirrored polarity, read from
+ * the same {@link momentSlotAdjustment} the resolver uses. The term prices
+ * that magnitude (`1` or `2` when the named enemy is present, `0` otherwise);
+ * it is the same kind of term as the denial price's enemy-stack weight, but
+ * for a moment the shave is a single named figure rather than a whole removed
+ * stack.
+ *
+ * **250-seed re-tune (RISE-0MX0J5VB7006NJHW).** Retained at `1`: a candidate
+ * grid at `2` and `3` left the chosen threshold-1 batch unchanged (the named
+ * enemy is rarely on the moment's slot in the seed batch), so no evidence
+ * justified adding weight to the debuff.
  *
  * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
  */
@@ -1032,18 +1058,42 @@ export const MOMENT_DENIAL_VALUE_WEIGHT = 1;
 
 /**
  * The net a moment must **exceed** before it is worth the turn
- * ({@link scoreMomentPlay}, defaults to `0`).
+ * ({@link scoreMomentPlay}, shipped `1`).
  *
  * A net at or below the threshold means the moment does not improve the
  * slot's outcome enough to spend the turn's single action, so it is refused.
- * The shipped default `0` keeps every strictly-favourable moment admissible;
- * a balance review can move it through
- * {@link AdversaryTurnOptions.momentThreshold} without touching the
- * arithmetic.
+ * The shipped `1` (raised from the figure-priced `0`) makes a moment clear a
+ * real bar rather than merely being strictly favourable; a balance review can
+ * move it through {@link AdversaryTurnOptions.momentThreshold} without
+ * touching the arithmetic.
+ *
+ * **250-seed re-tune (RISE-0MX0J5VB7006NJHW).** On the committed
+ * `rising-moment-adversary` batch with slot-targeted pricing: threshold `0`
+ * fired `263` moments across `154` seeds (the slot aura made the rung
+ * moment-happy against the `74`-fire figure-priced baseline); threshold `1`
+ * fires `139` across `106` seeds (136 single, 3 two-person) and holds the
+ * adversary at 29 wins (11.6%), matching the figure-priced baseline's
+ * fairness; threshold `2` fires `64` moments but no two-person moment at all.
+ * `1` is the highest reading that keeps both polarity subtypes playable.
  *
  * Units: additive score points, directly comparable with the moment `net`.
  */
-export const MOMENT_NET_THRESHOLD = 0;
+export const MOMENT_NET_THRESHOLD = 1;
+
+/**
+ * Fixed penalty charged when a moment is played onto a slot holding **no
+ * allied characters** ({@link scoreMomentPlay}, shipped `1`).
+ *
+ * A moment on an undefended slot buffs nobody and is swept from play with no
+ * battle the moment the enemy places a character there, so the turn is likely
+ * wasted. The term is subtracted from the moment `net`; a play is still
+ * admissible only when the reduced net exceeds {@link MOMENT_NET_THRESHOLD}.
+ * The 250-seed re-tune (RISE-0MX0J5VB7006NJHW) confirmed `1` is sufficient to
+ * keep undefended slots inadmissible at the shipped threshold.
+ *
+ * Units: additive score points, directly comparable with the moment `net`.
+ */
+export const MOMENT_SWEEP_PENALTY = 1;
 
 /** One of the five half-open timeline bands a slot stands for. */
 export interface TimelineBand {
@@ -2219,32 +2269,38 @@ export function scoreSacrificePlacement(
 
 /**
  * One candidate moment play, priced — the pure score of playing `momentId`
- * onto `targetFigureId` as the adversary reads it (RISE-0MWJHR10Q009U5MR).
+ * into `slotIndex` as the adversary reads it (RISE-0MX0J5VB7006NJHW).
  *
- * The three terms mirror the existing denial / sacrifice / timeline-coverage
- * style: a **verdict flip** (the swing in the slot's three-state outcome), a
+ * The play targets a **slot**, not a figure: the moment's aura is read from
+ * the rules layer's own `momentSlotAdjustment`, so every allied character on
+ * the slot gains the authored value, the key figure doubles its printed
+ * strength in place of that bonus, and a two-person moment's named enemy loses
+ * the authored value. The three priced terms keep their established weights:
+ * a **verdict flip** (the swing in the slot's three-state outcome), a
  * **strength delta** (the movement in the adversary's margin across the
- * resolved slot total) and a **denial-like value** (the enemy base strength a
- * two-person reduction shaves).
+ * resolved slot, carrying the doubled key figure and the debuff), and a
+ * **denial-like value** (the named-enemy debuff), less the sweep penalty for a
+ * slot with no allied characters.
  */
 export interface MomentPlayScore {
   /** The moment card being played. */
   readonly momentId: string;
-  /** The figure the moment lands on (already on the board). */
-  readonly targetFigureId: string;
-  /** Which side the target sits on. */
-  readonly targetSide: MomentSide;
-  /** The board slot the target occupies. */
+  /** The board slot the moment is bound to. */
   readonly slotIndex: number;
   /** The card's polarity subtype. */
   readonly polarity: MomentPolarity;
+  /** The side the moment card belongs to. */
+  readonly momentSide: MomentSide;
   /**
-   * The base-strength change the card applies **as the adversary reads it**:
-   * `+value` on the adversary participant (and on any single-person target),
-   * `−value` on the spirit participant of a two-person moment — the mirror of
-   * the player's `momentSignedValue`.
+   * The summed allied adjustment the moment would apply on its own side:
+   * `+value` per allied figure, with the key figure's printed strength doubled
+   * in place of that bonus.
    */
-  readonly signedValue: number;
+  readonly alliedBuff: number;
+  /** The key figure's doubling adjustment (included in {@link alliedBuff}), or `0`. */
+  readonly keyFigureBonus: number;
+  /** The enemy base strength the named-enemy debuff shaves (`value` or `0`). */
+  readonly namedEnemyDebuff: number;
   /** The slot's verdict before the moment, or `null` when it is uncontested. */
   readonly outcomeBefore: AdversarySlotOutcome | null;
   /** The slot's verdict after the moment, or `null` when it is uncontested. */
@@ -2253,41 +2309,29 @@ export interface MomentPlayScore {
   readonly verdictSteps: number;
   /**
    * The change in the adversary's margin across the resolved slot
-   * (`own total − enemy total` after, minus before).
+   * (`own total − enemy total` after, minus before), read from the same
+   * slot-aura arithmetic the resolver uses.
    */
   readonly strengthDelta: number;
   /** `MOMENT_VERDICT_FLIP_WEIGHT × verdictSteps`. */
   readonly verdictValue: number;
   /** `MOMENT_STRENGTH_DELTA_WEIGHT × strengthDelta`. */
   readonly strengthDeltaValue: number;
-  /**
-   * `MOMENT_DENIAL_VALUE_WEIGHT × the enemy base strength the moment shaves`
-   * (`max(0, −signedValue)` — a two-person reduction on the spirit side), or
-   * `0` for a boost.
-   */
+  /** `MOMENT_DENIAL_VALUE_WEIGHT × namedEnemyDebuff`. */
   readonly denialValue: number;
-  /** `verdictValue + strengthDeltaValue + denialValue`. */
+  /**
+   * The fixed penalty charged when the slot holds no allied characters (the
+   * moment is likely swept with no battle), or `0` on a defended slot.
+   */
+  readonly sweepPenalty: number;
+  /**
+   * `verdictValue + strengthDeltaValue + denialValue − sweepPenalty`.
+   */
   readonly net: number;
   /** The activation threshold the net must **exceed**. */
   readonly threshold: number;
   /** Whether the moment is worth the turn: `net > threshold`. */
   readonly admissible: boolean;
-}
-
-/**
- * The base-strength change a moment applies **as the adversary reads it**.
- *
- * The adversary's moments deck carries adversary-favouring two-person moments
- * (producer Q1 = A): the mirrored polarity reads `+value` on the adversary
- * participant and `−value` on the spirit participant of a two-person moment,
- * while a single-person moment is positive-only (`+value` on any target). The
- * value always comes from the card's authored {@link MomentCard.value} (the
- * 1–2 range), never a hard-coded strength. Delegated to the shared
- * {@link momentSignedValueForCard} — for an `side: 'adversary'` card that is
- * exactly the mirrored reading, and a single source of truth.
- */
-function momentAdversarySignedValue(moment: MomentCard, targetSide: MomentSide): number {
-  return momentSignedValueForCard(moment, targetSide);
 }
 
 /** The verdict ladder a moment's flip is measured against. */
@@ -2316,7 +2360,7 @@ interface MomentSlotTotals {
  * shared helpers the resolver reads (`Σ card.strength` +
  * {@link evaluateSupportBonus}), so the score can never disagree with the
  * face-off arithmetic. A moment never enters the support bonus, so the only
- * thing {@link scoreMomentPlay} changes is the target card's own strength.
+ * thing a slot-bound moment changes is the slot card's own strength.
  */
 function momentSlotTotals(board: LoopBoard, slotIndex: number): MomentSlotTotals {
   const playerCards = boardCardsAt(board, 'player', slotIndex);
@@ -2339,70 +2383,93 @@ function momentSlotTotals(board: LoopBoard, slotIndex: number): MomentSlotTotals
 }
 
 /**
- * Project the loop board after the moment lands on `targetFigureId`.
+ * The slot-aura pricing terms for one hypothetical moment bound to
+ * `slotIndex`, read through the rules layer's own {@link momentSlotAdjustment}
+ * so the AI and the resolver can never disagree about the arithmetic:
  *
- * The moment's signed value joins the figure's **base strength** and never the
- * support bonus (its moment-exclusive strength is unchanged), so the projected
- * card adds `signedValue` to both `strength` and `momentStrength`. A figure
- * reduced to zero leaves the board, mirroring the `play-moment` transition's
- * "reduced to zero leaves play" rule (RISE-0MWJH85S0002N6J3).
+ * - `alliedBuff` — the summed adjustment on the adversary's characters on the
+ *   slot (`+value` per ally, the key figure's printed strength doubled in
+ *   place of that bonus);
+ * - `keyFigureBonus` — the key figure's doubling share of `alliedBuff`, or
+ *   `0` when the key figure is not on the slot;
+ * - `namedEnemyDebuff` — the enemy base strength the two-person moment's named
+ *   enemy loses when it stands on the slot's player side, or `0`.
  */
-function loopBoardAfterMoment(
-  board: LoopBoard,
-  targetFigureId: string,
-  signedValue: number,
-): LoopBoard {
-  const target = board.cards.find((card) => card.cardId === targetFigureId);
-  if (target === undefined) {
-    return board;
+function momentSlotAuraTerms(
+  state: RisingState,
+  moment: MomentCard,
+  slotIndex: number,
+  options: AdversaryTurnOptions,
+): { alliedBuff: number; keyFigureBonus: number; namedEnemyDebuff: number } {
+  const roster = options.roster ?? ROSTER;
+  const deck = options.deck ?? ADVERSARIES;
+  const roles = momentParticipants(moment, roster, deck);
+  let alliedBuff = 0;
+  let keyFigureBonus = 0;
+  let namedEnemyDebuff = 0;
+  for (const member of stackMembers(state.board, slotIndex, 'adversary')) {
+    const authored = deck.find((candidate) => candidate.id === member.adversaryId)?.strength;
+    if (authored === undefined) continue;
+    const adjustment = momentSlotAdjustment(
+      moment,
+      member.adversaryId,
+      'adversary',
+      authored,
+      roster,
+      deck,
+    );
+    if (adjustment > 0) {
+      alliedBuff += adjustment;
+      if (member.adversaryId === roles.keyFigure) {
+        keyFigureBonus += adjustment;
+      }
+    }
   }
-  if (target.strength + signedValue <= 0) {
-    return { cards: board.cards.filter((card) => card.cardId !== targetFigureId) };
+  for (const member of stackMembers(state.board, slotIndex, 'player')) {
+    const authored = roster.spirits.find((candidate) => candidate.id === member.spiritId)?.strength;
+    if (authored === undefined) continue;
+    const adjustment = momentSlotAdjustment(
+      moment,
+      member.spiritId,
+      'spirit',
+      authored,
+      roster,
+      deck,
+    );
+    if (adjustment < 0) {
+      namedEnemyDebuff += -adjustment;
+    }
   }
-  return {
-    cards: board.cards.map((card) =>
-      card.cardId === targetFigureId
-        ? {
-            ...card,
-            strength: card.strength + signedValue,
-            momentStrength: (card.momentStrength ?? 0) + signedValue,
-          }
-        : card,
-    ),
-  };
+  return { alliedBuff, keyFigureBonus, namedEnemyDebuff };
 }
 
 /**
- * Price one hypothetical **moment play** — `momentId` played onto
- * `targetFigureId` — as the summed weighted terms
- * (RISE-0MWJHR10Q009U5MR, parent RISE-0MWJ74NH1007PB8W):
+ * Price one hypothetical **moment play** — `momentId` bound to `slotIndex` —
+ * as the summed weighted terms (RISE-0MX0J5VB7006NJHW, replacing the
+ * figure-targeted pricing of RISE-0MWJHR10Q009U5MR):
  *
  * `net = MOMENT_VERDICT_FLIP_WEIGHT × verdictSteps
  *        + MOMENT_STRENGTH_DELTA_WEIGHT × strengthDelta
- *        + MOMENT_DENIAL_VALUE_WEIGHT × max(0, −signedValue)`,
+ *        + MOMENT_DENIAL_VALUE_WEIGHT × namedEnemyDebuff
+ *        − sweepPenalty`,
  *
  * with every weight and the threshold overridable through
- * {@link AdversaryTurnOptions}. The three terms read the moment's **mirrored
- * polarity as written** (producer Q1 = A): `+N` on the adversary participant
- * and `−N` on the spirit participant of a two-person moment, positive-only for
- * a single-person moment, with the value always from the card's authored
- * 1–2 range.
- *
- * - **verdict flip** — the swing in the slot's three-state outcome (`loss` 0,
- *   `tie` 1, `win` 2, `null` 0), floored at 0 so a moment that worsens the
- *   verdict is never rewarded;
- * - **strength delta** — the movement in the adversary's margin (`own total −
- *   enemy total`) across the resolved slot, read through the same shared
- *   totals the resolver uses, so a `+N` boost and a `−N` reduction both move
- *   the margin one point in the adversary's favour;
- * - **denial-like value** — the enemy base strength a two-person reduction
- *   shaves (`max(0, −signedValue)`); a boost carries none.
+ * {@link AdversaryTurnOptions}. The strength delta and the verdicts are read
+ * from the rules layer's own `stateBoardToLoopBoard` slot-aura projection (the
+ * resolver's arithmetic), so a doubled key figure and a debuffed named enemy
+ * both enter through the existing terms rather than through new ad-hoc
+ * weights. The named-enemy debuff is also the denial-like term. A slot holding
+ * **no allied characters** carries the sweep penalty: the moment buffs nobody
+ * and is swept without a battle when the enemy takes the slot, so it is played
+ * only when the play still clears the threshold.
  *
  * The moment must be a card the adversary holds, resolve through the supplied
- * `momentDeck`, name the target as one of its participants, and land on a
- * figure already on the board that carries no moment yet (the one-per-figure
- * cap). Any violation returns `null` — an illegal candidate is not a play the
- * policy may rank.
+ * `momentDeck`, pass the same placement gate the
+ * `adversary-play-moment` transition applies (`evaluatePlacementGate`: the
+ * moment's single-year window, own-side legality and the no-contest rule), and
+ * land on a slot that carries no moment yet (the one-per-slot cap). Any
+ * violation returns `null` — an illegal candidate is not a play the policy may
+ * rank.
  *
  * Pure and deterministic, with no `Math.random()`; neither `state` nor
  * `options` is mutated.
@@ -2410,7 +2477,7 @@ function loopBoardAfterMoment(
 export function scoreMomentPlay(
   state: RisingState,
   momentId: string,
-  targetFigureId: string,
+  slotIndex: number,
   options: AdversaryTurnOptions = {},
 ): MomentPlayScore | null {
   // The moment must be a card the adversary currently holds.
@@ -2422,44 +2489,10 @@ export function scoreMomentPlay(
   if (moment === undefined) {
     return null;
   }
-
-  // Locate the target figure on the board (either side), in ascending slot
-  // order — the same deterministic walk the play-moment transition uses.
-  let target:
-    | { readonly slotIndex: number; readonly side: StackSide }
-    | null = null;
-  for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
-    const spirit = stackMembers(state.board, slot, 'player').find(
-      (member) => member.spiritId === targetFigureId,
-    );
-    if (spirit) {
-      target = { slotIndex: slot, side: 'player' };
-      break;
-    }
-    const adversary = stackMembers(state.board, slot, 'adversary').find(
-      (member) => member.adversaryId === targetFigureId,
-    );
-    if (adversary) {
-      target = { slotIndex: slot, side: 'adversary' };
-      break;
-    }
-  }
-  if (target === null) {
-    return null; // the figure is not on the board
-  }
-  // The target must be one of the moment's own participant roles — the key
-  // figure or (for a two-person moment) the named enemy — read through the
-  // shared participant helper.
-  const roles = momentParticipants(
-    moment,
-    options.roster ?? ROSTER,
-    options.deck ?? ADVERSARIES,
-  );
-  if (targetFigureId !== roles.keyFigure && targetFigureId !== roles.namedEnemy) {
+  if (!isValidSlotIndex(slotIndex)) {
     return null;
   }
-  // … and a slot carries at most one moment across both sides.
-  const targetSlot = state.board[target.slotIndex];
+  const targetSlot = state.board[slotIndex];
   if (
     targetSlot === undefined ||
     targetSlot.playerMomentId !== undefined ||
@@ -2467,18 +2500,28 @@ export function scoreMomentPlay(
   ) {
     return null;
   }
-
-  const targetSide: MomentSide = target.side === 'player' ? 'spirit' : 'adversary';
-  const signedValue = momentAdversarySignedValue(moment, targetSide);
+  // The same placement gate the transition applies — legality stays out of the
+  // AI's own arithmetic and is never re-derived here.
+  if (!adversaryMomentSlotLegal(state, moment, slotIndex, options)) {
+    return null;
+  }
+  // The assumed play: the moment is bound to the slot's adversary side (the
+  // side the adversary plays it for), so the rules layer's own slot-aura read
+  // yields exactly the totals the resolver would face.
+  const assumedState: RisingState = {
+    ...state,
+    board: state.board.map((slot, index) =>
+      index === slotIndex ? { ...slot, adversaryMomentId: momentId } : slot,
+    ),
+  };
 
   const roster = options.roster ?? ROSTER;
   const deck = options.deck ?? ADVERSARIES;
   const beforeBoard = stateBoardToLoopBoard(state, roster, deck, momentDeck);
-  const before = momentSlotTotals(beforeBoard, target.slotIndex);
-  const after = momentSlotTotals(
-    loopBoardAfterMoment(beforeBoard, targetFigureId, signedValue),
-    target.slotIndex,
-  );
+  const afterBoard = stateBoardToLoopBoard(assumedState, roster, deck, momentDeck);
+  const before = momentSlotTotals(beforeBoard, slotIndex);
+  const after = momentSlotTotals(afterBoard, slotIndex);
+  const aura = momentSlotAuraTerms(state, moment, slotIndex, options);
 
   const verdictSteps = Math.max(0, verdictRank(after.outcome) - verdictRank(before.outcome));
   const strengthDelta =
@@ -2495,19 +2538,25 @@ export function scoreMomentPlay(
     options.momentDenialValueWeight,
     MOMENT_DENIAL_VALUE_WEIGHT,
   );
+  const sweepPenaltyWeight = weightOption(
+    options.momentSweepPenalty,
+    MOMENT_SWEEP_PENALTY,
+  );
   const verdictValue = verdictWeight * verdictSteps;
   const strengthDeltaValue = strengthDeltaWeight * strengthDelta;
-  const denialValue = denialWeight * Math.max(0, -signedValue);
+  const denialValue = denialWeight * aura.namedEnemyDebuff;
+  const sweepPenalty = stackDepth(state.board, slotIndex, 'adversary') === 0 ? sweepPenaltyWeight : 0;
   const threshold = weightOption(options.momentThreshold, MOMENT_NET_THRESHOLD);
-  const net = verdictValue + strengthDeltaValue + denialValue;
+  const net = verdictValue + strengthDeltaValue + denialValue - sweepPenalty;
 
   return {
     momentId,
-    targetFigureId,
-    targetSide,
-    slotIndex: target.slotIndex,
+    slotIndex,
     polarity: moment.polarity,
-    signedValue,
+    momentSide: moment.side,
+    alliedBuff: aura.alliedBuff,
+    keyFigureBonus: aura.keyFigureBonus,
+    namedEnemyDebuff: aura.namedEnemyDebuff,
     outcomeBefore: before.outcome,
     outcomeAfter: after.outcome,
     verdictSteps,
@@ -2515,6 +2564,7 @@ export function scoreMomentPlay(
     verdictValue,
     strengthDeltaValue,
     denialValue,
+    sweepPenalty,
     net,
     threshold,
     admissible: net > threshold,
@@ -2522,20 +2572,16 @@ export function scoreMomentPlay(
 }
 
 /**
- * Whether the adversary's moment `momentId` may legally be placed into
- * `slotIndex` under the same single placement gate the `adversary-play-moment`
- * transition applies: the moment's single-year window, coexistence with the
- * adversary's own stack (and the opposing card on a contested slot), and the
- * no-contest rule (a slot held by the player that the adversary does not also
- * hold is not a legal moment target).
- *
- * Kept beside the chooser rather than inside {@link scoreMomentPlay} so the
- * price function stays the pure pricing seam the slot-targeted pricing slice
- * replaces, while the chooser never ranks a play the transition would reject.
+ * Whether the adversary's moment `moment` may legally be bound into
+ * `slotIndex` under the same single placement gate the
+ * `adversary-play-moment` transition applies: the moment's single-year window,
+ * coexistence with the adversary's own stack (and the opposing card on a
+ * contested slot), and the no-contest rule (a slot held by the player that the
+ * adversary does not also hold is not a legal moment target).
  */
 function adversaryMomentSlotLegal(
   state: RisingState,
-  momentId: string,
+  moment: MomentCard,
   slotIndex: number,
   options: AdversaryTurnOptions,
 ): boolean {
@@ -2543,10 +2589,6 @@ function adversaryMomentSlotLegal(
     return false;
   }
   const momentDeck = options.momentDeck ?? MOMENT_CARDS;
-  const moment = findMomentById(momentId, momentDeck);
-  if (moment === undefined) {
-    return false;
-  }
   const roster = options.roster ?? ROSTER;
   const deck = options.deck ?? ADVERSARIES;
   const ownMembers = stackMembers(state.board, slotIndex, 'adversary')
@@ -2569,19 +2611,19 @@ function adversaryMomentSlotLegal(
 
 /**
  * The deterministic moment chooser — the rung's one-action selection
- * (RISE-0MWJHR4IQ000MHPU, parent RISE-0MWJ74NH1007PB8W).
+ * (RISE-0MX0J5VB7006NJHW, replacing the figure-crossing enumeration of
+ * RISE-0MWJHR4IQ000MHPU).
  *
  * When no winning placement exists, the chooser enumerates every candidate
- * moment play the adversary holds — each moment in hand crossed with each of
- * that moment's own participant figures already on the board (either side) —
- * prices it with {@link scoreMomentPlay}, and returns the best admissible play
- * (`net > threshold`). A winning placement always returns `null` (the rung
- * never passes over a win); so does a hand holding no moment, or a candidate
- * set whose every play is refused.
+ * moment play the adversary holds — each moment in hand crossed with each board
+ * slot — prices it with {@link scoreMomentPlay} (which also applies the shared
+ * placement gate), and returns the best admissible play (`net > threshold`). A
+ * winning placement always returns `null` (the rung never passes over a win);
+ * so does a hand holding no moment, or a candidate set whose every play is
+ * refused.
  *
  * Candidates are ranked deterministically by net (highest first), then the
- * moment's hand position (earliest first), then the target's slot index
- * (lowest first), then the target's position within the moment's figure list —
+ * moment's hand position (earliest first), then the slot index (lowest first) —
  * the same no-randomness tie-break discipline as the rest of the policy.
  *
  * Pure and deterministic: neither `state` nor `options` is mutated, and no
@@ -2598,22 +2640,18 @@ export function adversaryChooseMoment(
   const momentDeck = options.momentDeck ?? MOMENT_CARDS;
   let best: MomentPlayScore | null = null;
   let bestHandIndex = Number.POSITIVE_INFINITY;
-  let bestFigureIndex = Number.POSITIVE_INFINITY;
   for (let handIndex = 0; handIndex < state.adversaryHand.length; handIndex += 1) {
     const momentId = state.adversaryHand[handIndex];
     const moment = findMomentById(momentId, momentDeck);
     if (moment === undefined) {
       continue; // a figure id or an unknown card — not a playable moment
     }
-    for (let figureIndex = 0; figureIndex < moment.figures.length; figureIndex += 1) {
-      const score = scoreMomentPlay(state, momentId, moment.figures[figureIndex], options);
-      if (score === null || !score.admissible) {
+    for (let slotIndex = 0; slotIndex < BOARD_SLOT_COUNT; slotIndex += 1) {
+      if (!adversaryMomentSlotLegal(state, moment, slotIndex, options)) {
         continue;
       }
-      // A moment is placed into a slot under the single placement gate and may
-      // not contest an enemy-held slot; never rank a play the transition would
-      // reject.
-      if (!adversaryMomentSlotLegal(state, momentId, score.slotIndex, options)) {
+      const score = scoreMomentPlay(state, momentId, slotIndex, options);
+      if (score === null || !score.admissible) {
         continue;
       }
       if (
@@ -2621,13 +2659,10 @@ export function adversaryChooseMoment(
         score.net > best.net ||
         (score.net === best.net &&
           (handIndex < bestHandIndex ||
-            (handIndex === bestHandIndex &&
-              (score.slotIndex < best.slotIndex ||
-                (score.slotIndex === best.slotIndex && figureIndex < bestFigureIndex)))))
+            (handIndex === bestHandIndex && score.slotIndex < best.slotIndex)))
       ) {
         best = score;
         bestHandIndex = handIndex;
-        bestFigureIndex = figureIndex;
       }
     }
   }
