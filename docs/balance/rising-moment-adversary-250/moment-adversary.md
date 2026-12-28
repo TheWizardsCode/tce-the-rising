@@ -1,6 +1,6 @@
 # Moment-aware adversary measurement
 
-Generated 2026-12-28T14:48:23.055Z from base commit `7b279afe` by `scripts/rising-moment-adversary-report.ts`.
+Generated 2026-12-28T16:46:12.753Z from base commit `8f84c91e` by `scripts/rising-moment-adversary-report.ts`.
 
 ## Sample
 
@@ -14,15 +14,15 @@ Generated 2026-12-28T14:48:23.055Z from base commit `7b279afe` by `scripts/risin
 
 ## Win-rate fairness
 
-- Player win rate (a level **match-level** VP standing counts as a win — decision D2): 88.4% — 221 wins, 8 match-level ties
-- Adversary win rate: 11.6% — 29 wins
-- Average victory points: player 19.532, adversary 9.932 (spread 9.6)
+- Player win rate (a level **match-level** VP standing counts as a win — decision D2): 88.8% — 222 wins, 7 match-level ties
+- Adversary win rate: 11.2% — 28 wins
+- Average victory points: player 19.868, adversary 9.712 (spread 10.156)
 
 ## Moment-play frequency
 
-- Moment-rung fires: **73** across 62 seeds
+- Moment-rung fires: **74** across 62 seeds
 - Single-person (positive-only) fires: 71
-- Two-person (mirrored-polarity) fires: 2
+- Two-person (mirrored-polarity) fires: 3
 
 ## Dead-ends and legality
 
