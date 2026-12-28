@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-20T21:05:40.770Z",
-  "baseCommit": "f0f1966b",
+  "generatedAt": "2026-12-28T11:58:01.461Z",
+  "baseCommit": "81c8195d",
   "mechanic": "progressiveFaceOff",
   "seeds": 250,
   "seedPrefix": "rising-moment-adversary",
@@ -24,19 +24,19 @@
   "outcomes": {
     "playerWins": 222,
     "adversaryWins": 28,
-    "ties": 8,
+    "ties": 9,
     "playerWinRate": 0.888,
     "adversaryWinRate": 0.112,
-    "averagePlayerVp": 19.832,
-    "averageAdversaryVp": 9.684,
-    "vpSpread": 10.148
+    "averagePlayerVp": 19.792,
+    "averageAdversaryVp": 9.984,
+    "vpSpread": 9.808
   },
   "moment": {
-    "rungFires": 96,
-    "rungFireSeeds": 75,
+    "rungFires": 73,
+    "rungFireSeeds": 62,
     "byPolarity": {
-      "single": 74,
-      "twoPerson": 22
+      "single": 71,
+      "twoPerson": 2
     }
   },
   "reproduction": {
@@ -77,10 +77,10 @@
       },
       {
         "seed": "rising-moment-adversary-2",
-        "turns": 234,
-        "endReason": "timeline-control",
-        "playerVp": 58,
-        "adversaryVp": 6,
+        "turns": 248,
+        "endReason": "deck-exhausted",
+        "playerVp": 66,
+        "adversaryVp": 11,
         "winner": "player",
         "tie": false,
         "momentRungFires": 1,

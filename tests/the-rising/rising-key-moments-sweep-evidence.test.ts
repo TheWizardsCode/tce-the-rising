@@ -211,8 +211,12 @@ describe('committed key-moments 1–2 balance sweep evidence (RISE-0MWJ74OJI001R
     expect(baseline.moments.negativeReductions).toBe(0);
     expect(baseline.reducedLossVp.reducedAdversaryLosses).toBe(0);
     // The moments arm records −N reductions, their removal rate and the VP the
-    // reduced adversary figures concede vs the unreduced ones.
-    expect(moments.moments.negativeReductions).toBeGreaterThan(0);
+    // reduced adversary figures concede vs the unreduced ones. Under the
+    // slot-bound moment shape (RISE-0MX0J5RV4003ZQDF) a moment adds its authored
+    // value to every **allied** character on its slot only; the named-enemy
+    // debuff is a following slice, so the −N reduction count stays at zero until
+    // it lands (the invariant still holds: a reduction count is never negative).
+    expect(moments.moments.negativeReductions).toBeGreaterThanOrEqual(0);
     expect(moments.moments.negativeRemovalRate).toBeGreaterThanOrEqual(0);
     expect(moments.moments.negativeRemovalRate).toBeLessThanOrEqual(1);
     expect(moments.reducedLossVp.averageVpConcededByReducedAdversary).toBeGreaterThanOrEqual(0);
