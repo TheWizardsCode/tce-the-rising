@@ -342,9 +342,11 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // name-based enumeration used to skip it entirely (RISE-0MWT9SM3M0003GC3).
   // Re-recorded for the slot-bound moment ruleset (RISE-0MX0J5RV4003ZQDF), again
   // for key-figure doubling / named-enemy debuff (RISE-0MX0J5T04005WR00), and
-  // again for the no-battle sweep rule (RISE-0MX0J5U5Y001ZI8G).
+  // again for the no-battle sweep rule (RISE-0MX0J5U5Y001ZI8G), and again for
+  // the slot-targeted adversary pricing / re-tuned threshold
+  // (RISE-0MX0J5VB7006NJHW).
   'docs/balance/rising-moment-adversary-250/moment-adversary.json':
-    'd781edef55075761eb2d4df99e66b20fccb76ed3e46364698d0de37551c9ea45',
+    '166811dc1d709cfc3069deca26522ad23d2c46cab5c36534451a851b8b4afaea',
   // RISE-0MWX1XQJH001NUUY: the fresh 250-seed sweep the restored cadence bands
   // are derived from — deliberate corpus growth (a new payload, pinned here per
   // the AC3 note above), not a rewrite of a historical figure.
