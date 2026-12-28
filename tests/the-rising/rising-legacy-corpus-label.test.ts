@@ -335,8 +335,11 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // moving the measured figures once more. Re-recorded again for
   // RISE-0MX0J5U5Y001ZI8G: an undefended slot-bound moment is swept to its
   // owner's discard pile when the enemy takes the slot, with no face-off.
+  // Re-recorded again for the slot-targeted adversary moment pricing and its
+  // re-tuned threshold (RISE-0MX0J5VB7006NJHW), which moves the measured
+  // adversary moment figures.
   'docs/balance/rising-sweep-250-key-moments/key-moments.json':
-    '5a0fbccc5144912bea7800f91927f2365a35b415e6b161fa3c05b27ff3ef8b87',
+    '4f129a4e7035122e01a2012b0d16d9a6e0f4cb9ac0ca8031828405f1b70f09e8',
   // Re-recorded under the symmetric damage-exchange ruleset and now part of
   // the labelled corpus: the directory has no `rising-sweep-` prefix, so the
   // name-based enumeration used to skip it entirely (RISE-0MWT9SM3M0003GC3).
