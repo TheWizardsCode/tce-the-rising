@@ -7,7 +7,7 @@
   },
   "requiredZones": [
     "hud",
-    "turnBar",
+    "endTurn",
     "adversaryDeck",
     "adversaryDiscard",
     "adversaryHand",
@@ -46,16 +46,16 @@
         }
       }
     },
-    "turnBar": {
+    "endTurn": {
       "rect": {
-        "x": 0.38,
-        "y": 0.68,
-        "w": 0.24,
-        "h": 0.05
+        "x": 0.88,
+        "y": 0.66,
+        "w": 0.12,
+        "h": 0.09
       },
       "anchors": {
         "center": {
-          "x": 0.5,
+          "x": 0.94,
           "y": 0.7065
         }
       }
@@ -142,28 +142,28 @@
     },
     "discard": {
       "rect": {
-        "x": 0.8275,
+        "x": 0.88,
         "y": 0.76,
         "w": 0.12,
         "h": 0.24
       },
       "anchors": {
         "center": {
-          "x": 0.8875,
+          "x": 0.94,
           "y": 0.88
         }
       }
     },
     "adversaryDiscard": {
       "rect": {
-        "x": 0.8275,
+        "x": 0.88,
         "y": 0.07,
         "w": 0.12,
         "h": 0.23
       },
       "anchors": {
         "center": {
-          "x": 0.8875,
+          "x": 0.94,
           "y": 0.1861
         }
       }

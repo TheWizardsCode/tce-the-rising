@@ -218,7 +218,7 @@ describe('TheRisingScene turn-boundary auto-draw (RISE-0MXN5P9N400284LC)', () =>
 
     const layout = scene.boardRenderer.getLayout();
     const turnBefore = scene.risingState.turn;
-    await dispatchClick(scene, layout.turnBar.center.x, layout.turnBar.center.y);
+    await dispatchClick(scene, layout.endTurn.center.x, layout.endTurn.center.y);
 
     // The pass settled the player's turn and handed the round to the
     // adversary, whose round advances the turn clock (the pass and the
@@ -359,7 +359,7 @@ describe('TheRisingScene turn-boundary auto-draw (RISE-0MXN5P9N400284LC)', () =>
     dealSpy.mockClear();
     const layout = scene.boardRenderer.getLayout();
     const turnBefore = scene.risingState.turn;
-    await dispatchClick(scene, layout.turnBar.center.x, layout.turnBar.center.y);
+    await dispatchClick(scene, layout.endTurn.center.x, layout.endTurn.center.y);
     expect(
       await waitForCondition(
         () =>

@@ -1282,10 +1282,10 @@ export class TheRisingRenderer {
 
     // The End turn button (RISE-0MXN5P81T0097O33): the visible pass
     // affordance, built only when the turn-draw flag is on. With the flag off
-    // no button exists at all (AC4). It sits between the timeline and the
-    // player's hand (producer review 2026-12-19), parented to the HUD layer.
+    // no button exists at all (AC4). It sits directly above the player's
+    // discard pile (producer review 2026-12-28), parented to the HUD layer.
     if (options.createEndTurnButton ?? getTurnDraw()) {
-      this.createEndTurnButton(layout.turnBar.center);
+      this.createEndTurnButton(layout.endTurn.center);
     }
 
     // The player pile paints the game's green back and a bare-numeral count
@@ -1989,10 +1989,10 @@ export class TheRisingRenderer {
    * Build, name, parent and wire the End turn button
    * (RISE-0MXN5P81T0097O33 AC1/AC2/AC5).
    *
-   * Centred on the resolved `turnBar.center` anchor — between the timeline and
-   * the player's hand (producer review 2026-12-19) — built through the shared
-   * `createActionButton` helper and added to the scene's HUD container. The
-   * press callback refuses while disabled and otherwise delegates to the
+   * Centred on the resolved `endTurn.center` anchor — directly above the
+   * player's discard pile (producer review 2026-12-28) — built through the
+   * shared `createActionButton` helper and added to the scene's HUD container.
+   * The press callback refuses while disabled and otherwise delegates to the
    * scene-supplied handler.
    */
   private createEndTurnButton(anchor: { x: number; y: number }): void {

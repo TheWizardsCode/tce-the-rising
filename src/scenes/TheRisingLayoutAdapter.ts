@@ -37,18 +37,21 @@
  * (RISE-0MVHAMUKD004NWQY): the player deck sits in the bottom-left corner,
  * level with the player hand, and the adversary deck sits at the left edge,
  * level with the adversary hand. The face-up discard piles sit at the far
- * right of their own rows (anchor `x` 0.8875, the board band's right
- * envelope), level with their hands: each row reads deck → hand → discard,
- * with ≈80 px of clear space between a full five-card hand and the pile and
- * ≈78 px of margin to the screen edge at 1280×720 (RISE-0MX5UZAX4001TQ8K).
+ * right of their own rows in the far-right margin (anchor `x` 0.94 — the
+ * mirror of the `x` 0.06 deck column), level with their hands: each row reads
+ * deck → hand → discard, with ≈145 px of clear space between a full five-card
+ * hand and the pile and a ≈11 px margin to the screen edge at 1280×720 — the
+ * same margin the draw deck keeps from the left edge (RISE-0MX5UZAX4001TQ8K;
+ * producer review 2026-12-28, RISE-0MXN027SG002QVJ9).
  * The timeline row is centred equidistant
  * between the two hand centre lines, and the four band captions are gone
  * (their `label` anchors were removed with them).
  *
- * The `turnBar` zone sits in the gap between the timeline (board) row and the
- * player's hand row: its `center` anchor positions the **End turn** button
- * (producer review 2026-12-19, RISE-0MXN027SG002QVJ9), horizontally centred
- * between the timeline cards' bottom edge and the hand cards' top edge.
+ * The `endTurn` zone sits directly above the player's discard pile, in the gap
+ * between the timeline (board) row's bottom edge and the discard pile's top
+ * edge: its `center` anchor positions the **End turn** button
+ * (producer review 2026-12-28, RISE-0MXN027SG002QVJ9) horizontally centred on
+ * the pile's column (`x` 0.94) and vertically centred in that gap (`y` 0.7065).
  *
  * @module src/scenes/TheRisingLayoutAdapter
  */
@@ -109,8 +112,8 @@ const FALLBACK_ANCHORS: Readonly<Record<string, Readonly<Record<string, PixelPoi
     adversaryVp: { x: 0.68, y: 0.05 },
     right: { x: 0.98, y: 0.05 },
   },
-  turnBar: {
-    center: { x: 0.5, y: 0.7065 },
+  endTurn: {
+    center: { x: 0.94, y: 0.7065 },
   },
   adversaryDeck: {
     center: { x: 0.06, y: 0.1861 },
@@ -131,7 +134,7 @@ const FALLBACK_ANCHORS: Readonly<Record<string, Readonly<Record<string, PixelPoi
     right: { x: 0.1, y: 0.88 },
   },
   discard: {
-    center: { x: 0.8875, y: 0.88 },
+    center: { x: 0.94, y: 0.88 },
   },
   hand: {
     left: { x: 0.2265625, y: 0.88 },
@@ -139,7 +142,7 @@ const FALLBACK_ANCHORS: Readonly<Record<string, Readonly<Record<string, PixelPoi
     right: { x: 0.7734375, y: 0.88 },
   },
   adversaryDiscard: {
-    center: { x: 0.8875, y: 0.1861 },
+    center: { x: 0.94, y: 0.1861 },
   },
   arena: {
     backdrop: { x: 0.5, y: 0.5 },
@@ -288,17 +291,17 @@ export function resolveHandAnchor(
 }
 
 /**
- * Resolve an anchor in the turn-bar zone (default: `center`).
+ * Resolve an anchor in the End turn zone (default: `center`).
  *
- * The turn bar sits between the timeline row and the player's hand row; its
- * `center` anchor positions the End turn button (producer review 2026-12-19,
- * RISE-0MXN027SG002QVJ9).
+ * The zone sits directly above the player's discard pile, in the gap between
+ * the timeline row and the hand row; its `center` anchor positions the End turn
+ * button (producer review 2026-12-28, RISE-0MXN027SG002QVJ9).
  */
-export function resolveTurnBarAnchor(
+export function resolveEndTurnAnchor(
   anchor: string = 'center',
   viewport: RisingViewport = THE_RISING_VIEWPORT,
 ): PixelPoint {
-  return resolveAnchor('turnBar', anchor, viewport);
+  return resolveAnchor('endTurn', anchor, viewport);
 }
 
 /** Resolve an anchor in the arena backdrop zone (default: `backdrop`). */
@@ -347,13 +350,14 @@ export interface TheRisingLayout {
     readonly right: PixelPoint;
   };
   /**
-   * The band between the timeline (board) row and the player's hand row.
+   * The band directly above the player's discard pile.
    *
    * Its `center` anchor positions the **End turn** button (producer review
-   * 2026-12-19, RISE-0MXN027SG002QVJ9): above the hand cards, below the
-   * timeline cards, horizontally centred.
+   * 2026-12-28, RISE-0MXN027SG002QVJ9): horizontally centred on the discard
+   * pile's column, vertically centred in the gap below the timeline cards and
+   * above the discard pile.
    */
-  readonly turnBar: {
+  readonly endTurn: {
     readonly center: PixelPoint;
     readonly bounds: PixelRect;
   };
@@ -534,9 +538,9 @@ export function createTheRisingLayout(
       adversaryVp: resolveAnchor('hud', 'adversaryVp', viewport, layout),
       right: resolveAnchor('hud', 'right', viewport, layout),
     },
-    turnBar: {
-      center: resolveAnchor('turnBar', 'center', viewport, layout),
-      bounds: resolveZoneBounds('turnBar', viewport, layout),
+    endTurn: {
+      center: resolveAnchor('endTurn', 'center', viewport, layout),
+      bounds: resolveZoneBounds('endTurn', viewport, layout),
     },
     adversaryDeck: {
       center: resolveAnchor('adversaryDeck', 'center', viewport, layout),

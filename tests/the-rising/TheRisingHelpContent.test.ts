@@ -213,17 +213,17 @@ describe('docs — the turn-draw flag, draw step and End turn are documented (RI
     expect(README).toMatch(/automatic draw parks the turn for your whole action window/);
     expect(README).toMatch(/legacy\s+build[^]*?keeps the \*\*manual deck click\*\*/);
     // The HUD pass is described as a general pass that never draws or moves a card.
-    expect(README).toMatch(/\*\*End turn\*\* — the \*\*End turn\*\* button \(between the timeline and your hand/);
+    expect(README).toMatch(/\*\*End turn\*\* — the \*\*End turn\*\* button \(above your discard pile/);
     expect(README).toMatch(/general pass/);
     expect(README).toMatch(/without drawing or moving a card/);
     // No stale "draw is optional" / mandatory deck click copy survives.
     expect(README).not.toMatch(/draw is optional/i);
   });
 
-  it('the README file inventory names the resolver and the layout row keeps the turnBar.center anchor', () => {
+  it('the README file inventory names the resolver and the layout row keeps the endTurn.center anchor', () => {
     expect(README).toMatch(/\| `src\/TheRisingTurnDraw\.ts` \|/);
     expect(README).toMatch(/\| `src\/TheRisingTurnDraw\.ts` \|[^\n]*getTurnDraw\(\)[^\n]*single source of truth/);
-    expect(README).toMatch(/\| `src\/layouts\/rising\.layout\.json` \|[^\n]*turnBar\.center/);
+    expect(README).toMatch(/\| `src\/layouts\/rising\.layout\.json` \|[^\n]*endTurn\.center/);
   });
 
   it('the help copy describes the draw step, the End turn reason and the quick-reference entry', () => {
@@ -235,9 +235,10 @@ describe('docs — the turn-draw flag, draw step and End turn are documented (RI
 
     const controls = sectionBody('Controls');
     expect(controls).toMatch(/^\[ Draw button \]:/m);
-    // The button sits between the timeline and the player's hand (producer
-    // review 2026-12-19), not at the top of the board.
-    expect(controls).toMatch(/between the timeline and your hand/i);
+    // The button sits above the player's discard pile (producer review
+    // 2026-12-28), not at the top of the board and not centred on the board.
+    expect(controls).toMatch(/above your discard pile/i);
+    expect(controls).not.toMatch(/between the timeline and your hand/i);
     expect(controls).not.toMatch(/top centre of the board/i);
     expect(controls).toMatch(/^\[ End turn \]:/m);
     expect(controls).toMatch(/\[ End turn \][^\n]*general pass/);

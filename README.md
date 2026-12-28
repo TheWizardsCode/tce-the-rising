@@ -269,7 +269,7 @@ are:
    there; the hand selection and the timeline selection are mutually exclusive
    (see
    [Moving or retiring a stack on the timeline](#moving-or-retiring-a-stack-on-the-timeline)).
-5. **End turn** — the **End turn** button (between the timeline and your hand) exists
+5. **End turn** — the **End turn** button (above your discard pile) exists
    when the turn-draw ruleset is on. It is a **general pass**: press it when
    nothing in hand is worth placing and you do not want to discard a card you
    want to keep, and your turn settles and the round passes to the adversary
@@ -1330,7 +1330,7 @@ gated by the one flag, never separately:
 the front card of the draw deck **already drawn** into your hand whenever your
 hand is below the cap of five and the deck is not empty (at the cap or with an
 empty deck the turn opens normally with no draw and no refusal), and an **End turn**
-button (between the timeline and your hand) is available as a **general pass** so you can settle a drawn
+button (above your discard pile) is available as a **general pass** so you can settle a drawn
 turn without acting — the escape hatch for when nothing in hand is worth
 placing and you do not want to discard a card you want to keep. End turn never
 draws and never moves a card; it is one undo step. The manual deck click is
@@ -1378,7 +1378,7 @@ VITE_RISING_TURN_DRAW=false \
 | `src/TheRisingTurnDraw.ts` | The build-time turn-draw resolver: reads `VITE_RISING_TURN_DRAW` once and exposes `getTurnDraw()` as the single source of truth for the turn-draw ruleset (the turn opens with the draw already done and the HUD End turn pass is available; off keeps the manual deck click and has no End turn button; on by default — see "Build-time gameplay configuration"). |
 | `src/TheRisingSlot0Shift.ts` | The build-time slot-0 shift resolver: reads `VITE_RISING_SLOT0_SHIFT` once and exposes `getSlot0Shift()` as the single source of truth for the legacy slot-0 "shift left" mechanic (both-stack removal, the left shift and the cascade; the award stays damage-based; off by default — see "Build-time gameplay configuration"). |
 | `src/TheRisingSupportSweep.ts` | The build-time support-sweep resolver: reads `VITE_RISING_FACE_OFF_SUPPORT_SWEEP` once and exposes `getFaceOffSupportSweep()` as the single source of truth for whether a defeat sweeps the losing side's contributing supporters (on by default — see "Build-time gameplay configuration"). |
-| `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row spread across the board band with a reserved end margin at each side (so an end slot's fanned, tilted stack stays clear of the band edge), a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands and both VP totals. The `turnBar` zone sits in the gap between the timeline row and the player's hand row and carries the `turnBar.center` anchor (normalised `x` 0.5, `y` 0.7065), which centres the **End turn** button between the timeline and your hand when `VITE_RISING_TURN_DRAW` is on (RISE-0MXN5P81T0097O33, producer review 2026-12-19). Each side's face-up discard pile sits to the **right** of its own hand at the far right of its row (anchor `x` 0.8875), so each row reads `deck → hand → discard` (RISE-0MX5UZAX4001TQ8K). The board band is centred on the viewport (its `left`/`center`/`right` anchors are 0.1125/0.5/0.8875), so the timeline row's envelope midpoint sits at the viewport midpoint (RISE-0MW0UUYAT008JYDD). |
+| `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row spread across the board band with a reserved end margin at each side (so an end slot's fanned, tilted stack stays clear of the band edge), a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands and both VP totals. The `endTurn` zone sits directly above the player's discard pile and carries the `endTurn.center` anchor (normalised `x` 0.94, `y` 0.7065 — horizontally centred on the discard pile's column, vertically centred in the gap below the timeline row), which positions the **End turn** button above your discard pile when `VITE_RISING_TURN_DRAW` is on (RISE-0MXN5P81T0097O33; producer review 2026-12-28). Each side's face-up discard pile sits to the **right** of its own hand in the far-right margin of its row (anchor `x` 0.94, the mirror of the `x` 0.06 deck column, so a pile is the same distance from the right screen edge as its row's draw deck is from the left edge), so each row reads `deck → hand → discard` (RISE-0MX5UZAX4001TQ8K; producer review 2026-12-28, RISE-0MXN027SG002QVJ9). The board band is centred on the viewport (its `left`/`center`/`right` anchors are 0.1125/0.5/0.8875), so the timeline row's envelope midpoint sits at the viewport midpoint (RISE-0MW0UUYAT008JYDD). |
 | `src/data/sources.json` | Machine-readable historical source citations. |
 | `src/data/adversaries.json` | Machine-readable adversary deck (68 cards, 1:1 with the spirits). |
 | `src/help-content.json` | In-game help copy. |
