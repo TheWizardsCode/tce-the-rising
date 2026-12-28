@@ -1538,6 +1538,87 @@ export function slotMomentId(slot: BoardSlot, side: BoardSide): string | undefin
 }
 
 /**
+ * The moment a character placement sweeps off the board, if any
+ * (RISE-0MX0J5U5Y001ZI8G).
+ *
+ * A moment is bound to a slot and lifted by its allied characters. When the
+ * **enemy** places any character onto that slot while it holds **no allied
+ * characters** — the moment's owner has no stack there — the undefended moment
+ * is swept from play to its owner's face-up discard pile and no face-off is
+ * resolved for that placement. An allied placement (the moment's owner placing
+ * onto the moment-only slot) and an enemy placement onto a slot with an allied
+ * character present leave the moment in place, so a moment whose last ally
+ * leaves through a face-off stays on the slot (inert) until the next placement.
+ *
+ * Reads the **pre-placement** state; the transition and the presentation layer
+ * both call this predicate so the sweep can never be applied and recorded
+ * differently.
+ */
+export interface MomentSweepInfo {
+  /** The side that owns the swept moment (and whose discard receives it). */
+  readonly side: BoardSide;
+  /** The swept moment card id. */
+  readonly momentId: string;
+  /** The slot the moment was bound to. */
+  readonly slotIndex: number;
+}
+
+export function momentSweptByPlacement(
+  state: RisingState,
+  slotIndex: number,
+  placingSide: BoardSide,
+): MomentSweepInfo | null {
+  if (!isValidSlotIndex(slotIndex)) {
+    return null;
+  }
+  const slot = state.board[slotIndex]!;
+  const ownerSide: BoardSide = placingSide === 'player' ? 'adversary' : 'player';
+  const momentId = slotMomentId(slot, ownerSide);
+  if (momentId === undefined) {
+    return null;
+  }
+  // The moment is swept only when the slot holds **no allied characters** for
+  // the moment's owner. Any allied stack defends the moment and the placement
+  // resolves as a normal face-off instead.
+  if (stackDepth(state.board, slotIndex, ownerSide) > 0) {
+    return null;
+  }
+  return { side: ownerSide, momentId, slotIndex };
+}
+
+/**
+ * The board after a placement sweeps its opponent's undefended moment: the
+ * moment's owning-side field is cleared and every other part of the slot —
+ * including the placing side's fresh stack — is preserved.
+ */
+function boardWithSweptMoment(
+  board: readonly BoardSlot[],
+  slotIndex: number,
+  side: BoardSide,
+): readonly BoardSlot[] {
+  return board.map((slot, index) => {
+    if (index !== slotIndex) {
+      return slot;
+    }
+    const { playerMomentId, adversaryMomentId } = slot;
+    return {
+      player: slot.player,
+      adversary: slot.adversary,
+      ...(side === 'player'
+        ? adversaryMomentId === undefined
+          ? {}
+          : { adversaryMomentId }
+        : {}),
+      ...(side === 'adversary'
+        ? playerMomentId === undefined
+          ? {}
+          : { playerMomentId }
+        : {}),
+    };
+  });
+}
+
+/**
  * The authored value a slot-bound moment adds to **every allied character**
  * on that slot, read from the slot's owning-side field. `0` when the slot
  * carries no moment for that side or the id is unknown — the same tolerance
@@ -2539,11 +2620,15 @@ export function transition(
       if (playRejection !== null) {
         return reject(state, playRejection);
       }
-      const board = state.board.map((slot, index) =>
+      const sweep = momentSweptByPlacement(state, slotIndex, 'player');
+      const placedBoard = state.board.map((slot, index) =>
         index === slotIndex
           ? { ...slot, player: [...stackMembers(state.board, index, 'player'), ...play] }
           : slot,
       );
+      const board = sweep
+        ? boardWithSweptMoment(placedBoard, slotIndex, sweep.side)
+        : placedBoard;
       const next: RisingState = {
         ...state,
         phase: 'place',
@@ -2551,6 +2636,13 @@ export function transition(
         // The whole play leaves the hand in **one** transition: the play is
         // the turn's single action.
         hand: state.hand.filter((id) => !playedIds.has(id)),
+        // A swept moment moves face-up to its owner's discard pile, exactly
+        // like a discard or retire, so deck recycling stays consistent.
+        ...(sweep === null
+          ? {}
+          : sweep.side === 'player'
+            ? { playerDiscard: [...state.playerDiscard, sweep.momentId] }
+            : { adversaryDiscard: [...state.adversaryDiscard, sweep.momentId] }),
         lastPlacedSpiritId: play[play.length - 1].spiritId,
       };
       return accept(next);
@@ -2752,11 +2844,15 @@ export function transition(
       if (playRejection !== null) {
         return reject(state, playRejection);
       }
-      const board = state.board.map((slot, index) =>
+      const sweep = momentSweptByPlacement(state, slotIndex, 'adversary');
+      const placedBoard = state.board.map((slot, index) =>
         index === slotIndex
           ? { ...slot, adversary: [...stackMembers(state.board, index, 'adversary'), ...play] }
           : slot,
       );
+      const board = sweep
+        ? boardWithSweptMoment(placedBoard, slotIndex, sweep.side)
+        : placedBoard;
       const next: RisingState = {
         ...state,
         phase: 'place',
@@ -2764,6 +2860,13 @@ export function transition(
         // The whole play leaves the hand and lands in one transition: the
         // play is the turn's single action (one `turn` increment, as before).
         adversaryHand: state.adversaryHand.filter((id) => !playedIds.has(id)),
+        // A swept moment moves face-up to its owner's discard pile, exactly
+        // like a discard or retire, so deck recycling stays consistent.
+        ...(sweep === null
+          ? {}
+          : sweep.side === 'player'
+            ? { playerDiscard: [...state.playerDiscard, sweep.momentId] }
+            : { adversaryDiscard: [...state.adversaryDiscard, sweep.momentId] }),
         activeAdversaryId: play[play.length - 1].adversaryId,
         turn: state.turn + 1,
       };

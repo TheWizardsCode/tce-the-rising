@@ -827,6 +827,28 @@ export interface DiscardToPileOptions {
 }
 
 /**
+ * Options for the no-battle moment sweep beat (RISE-0MX0J5U5Y001ZI8G AC2).
+ *
+ * A swept moment leaves its slot face-up for its owner's discard pile. The
+ * beat is the discard flight idiom — no reveal flip — so the sweep reads as
+ * the card leaving play rather than vanishing.
+ */
+export interface SweepMomentOptions {
+  /** The moment display object to animate (the flight ghost at the slot). */
+  readonly target: RisingCardTarget;
+  /** Where the moment left the board (the slot's card position). */
+  readonly source: { x: number; y: number };
+  /** The owner's discard pile centre from the layout document. */
+  readonly destination: { x: number; y: number };
+  /** Flight depth, above the board and hand. */
+  readonly depth: number;
+  /** Destroy the flight ghost on landing (defaults to `true`). */
+  readonly destroyAfter?: boolean;
+  /** Called once the sweep flight has landed. */
+  readonly onComplete?: () => void;
+}
+
+/**
  * The handle a discard flight returns (AC1).
  *
  * `tween` is the shared helper's tween, kept for symmetry with the other
@@ -2296,6 +2318,25 @@ export class TheRisingAnimator {
     });
 
     return { tween, landing };
+  }
+
+  /**
+   * Present the no-battle moment sweep: a moment leaving its slot face-up for
+   * its owner's discard pile (RISE-0MX0J5U5Y001ZI8G AC2).
+   *
+   * Reuses the shared discard flight idiom (`discardToPile`) so pacing, audio
+   * and reduced-motion handling match every other card-to-pile move; the
+   * moment's face is public, so no landing reveal flip is forced.
+   */
+  sweepMomentFromSlot(options: SweepMomentOptions): DiscardFlight {
+    return this.discardToPile({
+      target: options.target,
+      source: options.source,
+      destination: options.destination,
+      depth: options.depth,
+      destroyAfter: options.destroyAfter ?? true,
+      onComplete: options.onComplete,
+    });
   }
 
   /**

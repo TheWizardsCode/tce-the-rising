@@ -453,3 +453,21 @@ describe('help content — Key Moments states doubling, named-enemy debuff and o
     }
   });
 });
+
+/**
+ * The Key Moments copy states the no-battle sweep rule
+ * (RISE-0MX0J5U5Y001ZI8G): an enemy placement onto a slot holding a moment
+ * with no allied characters moves the moment face-up to its owner's discard
+ * pile with no face-off, and a moment on a defended slot is not swept.
+ */
+describe('help content — Key Moments states the no-battle sweep rule (AC4)', () => {
+  it('states the enemy-placement sweep with no battle and its discard destination', () => {
+    const body = sectionBody('Key Moments');
+
+    expect(body).toMatch(/sweep|swept/i);
+    expect(body).toMatch(/no battle|no face-off/i);
+    expect(body).toMatch(/enemy|opposing/i);
+    expect(body).toMatch(/discard pile/i);
+    expect(body).toMatch(/allied character/i);
+  });
+});

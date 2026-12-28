@@ -352,6 +352,24 @@ export interface RisingMomentPlayedEvent {
   readonly signedValue: number;
 }
 
+/**
+ * A slot-bound moment was swept from play to its owner's face-up discard pile
+ * with no battle, when the enemy placed a character onto a slot holding no
+ * allied characters (RISE-0MX0J5U5Y001ZI8G).
+ */
+export interface RisingMomentSweptEvent {
+  readonly type: 'moment-swept';
+  readonly turn: number;
+  /** Which side owned the swept moment (`player` or `adversary`). */
+  readonly side: 'player' | 'adversary';
+  /** The swept moment card id. */
+  readonly momentId: string;
+  /** The swept moment card's title, for a readable transcript. */
+  readonly momentTitle: string;
+  /** The board slot the moment was bound to. */
+  readonly slotIndex: number;
+}
+
 /** A hand card was discarded to its side's face-up discard pile (RISE-0MVLJDX0J0070QXV). */
 export interface RisingDiscardEvent {
   readonly type: 'discard';
@@ -749,6 +767,7 @@ export type TheRisingTranscriptEvent =
   | RisingDrawEvent
   | RisingPlacementAttemptedEvent
   | RisingMomentPlayedEvent
+  | RisingMomentSweptEvent
   | RisingFaceOffEvent
   | RisingDiscardEvent
   | RisingRetireEvent
@@ -988,6 +1007,27 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       slotIndex,
       signedValue,
     }) as RisingMomentPlayedEvent;
+  }
+
+  /**
+   * Record a slot-bound moment swept to its owner's discard pile
+   * (RISE-0MX0J5U5Y001ZI8G).
+   */
+  recordMomentSwept(
+    turn: number,
+    side: 'player' | 'adversary',
+    momentId: string,
+    momentTitle: string,
+    slotIndex: number,
+  ): RisingMomentSweptEvent {
+    return this.recordEvent({
+      type: 'moment-swept',
+      turn,
+      side,
+      momentId,
+      momentTitle,
+      slotIndex,
+    }) as RisingMomentSweptEvent;
   }
 
   /** Record a discard of one hand card to its side's face-up discard pile. */

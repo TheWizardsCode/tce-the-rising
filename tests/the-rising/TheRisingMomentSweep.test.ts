@@ -2,12 +2,12 @@
  * 1916: The Rising — no-battle moment sweep contract
  * (RISE-0MX0J5QPK006FPCE, parent RISE-0MX0HMVWT002YPMC).
  *
- * Pins the sweep half of the slot-bound moment mechanic **before** the
- * implementation slices land — the remaining unshipped sweep specs stay
- * red-pinned with `it.fails` per the repo's test-first convention
- * (RISE-0MV5QQZDD00112QN). The two "not swept" specs are plain `it` since the
- * slot-bound moment shape keeps a moment on its slot while an allied character
- * stands there or after the last ally leaves through a face-off.
+ * Pins the sweep half of the slot-bound moment mechanic
+ * (RISE-0MX0J5U5Y001ZI8G). The specs were red-pinned with `it.fails` per the
+ * repo's test-first convention (RISE-0MV5QQZDD00112QN) and are green now that
+ * the sweep transition, event and help copy have shipped. The two "not swept"
+ * specs guard the slot-bound shape: a moment stays on its slot while an allied
+ * character stands there or after the last ally leaves through a face-off.
  *
  * The contract pinned here (assumption A3/A4, producer decision P2):
  *
@@ -54,6 +54,7 @@ import {
   ADVERSARY_CHAMPION_ID,
   ADVERSARY_HELPER_ID,
   BOOST_MOMENT,
+  REDUCED_ADVERSARY_ID,
   CHAMPION_ID,
 } from './momentFixtures';
 
@@ -123,7 +124,7 @@ function placeAdversaries(
 }
 
 describe('moment sweep — enemy placement onto an undefended moment slot (AC4)', () => {
-  it.fails('sweeps the player’s moment to the owner’s discard pile with no face-off', () => {
+  it('sweeps the player’s moment to the owner’s discard pile with no face-off', () => {
     const base = handState([BOOST_MOMENT.id], [ADVERSARY_CHAMPION_ID]);
     const opened = playMoment(base, 'player', BOOST_MOMENT.id, 2);
     expect(zoneCensus(opened).get(`player:${BOOST_MOMENT.id}`)).toContain('board');
@@ -145,7 +146,7 @@ describe('moment sweep — enemy placement onto an undefended moment slot (AC4)'
     expect(swept.adversaryVp).toBe(0);
   });
 
-  it.fails('mirrors the sweep for an adversary-owned moment', () => {
+  it('mirrors the sweep for an adversary-owned moment', () => {
     const base = handState([CHAMPION_ID], [ADVERSARY_BOOST_MOMENT.id]);
     const opened = playMoment(base, 'adversary', ADVERSARY_BOOST_MOMENT.id, 2);
     const swept = placeSpirits(opened, 2, [CHAMPION_ID]);
@@ -166,10 +167,48 @@ describe('moment sweep — enemy placement onto an undefended moment slot (AC4)'
     expect(contested.playerDiscard).not.toContain(BOOST_MOMENT.id);
   });
 
+  it('does not sweep a moment on an allied placement onto a moment-only slot (AC3)', () => {
+    const base = handState([CHAMPION_ID, BOOST_MOMENT.id]);
+    const opened = playMoment(base, 'player', BOOST_MOMENT.id, 2);
+    const allied = placeSpirits(opened, 2, [CHAMPION_ID]);
+
+    expect(momentSlot(allied, 2).playerMomentId).toBe(BOOST_MOMENT.id);
+    expect(allied.playerDiscard).not.toContain(BOOST_MOMENT.id);
+    expect(allied.board[2]!.player.map((member) => member.spiritId)).toContain(CHAMPION_ID);
+    expect(allied.lastFaceOff).toBeNull();
+  });
+
+  it('sweeps an inert moment on the next enemy placement after its last ally left (AC3)', () => {
+    const base = handState(
+      [CHAMPION_ID, BOOST_MOMENT.id],
+      [ADVERSARY_CHAMPION_ID, ADVERSARY_HELPER_ID, REDUCED_ADVERSARY_ID],
+    );
+    const placed = placeSpirits(base, 2, [CHAMPION_ID]);
+    const withMoment = playMoment(placed, 'player', BOOST_MOMENT.id, 2);
+    const contested = placeAdversaries(withMoment, 2, [
+      ADVERSARY_CHAMPION_ID,
+      ADVERSARY_HELPER_ID,
+    ]);
+    const board = stateBoardToLoopBoard(contested, undefined, undefined, MOMENT_DECK);
+    const resolution = resolveImmediateFaceOffs(
+      board,
+      { side: 'player', slotIndex: 2 },
+      { mechanic: 'progressiveFaceOff', supportSweep: false },
+    );
+    const folded = foldImmediateResolution(contested, resolution, 'player-play');
+    expect(folded.rejected).toBeNull();
+    expect(momentSlot(folded.state, 2).playerMomentId).toBe(BOOST_MOMENT.id);
+
+    // The inert moment stays until the next enemy placement, which sweeps it.
+    const nextEnemy = placeAdversaries(folded.state, 2, [REDUCED_ADVERSARY_ID]);
+    expect(momentSlot(nextEnemy, 2).playerMomentId).toBeUndefined();
+    expect(nextEnemy.playerDiscard).toContain(BOOST_MOMENT.id);
+  });
+
   it('keeps a moment on the slot when its last allied character leaves through a face-off', () => {
     const base = handState(
       [CHAMPION_ID, BOOST_MOMENT.id],
-      [ADVERSARY_CHAMPION_ID, ADVERSARY_HELPER_ID],
+      [ADVERSARY_CHAMPION_ID, ADVERSARY_HELPER_ID, REDUCED_ADVERSARY_ID],
     );
     const placed = placeSpirits(base, 2, [CHAMPION_ID]);
     const withMoment = playMoment(placed, 'player', BOOST_MOMENT.id, 2);
@@ -196,7 +235,7 @@ describe('moment sweep — enemy placement onto an undefended moment slot (AC4)'
 });
 
 describe('moment sweep — emitted as a visible event (AC4)', () => {
-  it.fails('records and emits a moment-swept event through the shared event log', () => {
+  it('records and emits a moment-swept event through the shared event log', () => {
     const emitter = new GameEventEmitter();
     const capture = captureEvents(emitter);
     const recorder = new TheRisingTranscriptRecorder(

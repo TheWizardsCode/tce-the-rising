@@ -2599,6 +2599,76 @@ describe('multi-card drag fan (RISE-0MVSRUFHX004YPO6, parent AC5)', () => {
   });
 });
 
+// ── No-battle moment sweep beat (RISE-0MX0J5U5Y001ZI8G AC2) ──
+//
+// The sweep presents a moment leaving its slot for its owner's discard pile.
+// It reuses the discard flight idiom (face-up, no reveal flip) through the
+// animator's own sweep entry point, snapping under reduced motion.
+
+interface SweepMomentOptions {
+  readonly target: object;
+  readonly source: { x: number; y: number };
+  readonly destination: { x: number; y: number };
+  readonly depth: number;
+  readonly destroyAfter?: boolean;
+  readonly onComplete?: () => void;
+}
+
+interface SweepMomentAnimatorApi {
+  sweepMomentFromSlot(options: SweepMomentOptions): unknown;
+}
+
+describe('sweepMomentFromSlot (no-battle moment sweep RISE-0MX0J5U5Y001ZI8G AC2)', () => {
+  beforeEach(() => {
+    mocks.discardCard.mockClear();
+    mocks.safePlaySound.mockClear();
+  });
+
+  it('flies the swept moment face-up to its owner’s discard pile with no reveal flip', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+    const onComplete = vi.fn();
+
+    (animator as unknown as SweepMomentAnimatorApi).sweepMomentFromSlot({
+      target: {} as never,
+      source: { x: 10, y: 20 },
+      destination: { x: 100, y: 200 },
+      depth: 60,
+      onComplete,
+    });
+
+    expect(mocks.discardCard).toHaveBeenCalledTimes(1);
+    const options = mocks.discardCard.mock.calls[0][0] as Record<string, unknown>;
+    expect(options.destX).toBe(100);
+    expect(options.destY).toBe(200);
+    expect(options.destroyAfter).toBe(true);
+    expect(options.reveal).toBeUndefined();
+    expect(scene.time.delayedCall).toHaveBeenCalledWith(
+      DISCARD_CONSTANTS.RISING_DISCARD_FLIGHT_DURATION,
+      onComplete,
+    );
+  });
+
+  it('snaps the sweep under reduced motion and still settles', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const onComplete = vi.fn();
+
+    (animator as unknown as SweepMomentAnimatorApi).sweepMomentFromSlot({
+      target: {} as never,
+      source: { x: 10, y: 20 },
+      destination: { x: 100, y: 200 },
+      depth: 60,
+      onComplete,
+    });
+
+    expect(mocks.discardCard.mock.calls[0][0].reducedMotion).toBe(true);
+    expect(scene.time.delayedCall).toHaveBeenCalledWith(50, onComplete);
+  });
+});
+
 // ── Discard flight contract (parent RISE-0MW18M9NJ0094BUY AC1–AC4) ──
 //
 // Test slice RISE-0MW3MFGSF004KXK5: the discard-animation epic's Slice 1 wrote

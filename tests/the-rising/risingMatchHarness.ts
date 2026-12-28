@@ -3652,12 +3652,20 @@ export function zoneCensus(state: RisingState): ReadonlyMap<CardZoneKey, readonl
     }
   };
 
-  state.board.forEach((_slot, slotIndex) => {
+  state.board.forEach((slot, slotIndex) => {
     for (const member of stackMembers(state.board, slotIndex, 'player')) {
       record('player', member.spiritId, 'board');
     }
     for (const member of stackMembers(state.board, slotIndex, 'adversary')) {
       record('adversary', member.adversaryId, 'board');
+    }
+    // A slot-bound moment is a board-zone card owned by the side that played
+    // it (RISE-0MX0J5U5Y001ZI8G), so the census sees it leave play on a sweep.
+    if (slot.playerMomentId !== undefined) {
+      record('player', slot.playerMomentId, 'board');
+    }
+    if (slot.adversaryMomentId !== undefined) {
+      record('adversary', slot.adversaryMomentId, 'board');
     }
   });
   for (const cardId of state.hand) record('player', cardId, 'hand');

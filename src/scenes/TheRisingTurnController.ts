@@ -113,11 +113,13 @@ import {
   BOARD_SLOT_COUNT,
   canDraw,
   reorderHand,
+  momentSweptByPlacement,
   stackDepth,
   stackMembers,
   stackStrength,
   topOfStack,
   transition,
+  type MomentSweepInfo,
   type RisingState,
 } from '../TheRisingState';
 import type { ContextMenuRequest } from '../TheRisingContextMenu';
@@ -2442,6 +2444,71 @@ export class TheRisingTurnController {
   }
 
   /**
+   * Record a no-battle moment sweep in the transcript and live feed
+   * (RISE-0MX0J5U5Y001ZI8G AC2).
+   *
+   * Call at the commit point alongside the enemy placement that swept the
+   * moment, so the removal is presented rather than an invisible loss.
+   */
+  private recordMomentSweep(sweep: MomentSweepInfo, turn: number): void {
+    const moment = findMomentById(sweep.momentId);
+    this.eventLog.momentSwept(
+      turn,
+      sweep.side,
+      sweep.momentId,
+      moment?.title ?? sweep.momentId,
+      sweep.slotIndex,
+    );
+  }
+
+  /**
+   * Present a swept moment leaving its slot face-up for its owner's discard
+   * pile (RISE-0MX0J5U5Y001ZI8G AC2). Presentation only: the state already
+   * moved the moment. A missing renderer/animator surface degrades to the
+   * settled repaint, and the held discard pile is always released.
+   */
+  private presentMomentSweep(sweep: MomentSweepInfo): void {
+    const release = (): void => {
+      this.renderer.releaseDiscardPile?.(sweep.side);
+    };
+    const moment = findMomentById(sweep.momentId);
+    const slotCentre = this.renderer.boardSlots()[sweep.slotIndex];
+    if (!moment || !slotCentre) {
+      release();
+      return;
+    }
+    const layout = this.renderer.getLayout();
+    const destination =
+      sweep.side === 'player'
+        ? { x: layout.discard.center.x, y: layout.discard.center.y }
+        : { x: layout.adversaryDiscard.center.x, y: layout.adversaryDiscard.center.y };
+    const source = { x: slotCentre.x, y: slotCentre.y };
+    const target = this.renderer.createMomentDiscardFlightGhost(moment, source);
+    if (!target) {
+      release();
+      return;
+    }
+    const flight = this.animator.sweepMomentFromSlot({
+      target: target as unknown as RisingCardTarget,
+      source,
+      destination,
+      depth: RISING_DISCARD_FLIGHT_DEPTH,
+      destroyAfter: true,
+    });
+    const landing = flight?.landing;
+    if (landing && typeof landing.then === 'function') {
+      void landing.then(release, release);
+      return;
+    }
+    // A presentation stub with no landing handle settles on the exported
+    // flight window, so the held pile can never be stranded.
+    this.scene.time.delayedCall(
+      this.animator.reducedMotion ? 50 : RISING_DISCARD_FLIGHT_DURATION,
+      release,
+    );
+  }
+
+  /**
    * Present an adversary's discarded card: fly it from its captured hand
    * position to the adversary discard pile centre, reveal its face on landing
    * and then run `onLanding` (RISE-0MW3MIO0F003BLPL AC2/AC3).
@@ -3018,6 +3085,10 @@ export class TheRisingTurnController {
         stackTotal: stackStrength(played.state.board, slotIndex, 'player'),
       },
     );
+    // An enemy (adversary-owned) undefended moment on this slot was swept by
+    // the placement: record it at the commit point so the removal is visible.
+    const sweep = momentSweptByPlacement(state, slotIndex, 'player');
+    if (sweep) this.recordMomentSweep(sweep, state.turn);
     const cascade = this.resolveProgressiveCascade(
       played.state,
       { side: 'player', slotIndex },
@@ -3053,7 +3124,9 @@ export class TheRisingTurnController {
     if (!contested) {
       // An empty-slot play has no contest to sequence: commit it, then hand the
       // turn on (the shared cascade entry immediately continues with no steps).
+      if (sweep) this.renderer.holdDiscardPile?.(sweep.side);
       this.undoRedo.execute(command);
+      if (sweep) this.presentMomentSweep(sweep);
       this.presentProgressiveCascade(played.state, cascade, disposalFlights, continueCascade);
       return legalAction();
     }
@@ -4787,9 +4860,15 @@ export class TheRisingTurnController {
         // saw the card arrive on, so paint it first, then fly the card
         // fire-and-forget and hand the round on immediately (unchanged,
         // RISE-0MVN2IDVL002NA9C).
+        const sweep = momentSweptByPlacement(state, slotIndex, 'adversary');
+        if (sweep) {
+          this.recordMomentSweep(sweep, result.state.turn);
+          this.renderer.holdDiscardPile?.(sweep.side);
+        }
         this.applyState(cascade.next);
         this.animateAdversaryPlacement(adversaryId, slotIndex, source);
         this.recordAdversaryRound(result);
+        if (sweep) this.presentMomentSweep(sweep);
         this.presentProgressiveCascade(result.state, cascade, disposalFlights, continueCascade);
       } else {
         // Contested placement: the **same** shared sequencer the player's

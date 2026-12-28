@@ -109,9 +109,12 @@
  * and a figure reduced to zero leaves the board — a moment's
  * **not-a-character** status (it never counts towards the whole-timeline wall
  * victory and never enters the support bonus), the **single-person
- * positive-only** and **two-person** polarity, the one-moment-per-slot cap, and
- * that the **adversary plays moments too** under its existing win-first
- * deterministic policy. The How to Play copy carries a short cross-reference to
+ * positive-only** and **two-person** polarity, the one-moment-per-slot cap, the
+ * **no-battle sweep** (an enemy placement onto a slot holding a moment and no
+ * allied characters moves it face-up to its owner's discard pile with no
+ * face-off; a moment on a defended slot is not swept, and a moment whose last
+ * ally leaves stays inert until the next placement), and that the **adversary
+ * plays moments too** under its existing win-first deterministic policy. The How to Play copy carries a short cross-reference to
  * it. Because moments are a confirmed core rule rather than a build-time flag,
  * the section needs no interpolation value of its own.
  *
