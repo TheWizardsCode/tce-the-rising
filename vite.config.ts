@@ -16,7 +16,10 @@ import {
   gameDiscoveryPlugin,
   resolveCoreAliases,
 } from './core/scripts/vite-game-discovery-plugin';
-import { DEV_WATCH_IGNORE_PATTERNS } from './core/scripts/vite-transcript-plugin';
+import {
+  DEV_WATCH_IGNORE_PATTERNS,
+  transcriptPersistPlugin,
+} from './core/scripts/vite-transcript-plugin';
 
 const coreRoot = path.resolve(__dirname, './core');
 const pkg = JSON.parse(
@@ -49,7 +52,7 @@ const presetEnv = {
   GAMES_CONFIG: process.env.GAMES_CONFIG ?? 'game',
 };
 
-export default defineConfig(({ mode }) => ({
+export default defineConfig(({ command, mode }) => ({
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
   },
@@ -60,6 +63,12 @@ export default defineConfig(({ mode }) => ({
     // Reads ./configs/game.json and generates
     // 'virtual:game-registry' (Gym from the core + this one game).
     gameDiscoveryPlugin({ projectRoot: __dirname, coreRoot, env: presetEnv }),
+    // Persist transcripts to data/transcripts/<game>/ during a normal dev
+    // session: this is the middleware behind POST /api/transcripts, so without
+    // it every game-over 404s in the browser console. Dev-serve only, and never
+    // under Vitest (the plugin writes to disk). Mirrors core/vite.config.ts.
+    // Registration pinned by tests/the-rising/test-vite-config-transcript-plugin.test.ts.
+    ...(command === 'serve' && !process.env.VITEST ? [transcriptPersistPlugin()] : []),
   ],
   resolve: {
     alias: resolveCoreAliases(coreRoot),
