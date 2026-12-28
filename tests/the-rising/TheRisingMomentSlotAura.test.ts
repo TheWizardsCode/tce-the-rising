@@ -137,7 +137,7 @@ function foldedCard(state: RisingState, cardId: string): BoardCard | undefined {
 }
 
 describe('moment slot aura — allied characters gain the authored value (AC3)', () => {
-  it.fails('lifts every allied character on the slot when the key figure is absent', () => {
+  it('lifts every allied character on the slot when the key figure is absent', () => {
     const base = handState([HELPER_ID, SECOND_ALLY_ID, BOOST_MOMENT.id]);
     const placed = placeSpirits(base, 2, [HELPER_ID, SECOND_ALLY_ID]);
     const played = playMoment(placed, 'player', BOOST_MOMENT.id, 2);
@@ -241,7 +241,7 @@ describe('moment slot aura — excluded from the support bonus and the wall (AC3
     expect(evaluateSupportBonus(board, 'player', 2).bonus).toBe(3);
   });
 
-  it.fails('does not count a moment-only slot towards the whole-timeline wall', () => {
+  it('does not count a moment-only slot towards the whole-timeline wall', () => {
     const chain = [
       'diarmait-mac-murchada',
       'richard-de-clare-strongbow',

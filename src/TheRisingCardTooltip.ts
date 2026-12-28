@@ -503,14 +503,14 @@ export function momentPolarityRule(
   side: MomentSide,
 ): string {
   if (polarity === 'single') {
-    return `Single-person: adds ${formatSignedMomentValue(
+    return `Single-person: place on a timeline slot — every allied character on that slot adds ${formatSignedMomentValue(
       value,
-    )} strength to the figure it is played on (positive only).`;
+    )} strength (positive only).`;
   }
   const opposing: MomentSide = side === 'spirit' ? 'adversary' : 'spirit';
-  return `Two-person: play on either participant — ${formatSignedMomentValue(
+  return `Two-person: place on a timeline slot — every allied character on that slot adds ${formatSignedMomentValue(
     value,
-  )} strength on the ${side} participant, ${formatSignedMomentValue(
+  )} strength; ${formatSignedMomentValue(value)} strength on the ${side} participant, ${formatSignedMomentValue(
     value,
     true,
   )} on the ${opposing} participant.`;
@@ -591,5 +591,5 @@ export function attachedMomentLines(
   if (!source) return [];
   // Drop the moment's bare title; the labelled header replaces it.
   const [, ...facts] = momentTooltipLines(source);
-  return [`Moment played: ${source.title}`, ...facts];
+  return [`Moment on this slot: ${source.title}`, ...facts];
 }

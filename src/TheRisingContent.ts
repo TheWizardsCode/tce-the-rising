@@ -294,6 +294,12 @@ export interface MomentCard {
   /** The historical moment text. */
   readonly text: string;
   /**
+   * The historical year of the moment: the single year the timeline gate
+   * reads for a slot placement (`[year, year]`, with no adult offset). A
+   * positive whole year (the start year of a range such as "1171–1172").
+   */
+  readonly year: number;
+  /**
    * The figure(s) involved, resolved against the shared spirit/adversary id
    * namespace: exactly one for a {@link MomentPolarity.single} moment, two —
    * one spirit and one adversary — for a {@link MomentPolarity.two-person}
@@ -542,6 +548,32 @@ export function momentSignedValueForCard(moment: MomentCard, targetSide: MomentS
     return moment.value;
   }
   return moment.side === targetSide ? moment.value : -moment.value;
+}
+
+/**
+ * Present a moment card to the single placement gate as a dated gate figure.
+ *
+ * A moment occupies a **single-year window** `[year, year]`: its year counts as
+ * both birth and death year, with no 20-year adult offset. The gate computes an
+ * adult window as `[dateRange.from + ADULT_AGE_MIN, dateRange.to]`, so passing
+ * `from = year - ADULT_AGE_MIN` and `to = year` makes the moment's adult window
+ * exactly `{ from: year, to: year }` while the timeline death year remains the
+ * moment's year. This keeps `evaluatePlacementGate` the only year comparison —
+ * the moment gate never carries a second inline year rule.
+ *
+ * @param moment The moment card to present.
+ * @returns A gate figure carrying the moment's title and single-year window.
+ */
+export function momentGateFigure(moment: MomentCard): {
+  readonly name: string;
+  readonly dateRange: DateRange;
+  readonly isMoment: true;
+} {
+  return {
+    name: moment.title,
+    dateRange: { from: moment.year - ADULT_AGE_MIN, to: moment.year, label: `${moment.year}` },
+    isMoment: true,
+  };
 }
 
 /**
@@ -3291,6 +3323,8 @@ export type MomentErrorCode =
   | 'unknown-figure'
   | 'duplicate-figure'
   | 'invalid-value'
+  | 'missing-year'
+  | 'invalid-year'
   | 'invalid-polarity'
   | 'unknown-side'
   | 'side-count-out-of-range'
@@ -3403,6 +3437,24 @@ export function validateMomentCards(
       pushMomentError(errors, 'empty-text', `Moment "${card.id}" has empty moment text.`, {
         momentId: card.id,
       });
+    }
+
+    const rawYear = (card as unknown as { readonly year?: unknown }).year;
+    if (rawYear === undefined) {
+      pushMomentError(errors, 'missing-year', `Moment "${card.id}" is missing its year.`, {
+        momentId: card.id,
+      });
+    } else if (
+      typeof rawYear !== 'number' ||
+      !Number.isInteger(rawYear) ||
+      rawYear <= 0
+    ) {
+      pushMomentError(
+        errors,
+        'invalid-year',
+        `Moment "${card.id}" has invalid year ${String(rawYear)}; expected a positive integer.`,
+        { momentId: card.id },
+      );
     }
 
     const validPolarity = card.polarity === 'single' || card.polarity === 'two-person';

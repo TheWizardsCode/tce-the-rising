@@ -129,7 +129,6 @@ import {
   MOMENT_CARDS,
   findMomentById,
   isMomentId,
-  momentSignedValueForCard,
   type MomentDeck,
 } from '../../src/TheRisingContent';
 import { enumerateHandPlays, type HandPlay } from '../../src/TheRisingPlays';
@@ -2198,21 +2197,18 @@ function playerMomentSlotTotals(
 }
 
 /**
- * Price one hypothetical **player** moment play — the player-perspective mirror
- * of the adversary's `scoreMomentPlay` (RISE-0MWJ74OJI001RR53).
+ * Price one hypothetical **player** moment play onto a board slot.
  *
- * The score is `2 × verdictSteps + marginDelta + denial`, all read from the
- * player's side: a verdict flip toward the player, the movement in the player's
- * margin across the slot, and the adversary base strength a two-person `-N`
- * reduction shaves. The moment must be in the player's hand, resolve through
- * `momentDeck`, target one of its own participants already on the board (either
- * side) and carry no existing moment (the one-per-figure cap). Pure and
- * deterministic; returns `null` for an illegal candidate.
+ * The score is `2 × verdictSteps + marginDelta`, read from the player's side:
+ * a verdict flip toward the player plus the movement in the player's margin
+ * across the slot. The candidate must be a moment in the player's hand and the
+ * `play-moment` transition must accept the slot (the shared gate owns the
+ * legality); illegal candidates return `null`.
  */
 export function scorePlayerMoment(
   state: RisingState,
   momentId: string,
-  targetFigureId: string,
+  slotIndex: number,
   momentDeck: MomentDeck = MOMENT_CARDS,
 ): PlayerMomentChoice | null {
   if (!state.hand.includes(momentId) || !isMomentId(momentId)) {
@@ -2222,80 +2218,36 @@ export function scorePlayerMoment(
   if (moment === undefined) {
     return null;
   }
-  let target:
-    | { readonly slotIndex: number; readonly side: 'player' | 'adversary'; readonly momentId?: string }
-    | null = null;
-  for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
-    const spirit = stackMembers(state.board, slot, 'player').find(
-      (member) => member.spiritId === targetFigureId,
-    );
-    if (spirit) {
-      target = { slotIndex: slot, side: 'player', momentId: spirit.momentId };
-      break;
-    }
-    const adversary = stackMembers(state.board, slot, 'adversary').find(
-      (member) => member.adversaryId === targetFigureId,
-    );
-    if (adversary) {
-      target = { slotIndex: slot, side: 'adversary', momentId: adversary.momentId };
-      break;
-    }
-  }
-  if (target === null) {
-    return null;
-  }
-  if (!moment.figures.includes(targetFigureId)) {
-    return null;
-  }
-  if (target.momentId !== undefined) {
-    return null;
-  }
-  const resolvedTarget = target;
-  const targetSide: MomentSide = resolvedTarget.side === 'player' ? 'spirit' : 'adversary';
-  const signedValue = momentSignedValueForCard(moment, targetSide);
-  const board = stateBoardToLoopBoard(state, undefined, undefined, momentDeck);
-  const targetCard = board.cards.find(
-    (card) => card.cardId === targetFigureId && card.slotIndex === resolvedTarget.slotIndex,
+  const played = transition(
+    state,
+    { type: 'play-moment', momentId, slotIndex },
+    momentDeck,
   );
-  if (targetCard === undefined) {
+  if (!played.result.legal) {
     return null;
   }
-  const before = playerMomentSlotTotals(board, resolvedTarget.slotIndex);
-  const removedFigure = targetCard.strength + signedValue <= 0;
-  const delta = removedFigure ? -targetCard.strength : signedValue;
-  const afterPlayerTotal = before.playerTotal + (resolvedTarget.side === 'player' ? delta : 0);
-  const afterAdversaryTotal = before.adversaryTotal + (resolvedTarget.side === 'adversary' ? delta : 0);
-  const playerCount =
-    board.cards.filter((card) => card.side === 'player' && card.slotIndex === resolvedTarget.slotIndex).length
-    - (removedFigure && resolvedTarget.side === 'player' ? 1 : 0);
-  const adversaryCount =
-    board.cards.filter((card) => card.side === 'adversary' && card.slotIndex === resolvedTarget.slotIndex).length
-    - (removedFigure && resolvedTarget.side === 'adversary' ? 1 : 0);
-  const afterOutcome: 'player' | 'adversary' | 'tie' | null =
-    playerCount === 0
-      ? (adversaryCount === 0 ? null : 'adversary')
-      : adversaryCount === 0
-        ? 'player'
-        : afterAdversaryTotal > afterPlayerTotal
-          ? 'adversary'
-          : afterAdversaryTotal < afterPlayerTotal
-            ? 'player'
-            : 'tie';
+  const board = stateBoardToLoopBoard(state, undefined, undefined, momentDeck);
+  const afterBoard = stateBoardToLoopBoard(played.state, undefined, undefined, momentDeck);
+  const before = playerMomentSlotTotals(board, slotIndex);
+  const after = playerMomentSlotTotals(afterBoard, slotIndex);
   const verdictSteps = Math.max(
     0,
-    playerVerdictRank(afterOutcome) - playerVerdictRank(before.outcome),
+    playerVerdictRank(after.outcome) - playerVerdictRank(before.outcome),
   );
   const marginDelta =
-    afterPlayerTotal - afterAdversaryTotal - (before.playerTotal - before.adversaryTotal);
-  const denial = Math.max(0, -signedValue);
-  const net = 2 * verdictSteps + marginDelta + denial;
+    after.playerTotal - after.adversaryTotal - (before.playerTotal - before.adversaryTotal);
+  const net = 2 * verdictSteps + marginDelta;
+  const firstAlly = stackMembers(state.board, slotIndex, 'player')[0];
   return {
     momentId,
-    targetFigureId,
+    targetFigureId:
+      firstAlly === undefined
+        ? momentId
+        : (firstAlly as SpiritPlacement).spiritId,
     polarity: moment.polarity,
-    signedValue,
-    slotIndex: resolvedTarget.slotIndex,
-    targetSide,
+    signedValue: moment.value,
+    slotIndex,
+    targetSide: 'spirit',
     net,
   };
 }
@@ -2332,21 +2284,17 @@ export function playerChooseMoment(
   let best: PlayerMomentChoice | null = null;
   let bestKey: readonly number[] | null = null;
   momentIds.forEach((momentId, handIndex) => {
-    const moment = findMomentById(momentId, momentDeck);
-    if (moment === undefined) {
-      return;
-    }
-    moment.figures.forEach((figureId, figureIndex) => {
-      const choice = scorePlayerMoment(state, momentId, figureId, momentDeck);
+    for (let slotIndex = 0; slotIndex < BOARD_SLOT_COUNT; slotIndex += 1) {
+      const choice = scorePlayerMoment(state, momentId, slotIndex, momentDeck);
       if (choice === null || choice.net <= 0) {
-        return;
+        continue;
       }
-      const key = [choice.net, -handIndex, -choice.slotIndex, -figureIndex];
+      const key = [choice.net, -handIndex, -choice.slotIndex];
       if (best === null || bestKey === null || comparePlayerMomentKey(key, bestKey) > 0) {
         best = choice;
         bestKey = key;
       }
-    });
+    }
   });
   return best;
 }
@@ -2745,7 +2693,7 @@ function runProgressiveMatch(
       const played = transition(state, {
         type: 'play-moment',
         momentId: momentToPlay.momentId,
-        targetFigureId: momentToPlay.targetFigureId,
+        slotIndex: momentToPlay.slotIndex,
       });
       if (!played.result.legal) {
         illegalTransitions.push(
@@ -2754,13 +2702,6 @@ function runProgressiveMatch(
         endReason = 'stuck';
         break;
       }
-      const removedFigure = !played.state.board.some(
-        (slot) =>
-          slot.player.some((member) => member.spiritId === momentToPlay.targetFigureId)
-          || slot.adversary.some(
-            (member) => member.adversaryId === momentToPlay.targetFigureId,
-          ),
-      );
       playerMomentPlays.push({
         momentId: momentToPlay.momentId,
         targetFigureId: momentToPlay.targetFigureId,
@@ -2768,7 +2709,7 @@ function runProgressiveMatch(
         signedValue: momentToPlay.signedValue,
         slotIndex: momentToPlay.slotIndex,
         targetSide: momentToPlay.targetSide,
-        removedFigure,
+        removedFigure: false,
       });
       state = played.state;
     } else if (decision === 'draw') {
@@ -3088,7 +3029,7 @@ function runProgressiveMatch(
       const played = transition(state, {
         type: 'adversary-play-moment',
         momentId: round.moment.momentId,
-        targetFigureId: round.moment.targetFigureId,
+        slotIndex: round.moment.slotIndex,
       });
       if (!played.result.legal) {
         illegalTransitions.push(
@@ -3097,13 +3038,6 @@ function runProgressiveMatch(
         endReason = 'stuck';
         break;
       }
-      const removedFigure = !played.state.board.some(
-        (slot) =>
-          slot.player.some((member) => member.spiritId === round.moment!.targetFigureId)
-          || slot.adversary.some(
-            (member) => member.adversaryId === round.moment!.targetFigureId,
-          ),
-      );
       momentPlays.push({
         momentId: round.moment.momentId,
         targetFigureId: round.moment.targetFigureId,
@@ -3111,7 +3045,7 @@ function runProgressiveMatch(
         signedValue: round.moment.signedValue,
         slotIndex: round.moment.slotIndex,
         targetSide: round.moment.targetSide,
-        removedFigure,
+        removedFigure: false,
       });
       state = played.state;
     }

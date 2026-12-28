@@ -678,7 +678,7 @@ function momentYear(card: (typeof MOMENT_CARDS)[number]): number {
 }
 
 describe('TheRisingPlacementGate — moment candidates (AC2)', () => {
-  it.fails('refuses a moment in an enemy-held slot and allows its owner’s slot', () => {
+  it('refuses a moment in an enemy-held slot and allows its owner’s slot', () => {
     const enemyHeld = boardState({ cards: { 2: { adversary: ADVERSARY_CHAMPION_ID } } });
     const enemyBoard = stateBoardToLoopBoard(enemyHeld);
     expect(
@@ -725,7 +725,7 @@ describe('TheRisingPlacementGate — moment candidates (AC2)', () => {
     ).toBe(true);
   });
 
-  it.fails('gates a moment’s own-slot join on its single-year window', () => {
+  it('gates a moment’s own-slot join on its single-year window', () => {
     const state = boardState({ cards: { 2: { player: CHAMPION_ID } } });
     const board = stateBoardToLoopBoard(state);
     // Champion's adult window is [1173, 1224]; a 1150 moment cannot join.
@@ -742,7 +742,7 @@ describe('TheRisingPlacementGate — moment candidates (AC2)', () => {
     ).toBe(false);
   });
 
-  it.fails('reads the moment’s year in the combined timeline ordering', () => {
+  it('reads the moment’s year in the combined timeline ordering', () => {
     // Champion dies 1224 in slot 3: a 1250 moment in slot 1 is out of order,
     // a 1150 moment in slot 1 is in order.
     const rightBoard = stateBoardToLoopBoard(
@@ -785,7 +785,7 @@ describe('TheRisingPlacementGate — moment candidates (AC2)', () => {
     ).toBe(false);
   });
 
-  it.fails('routes canPlaceFromHand for a moment to the same gate verdicts', () => {
+  it('routes canPlaceFromHand for a moment to the same gate verdicts', () => {
     const moment = MOMENT_CARDS.find((card) => card.id === 'moment-strongbow-waterford')!;
     const year = momentYear(moment);
     const ally = ROSTER.spirits.find(

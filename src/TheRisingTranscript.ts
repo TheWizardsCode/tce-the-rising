@@ -346,10 +346,8 @@ export interface RisingMomentPlayedEvent {
   readonly momentId: string;
   /** The moment card's title, for a readable transcript. */
   readonly momentTitle: string;
-  /** The figure the moment landed on. */
-  readonly targetFigureId: string;
-  /** The board slot the target figure sat in. */
-  readonly targetSlotIndex: number;
+  /** The board slot the moment was bound to. */
+  readonly slotIndex: number;
   /** The base-strength change the play applied (signed, from the card's side). */
   readonly signedValue: number;
 }
@@ -978,8 +976,7 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
     side: 'player' | 'adversary',
     momentId: string,
     momentTitle: string,
-    targetFigureId: string,
-    targetSlotIndex: number,
+    slotIndex: number,
     signedValue: number,
   ): RisingMomentPlayedEvent {
     return this.recordEvent({
@@ -988,8 +985,7 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       side,
       momentId,
       momentTitle,
-      targetFigureId,
-      targetSlotIndex,
+      slotIndex,
       signedValue,
     }) as RisingMomentPlayedEvent;
   }

@@ -153,7 +153,7 @@ function momentYear(card: MomentCard): number {
 }
 
 describe('moment slot placement — content year contract (AC2)', () => {
-  it.fails('gives every one of the 24 shipped moment cards a positive integer year', () => {
+  it('gives every one of the 24 shipped moment cards a positive integer year', () => {
     expect(MOMENT_CARDS).toHaveLength(24);
     for (const card of MOMENT_CARDS) {
       const year = momentYear(card);
@@ -162,7 +162,7 @@ describe('moment slot placement — content year contract (AC2)', () => {
     }
   });
 
-  it.fails('validateMomentCards rejects a moment card with a missing year (missing-year)', () => {
+  it('validateMomentCards rejects a moment card with a missing year (missing-year)', () => {
     const deck = MOMENT_CARDS.map((card) => ({ ...card }));
     const first = deck[0]!;
     delete (first as unknown as { year?: number }).year;
@@ -176,7 +176,7 @@ describe('moment slot placement — content year contract (AC2)', () => {
     ).toBe(true);
   });
 
-  it.fails('validateMomentCards rejects a malformed year (invalid-year)', () => {
+  it('validateMomentCards rejects a malformed year (invalid-year)', () => {
     for (const malformed of [1170.5, Number.NaN, '1170']) {
       const deck = MOMENT_CARDS.map((card) => ({ ...card }));
       const first = deck[0]!;
@@ -195,7 +195,7 @@ describe('moment slot placement — content year contract (AC2)', () => {
 });
 
 describe('moment slot placement — the single-year window [year, year] (AC2)', () => {
-  it.fails('presents a moment to the placement gate with no +20 adult offset', () => {
+  it('presents a moment to the placement gate with no +20 adult offset', () => {
     const gateFigure = momentGateFigure(BOOST_MOMENT);
     const window = adultWindowFromYears(gateFigure.dateRange.from, gateFigure.dateRange.to);
     expect(window).toEqual({ from: BOOST_MOMENT.year, to: BOOST_MOMENT.year });
@@ -205,7 +205,7 @@ describe('moment slot placement — the single-year window [year, year] (AC2)', 
 });
 
 describe('moment slot placement — gate outcomes (AC2)', () => {
-  it.fails('opens an empty slot when the moment is in hand (no figure required)', () => {
+  it('opens an empty slot when the moment is in hand (no figure required)', () => {
     const state = stateWith({ hand: [BOOST_MOMENT.id] });
     const played = transition(state, playMomentEvent('play-moment', BOOST_MOMENT.id, 2), [
       BOOST_MOMENT,
@@ -215,7 +215,7 @@ describe('moment slot placement — gate outcomes (AC2)', () => {
     expect(played.state.hand).not.toContain(BOOST_MOMENT.id);
   });
 
-  it.fails('joins the owner’s slot, including a contested slot the owner already holds', () => {
+  it('joins the owner’s slot, including a contested slot the owner already holds', () => {
     const ownOnly = stateWith({ cards: { 2: { player: CHAMPION_ID } }, hand: [BOOST_MOMENT.id] });
     const joined = transition(ownOnly, playMomentEvent('play-moment', BOOST_MOMENT.id, 2), [
       BOOST_MOMENT,
@@ -237,7 +237,7 @@ describe('moment slot placement — gate outcomes (AC2)', () => {
     expect(momentSlot(contestedPlay.state, 2).playerMomentId).toBe(REDUCE_MOMENT.id);
   });
 
-  it.fails('refuses an enemy-held slot (a moment cannot contest)', () => {
+  it('refuses an enemy-held slot (a moment cannot contest)', () => {
     // Control: the same moment opens an empty slot (so the refusal below is
     // the enemy-held rule, not a blanket rejection of the event).
     const open = transition(
@@ -259,7 +259,7 @@ describe('moment slot placement — gate outcomes (AC2)', () => {
     expect(refused.state.hand).toContain(BOOST_MOMENT.id);
   });
 
-  it.fails('refuses a moment whose year does not coexist with the owner’s stack', () => {
+  it('refuses a moment whose year does not coexist with the owner’s stack', () => {
     // Control: a 1200 moment does join the champion's slot (adult window
     // [1173, 1224]); the 1150 moment below does not.
     const joined = transition(
@@ -276,7 +276,7 @@ describe('moment slot placement — gate outcomes (AC2)', () => {
     expect(refused.result.legal).toBe(false);
   });
 
-  it.fails('reads the moment’s year in the combined timeline ordering for an empty slot', () => {
+  it('reads the moment’s year in the combined timeline ordering for an empty slot', () => {
     // Champion dies 1224. A 1250 moment in slot 1 would sit left of it out of
     // order; a 1150 moment in slot 1 is in order.
     const board = { 3: { player: CHAMPION_ID } };
@@ -305,7 +305,7 @@ describe('moment slot placement — gate outcomes (AC2)', () => {
 });
 
 describe('moment slot placement — one-per-slot cap and both sides (AC1)', () => {
-  it.fails('allows only one moment per slot, across both sides', () => {
+  it('allows only one moment per slot, across both sides', () => {
     const state = stateWith({
       hand: [BOOST_MOMENT.id, SECOND_BOOST_MOMENT.id],
       adversaryHand: [ADVERSARY_BOOST_MOMENT.id],
@@ -333,7 +333,7 @@ describe('moment slot placement — one-per-slot cap and both sides (AC1)', () =
     expect(enemy.result.legal).toBe(false);
   });
 
-  it.fails('places the adversary’s moment on its own side of the slot', () => {
+  it('places the adversary’s moment on its own side of the slot', () => {
     const state = stateWith({ adversaryHand: [ADVERSARY_BOOST_MOMENT.id] });
     const played = transition(
       state,
@@ -347,7 +347,7 @@ describe('moment slot placement — one-per-slot cap and both sides (AC1)', () =
 });
 
 describe('moment slot placement — context-menu play-to-slot routing (AC1)', () => {
-  it.fails('offers Play to slot N for a moment’s gate-legal slots only', () => {
+  it('offers Play to slot N for a moment’s gate-legal slots only', () => {
     const moment = MOMENT_CARDS.find((card) => card.id === 'moment-strongbow-waterford')!;
     const year = momentYear(moment);
     const ally = ROSTER.spirits.find(

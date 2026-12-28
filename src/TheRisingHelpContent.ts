@@ -98,20 +98,19 @@
  * RISE-0MWEZ0CMM0077MKM) documents the second card type the shipped rulebook
  * states: each side's **own moments deck** and a draw that may yield **either a
  * figure or a moment**, playing a moment as the turn's **single action** onto a
- * figure **already on the board** (either side's), the moment's strength being
- * **added to that figure's base strength** — so it raises the victory points a
- * losing card concedes and is consumed by the face-off damage exchange like
- * authored base strength, and a figure reduced to zero leaves the board — the
- * **not-a-face-off-modifier** invariant (it never enters the support bonus, the
- * only face-off modifier), the
- * **single-person positive-only** and **two-person either-participant**
- * polarity, and that the **adversary plays moments too** under its existing
- * win-first deterministic policy. The How to Play copy carries a short
- * cross-reference to it. Following producer decision Q3=a the section states
- * no moment strength value, no deck card count and no per-figure cap — those
- * stay open design decisions in `docs/key-moments-design.md` — and, because
- * moments are a confirmed core rule rather than a build-time flag, it needs no
- * interpolation value of its own.
+ * **timeline slot** under the character placement gate (its authored year is a
+ * single-year window, so it may open an empty slot or join the owner's slot but
+ * never an enemy-held slot), the moment's authored value being **added to every
+ * allied character on that slot** — so it raises the victory points a losing
+ * card concedes and is consumed by the face-off damage exchange like authored
+ * base strength, and a figure reduced to zero leaves the board — a moment's
+ * **not-a-character** status (it never counts towards the whole-timeline wall
+ * victory and never enters the support bonus), the **single-person
+ * positive-only** and **two-person** polarity, the one-moment-per-slot cap, and
+ * that the **adversary plays moments too** under its existing win-first
+ * deterministic policy. The How to Play copy carries a short cross-reference to
+ * it. Because moments are a confirmed core rule rather than a build-time flag,
+ * the section needs no interpolation value of its own.
  *
  * Dynamic values (the face-off victory-point constant, the board slot count,
  * the hand cap and the active progression mechanic) are interpolated from the

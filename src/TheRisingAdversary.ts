@@ -331,6 +331,7 @@ import {
   deathYear,
   findMomentById,
   isMomentId,
+  momentGateFigure,
   momentSignedValueForCard,
   type Adversary,
   type AdversaryDeck,
@@ -2424,21 +2425,21 @@ export function scoreMomentPlay(
   // Locate the target figure on the board (either side), in ascending slot
   // order — the same deterministic walk the play-moment transition uses.
   let target:
-    | { readonly slotIndex: number; readonly side: StackSide; readonly momentId?: string }
+    | { readonly slotIndex: number; readonly side: StackSide }
     | null = null;
   for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
     const spirit = stackMembers(state.board, slot, 'player').find(
       (member) => member.spiritId === targetFigureId,
     );
     if (spirit) {
-      target = { slotIndex: slot, side: 'player', momentId: spirit.momentId };
+      target = { slotIndex: slot, side: 'player' };
       break;
     }
     const adversary = stackMembers(state.board, slot, 'adversary').find(
       (member) => member.adversaryId === targetFigureId,
     );
     if (adversary) {
-      target = { slotIndex: slot, side: 'adversary', momentId: adversary.momentId };
+      target = { slotIndex: slot, side: 'adversary' };
       break;
     }
   }
@@ -2449,17 +2450,47 @@ export function scoreMomentPlay(
   if (!moment.figures.includes(targetFigureId)) {
     return null;
   }
-  // … and a figure carries at most one moment (the one-per-figure cap).
-  if (target.momentId !== undefined) {
+  // … and a slot carries at most one moment across both sides.
+  const targetSlot = state.board[target.slotIndex];
+  if (
+    targetSlot === undefined ||
+    targetSlot.playerMomentId !== undefined ||
+    targetSlot.adversaryMomentId !== undefined
+  ) {
+    return null;
+  }
+
+  const roster = options.roster ?? ROSTER;
+  const deck = options.deck ?? ADVERSARIES;
+  const beforeBoard = stateBoardToLoopBoard(state, roster, deck, momentDeck);
+  // The candidate must pass the same single placement gate the
+  // `adversary-play-moment` transition applies (the moment's single-year
+  // window, coexistence and the no-contest rule): a slot held by the player
+  // that the adversary does not also hold is not a legal moment target, and
+  // the chooser must never rank a play the transition would reject.
+  const ownMembers = stackMembers(state.board, target.slotIndex, 'adversary')
+    .map((member) => deck.find((candidate) => candidate.id === member.adversaryId))
+    .filter((member): member is Adversary => member !== undefined);
+  const enemyPlacement = topOfStack(state.board, target.slotIndex, 'player');
+  const opposing = enemyPlacement
+    ? roster.spirits.find((candidate) => candidate.id === enemyPlacement.spiritId) ?? null
+    : null;
+  const gate = evaluatePlacementGate({
+    board: beforeBoard,
+    slotIndex: target.slotIndex,
+    candidate: momentGateFigure(moment),
+    contested: stackDepth(state.board, target.slotIndex, 'player') > 0,
+    ownOccupied: stackDepth(state.board, target.slotIndex, 'adversary') > 0,
+    opposing,
+    ownMembers,
+  });
+  if (!gate.legal) {
     return null;
   }
 
   const targetSide: MomentSide = target.side === 'player' ? 'spirit' : 'adversary';
   const signedValue = momentAdversarySignedValue(moment, targetSide);
 
-  const roster = options.roster ?? ROSTER;
-  const deck = options.deck ?? ADVERSARIES;
-  const beforeBoard = stateBoardToLoopBoard(state, roster, deck, momentDeck);
   const before = momentSlotTotals(beforeBoard, target.slotIndex);
   const after = momentSlotTotals(
     loopBoardAfterMoment(beforeBoard, targetFigureId, signedValue),

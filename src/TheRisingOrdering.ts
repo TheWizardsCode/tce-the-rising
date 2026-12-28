@@ -590,7 +590,14 @@ export function describeOrderingViolations(
 // ── The single placement gate (RISE-0MVPAAGM3008OJAB) ──
 
 /** A figure the placement gate can judge: a name for its copy and the dates the rules read. */
-export type GateFigure = Pick<Spirit | Adversary, 'name' | 'dateRange'>;
+export type GateFigure = Pick<Spirit | Adversary, 'name' | 'dateRange'> & {
+  /**
+   * Marks a moment candidate (see `momentGateFigure`). A moment may open an
+   * empty slot or join its owner's slot, but may never be placed into a slot
+   * held by the enemy — a moment cannot contest.
+   */
+  readonly isMoment?: boolean;
+};
 
 /**
  * The inputs of {@link evaluatePlacementGate}.
@@ -725,6 +732,14 @@ export function evaluatePlacementGate(input: PlacementGateInput): LegalityResult
   } = input;
   if (!isValidSlotIndex(slotIndex)) {
     return illegalAction(`Slot ${slotIndex} is not a valid board slot.`);
+  }
+  // A moment cannot contest: an enemy-held slot (the enemy occupies it and the
+  // moment's owner does not) is refused before the coexistence/ordering rules.
+  // A contested slot the owner already holds is still the owner's slot.
+  if (candidate.isMoment === true && contested && !ownOccupied) {
+    return illegalAction(
+      `Cannot play ${candidate.name} into slot ${slotIndex}: a moment cannot contest an enemy-held slot.`,
+    );
   }
   const play: readonly GateFigure[] = [candidate, ...playmates];
   // Eligibility, as one atomic check over the final stack shape. The opposing

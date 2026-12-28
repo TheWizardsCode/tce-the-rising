@@ -68,6 +68,7 @@ import {
   BOARD_SLOT_COUNT,
   HAND_CAP,
   stackDepth,
+  slotMomentId,
   stackMembers,
   stackRepresentativeDeathYear,
   stackStrength,
@@ -4262,6 +4263,9 @@ export class TheRisingRenderer {
         : undefined;
 
     const members = stackMembers(this.state.board, slot, side);
+    // A moment bound to the slot lifts every allied character on it, so each
+    // allied face paints the slot-bound moment's chip and allied buff bubble.
+    const slotMoment = slotMomentId(this.state.board[slot]!, side);
     members.forEach((member, index) => {
       const cardId =
         side === 'player'
@@ -4278,7 +4282,7 @@ export class TheRisingRenderer {
       const surfacing: FaceSurfacingOptions = {
         ...(authored === undefined ? {} : { strength: effective }),
         ...(strengthReduction === undefined ? {} : { strengthReduction }),
-        ...(member.momentId === undefined ? {} : { momentId: member.momentId }),
+        ...(slotMoment === undefined ? {} : { momentId: slotMoment }),
         // Every member — the top card included — shows its **own** strength
         // (RISE-0MW122SOF006HFB7 AC1); only the tooltip carries the stack
         // summary, so the summed total stays discoverable (AC4).

@@ -346,8 +346,8 @@ export const THERISING_EVENT_CATALOGUE: readonly TheRisingEventCatalogueEntry[] 
   },
   {
     name: 'moment-played',
-    payload: 'turn, side, momentId, momentTitle, targetFigureId, targetSlotIndex, signedValue',
-    whenEmitted: 'A moment card is played onto a board figure (either side).',
+    payload: 'turn, side, momentId, momentTitle, slotIndex, signedValue',
+    whenEmitted: 'A moment card is played onto a board slot (either side).',
     consumer: 'Dev "Game Events" overlay, replay',
   },
   {
@@ -584,8 +584,7 @@ export class TheRisingEventLog {
    * @param side             - The playing side (`player` or `adversary`).
    * @param momentId         - The played moment card's id.
    * @param momentTitle      - The moment's title, for a readable feed.
-   * @param targetFigureId   - The figure the moment landed on.
-   * @param targetSlotIndex  - The board slot the target figure sat in.
+   * @param slotIndex        - The board slot the moment was bound to.
    * @param signedValue      - The base-strength change the play applied.
    */
   momentPlayed(
@@ -593,8 +592,7 @@ export class TheRisingEventLog {
     side: 'player' | 'adversary',
     momentId: string,
     momentTitle: string,
-    targetFigureId: string,
-    targetSlotIndex: number,
+    slotIndex: number,
     signedValue: number,
   ): void {
     this.recorder?.recordMomentPlayed(
@@ -602,8 +600,7 @@ export class TheRisingEventLog {
       side,
       momentId,
       momentTitle,
-      targetFigureId,
-      targetSlotIndex,
+      slotIndex,
       signedValue,
     );
     const payload: TheRisingMomentPlayedPayload = {
@@ -611,8 +608,7 @@ export class TheRisingEventLog {
       side,
       momentId,
       momentTitle,
-      targetFigureId,
-      targetSlotIndex,
+      slotIndex,
       signedValue,
     };
     this.emitter?.emit('moment-played', payload);

@@ -81,8 +81,8 @@ import {
   deathYear,
   findMomentById,
   isMomentId,
+  momentGateFigure,
   momentIdsForSide,
-  momentSignedValueForCard,
   seedToNumber,
   type Adversary,
   type AdversaryDeck,
@@ -230,7 +230,7 @@ import { getTurnDraw } from './TheRisingTurnDraw';
  * field. The stamp is a **data transform** (the field is added), unlike the
  * v6→v7 re-stamp.
  */
-export const RISING_STATE_VERSION = 8;
+export const RISING_STATE_VERSION = 9;
 
 /** The phase of a game session. */
 export type RisingPhase =
@@ -386,6 +386,18 @@ export interface BoardSlot {
   readonly player: readonly SpiritPlacement[];
   /** The adversary's stack in this slot, bottom to top (empty when the side is empty). */
   readonly adversary: readonly AdversaryPlacement[];
+  /**
+   * The player-owned moment bound to this slot, if any (schema v9). A moment
+   * occupies a slot (at most one moment per slot across both sides) and lifts
+   * every allied character standing there. Optional so an empty slot
+   * serialises without the field.
+   */
+  readonly playerMomentId?: string;
+  /**
+   * The adversary-owned moment bound to this slot, if any (schema v9). See
+   * {@link BoardSlot.playerMomentId}.
+   */
+  readonly adversaryMomentId?: string;
 }
 
 /** Which play triggered a face-off. */
@@ -1432,14 +1444,13 @@ export function stackStrength(
   momentDeck: MomentDeck = MOMENT_CARDS,
 ): number {
   let total = 0;
+  const slot = board[slotIndex];
+  const aura = slot === undefined ? 0 : slotMomentValue(slot, side, momentDeck);
   if (side === 'player') {
     for (const member of stackMembers(board, slotIndex, 'player')) {
       const spirit = roster.spirits.find((candidate) => candidate.id === member.spiritId);
       total += effectiveStrength(
-        momentInclusiveBaseStrength(
-          spirit?.strength,
-          memberMomentValue('player', member.momentId, momentDeck),
-        ),
+        momentInclusiveBaseStrength(spirit?.strength, aura),
         member.strengthReduction,
       );
     }
@@ -1447,15 +1458,38 @@ export function stackStrength(
     for (const member of stackMembers(board, slotIndex, 'adversary')) {
       const adversary = adversaryDeck.find((candidate) => candidate.id === member.adversaryId);
       total += effectiveStrength(
-        momentInclusiveBaseStrength(
-          adversary?.strength,
-          memberMomentValue('adversary', member.momentId, momentDeck),
-        ),
+        momentInclusiveBaseStrength(adversary?.strength, aura),
         member.strengthReduction,
       );
     }
   }
   return total;
+}
+
+/**
+ * The slot-bound moment id owned by one side of a slot, if any.
+ */
+export function slotMomentId(slot: BoardSlot, side: BoardSide): string | undefined {
+  return side === 'player' ? slot.playerMomentId : slot.adversaryMomentId;
+}
+
+/**
+ * The authored value a slot-bound moment adds to **every allied character**
+ * on that slot, read from the slot's owning-side field. `0` when the slot
+ * carries no moment for that side or the id is unknown — the same tolerance
+ * every rules read applies.
+ */
+export function slotMomentValue(
+  slot: BoardSlot,
+  side: BoardSide,
+  momentDeck: MomentDeck = MOMENT_CARDS,
+): number {
+  const momentId = slotMomentId(slot, side);
+  if (momentId === undefined) {
+    return 0;
+  }
+  const moment = findMomentById(momentId, momentDeck);
+  return moment?.value ?? 0;
 }
 
 /**
@@ -1516,31 +1550,6 @@ function authoredStrength(side: BoardSide, cardId: string): number | undefined {
   return side === 'player'
     ? ROSTER.spirits.find((candidate) => candidate.id === cardId)?.strength
     : ADVERSARIES.find((candidate) => candidate.id === cardId)?.strength;
-}
-
-/**
- * The signed value of the moment a board member carries, read for the member's
- * own side (RISE-0MWJHR520002TK0S). `0` when the member carries no moment or
- * the id is unknown — the same tolerance the rules layer applies to an unknown
- * moment id.
- *
- * A moment adds its signed value to a figure's **base strength**, so the
- * reduction ceiling the `resolve-slot` fold validates against must be the
- * moment-inclusive base strength, not the roster's authored strength alone.
- */
-function memberMomentValue(
-  side: BoardSide,
-  momentId: string | undefined,
-  momentDeck: MomentDeck,
-): number {
-  if (momentId === undefined) {
-    return 0;
-  }
-  const moment = findMomentById(momentId, momentDeck);
-  if (moment === undefined) {
-    return 0;
-  }
-  return momentSignedValueForCard(moment, side === 'player' ? 'spirit' : 'adversary');
 }
 
 /** One placement's stable card id, whichever side's placement it is. */
@@ -1982,34 +1991,29 @@ export type RisingEvent =
   | { readonly type: 'adversary-retire'; readonly slotIndex: number }
   | {
       /**
-       * Play a key-moment card from hand onto a figure **already on the board**
-       * as the turn's single action (RISE-0MWJH85S0002N6J3). The moment's value
-       * joins the target figure's **base strength**; a single-person moment is
-       * positive-only, a two-person moment is `+N` on the spirit participant or
-       * `−N` on the adversary participant at the player's choice (the
-       * {@link targetFigureId}). A figure carries at most one moment.
+       * Play a key-moment card from hand onto a **board slot** as the turn's
+       * single action (schema v9). A moment may open an empty slot or join the
+       * player's own slot, but never an enemy-held slot (a moment cannot
+       * contest). At most one moment occupies a slot.
        */
       readonly type: 'play-moment';
       /** The moment card id, currently in the player's hand. */
       readonly momentId: string;
-      /** The figure the moment is played onto (one of the moment's figures), already on the board. */
-      readonly targetFigureId: string;
+      /** The board slot the moment is bound to. */
+      readonly slotIndex: number;
     }
   | {
       /**
-       * Play a key-moment card from the **adversary's** hand onto a figure
-       * already on the board, as the adversary turn's single action
-       * (RISE-0MWJHR520002TK0S). Mirrors the player's `play-moment`, reading
-       * the card's mirrored polarity (`momentSignedValueForCard`): the
-       * adversary's `side: 'adversary'` two-person moments read `+N` on the
-       * adversary participant and `−N` on the spirit participant, and a
-       * single-person moment stays positive-only.
+       * Play a key-moment card from the **adversary's** hand onto a board slot,
+       * as the adversary turn's single action. Mirrors the player's
+       * `play-moment`: the adversary's moment joins its own slot or opens an
+       * empty one and may not be placed into a player-held slot.
        */
       readonly type: 'adversary-play-moment';
       /** The moment card id, currently in the adversary's hand. */
       readonly momentId: string;
-      /** The figure the moment is played onto (one of the moment's figures), already on the board. */
-      readonly targetFigureId: string;
+      /** The board slot the moment is bound to. */
+      readonly slotIndex: number;
     }
   | { readonly type: 'end-turn' }
   | { readonly type: 'resolve-slot'; readonly direction: FaceOffDirection; readonly resolution: SlotResolution }
@@ -2253,7 +2257,7 @@ export function retireRejection(
 function applyMomentPlay(
   state: RisingState,
   momentId: string,
-  targetFigureId: string,
+  slotIndex: number,
   handKey: 'hand' | 'adversaryHand',
   momentDeck: MomentDeck,
 ): TransitionResult {
@@ -2273,113 +2277,65 @@ function applyMomentPlay(
   if (moment === undefined) {
     return reject(state, `Moment "${momentId}" is not a known moment card.`);
   }
-  // The target must be a figure already on the board, on either side.
-  let target:
-    | {
-        readonly slotIndex: number;
-        readonly side: StackSide;
-        readonly placement: SpiritPlacement | AdversaryPlacement;
-      }
-    | null = null;
-  for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
-    const spirit = stackMembers(state.board, slot, 'player').find(
-      (member) => member.spiritId === targetFigureId,
-    );
-    if (spirit) {
-      target = { slotIndex: slot, side: 'player', placement: spirit };
-      break;
-    }
-    const adversary = stackMembers(state.board, slot, 'adversary').find(
-      (member) => member.adversaryId === targetFigureId,
-    );
-    if (adversary) {
-      target = { slotIndex: slot, side: 'adversary', placement: adversary };
-      break;
-    }
+  if (!isValidSlotIndex(slotIndex)) {
+    return reject(state, `Slot ${slotIndex} is not a valid board slot.`);
   }
-  if (target === null) {
-    return reject(state, `Figure "${targetFigureId}" is not on the board.`);
+  const targetSlot = state.board[slotIndex]!;
+  if (targetSlot.playerMomentId !== undefined || targetSlot.adversaryMomentId !== undefined) {
+    return reject(state, `Slot ${slotIndex} already holds a moment.`);
   }
-  // The target must be one of the moment's own participants.
-  if (!moment.figures.includes(targetFigureId)) {
-    return reject(
-      state,
-      `Moment "${momentId}" does not name figure "${targetFigureId}".`,
-    );
+  const ownSide: BoardSide = handKey === 'hand' ? 'player' : 'adversary';
+  const enemySide: BoardSide = ownSide === 'player' ? 'adversary' : 'player';
+  const enemyOccupied = stackDepth(state.board, slotIndex, enemySide) > 0;
+  const ownOccupied = stackDepth(state.board, slotIndex, ownSide) > 0;
+  const ownMembers = stackMembers(state.board, slotIndex, ownSide)
+    .map((member) =>
+      ownSide === 'player'
+        ? ROSTER.spirits.find(
+            (candidate) => candidate.id === (member as SpiritPlacement).spiritId,
+          )
+        : ADVERSARIES.find(
+            (candidate) => candidate.id === (member as AdversaryPlacement).adversaryId,
+          ),
+    )
+    .filter((member): member is Spirit | Adversary => member !== undefined);
+  const enemyPlacement = topOfStack(state.board, slotIndex, enemySide);
+  const opposing = enemyPlacement
+    ? (enemySide === 'player'
+        ? ROSTER.spirits.find(
+            (candidate) => candidate.id === (enemyPlacement as SpiritPlacement).spiritId,
+          )
+        : ADVERSARIES.find(
+            (candidate) => candidate.id === (enemyPlacement as AdversaryPlacement).adversaryId,
+          )) ?? null
+    : null;
+  // The single placement gate: the moment's single-year window `[year, year]`
+  // is the only year comparison, and it also refuses an enemy-held contest.
+  const gate = evaluatePlacementGate({
+    board: orderingBoard(state.board),
+    slotIndex,
+    candidate: momentGateFigure(moment),
+    contested: enemyOccupied,
+    ownOccupied,
+    opposing,
+    ownMembers,
+  });
+  if (!gate.legal) {
+    return reject(state, gate.reason ?? `Moment "${momentId}" cannot be placed in slot ${slotIndex}.`);
   }
-  // A figure carries at most one moment (the one-per-figure cap).
-  if (target.placement.momentId !== undefined) {
-    return reject(state, `Figure "${targetFigureId}" already carries a moment.`);
-  }
-  const signed = momentSignedValueForCard(
-    moment,
-    target.side === 'player' ? 'spirit' : 'adversary',
-  );
-  const authored =
-    target.side === 'player'
-      ? ROSTER.spirits.find((candidate) => candidate.id === targetFigureId)?.strength
-      : ADVERSARIES.find((candidate) => candidate.id === targetFigureId)?.strength;
-  // The post-play effective strength follows the same model
-  // `stateBoardToLoopBoard` reads: a moment adds its signed value to the base
-  // strength **before** the persisted reduction applies, so the result is
-  // `max(0, authored + signed - reduction)` (RISE-0MWS1A1IJ0045391). The earlier
-  // `effectiveStrength(authored, reduction) + signed` order applied the moment
-  // after the reduction, which disagreed with the rules-board path once a
-  // moment and a persisted reduction coexisted.
-  const after = Math.max(
-    0,
-    (authored ?? 0) + signed - (target.placement.strengthReduction ?? 0),
-  );
-  // The moment leaves the hand either way — playing it is the turn's action.
   const nextHand = hand.filter((id) => id !== momentId);
-  const nextState = (board: RisingState['board']): RisingState =>
+  const board = state.board.map((existing, index) =>
+    index !== slotIndex
+      ? existing
+      : ownSide === 'player'
+        ? { ...existing, playerMomentId: momentId }
+        : { ...existing, adversaryMomentId: momentId },
+  );
+  return accept(
     handKey === 'hand'
       ? { ...state, phase: 'place', hand: nextHand, board }
-      : { ...state, phase: 'place', adversaryHand: nextHand, board };
-  if (after <= 0) {
-    // A figure reduced to zero by a moment leaves the board, mirroring loser
-    // the damage exchange's "reduced to zero leaves play"; the moment leaves with it.
-    const board = state.board.map((slot, index) => {
-      if (index !== target!.slotIndex) return slot;
-      return target!.side === 'player'
-        ? {
-            ...slot,
-            player: slot.player.filter(
-              (member) => member.spiritId !== targetFigureId,
-            ),
-          }
-        : {
-            ...slot,
-            adversary: slot.adversary.filter(
-              (member) => member.adversaryId !== targetFigureId,
-            ),
-          };
-    });
-    return accept(nextState(board));
-  }
-  // Attach the moment to the target figure: the figure's placement carries
-  // the moment id, and the rules layer folds its value into base strength.
-  const board = state.board.map((slot, index) => {
-    if (index !== target!.slotIndex) return slot;
-    return target!.side === 'player'
-      ? {
-          ...slot,
-          player: slot.player.map((member) =>
-            member.spiritId === targetFigureId
-              ? { ...member, momentId }
-              : member,
-          ),
-        }
-      : {
-          ...slot,
-          adversary: slot.adversary.map((member) =>
-            member.adversaryId === targetFigureId
-              ? { ...member, momentId }
-              : member,
-          ),
-        };
-  });
-  return accept(nextState(board));
+      : { ...state, phase: 'place', adversaryHand: nextHand, board },
+  );
 }
 
 /**
@@ -2427,7 +2383,7 @@ export function transition(
           `Cannot play a moment while in phase "${state.phase}".`,
         );
       }
-      return applyMomentPlay(state, event.momentId, event.targetFigureId, 'hand', momentDeck);
+      return applyMomentPlay(state, event.momentId, event.slotIndex, 'hand', momentDeck);
     }
 
     case 'adversary-play-moment': {
@@ -2446,7 +2402,7 @@ export function transition(
       return applyMomentPlay(
         state,
         event.momentId,
-        event.targetFigureId,
+        event.slotIndex,
         'adversaryHand',
         momentDeck,
       );
@@ -3114,11 +3070,8 @@ export function transition(
         // A moment adds its signed value to the figure's base strength, so the
         // reduction ceiling is the moment-inclusive base strength rather than
         // the roster's authored strength alone (RISE-0MWJHR520002TK0S).
-        const momentValue = memberMomentValue(
-          reduction.side,
-          reducedStack[reduction.stackIndex].momentId,
-          momentDeck,
-        );
+        const reductionSlotBoard = state.board[reductionSlot]!;
+        const momentValue = slotMomentValue(reductionSlotBoard, reduction.side, momentDeck);
         const ceiling = (authored ?? 0) + momentValue;
         if (authored !== undefined && cumulativeReduction >= ceiling) {
           return reject(
@@ -3230,6 +3183,7 @@ export function transition(
             ? slot.adversary
             : slot.adversary.filter((member) => !adversaryRemovals.has(memberId(member)));
           return {
+            ...slot,
             // Reductions are persisted on the surviving members of their own
             // slot: the damage at the resolving slot, and a survivor (contested
             // or supporter) at its slot.
@@ -3475,7 +3429,9 @@ function isBoardSlot(value: unknown): value is BoardSlot {
       isSpiritPlacementArray(slot.player)) &&
     (slot.adversary === null ||
       isAdversaryPlacement(slot.adversary) ||
-      isAdversaryPlacementArray(slot.adversary))
+      isAdversaryPlacementArray(slot.adversary)) &&
+    isOptionalMomentId(slot.playerMomentId) &&
+    isOptionalMomentId(slot.adversaryMomentId)
   );
 }
 
@@ -3794,6 +3750,7 @@ export function deserializeRisingState(serialized: string): RisingState {
   // before the field existed loads as a reduction-free board and a malformed
   // value never fails the load (RISE-0MVXY8I670004VOV).
   const board = parsed.board.map((slot) => ({
+    ...slot,
     player: normaliseSide(
       slot.player as SpiritPlacement | null | readonly SpiritPlacement[],
     ).map(normaliseStrengthReduction),

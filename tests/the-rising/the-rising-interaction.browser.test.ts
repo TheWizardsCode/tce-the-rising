@@ -1084,7 +1084,7 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
     expect(revealed[0]!.name).toBe(`hand-moment-${HIDDEN_MOMENT}`);
   });
 
-  it('AC3 — a moment played onto a board figure attaches, is recorded and undoes', async () => {
+  it('AC3 — a moment played onto a board slot binds to the slot, is recorded and undoes', async () => {
     const scene = await bootScene();
     const board = sessionState().board.map((slot, index) =>
       index === 0
@@ -1110,18 +1110,18 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
     const played = scene.risingState;
     expect(played.hand).not.toContain(SINGLE_MOMENT);
     expect(played.board[0]!.player[0]!.spiritId).toBe(SINGLE_MOMENT_FIGURE);
-    expect(played.board[0]!.player[0]!.momentId).toBe(SINGLE_MOMENT);
+    expect(played.board[0]!.playerMomentId).toBe(SINGLE_MOMENT);
 
     // The board figure paints the moment attachment chip with it.
     const boardCard = scene.boardRenderer.findBoardCard('player', 0) as Phaser.GameObjects.Container;
     expect(boardCard).toBeTruthy();
     expect(boardCard.getByName(`moment-attachment-${SINGLE_MOMENT}`)).toBeTruthy();
 
-    // The play is recorded in the transcript as a moment played onto the figure.
+    // The play is recorded in the transcript as a moment played onto the slot.
     const events = scene.transcriptRecorder.getTranscript().events as ReadonlyArray<{
       type: string;
       momentId?: string;
-      targetFigureId?: string;
+      slotIndex?: number;
       side?: string;
     }>;
     expect(events).toContainEqual(
@@ -1129,7 +1129,7 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
         type: 'moment-played',
         side: 'player',
         momentId: SINGLE_MOMENT,
-        targetFigureId: SINGLE_MOMENT_FIGURE,
+        slotIndex: 0,
       }),
     );
 
@@ -1140,7 +1140,7 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
     }
     expect(scene.turnController.undo()).toBe(true);
     expect(scene.risingState.hand).toContain(SINGLE_MOMENT);
-    expect(scene.risingState.board[0]!.player[0]!.momentId).toBeUndefined();
+    expect(scene.risingState.board[0]!.playerMomentId).toBeUndefined();
   });
 
   it('AC1/AC2/AC4 — a real moment play paints the +1 bubble, absent before, and the repaint leaves it intact', async () => {
@@ -1171,7 +1171,7 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
     // Select the moment in hand and click the slot holding its participant.
     expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
     expect(scene.turnController.handleBoardSlotClick(0).legal).toBe(true);
-    expect(scene.risingState.board[0]!.player[0]!.momentId).toBe(SINGLE_MOMENT);
+    expect(scene.risingState.board[0]!.playerMomentId).toBe(SINGLE_MOMENT);
 
     const face = scene.boardRenderer.findBoardCard('player', 0) as Phaser.GameObjects.Container;
     const group = face.getByName(
@@ -1208,56 +1208,34 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
     expect(bubbleNumeralAfter.text).toBe('+1');
   });
 
-  it('AC2 — a real moment play on the adversary participant paints the −1 bubble, absent before', async () => {
+  it('AC2 — a slot-bound adversary moment paints the allied +1 bubble on its own side', async () => {
     const scene = await bootScene();
-    // moment-parnell-kilmainham is a spirit-side two-person moment: its
-    // adversary participant (william-ewart-gladstone, strength 3) reads the
-    // signed effect as negative and stays on the board after the −1.
-    const NEGATIVE_MOMENT = 'moment-parnell-kilmainham';
-    const opponent = ADVERSARIES.find(
-      (candidate) => candidate.id === 'william-ewart-gladstone',
-    )!;
-    const moment = MOMENT_CARDS.find((card) => card.id === NEGATIVE_MOMENT)!;
-    expect(momentSignedValueForCard(moment, 'adversary')).toBe(-1);
-    expect(opponent.strength).toBeGreaterThan(1);
+    const ADVERSARY_SINGLE_MOMENT = 'moment-king-john-1210';
+    const king = ADVERSARIES.find((candidate) => candidate.id === 'king-john')!;
+    const moment = MOMENT_CARDS.find((card) => card.id === ADVERSARY_SINGLE_MOMENT)!;
 
+    // The adversary's moment is bound to its own slot, lifting the allied king.
     const board = sessionState().board.map((slot, index) =>
       index === 0
         ? {
             player: [],
-            adversary: [{ adversaryId: opponent.id, eraId: opponent.eraId }],
+            adversary: [{ adversaryId: king.id, eraId: king.eraId }],
+            adversaryMomentId: ADVERSARY_SINGLE_MOMENT,
           }
         : slot,
     );
-    setState(
-      scene,
-      sessionState({
-        hand: [NEGATIVE_MOMENT],
-        drawDeck: [EARLIEST],
-        adversaryHand: [],
-        adversaryDeck: ['robert-fitzstephen'],
-        board,
-      }),
-    );
-
-    const prePlay = scene.boardRenderer.findBoardCard('adversary', 0) as Phaser.GameObjects.Container;
-    expect(prePlay).toBeTruthy();
-    expect(prePlay.getByName(`moment-bubble-group-${opponent.id}`)).toBeNull();
-    expect(prePlay.getByName(`moment-bubble-numeral-${opponent.id}`)).toBeNull();
-
-    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
-    expect(scene.turnController.handleBoardSlotClick(0).legal).toBe(true);
-    expect(scene.risingState.board[0]!.adversary[0]!.momentId).toBe(NEGATIVE_MOMENT);
+    setState(scene, sessionState({ board, adversaryHand: [], drawDeck: [EARLIEST] }));
 
     const face = scene.boardRenderer.findBoardCard('adversary', 0) as Phaser.GameObjects.Container;
-    const group = face.getByName(`moment-bubble-group-${opponent.id}`) as Phaser.GameObjects.Container;
+    expect(face).toBeTruthy();
+    const group = face.getByName(`moment-bubble-group-${king.id}`) as Phaser.GameObjects.Container;
     expect(group).toBeTruthy();
-    const numeral = group.getByName(`moment-bubble-numeral-${opponent.id}`) as Phaser.GameObjects.Text;
-    expect(numeral.text).toBe(momentBubbleLabel(momentSignedValueForCard(moment, 'adversary')));
-    expect(numeral.text).toBe(`${MOMENT_MINUS_SIGN}1`);
-    // The main badge keeps the adversary's authored strength (moment not folded in).
-    expect(visibleBadgeNumeral(face, opponent.id)).toBe(String(opponent.strength));
-    expect(face.getByName(`moment-attachment-${NEGATIVE_MOMENT}`)).toBeTruthy();
+    const numeral = group.getByName(`moment-bubble-numeral-${king.id}`) as Phaser.GameObjects.Text;
+    expect(numeral.text).toBe('+1');
+    // The main badge keeps the adversary's authored strength (aura not folded in).
+    expect(visibleBadgeNumeral(face, king.id)).toBe(String(king.strength));
+    expect(face.getByName(`moment-attachment-${ADVERSARY_SINGLE_MOMENT}`)).toBeTruthy();
+    expect(moment.year).toBe(1210);
   });
 
   it('AC4 — a moment on a discard pile paints its face (the sibling item\'s surface)', async () => {
@@ -1338,7 +1316,7 @@ describe('TheRisingScene retired mechanics (F9, AC5)', () => {
   // (RISE-0MV5QQZDD00112QN). The moment surface now plays to a **timeline
   // slot**; the hand face routing stays the same.
 
-  it.fails('contract — a moment plays to its owner’s slot, records moment-played with a slot and undoes (AC1)', async () => {
+  it('contract — a moment plays to its owner’s slot, records moment-played with a slot and undoes (AC1)', async () => {
     const scene = await bootScene();
     const board = sessionState().board.map((slot, index) =>
       index === 0
@@ -1398,7 +1376,7 @@ describe('TheRisingScene retired mechanics (F9, AC5)', () => {
     ).toBeUndefined();
   });
 
-  it.fails('contract — a moment opens an empty slot, refuses an enemy-held slot and enforces one per slot (AC1)', async () => {
+  it('contract — a moment opens an empty slot, refuses an enemy-held slot and enforces one per slot (AC1)', async () => {
     const scene = await bootScene();
 
     // An empty slot may be opened by a moment.
@@ -8463,22 +8441,22 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
     expect(hide).toHaveBeenCalled();
   });
 
-  it('shows the details of a moment played onto a stack member in that card’s tooltip', async () => {
-    // A moment played onto a figure attaches to it; a figure that sits in a
-    // stack must still describe the attached card, in addition to the stack
-    // membership, when the player hovers it (RISE-0MWTXTO86004BKXJ).
+  it('shows the details of a slot-bound moment in the allied cards’ tooltip', async () => {
+    // A moment bound to a slot lifts every allied card there; a figure in that
+    // stack describes the slot's moment in addition to the stack membership.
     const scene = await bootScene();
     const momentId = 'moment-strongbow-waterford';
     const moment = MOMENT_CARDS.find((card) => card.id === momentId)!;
-    // A two-card player stack whose **top** member carries the attached moment.
+    // A two-card player stack whose slot carries the moment.
     const board = sessionState().board.map((slot, index) =>
       index === 0
         ? {
             player: [
               playerPlacementOf('diarmait-mac-murchada'),
-              { ...playerPlacementOf('richard-de-clare-strongbow'), momentId },
+              playerPlacementOf('richard-de-clare-strongbow'),
             ],
             adversary: [],
+            playerMomentId: momentId,
           }
         : slot,
     );
@@ -8497,7 +8475,7 @@ describe('TheRisingScene stacked-slot presentation (RISE-0MVSRUEZ0009O4QG)', () 
     const content = flatten(String(show.mock.calls[0]![0]));
 
     // The attached card's full details are appended…
-    expect(content).toContain(`Moment played: ${moment.title}`);
+    expect(content).toContain(`Moment on this slot: ${moment.title}`);
     expect(content).toContain('Figures:');
     expect(content).toContain(`Value: +${moment.value} strength`);
     expect(content).toContain(flatten(moment.text));

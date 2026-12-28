@@ -342,9 +342,13 @@ describe('TheRisingContextMenu — no hand-card menu for non-figure or absent ca
     expect(buildHandCardMenu(3, state, RENDERER)).toBeNull();
   });
 
-  it('returns null for a moment card, whose facts and actions are not a figure menu', () => {
+  it('offers Play to Slot N and Discard for a moment in hand', () => {
     const state = stateWith({ hand: [MOMENT] });
-    expect(buildHandCardMenu(0, state, RENDERER)).toBeNull();
+    const menu = buildHandCardMenu(0, state, RENDERER);
+    expect(menu).not.toBeNull();
+    expect(menu!.actions.filter((action) => action.kind === 'play-to-slot')).toHaveLength(5);
+    expect(menu!.actions.map((action) => action.id)).toContain('discard');
+    expect(menu!.detailLines.join('\n')).toContain('timeline slot');
   });
 });
 

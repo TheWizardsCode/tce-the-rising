@@ -721,10 +721,7 @@ describe('The Rising — the adversary’s moment decision rule (RISE-0MWJHQYEI0
     // …and a figure that already carries a moment (one moment per figure).
     const carried: readonly BoardSlot[] = state.board.map((slot, index) =>
       index === 2
-        ? {
-            ...slot,
-            player: slot.player.map((member) => ({ ...member, momentId: FX_MIRROR_C.id })),
-          }
+        ? { ...slot, playerMomentId: FX_MIRROR_C.id }
         : slot,
     );
     const carriedState = { ...state, board: carried };

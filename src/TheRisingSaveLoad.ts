@@ -171,6 +171,62 @@ export function migrateRisingSerializedState(
   if (!('finalChance' in migrated)) {
     migrated.finalChance = null;
   }
+  // v8 → v9: a figure-attached moment (`momentId` on a placement) becomes a
+  // slot-bound moment (`playerMomentId` / `adversaryMomentId`), at most one per
+  // slot across both sides. Scan the player stack bottom → top, then the
+  // adversary stack bottom → top: the first moment found stays bound to the
+  // slot on its own side and every surplus moment goes face-up to its owner's
+  // discard pile. `momentId` is stripped from every placement.
+  if (Array.isArray(migrated.board)) {
+    const playerDiscard = Array.isArray(migrated.playerDiscard)
+      ? [...(migrated.playerDiscard as unknown[])]
+      : [];
+    const adversaryDiscard = Array.isArray(migrated.adversaryDiscard)
+      ? [...(migrated.adversaryDiscard as unknown[])]
+      : [];
+    const migratedBoard = (migrated.board as unknown[]).map((rawSlot) => {
+      if (typeof rawSlot !== 'object' || rawSlot === null || Array.isArray(rawSlot)) {
+        return rawSlot;
+      }
+      const slot = { ...(rawSlot as Record<string, unknown>) };
+      const toArray = (value: unknown): unknown[] =>
+        Array.isArray(value) ? [...value] : value === null || value === undefined ? [] : [value];
+      let keptMoment: { readonly side: 'player' | 'adversary'; readonly id: string } | null = null;
+      const convert = (members: unknown[], side: 'player' | 'adversary'): unknown[] =>
+        members.map((rawMember) => {
+          if (typeof rawMember !== 'object' || rawMember === null || Array.isArray(rawMember)) {
+            return rawMember;
+          }
+          const member = { ...(rawMember as Record<string, unknown>) };
+          if (typeof member.momentId !== 'string') {
+            return member;
+          }
+          const id = member.momentId;
+          delete member.momentId;
+          if (keptMoment === null) {
+            keptMoment = { side, id };
+          } else if (side === 'player') {
+            playerDiscard.push(id);
+          } else {
+            adversaryDiscard.push(id);
+          }
+          return member;
+        });
+      const player = convert(toArray(slot.player), 'player');
+      const adversary = convert(toArray(slot.adversary), 'adversary');
+      if (slot.player !== null && slot.player !== undefined) slot.player = player;
+      if (slot.adversary !== null && slot.adversary !== undefined) slot.adversary = adversary;
+      if (keptMoment !== null) {
+        const bound: { readonly side: 'player' | 'adversary'; readonly id: string } = keptMoment;
+        if (bound.side === 'player') slot.playerMomentId = bound.id;
+        else slot.adversaryMomentId = bound.id;
+      }
+      return slot;
+    });
+    migrated.board = migratedBoard;
+    migrated.playerDiscard = playerDiscard;
+    migrated.adversaryDiscard = adversaryDiscard;
+  }
   migrated.version = RISING_STATE_VERSION;
   return JSON.stringify(migrated);
 }

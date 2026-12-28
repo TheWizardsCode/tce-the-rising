@@ -56,6 +56,8 @@ import {
   attachedMomentLines,
   cardTooltipContent,
   cardTooltipLines,
+  momentTooltipContent,
+  momentTooltipLines,
   momentTooltipSource,
   spiritTooltipSource,
   stackSummaryLines,
@@ -465,10 +467,53 @@ export function buildHandCardMenu(
   options: HandCardMenuOptions = {},
 ): HandCardMenuModel | null {
   const cardId = state.hand[handIndex];
-  const card = handSpirit(cardId);
-  if (!card || cardId === undefined) return null;
-
+  if (cardId === undefined) return null;
   const handIndexes = actionHandIndexes(handIndex, options.selectedHandIndexes ?? []);
+  const budget = options.budget ?? DEFAULT_TOOLTIP_WIDTH_BUDGET;
+
+  // A moment hand card offers the same slot-target actions derived from the
+  // single placement gate: Play to Slot N for every gate-legal slot, and
+  // Discard when the discard transition accepts it.
+  const moment = findMomentById(cardId);
+  if (moment) {
+    const discardIds = handIndexes.map((index) => state.hand[index]);
+    const names = moment.figures.map((figureId) => figureNameById(figureId));
+    const source = momentTooltipSource(moment, names);
+    const actions: ContextMenuAction[] = [];
+    for (let slotIndex = 0; slotIndex < BOARD_SLOT_COUNT; slotIndex += 1) {
+      if (!canPlaceFromHand(state, cardId, slotIndex).legal) continue;
+      actions.push({
+        id: playToSlotActionId(slotIndex),
+        label: playToSlotActionLabel(slotIndex),
+        enabled: true,
+        kind: 'play-to-slot',
+        slotIndex,
+      });
+    }
+    if (
+      discardIds.length > 0 &&
+      discardIds.every((id): id is string => id !== undefined) &&
+      transition(state, { type: 'discard-spirit', spiritIds: discardIds }).result.legal
+    ) {
+      actions.push({
+        id: DISCARD_ACTION_ID,
+        label: 'Discard',
+        enabled: true,
+        kind: 'discard',
+      });
+    }
+    return {
+      target: { kind: 'hand-card', handIndex, cardId },
+      detailLines: momentTooltipLines(source),
+      detailContent: momentTooltipContent(source, budget),
+      handIndexes,
+      actions,
+    };
+  }
+
+  const card = handSpirit(cardId);
+  if (!card) return null;
+
   const playIds = handIndexes
     .map((index) => state.hand[index])
     .filter((id): id is string => handSpirit(id) !== null);
@@ -478,7 +523,6 @@ export function buildHandCardMenu(
   const discardIds = handIndexes.map((index) => state.hand[index]);
 
   const attribution = portraitAttribution(card.id, 'spirit')?.lines ?? [];
-  const budget = options.budget ?? DEFAULT_TOOLTIP_WIDTH_BUDGET;
   const source = spiritTooltipSource(card, renderer.eraTitleFor(card.eraId));
 
   const actions: ContextMenuAction[] = [];
@@ -621,10 +665,9 @@ export function buildBoardStackMenu(
     renderer.eraTitleFor(topCard.eraId),
     top.strengthReduction,
   );
-  // A moment played onto the top member is part of what the hover tooltip
-  // shows, so the menu repeats it to keep the two surfaces in agreement
-  // (RISE-0MWTXTO86004BKXJ).
-  const attachedLines = attachedMomentDetailLines(top.momentId);
+  // A moment bound to this slot is part of what the hover tooltip shows, so
+  // the menu repeats it to keep the two surfaces in agreement.
+  const attachedLines = attachedMomentDetailLines(state.board[slotIndex]?.playerMomentId);
   const budget = options.budget ?? DEFAULT_TOOLTIP_WIDTH_BUDGET;
 
   const actions: ContextMenuAction[] = [];

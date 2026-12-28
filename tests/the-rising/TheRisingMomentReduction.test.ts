@@ -54,7 +54,6 @@ import {
   BOOST_MOMENT,
   CHAMPION_ID,
   FIXTURE_SPIRIT_MOMENTS,
-  REDUCE_MOMENT,
   REDUCED_ADVERSARY_ID,
 } from './momentFixtures';
 
@@ -113,15 +112,17 @@ function withMomentAndReduction(
     if (side === 'player') {
       return {
         ...slot,
+        playerMomentId: momentId,
         player: slot.player.map((member) =>
-          member.spiritId === cardId ? { ...member, momentId, strengthReduction } : member,
+          member.spiritId === cardId ? { ...member, strengthReduction } : member,
         ),
       };
     }
     return {
       ...slot,
+      adversaryMomentId: momentId,
       adversary: slot.adversary.map((member) =>
-        member.adversaryId === cardId ? { ...member, momentId, strengthReduction } : member,
+        member.adversaryId === cardId ? { ...member, strengthReduction } : member,
       ),
     };
   });
@@ -201,23 +202,23 @@ describe('moment + reduction — the effective-strength model', () => {
     expect(strengths).toEqual([3, 2, 1, 0]);
   });
 
-  it('a −N moment is removed N sooner', () => {
-    // The reduced adversary's authored strength is 2; the `−1` moment lowers the
-    // base to 1, so it reaches zero after a single point of reduction.
-    const strengths = [0, 1, 2].map((reduction) =>
+  it('an adversary’s own moment lifts its whole stack before reduction', () => {
+    // The adversary champion's authored strength is 3; its own `+2` moment
+    // raises the base to 5, so each point of reduction takes one off that total.
+    const strengths = [0, 1, 2, 3, 4, 5].map((reduction) =>
       foldedStrength(
         withMomentAndReduction(
-          contestedState(CHAMPION, REDUCED_ADVERSARY),
+          contestedState(CHAMPION, ADVERSARY_CHAMPION),
           'adversary',
-          REDUCED_ADVERSARY_ID,
-          REDUCE_MOMENT.id,
+          ADVERSARY_CHAMPION_ID,
+          ADVERSARY_BOOST2_MOMENT.id,
           reduction,
         ),
-        REDUCED_ADVERSARY_ID,
+        ADVERSARY_CHAMPION_ID,
       ),
     );
-    // authored 2 − moment 1 − reduction, floored at 0.
-    expect(strengths).toEqual([1, 0, 0]);
+    // authored 3 + moment 2 − reduction, floored at 0.
+    expect(strengths).toEqual([5, 4, 3, 2, 1, 0]);
   });
 
   it('reports the moment separately so the support bonus can recover the authored value', () => {
@@ -273,23 +274,23 @@ describe('moment + reduction — reaching zero is a removal the fold accepts', (
     expect(applied).toBeGreaterThan(0);
   });
 
-  it('reports a −N moment-reduced figure removed at zero as a removal, and the fold accepts the step', () => {
-    // Authored 2, `−1` moment: the figure stands at 1 with no persisted
-    // reduction, so the opponent's damage removes it at zero — N sooner than
-    // its authored strength would.
+  it('reports a moment-boosted figure reduced to zero as a removal, and the fold accepts the step', () => {
+    // Authored 2, `+1` moment, persisted reduction 2: the champion stands at 1,
+    // so the opposing strength-3 champion takes it to exactly zero and removes
+    // it rather than reporting a reduction.
     const state = withMomentAndReduction(
-      contestedState(CHAMPION, REDUCED_ADVERSARY),
-      'adversary',
-      REDUCED_ADVERSARY_ID,
-      REDUCE_MOMENT.id,
-      0,
+      contestedState(CHAMPION, ADVERSARY_CHAMPION),
+      'player',
+      CHAMPION_ID,
+      BOOST_MOMENT.id,
+      2,
     );
 
     const { step, applied, rejected } = resolveAndFold(state);
 
-    expect(step.removedCardIds).toContain(REDUCED_ADVERSARY_ID);
+    expect(step.removedCardIds).toContain(CHAMPION_ID);
     const reducedIds = (step.strengthReductions ?? []).map((reduction) => reduction.cardId);
-    expect(reducedIds).not.toContain(REDUCED_ADVERSARY_ID);
+    expect(reducedIds).not.toContain(CHAMPION_ID);
 
     expect(rejected).toBeNull();
     expect(applied).toBeGreaterThan(0);
@@ -315,7 +316,7 @@ describe('moment + reduction — rules-board round trip', () => {
       (member) => member.adversaryId === ADVERSARY_CHAMPION_ID,
     );
     expect(rebuiltMember).toBeDefined();
-    expect(rebuiltMember!.momentId).toBe(ADVERSARY_BOOST2_MOMENT.id);
+    expect(rebuilt[CONTESTED_SLOT]!.adversaryMomentId).toBe(ADVERSARY_BOOST2_MOMENT.id);
     expect(rebuiltMember!.strengthReduction).toBe(4);
 
     // Re-boarding the rebuilt state reads the same effective strength, so the
@@ -378,16 +379,16 @@ describe('stackStrength — the state layer reads the member\u2019s moment', () 
     expect(totalStrength(state, 'player')).toBe(2);
   });
 
-  it('subtracts a −N moment from the stack total', () => {
-    // The reduced adversary's authored strength is 2; the `−1` moment lowers it.
+  it('adds the adversary’s own moment to its stack total', () => {
+    // The adversary champion's authored strength is 3; its `+2` moment raises it.
     const state = withMomentAndReduction(
-      contestedState(CHAMPION, REDUCED_ADVERSARY),
+      contestedState(CHAMPION, ADVERSARY_CHAMPION),
       'adversary',
-      REDUCED_ADVERSARY_ID,
-      REDUCE_MOMENT.id,
+      ADVERSARY_CHAMPION_ID,
+      ADVERSARY_BOOST2_MOMENT.id,
       0,
     );
-    expect(totalStrength(state, 'adversary')).toBe(1);
+    expect(totalStrength(state, 'adversary')).toBe(5);
   });
 
   it('floors the moment-inclusive total at zero', () => {

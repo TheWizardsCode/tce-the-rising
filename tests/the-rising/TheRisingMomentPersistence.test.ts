@@ -47,9 +47,9 @@ import {
   FIXTURE_SPIRIT_MOMENTS,
 } from './momentFixtures';
 
-/** The `play-moment` event the play-moment slice adds (see TheRisingPlayMoment.test.ts). */
-function playMoment(momentId: string, targetFigureId: string): RisingEvent {
-  return { type: 'play-moment', momentId, targetFigureId } as unknown as RisingEvent;
+/** The slot-targeted `play-moment` event (schema v9). */
+function playMoment(momentId: string, slotIndex: number): RisingEvent {
+  return { type: 'play-moment', momentId, slotIndex } as unknown as RisingEvent;
 }
 
 /** A v6 wire payload in the current shape, stamped with the v6 version tag. */
@@ -59,7 +59,7 @@ function v6WirePayload(overrides: Partial<RisingState> = {}): string {
 
 describe('moment state v7 — version and migration (AC1/AC2)', () => {
   it('bumps RISING_STATE_VERSION to 7 for the moment state shape', () => {
-    expect(RISING_STATE_VERSION).toBe(8);
+    expect(RISING_STATE_VERSION).toBe(9);
     expect(createInitialState().version).toBe(RISING_STATE_VERSION);
   });
 
@@ -67,7 +67,7 @@ describe('moment state v7 — version and migration (AC1/AC2)', () => {
     const migrated = JSON.parse(migrateRisingSerializedState(v6WirePayload(), 6)) as {
       version: number;
     };
-    expect(migrated.version).toBe(8);
+    expect(migrated.version).toBe(9);
   });
 
   it('loads a v6 save as a v7 state without data loss', () => {
@@ -76,7 +76,7 @@ describe('moment state v7 — version and migration (AC1/AC2)', () => {
       data: v6WirePayload({ phase: 'place', turn: 4, playerVp: 7, adversaryVp: 3 }),
     });
 
-    expect(restored.version).toBe(8);
+    expect(restored.version).toBe(9);
     expect(isRisingState(restored)).toBe(true);
     // The mid-match fields survive the migration unchanged.
     expect(restored.phase).toBe('place');
@@ -94,7 +94,7 @@ describe('moment state v7 — the moment-bearing state round-trips (AC3)', () =>
       ]),
       hand: [BOOST_MOMENT.id],
     };
-    const folded = transition(state, playMoment(BOOST_MOMENT.id, CHAMPION_ID), FIXTURE_SPIRIT_MOMENTS);
+    const folded = transition(state, playMoment(BOOST_MOMENT.id, 2), FIXTURE_SPIRIT_MOMENTS);
     expect(folded.result.legal).toBe(true);
 
     // The played moment (and the hand it left) survive a save/load cycle.
@@ -139,7 +139,7 @@ describe('moment state v7 — the moment-bearing state round-trips (AC3)', () =>
 // (`playerMomentId` / `adversaryMomentId`) rather than on a placement.
 
 describe('moment state — slot-bound round-trip and structural guard (AC5)', () => {
-  it.fails('round-trips slot-bound moments through serialize/deserialise', () => {
+  it('round-trips slot-bound moments through serialize/deserialise', () => {
     const base = createInitialState({ seed: 'slot-moment-round-trip' });
     const state = {
       ...base,
@@ -158,7 +158,7 @@ describe('moment state — slot-bound round-trip and structural guard (AC5)', ()
     ).toBe(BOOST_MOMENT.id);
   });
 
-  it.fails('rejects a malformed slot-bound moment id (structural guard)', () => {
+  it('rejects a malformed slot-bound moment id (structural guard)', () => {
     const base = createInitialState({ seed: 'slot-moment-guard' });
     const malformed = {
       ...base,

@@ -3,8 +3,11 @@
  * (RISE-0MX0J5QPK006FPCE, parent RISE-0MX0HMVWT002YPMC).
  *
  * Pins the sweep half of the slot-bound moment mechanic **before** the
- * implementation slices land — every spec is red-pinned with `it.fails` per the
- * repo's test-first convention (RISE-0MV5QQZDD00112QN).
+ * implementation slices land — the remaining unshipped sweep specs stay
+ * red-pinned with `it.fails` per the repo's test-first convention
+ * (RISE-0MV5QQZDD00112QN). The two "not swept" specs are plain `it` since the
+ * slot-bound moment shape keeps a moment on its slot while an allied character
+ * stands there or after the last ally leaves through a face-off.
  *
  * The contract pinned here (assumption A3/A4, producer decision P2):
  *
@@ -153,7 +156,7 @@ describe('moment sweep — enemy placement onto an undefended moment slot (AC4)'
     expect(swept.lastFaceOff).toBeNull();
   });
 
-  it.fails('does not sweep a moment while an allied character stands on the slot', () => {
+  it('does not sweep a moment while an allied character stands on the slot', () => {
     const base = handState([CHAMPION_ID, BOOST_MOMENT.id], [ADVERSARY_CHAMPION_ID]);
     const placed = placeSpirits(base, 2, [CHAMPION_ID]);
     const withMoment = playMoment(placed, 'player', BOOST_MOMENT.id, 2);
@@ -163,7 +166,7 @@ describe('moment sweep — enemy placement onto an undefended moment slot (AC4)'
     expect(contested.playerDiscard).not.toContain(BOOST_MOMENT.id);
   });
 
-  it.fails('keeps a moment on the slot when its last allied character leaves through a face-off', () => {
+  it('keeps a moment on the slot when its last allied character leaves through a face-off', () => {
     const base = handState(
       [CHAMPION_ID, BOOST_MOMENT.id],
       [ADVERSARY_CHAMPION_ID, ADVERSARY_HELPER_ID],

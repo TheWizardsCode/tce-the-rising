@@ -448,22 +448,22 @@ describe('moment card tooltip composition (RISE-0MWJ74HD700475S1)', () => {
   it('states the single-person rule as positive-only', () => {
     // Positive-only on either deck side (RISE-0MXSTT9P7006MGNO AC2).
     expect(momentPolarityRule('single', 1, 'spirit')).toBe(
-      'Single-person: adds +1 strength to the figure it is played on (positive only).',
+      'Single-person: place on a timeline slot — every allied character on that slot adds +1 strength (positive only).',
     );
     expect(momentPolarityRule('single', 1, 'adversary')).toBe(
-      'Single-person: adds +1 strength to the figure it is played on (positive only).',
+      'Single-person: place on a timeline slot — every allied character on that slot adds +1 strength (positive only).',
     );
   });
 
   it('states the two-person rule with +N on the spirit and −N on the adversary for a spirit card', () => {
     expect(momentPolarityRule('two-person', 2, 'spirit')).toBe(
-      `Two-person: play on either participant — +2 strength on the spirit participant, ${MOMENT_MINUS_SIGN}2 on the adversary participant.`,
+      `Two-person: place on a timeline slot — every allied character on that slot adds +2 strength; +2 strength on the spirit participant, ${MOMENT_MINUS_SIGN}2 on the adversary participant.`,
     );
   });
 
   it('mirrors the two-person rule for an adversary card (RISE-0MXSTT9P7006MGNO AC1)', () => {
     expect(momentPolarityRule('two-person', 2, 'adversary')).toBe(
-      `Two-person: play on either participant — +2 strength on the adversary participant, ${MOMENT_MINUS_SIGN}2 on the spirit participant.`,
+      `Two-person: place on a timeline slot — every allied character on that slot adds +2 strength; +2 strength on the adversary participant, ${MOMENT_MINUS_SIGN}2 on the spirit participant.`,
     );
   });
 
@@ -513,7 +513,7 @@ describe('card tooltip — attached moment (RISE-0MWTXTO86004BKXJ)', () => {
 
     // The labelled header names the attached card and distinguishes it from the
     // host figure's own facts.
-    expect(lines[0]).toBe(`Moment played: ${moment.title}`);
+    expect(lines[0]).toBe(`Moment on this slot: ${moment.title}`);
 
     const content = flatten(lines.join('\n'));
     expect(content).toContain(`Figures: ${figureNameById(moment.figures[0]!)}`);
@@ -591,7 +591,7 @@ describe('card tooltip — attached moment (RISE-0MWTXTO86004BKXJ)', () => {
         attachedMomentLines(momentSource(moment)),
       );
       expectLinesFitBudget(content);
-      expect(content).toContain('Moment played:');
+      expect(content).toContain('Moment on this slot:');
     }
   });
 });

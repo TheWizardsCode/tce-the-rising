@@ -59,14 +59,14 @@ function expectedValueLine(moment: MomentCard): string {
 /** The polarity-rule sentence the rules reading spells for a card. */
 function expectedPolarityRule(moment: MomentCard): string {
   if (moment.polarity === 'single') {
-    return `Single-person: adds +${moment.value} strength to the figure it is played on (positive only).`;
+    return `Single-person: place on a timeline slot — every allied character on that slot adds +${moment.value} strength (positive only).`;
   }
   const otherSide: MomentSide = moment.side === 'spirit' ? 'adversary' : 'spirit';
   const ownSigned = momentSignedValueForCard(moment, moment.side);
   const otherSigned = momentSignedValueForCard(moment, otherSide);
-  return `Two-person: play on either participant — ${expectedLabel(
+  return `Two-person: place on a timeline slot — every allied character on that slot adds ${expectedLabel(
     ownSigned,
-  )} strength on the ${moment.side} participant, ${expectedLabel(otherSigned)} on the ${otherSide} participant.`;
+  )} strength; ${expectedLabel(ownSigned)} strength on the ${moment.side} participant, ${expectedLabel(otherSigned)} on the ${otherSide} participant.`;
 }
 
 /** The face value phrase the rules reading spells for a card. */
@@ -158,7 +158,7 @@ describe('moment polarity copy agrees with the rules reading on every shipped ca
         momentPolarityRule(moment.polarity, moment.value, moment.side),
         moment.id,
       ).toBe(
-        `Single-person: adds +${moment.value} strength to the figure it is played on (positive only).`,
+        `Single-person: place on a timeline slot — every allied character on that slot adds +${moment.value} strength (positive only).`,
       );
     }
   });

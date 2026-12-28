@@ -154,12 +154,12 @@ function parsePayload(serialized: string): MigratedPayload {
 }
 
 describe('moment slot persistence — v8→v9 migration (AC5)', () => {
-  it.fails('bumps RISING_STATE_VERSION to 9 for the slot-bound moment shape', () => {
+  it('bumps RISING_STATE_VERSION to 9 for the slot-bound moment shape', () => {
     expect(RISING_STATE_VERSION).toBe(9);
     expect(createInitialState().version).toBe(RISING_STATE_VERSION);
   });
 
-  it.fails('converts figure-attached moments to one slot-bound moment and discards the surplus', () => {
+  it('converts figure-attached moments to one slot-bound moment and discards the surplus', () => {
     const migrated = parsePayload(
       migrateRisingSerializedState(JSON.stringify(v8Payload()), 8),
     );
@@ -187,7 +187,7 @@ describe('moment slot persistence — v8→v9 migration (AC5)', () => {
     expect(migrated.adversaryDiscard).not.toContain(ADVERSARY_BOOST2_MOMENT.id);
   });
 
-  it.fails('loads a v8 save as a v9 state and is idempotent', () => {
+  it('loads a v8 save as a v9 state and is idempotent', () => {
     const restored = deserializeRisingStateVersioned({
       schemaVersion: 8,
       data: JSON.stringify(v8Payload()),
@@ -203,7 +203,7 @@ describe('moment slot persistence — v8→v9 migration (AC5)', () => {
     expect(parsePayload(twice)).toEqual(parsePayload(once));
   });
 
-  it.fails('migrates a v7 payload through the chain to the slot-bound v9 shape', () => {
+  it('migrates a v7 payload through the chain to the slot-bound v9 shape', () => {
     const migrated = parsePayload(
       migrateRisingSerializedState(JSON.stringify(v7Payload()), 7),
     );
@@ -222,7 +222,7 @@ describe('moment slot persistence — v8→v9 migration (AC5)', () => {
 });
 
 describe('moment slot persistence — the slot-bound state round-trips (AC5)', () => {
-  it.fails('round-trips player and adversary slot-bound moments through serialize/deserialise', () => {
+  it('round-trips player and adversary slot-bound moments through serialize/deserialise', () => {
     const base = createInitialState({
       seed: 'slot-moment-round-trip',
       drawDeck: [],
@@ -250,7 +250,7 @@ describe('moment slot persistence — the slot-bound state round-trips (AC5)', (
     );
   });
 
-  it.fails('rejects a malformed slot-bound moment id in the structural guard', () => {
+  it('rejects a malformed slot-bound moment id in the structural guard', () => {
     const base = createInitialState({
       seed: 'slot-moment-guard',
       drawDeck: [],

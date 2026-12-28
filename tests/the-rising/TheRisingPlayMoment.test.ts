@@ -72,9 +72,9 @@ function foldedStrength(state: RisingState, cardId: string): number | undefined 
   )?.strength;
 }
 
-/** Play a fixture moment from the player's hand onto a board figure. */
-function playMoment(state: RisingState, momentId: string, targetFigureId: string): RisingState {
-  const result = transition(state, { type: 'play-moment', momentId, targetFigureId }, FIXTURE_MOMENT_DECK);
+/** Play a fixture moment from the player's hand onto a board slot. */
+function playMoment(state: RisingState, momentId: string, slotIndex: number): RisingState {
+  const result = transition(state, { type: 'play-moment', momentId, slotIndex }, FIXTURE_MOMENT_DECK);
   expect(result.result.legal).toBe(true);
   return result.state;
 }
@@ -106,7 +106,7 @@ describe('worked example 1 — a moment boost into an exact tie', () => {
         members: [{ cardId: ADVERSARY_CHAMPION_ID, strength: 3, birthYear: 1166, deathYear: 1216 }],
       },
     ]);
-    const played = playMoment({ ...base, hand: [BOOST_MOMENT.id] }, BOOST_MOMENT.id, CHAMPION_ID);
+    const played = playMoment({ ...base, hand: [BOOST_MOMENT.id] }, BOOST_MOMENT.id, 2);
 
     // 2 + 1 = 3: the moment is a base-strength change the rules layer reads.
     expect(foldedStrength(played, CHAMPION_ID)).toBe(3);
@@ -129,10 +129,12 @@ describe('worked example 1 — a moment boost into an exact tie', () => {
   });
 });
 
-describe('worked example 2 — a two-person reduction scoring the reduced base strength', () => {
-  it('scores the reduced base strength as VP when the −N participant loses', () => {
-    // A strength-2 adversary (william-marshal) takes the moment's −1, so the
-    // player's strength-2 champion faces it 2 vs 1.
+describe('worked example 2 — a two-person moment lifts the allied stack', () => {
+  it('lifts the allied champion and scores the opposing base strength as VP', () => {
+    // A strength-2 champion and a strength-2 adversary (william-marshal) contest
+    // slot 2. The two-person moment is placed on the player's own (contested)
+    // slot: it lifts the allied champion 2 → 3 while the adversary's authored 2
+    // stands (the named-enemy debuff is a following slice).
     const base = buildAttritionState([
       {
         side: 'player',
@@ -148,22 +150,22 @@ describe('worked example 2 — a two-person reduction scoring the reduced base s
     const played = playMoment(
       { ...base, hand: [REDUCE_MOMENT.id] },
       REDUCE_MOMENT.id,
-      REDUCED_ADVERSARY_ID,
+      2,
     );
 
-    // 2 − 1 = 1: the reduction is a change to base strength, not a temporary
-    // face-off modifier.
-    expect(foldedStrength(played, REDUCED_ADVERSARY_ID)).toBe(1);
+    // 2 + 1 = 3 on the allied champion; the adversary's authored strength holds.
+    expect(foldedStrength(played, CHAMPION_ID)).toBe(3);
+    expect(foldedStrength(played, REDUCED_ADVERSARY_ID)).toBe(2);
 
     const { resolution, faceOff } = resolveSlot(played);
-    expect(faceOff.playerStrength).toBe(2);
-    expect(faceOff.adversaryStrength).toBe(1);
-    expect(faceOff.playerTotal).toBe(2);
-    expect(faceOff.adversaryTotal).toBe(1);
+    expect(faceOff.playerStrength).toBe(3);
+    expect(faceOff.adversaryStrength).toBe(2);
+    expect(faceOff.playerTotal).toBe(3);
+    expect(faceOff.adversaryTotal).toBe(2);
     expect(faceOff.outcome).toBe('player');
-    // The VP award reads the reduced base strength the exchange removed: 1 VP.
+    // The VP award reads the opposing base strength the exchange removed: 2 VP.
     expect(faceOff.vpBasisCardIds).toEqual([REDUCED_ADVERSARY_ID]);
-    expect(resolution.playerVpGained).toBe(1);
+    expect(resolution.playerVpGained).toBe(2);
     expect(resolution.adversaryVpGained).toBe(0);
   });
 });
@@ -189,7 +191,7 @@ describe('worked example 3a — the boost and the support bonus', () => {
         members: [{ cardId: ADVERSARY_CHAMPION_ID, strength: 3, birthYear: 1166, deathYear: 1216 }],
       },
     ]);
-    const played = playMoment({ ...base, hand: [BOOST_MOMENT.id] }, BOOST_MOMENT.id, CHAMPION_ID);
+    const played = playMoment({ ...base, hand: [BOOST_MOMENT.id] }, BOOST_MOMENT.id, 2);
     const board = stateBoardToLoopBoard(played, undefined, undefined, FIXTURE_MOMENT_DECK);
 
     // Support is read moment-exclusive: the helper lends its full 3 (no cap, no
@@ -233,7 +235,7 @@ describe('worked example 3b — a boost-then-loss VP award', () => {
         members: [{ cardId: ADVERSARY_CHAMPION_ID, strength: 3, birthYear: 1166, deathYear: 1216 }],
       },
     ]);
-    const played = playMoment({ ...base, hand: [BOOST_MOMENT.id] }, BOOST_MOMENT.id, CHAMPION_ID);
+    const played = playMoment({ ...base, hand: [BOOST_MOMENT.id] }, BOOST_MOMENT.id, 2);
     expect(foldedStrength(played, CHAMPION_ID)).toBe(3);
 
     // Stage 2 — the design page's hypothetical opponent: a strength-4 adversary
@@ -336,7 +338,7 @@ describe('slot-bound moment — worked arithmetic through the resolver (AC1/AC3)
     expect(resolution.adversaryVpGained).toBe(0);
   });
 
-  it.fails('enforces the one-moment-per-slot cap through the play-moment transition', () => {
+  it('enforces the one-moment-per-slot cap through the play-moment transition', () => {
     const base = buildAttritionState([
       {
         side: 'player',

@@ -50,7 +50,6 @@ import {
   createInitialState,
   createSpiritDrawDeck,
   createAdversaryDeck,
-  stackMembers,
   transition,
   type BoardSlot,
   type RisingState,
@@ -356,26 +355,25 @@ function makeHarness(initial: RisingState) {
 }
 
 describe('key moments — the player plays a moment (AC4)', () => {
-  it('selects a moment, targets a board figure and plays it as one step', () => {
+  it('selects a moment, targets a board slot and plays it as one step', () => {
     const harness = makeHarness(
       boardState([{ slot: 0, side: 'player', cardId: SPIRIT_SINGLE_FIGURE }], {
         hand: [SPIRIT_SINGLE_MOMENT],
       }),
     );
     expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
-    // The moment's participant slot highlights, so the player sees the target.
+    // The moment's gate-legal slots highlight, so the player sees the targets.
     expect(harness.renderer.setBoardSlotHighlights).toHaveBeenLastCalledWith([0]);
 
     const result = harness.controller.handleBoardSlotClick(0);
     expect(result.legal).toBe(true);
     const state = harness.state();
-    const member = stackMembers(state.board, 0, 'player')[0];
-    expect(member?.momentId).toBe(SPIRIT_SINGLE_MOMENT);
+    expect(state.board[0]?.playerMomentId).toBe(SPIRIT_SINGLE_MOMENT);
     expect(state.hand).not.toContain(SPIRIT_SINGLE_MOMENT);
     expect(harness.onSpiritTurnSettled).toHaveBeenCalledTimes(1);
   });
 
-  it('plays a two-person moment onto the spirit participant (+N)', () => {
+  it('plays a two-person moment into the allied slot', () => {
     const harness = makeHarness(
       boardState([{ slot: 0, side: 'player', cardId: SPIRIT_TWO_SPIRIT }], {
         hand: [SPIRIT_TWO_MOMENT],
@@ -384,28 +382,23 @@ describe('key moments — the player plays a moment (AC4)', () => {
     harness.controller.handleHandCardClick(0);
     const result = harness.controller.handleBoardSlotClick(0);
     expect(result.legal).toBe(true);
-    const member = stackMembers(harness.state().board, 0, 'player')[0];
-    expect(member?.momentId).toBe(SPIRIT_TWO_MOMENT);
+    expect(harness.state().board[0]?.playerMomentId).toBe(SPIRIT_TWO_MOMENT);
   });
 
-  it('plays a two-person moment onto the adversary participant (−N, reduced to zero leaves play)', () => {
+  it('refuses an enemy-held slot (a moment cannot contest)', () => {
     const harness = makeHarness(
       boardState(
         [
-          { slot: 0, side: 'player', cardId: SPIRIT_TWO_SPIRIT },
-          // henry-ii is strength 1; a −1 moment reduces it to zero and it leaves.
           { slot: 1, side: 'adversary', cardId: SPIRIT_TWO_ADVERSARY },
         ],
         { hand: [SPIRIT_TWO_MOMENT] },
       ),
     );
     harness.controller.handleHandCardClick(0);
-    // Click the adversary participant's slot: the player chose the −N side.
     const result = harness.controller.handleBoardSlotClick(1);
-    expect(result.legal).toBe(true);
-    const state = harness.state();
-    expect(stackMembers(state.board, 1, 'adversary')).toHaveLength(0);
-    expect(state.hand).not.toContain(SPIRIT_TWO_MOMENT);
+    expect(result.legal).toBe(false);
+    expect(harness.state().hand).toContain(SPIRIT_TWO_MOMENT);
+    expect(harness.state().board[1]?.playerMomentId).toBeUndefined();
   });
 
   it('is one undoable step', () => {
@@ -418,24 +411,19 @@ describe('key moments — the player plays a moment (AC4)', () => {
     harness.controller.handleBoardSlotClick(0);
     expect(harness.controller.undo()).toBe(true);
     const state = harness.state();
-    expect(stackMembers(state.board, 0, 'player')[0]?.momentId).toBeUndefined();
+    expect(state.board[0]?.playerMomentId).toBeUndefined();
     expect(state.hand).toContain(SPIRIT_SINGLE_MOMENT);
   });
 
-  it('rejects a second moment on the same figure with the rules reason', () => {
+  it('rejects a second moment on the same slot with the rules reason', () => {
     const base = boardState([{ slot: 0, side: 'player', cardId: SPIRIT_SINGLE_FIGURE }], {
       hand: [SPIRIT_SINGLE_MOMENT],
     });
-    // The figure already carries a moment (the one-moment-per-figure cap).
+    // The slot already holds a moment (the one-moment-per-slot cap across both sides).
     const withMoment: RisingState = {
       ...base,
       board: base.board.map((slot, index) =>
-        index === 0
-          ? {
-              ...slot,
-              player: slot.player.map((member) => ({ ...member, momentId: BOOST_MOMENT.id })),
-            }
-          : slot,
+        index === 0 ? { ...slot, playerMomentId: BOOST_MOMENT.id } : slot,
       ),
     };
     const harness = makeHarness(withMoment);
@@ -443,45 +431,36 @@ describe('key moments — the player plays a moment (AC4)', () => {
     const result = harness.controller.handleBoardSlotClick(0);
     expect(result.legal).toBe(false);
     if (result.legal) throw new Error('expected a rejection');
-    expect(result.reason).toMatch(/already carries a moment/);
+    expect(result.reason).toMatch(/already holds a moment/);
   });
 
   it('refuses a moment that is not in hand', () => {
     const harness = makeHarness(
       boardState([{ slot: 0, side: 'player', cardId: SPIRIT_SINGLE_FIGURE }]),
     );
-    const result = harness.controller.commitMomentPlay(SPIRIT_SINGLE_MOMENT, SPIRIT_SINGLE_FIGURE);
+    const result = harness.controller.commitMomentPlay(SPIRIT_SINGLE_MOMENT, 0);
     expect(result.legal).toBe(false);
     if (result.legal) throw new Error('expected a rejection');
     expect(result.reason).toMatch(/not in hand/);
   });
 
-  it('refuses an empty slot target (no participant there)', () => {
+  it('accepts an empty slot as a moment target', () => {
+    const harness = makeHarness(boardState([], { hand: [SPIRIT_SINGLE_MOMENT] }));
+    harness.controller.handleHandCardClick(0);
+    const result = harness.controller.handleBoardSlotClick(2);
+    expect(result.legal).toBe(true);
+    expect(harness.state().board[2]?.playerMomentId).toBe(SPIRIT_SINGLE_MOMENT);
+  });
+
+  it('refuses a moment whose year cannot join the owner’s stack', () => {
     const harness = makeHarness(
       boardState([{ slot: 0, side: 'player', cardId: SPIRIT_SINGLE_FIGURE }], {
-        hand: [SPIRIT_SINGLE_MOMENT],
+        hand: ['moment-pearse-proclamation'],
       }),
     );
     harness.controller.handleHandCardClick(0);
-    const result = harness.controller.handleBoardSlotClick(2);
+    const result = harness.controller.handleBoardSlotClick(0);
     expect(result.legal).toBe(false);
-    expect(harness.animator.rejectPlacement).toHaveBeenCalled();
-  });
-
-  it('refuses a figure the moment does not name', () => {
-    const harness = makeHarness(
-      boardState(
-        [
-          { slot: 0, side: 'player', cardId: SPIRIT_SINGLE_FIGURE },
-          { slot: 1, side: 'adversary', cardId: 'king-john' },
-        ],
-        { hand: [SPIRIT_SINGLE_MOMENT] },
-      ),
-    );
-    const result = harness.controller.commitMomentPlay(SPIRIT_SINGLE_MOMENT, 'king-john');
-    expect(result.legal).toBe(false);
-    if (result.legal) throw new Error('expected a rejection');
-    expect(result.reason).toMatch(/does not name/);
   });
 });
 
@@ -502,8 +481,7 @@ describe('key moments — the adversary plays a moment (AC5)', () => {
     const result = harness.controller.startAdversaryTurn();
     expect(result.decision).toBe('moment');
     const state = harness.state();
-    const king = stackMembers(state.board, 2, 'adversary')[0];
-    expect(king?.momentId).toBe(ADVERSARY_BOOST_MOMENT_ID);
+    expect(state.board[2]?.adversaryMomentId).toBe(ADVERSARY_BOOST_MOMENT_ID);
     expect(state.adversaryHand).not.toContain(ADVERSARY_BOOST_MOMENT_ID);
     // The round settles through the shared hand-off, never dropping the play.
     expect(state.phase).not.toBe('game-over');
@@ -524,17 +502,16 @@ describe('key moments — persistence round-trips (AC6)', () => {
       board: base.board.map((slot, index) =>
         index === 0
           ? {
-              player: [
-                { spiritId: CHAMPION_ID, eraId: 'gaelic', year: 1180, momentId: BOOST_MOMENT.id },
-              ],
+              player: [{ spiritId: CHAMPION_ID, eraId: 'gaelic', year: 1180 }],
               adversary: [],
+              playerMomentId: BOOST_MOMENT.id,
             }
           : slot,
       ),
     };
     const restored = deserializeRisingStateVersioned(serializeRisingStateVersioned(state));
     expect(restored).toEqual(state);
-    expect(stackMembers(restored.board, 0, 'player')[0]?.momentId).toBe(BOOST_MOMENT.id);
+    expect(restored.board[0]?.playerMomentId).toBe(BOOST_MOMENT.id);
   });
 
   it('needs no new migration — the shipped version still loads a moment state', () => {

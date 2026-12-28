@@ -78,6 +78,7 @@ import { createDragDropManager, type DragDropManager } from '@ui';
 import {
   applyPlay,
   canMoveStackOnTimeline,
+  canPlaceFromHand,
   evaluateMatchOutcome,
   evaluateSupportBonus,
   evaluateFinalChanceSettlement,
@@ -101,10 +102,8 @@ import {
   ADVERSARIES,
   adultWindow,
   adultWindowsOverlap,
-  figureSideById,
   findMomentById,
   isMomentId,
-  momentSignedValueForCard,
   type AdultWindow,
   type Spirit,
   type Adversary,
@@ -4942,7 +4941,7 @@ export class TheRisingTurnController {
     const played = transition(result.state, {
       type: 'adversary-play-moment',
       momentId: moment.momentId,
-      targetFigureId: moment.targetFigureId,
+      slotIndex: moment.slotIndex,
     });
     if (!played.result.legal) {
       this.animator.rejectPlacement(null, played.result.reason);
@@ -4959,9 +4958,8 @@ export class TheRisingTurnController {
       'adversary',
       moment.momentId,
       card?.title ?? moment.momentId,
-      moment.targetFigureId,
       moment.slotIndex,
-      moment.signedValue,
+      card?.value ?? 0,
     );
     const checked = this.applyProgressiveEndCheck(played.state);
     this.applyState(checked.state);
@@ -5327,11 +5325,8 @@ export class TheRisingTurnController {
               // ordinary slot gesture.
               const momentId = this.selectedMomentId();
               if (momentId !== null) {
-                const cardId = card.getData('cardId');
-                if (typeof cardId === 'string') {
-                  this.commitMomentPlay(momentId, cardId);
-                  return;
-                }
+                this.commitMomentPlayOnSlot(momentId, live);
+                return;
               }
               this.surfaceBoardSlotClick(live);
             },
@@ -6535,130 +6530,63 @@ export class TheRisingTurnController {
   }
 
   /**
-   * The board slots holding a targetable participant of a moment.
-   *
-   * A target is a figure already on either side of the board that the moment
-   * names and that does not already carry a moment (the one-moment-per-figure
-   * cap). A slot holding no such figure is not a target, so the highlight set
-   * and the click path share one source.
+   * The board slots a moment in hand may legally be played to, through the
+   * shared placement gate: an empty slot in timeline order or the player's own
+   * slot; never an enemy-held slot.
    */
   private momentTargetSlots(momentId: string): number[] {
-    const moment = findMomentById(momentId);
-    if (!moment) return [];
     const state = this.getState();
     const slots: number[] = [];
     for (let slot = 0; slot < state.board.length; slot += 1) {
-      if (this.momentParticipantAtSlot(moment, slot) !== null) slots.push(slot);
+      if (canPlaceFromHand(state, momentId, slot).legal) slots.push(slot);
     }
     return slots;
   }
 
   /**
-   * The first targetable participant of `moment` sitting at `slot`, or `null`.
-   *
-   * Player-side members are considered before adversary-side ones, so a slot
-   * that happens to hold both participants (a contested slot) resolves the
-   * spirit participant deterministically on a bare slot click; the precise
-   * polarity choice is made by clicking the participant **figure** (the card
-   * click path passes its id straight through).
-   */
-  private momentParticipantAtSlot(
-    moment: MomentCard,
-    slot: number,
-    ignoreCap = false,
-  ): string | null {
-    const state = this.getState();
-    const eligible = (alreadyCarriesMoment: boolean): boolean =>
-      ignoreCap || !alreadyCarriesMoment;
-    for (const member of stackMembers(state.board, slot, 'player')) {
-      if (
-        moment.figures.includes(member.spiritId) &&
-        eligible(member.momentId !== undefined)
-      ) {
-        return member.spiritId;
-      }
-    }
-    for (const member of stackMembers(state.board, slot, 'adversary')) {
-      if (
-        moment.figures.includes(member.adversaryId) &&
-        eligible(member.momentId !== undefined)
-      ) {
-        return member.adversaryId;
-      }
-    }
-    return null;
-  }
-
-  /**
-   * Play the selected moment onto a participant at a clicked slot.
-   *
-   * The slot resolves to the moment's participant sitting there; a slot with no
-   * target is refused with the rules layer's reason (so the feed and toast
-   * explain why), exactly like an illegal placement.
+   * Play the selected moment onto a clicked slot as the turn's single action.
    */
   private commitMomentPlayOnSlot(momentId: string, slotIndex: number): LegalityResult {
-    const moment = findMomentById(momentId);
-    if (!moment) {
-      return illegalAction(`Moment "${momentId}" is not a known moment card.`);
-    }
-    // Resolve the participant even when it already carries a moment, so the
-    // rules layer's "already carries a moment" cap reason (not a generic
-    // "no participant" message) is what the player sees.
-    const targetFigureId = this.momentParticipantAtSlot(moment, slotIndex, true);
-    if (targetFigureId === null) {
-      const reason = `Moment "${momentId}" has no participant in slot ${slotIndex}.`;
-      this.animator.rejectPlacement(null, reason);
-      return illegalAction(reason);
-    }
-    return this.commitMomentPlay(momentId, targetFigureId);
+    return this.commitMomentPlay(momentId, slotIndex);
   }
 
   /**
-   * Play a moment from the player's hand onto a board figure as the turn's
-   * single action (RISE-0MWR1A414003RSF3 AC4).
+   * Play a moment from the player's hand onto a board slot as the turn's single
+   * action (schema v9).
    *
-   * The rules layer owns the arithmetic — find the target on either side,
-   * enforce the one-moment-per-figure cap, fold the signed value in and drop a
-   * figure reduced to zero — so this path is a thin seam around the
-   * `play-moment` transition: a rejection is explained verbatim, a legal play is
-   * committed as **one** {@link PlayMomentCommand} undo step, recorded in the
-   * transcript/live feed, and settled (with its end check) like a placement.
+   * The rules layer owns placement (the character gate on the moment's
+   * single-year window, the owner/enemy rule and the one-per-slot cap) and the
+   * slot aura; this path is a thin seam around the `play-moment` transition: a
+   * rejection is explained verbatim, a legal play is committed as **one**
+   * {@link PlayMomentCommand} undo step, recorded in the transcript/live feed,
+   * and settled (with its end check) like a placement.
    */
-  commitMomentPlay(momentId: string, targetFigureId: string): LegalityResult {
+  commitMomentPlay(momentId: string, slotIndex: number): LegalityResult {
     const state = this.getState();
     const moment = findMomentById(momentId);
     if (!moment) {
       return illegalAction(`Moment "${momentId}" is not a known moment card.`);
     }
-    const played = transition(state, { type: 'play-moment', momentId, targetFigureId });
+    const played = transition(state, { type: 'play-moment', momentId, slotIndex });
     if (!played.result.legal) {
       this.animator.rejectPlacement(null, played.result.reason);
       return played.result;
     }
     this.clearSelection();
     this.uiPhase = 'idle';
-    // Read the target's side and slot from the **before** state: a reduction to
-    // zero removes the figure, so the after-state can no longer resolve it.
-    const targetSide = figureSideById(targetFigureId);
-    const targetSlot = this.momentSlotForFigure(state, targetFigureId);
-    const signedValue =
-      targetSide === null ? moment.value : momentSignedValueForCard(moment, targetSide);
-    if (targetSide !== null && targetSlot !== null) {
-      this.eventLog.momentPlayed(
-        state.turn,
-        'player',
-        momentId,
-        moment.title,
-        targetFigureId,
-        targetSlot,
-        signedValue,
-      );
-    }
+    this.eventLog.momentPlayed(
+      state.turn,
+      'player',
+      momentId,
+      moment.title,
+      slotIndex,
+      moment.value,
+    );
     // Settle the round (with its end check) before committing, so the one undo
     // step carries the settled state a redo must restore — never stranding the
     // game in the transient `place` phase.
     const checked = this.applyProgressiveEndCheck(played.state);
-    const command = new PlayMomentCommand(this, state, checked.state, momentId, targetFigureId);
+    const command = new PlayMomentCommand(this, state, checked.state, momentId, slotIndex);
     this.undoRedo.execute(command);
     if (checked.over) {
       this.finishProgressiveGame(checked.state);
@@ -6666,20 +6594,6 @@ export class TheRisingTurnController {
       this.notifyTurnSettled(checked.state, checked.state.phase);
     }
     return legalAction();
-  }
-
-  /** The board slot a figure currently occupies, or `null` when it is not on the board. */
-  private momentSlotForFigure(state: RisingState, figureId: string): number | null {
-    for (let slot = 0; slot < state.board.length; slot += 1) {
-      const onPlayer = stackMembers(state.board, slot, 'player').some(
-        (member) => member.spiritId === figureId,
-      );
-      const onAdversary = stackMembers(state.board, slot, 'adversary').some(
-        (member) => member.adversaryId === figureId,
-      );
-      if (onPlayer || onAdversary) return slot;
-    }
-    return null;
   }
 
   /** Each pending-selection card's resting hand position, keyed by card id. */

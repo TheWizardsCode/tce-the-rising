@@ -194,9 +194,9 @@ export class PlayMomentCommand implements Command {
     private readonly before: RisingState,
     private readonly after: RisingState,
     momentId: string,
-    targetFigureId: string,
+    slotIndex: number,
   ) {
-    this.description = `Play moment ${momentId} on ${targetFigureId}`;
+    this.description = `Play moment ${momentId} on slot ${slotIndex}`;
   }
 
   execute(): void {

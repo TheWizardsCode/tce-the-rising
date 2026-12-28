@@ -219,15 +219,15 @@ export interface AdversarySearchResult {
  */
 export function boardSignature(state: RisingState): string {
   const board = state.board.map((slot) => ({
+    playerMomentId: slot.playerMomentId ?? '',
+    adversaryMomentId: slot.adversaryMomentId ?? '',
     player: slot.player.map((member) => [
       member.spiritId,
       member.strengthReduction ?? 0,
-      member.momentId ?? '',
     ]),
     adversary: slot.adversary.map((member) => [
       member.adversaryId,
       member.strengthReduction ?? 0,
-      member.momentId ?? '',
     ]),
   }));
   return JSON.stringify({

@@ -70,7 +70,8 @@ import {
   ROSTER,
   deathYear,
   findMomentById,
-  momentSignedValueForCard,
+  isMomentId,
+  momentGateFigure,
   type Adversary,
   type AdversaryDeck,
   type MomentDeck,
@@ -212,6 +213,41 @@ export function canPlaceFromHand(
   const play = Array.isArray(cards) ? cards : [cards];
   if (play.length === 0) {
     return illegalAction('A play must contain at least one card.');
+  }
+  // A moment is placed onto a slot through the same single placement gate as a
+  // figure, using its single-year window `[year, year]` (`momentGateFigure`).
+  if (play.length === 1 && typeof play[0] === 'string' && isMomentId(play[0])) {
+    const momentId = play[0];
+    const moment = findMomentById(momentId, MOMENT_CARDS);
+    if (!moment) {
+      return illegalAction(`Unknown moment "${momentId}".`);
+    }
+    if (!state.hand.includes(momentId)) {
+      return illegalAction(`Moment "${momentId}" is not in hand.`);
+    }
+    if (!isValidSlotIndex(slotIndex)) {
+      return illegalAction(`Slot ${slotIndex} is not a valid board slot.`);
+    }
+    const targetSlot = state.board[slotIndex]!;
+    if (targetSlot.playerMomentId !== undefined || targetSlot.adversaryMomentId !== undefined) {
+      return illegalAction(`Slot ${slotIndex} already holds a moment.`);
+    }
+    const opposingPlacement = topOfStack(state.board, slotIndex, 'adversary');
+    const opposing = opposingPlacement
+      ? ADVERSARIES.find((figure) => figure.id === opposingPlacement.adversaryId) ?? null
+      : null;
+    const ownMembers = stackMembers(state.board, slotIndex, 'player')
+      .map((member) => roster.spirits.find((candidate) => candidate.id === member.spiritId))
+      .filter((member): member is Spirit => member !== undefined);
+    return evaluatePlacementGate({
+      board: stateBoardToLoopBoard(state, roster),
+      slotIndex,
+      candidate: momentGateFigure(moment),
+      contested: opposingPlacement !== null,
+      ownOccupied: stackDepth(state.board, slotIndex, 'player') > 0,
+      opposing,
+      ownMembers,
+    });
   }
   const figures: Spirit[] = [];
   for (const entry of play) {
@@ -775,6 +811,8 @@ export function stateBoardToLoopBoard(
   for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
     const boardSlot = state.board[slot];
     if (!boardSlot) continue;
+    const playerMoment = slotMomentAura(boardSlot.playerMomentId, momentDeck);
+    const adversaryMoment = slotMomentAura(boardSlot.adversaryMomentId, momentDeck);
     stackMembers(state.board, slot, 'player').forEach((member, stackIndex) => {
       const spirit = roster.spirits.find(
         (candidate) => candidate.id === member.spiritId,
@@ -782,11 +820,9 @@ export function stateBoardToLoopBoard(
       if (spirit) {
         cards.push(
           withPersistedReduction(
-            withMoment(
+            withSlotMoment(
               figureToBoardCard(spirit, 'player', slot, stackIndex),
-              member.momentId,
-              'player',
-              momentDeck,
+              playerMoment,
             ),
             member.strengthReduction,
           ),
@@ -800,11 +836,9 @@ export function stateBoardToLoopBoard(
       if (adversary) {
         cards.push(
           withPersistedReduction(
-            withMoment(
+            withSlotMoment(
               figureToBoardCard(adversary, 'adversary', slot, stackIndex),
-              member.momentId,
-              'adversary',
-              momentDeck,
+              adversaryMoment,
             ),
             member.strengthReduction,
           ),
@@ -816,44 +850,51 @@ export function stateBoardToLoopBoard(
 }
 
 /**
- * Attach a played moment's signed value to a `BoardCard`
- * (RISE-0MWJH85S0002N6J3).
- *
- * The placement's `momentId` is resolved through {@link findMomentById}; the
- * card's {@link BoardCard.strength} becomes the **moment-inclusive** base
- * strength the face-off/damage arithmetic reads, while
- * {@link BoardCard.momentStrength} carries the signed change alone so the
- * support bonus — which never reads a moment — can recover the authored
- * effective value (`strength − momentStrength`). An absent or unknown moment
- * id contributes nothing, the same tolerance `stateBoardToLoopBoard` applies
- * to unknown figures.
- *
- * **Ordering matters (RISE-0MWS1745E00585IX).** This helper adds the moment to
- * the base strength **before** {@link withPersistedReduction} applies the
- * persisted reduction in `stateBoardToLoopBoard`, so the effective value is
- * `max(0, authored + signed - reduction)`. A moment adds base strength and every
- * reduction reads the raised total, so the reduction must run against the
- * moment-inclusive base, never the authored strength alone.
+ * Resolve one slot's bound moment for its owning side: the moment id and the
+ * authored value it adds to every allied character on that slot. An absent or
+ * unknown id yields `null` (no aura).
  */
-function withMoment(
-  card: BoardCard,
+function slotMomentAura(
   momentId: string | undefined,
-  side: BoardSide,
   momentDeck: MomentDeck,
-): BoardCard {
+): { readonly momentId: string; readonly value: number } | null {
   if (momentId === undefined) {
-    return card;
+    return null;
   }
   const moment = findMomentById(momentId, momentDeck);
   if (moment === undefined) {
+    return null;
+  }
+  return { momentId, value: moment.value };
+}
+
+/**
+ * Attach a slot-bound moment's authored value to an allied `BoardCard`.
+ *
+ * The card's {@link BoardCard.strength} becomes the **moment-inclusive** base
+ * strength the face-off and damage arithmetic read, while
+ * {@link BoardCard.momentStrength} carries the authored value alone so the
+ * support bonus — which never reads a moment — can recover the authored
+ * effective value (`strength − momentStrength`). A slot with no moment leaves
+ * the card byte-identical.
+ *
+ * **Ordering matters (RISE-0MWS1745E00585IX).** This helper adds the moment to
+ * the base strength **before** {@link withPersistedReduction} applies the
+ * persisted reduction, so the effective value is
+ * `max(0, authored + momentValue - reduction)`.
+ */
+function withSlotMoment(
+  card: BoardCard,
+  moment: { readonly momentId: string; readonly value: number } | null,
+): BoardCard {
+  if (moment === null) {
     return card;
   }
-  const signed = momentSignedValueForCard(moment, side === 'player' ? 'spirit' : 'adversary');
   return {
     ...card,
-    momentId,
-    momentStrength: signed,
-    strength: card.strength + signed,
+    momentId: moment.momentId,
+    momentStrength: moment.value,
+    strength: card.strength + moment.value,
   };
 }
 
@@ -927,7 +968,11 @@ export function loopBoardToStateBoard(
   board: LoopBoard,
   current: readonly BoardSlot[],
 ): readonly BoardSlot[] {
-  const slots: BoardSlot[] = current.map(() => ({ player: [], adversary: [] }));
+  const slots: BoardSlot[] = current.map((slot) => ({
+    ...slot,
+    player: [],
+    adversary: [],
+  }));
   const playerMembers = new Map<number, Array<{ stackIndex: number; placement: SpiritPlacement }>>();
   const adversaryMembers = new Map<
     number,
@@ -951,9 +996,6 @@ export function loopBoardToStateBoard(
           // Only a damaged card carries the field, so an undamaged board keeps
           // the exact persisted shape it had before the field existed.
           ...(strengthReduction === undefined ? {} : { strengthReduction }),
-          // A surviving figure keeps its played moment (a moment leaves the
-          // board only with the figure it was played on).
-          ...(card.momentId === undefined ? {} : { momentId: card.momentId }),
         },
       });
       playerMembers.set(card.slotIndex, members);
@@ -971,7 +1013,6 @@ export function loopBoardToStateBoard(
           adversaryId: adversary.id,
           eraId: adversary.eraId,
           ...(strengthReduction === undefined ? {} : { strengthReduction }),
-          ...(card.momentId === undefined ? {} : { momentId: card.momentId }),
         },
       });
       adversaryMembers.set(card.slotIndex, members);

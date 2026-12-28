@@ -97,10 +97,14 @@ const SIDES: readonly MomentSide[] = ['spirit', 'adversary'];
  *
  * @param placement The player placement at slot 0.
  */
-function playerBoard(placement: SpiritPlacement): BoardSlot[] {
+function playerBoard(placement: SpiritPlacement, momentId?: string): BoardSlot[] {
   return Array.from({ length: BOARD_SLOT_COUNT }, (_, index) =>
     index === 0
-      ? { player: [placement], adversary: [] }
+      ? {
+          player: [placement],
+          adversary: [],
+          ...(momentId === undefined ? {} : { playerMomentId: momentId }),
+        }
       : { player: [], adversary: [] },
   );
 }
@@ -206,7 +210,6 @@ describe('moment bubble arithmetic split (RISE-0MXN08L9B000GJVM AC3)', () => {
       spiritId: spirit.id,
       eraId: spirit.eraId,
       year: spirit.dateRange.from,
-      momentId: moment.id,
       ...extra,
     };
   }
@@ -219,9 +222,9 @@ describe('moment bubble arithmetic split (RISE-0MXN08L9B000GJVM AC3)', () => {
     expect(momentBubbleLabel(signed)).toBe('+1');
     // The two bubbles read together are the total the rules fight at.
     expect(cardBadgeStrength(spirit.strength, 0) + signed).toBe(
-      stackStrength(playerBoard(placement()), 0, 'player'),
+      stackStrength(playerBoard(placement(), moment.id), 0, 'player'),
     );
-    expect(stackStrength(playerBoard(placement()), 0, 'player')).toBe(3);
+    expect(stackStrength(playerBoard(placement(), moment.id), 0, 'player')).toBe(3);
   });
 
   it('keeps badge + bubble equal to the rules total when the card is also damaged', () => {
@@ -230,9 +233,9 @@ describe('moment bubble arithmetic split (RISE-0MXN08L9B000GJVM AC3)', () => {
     expect(cardBadgeLabel(spirit.strength, 1)).toBe('1');
     const signed = momentSignedValueForCard(moment, 'spirit');
     expect(cardBadgeStrength(spirit.strength, 1) + signed).toBe(
-      stackStrength(playerBoard(placement({ strengthReduction: 1 })), 0, 'player'),
+      stackStrength(playerBoard(placement({ strengthReduction: 1 }), moment.id), 0, 'player'),
     );
-    expect(stackStrength(playerBoard(placement({ strengthReduction: 1 })), 0, 'player')).toBe(2);
+    expect(stackStrength(playerBoard(placement({ strengthReduction: 1 }), moment.id), 0, 'player')).toBe(2);
   });
 
   it('never folds the moment into the main badge helper', () => {
