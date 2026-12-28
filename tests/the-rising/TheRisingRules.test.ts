@@ -3073,3 +3073,61 @@ describe('TheRisingRules — moveStackOnTimeline', () => {
     expect(moveStackOnTimeline(state, 2, 1).result.legal).toBe(false);
   });
 });
+
+// ── The contested gate reads every member of the opposing stack ──
+//
+// Red-pinned with `it.fails` (RISE-0MY6733K60025THV, parent
+// RISE-0MY64VLOY006PHWN AC1). The reported play: Máire Rua O'Brien and
+// Eoghan Rua Ó Néill into a slot whose adversary stack holds James Ussher
+// over Robert Devereux, 2nd Earl of Essex. Both player cards coexist with
+// the top card (Ussher) but neither with the buried Devereux, so the play can
+// never resolve a face-off — today's top-card-only gate admits it and the
+// resolver then voids the slot. Flip `it.fails` to `it` when
+// RISE-0MY67343I006PUSX widens the gate to the whole opposing stack.
+
+describe('TheRisingRules — the contested gate reads every member of the opposing stack (RISE-0MY6733K60025THV)', () => {
+  it.fails('refuses the reported play against a stack with a buried non-contemporary, naming the buried figure', () => {
+    const CONTESTED_SLOT = 2;
+    const PLAY: readonly string[] = ['maire-rua-obrien', 'owen-roe-oneill'];
+    const base = createInitialState({
+      roster: SHIPPED_ROSTER,
+      drawDeck: [],
+      startingHand: [...PLAY],
+    });
+    const board = base.board.map((slot, index) =>
+      index === CONTESTED_SLOT
+        ? {
+            ...slot,
+            adversary: [
+              { adversaryId: 'robert-devereux-essex', eraId: 'gaelic-resurgence' },
+              { adversaryId: 'james-ussher', eraId: 'plantation-cromwell' },
+            ],
+          }
+        : slot,
+    );
+    const state: RisingState = { ...base, board };
+    // James Ussher (adult 1601–1656) sits on top, so both player cards coexist
+    // with the only card today's gate reads; the buried Robert Devereux (adult
+    // 1585–1601) coexists with neither Eoghan Rua Ó Néill (1605–1649) nor
+    // Máire Rua O'Brien (1635–1686) — the reported stacked face-off.
+    expect(topOfStack(state.board, CONTESTED_SLOT, 'adversary')?.adversaryId).toBe(
+      'james-ussher',
+    );
+
+    const result = canPlaceFromHand(state, PLAY, CONTESTED_SLOT, SHIPPED_ROSTER);
+    expect(result.legal, 'the buried Devereux member blocks the contest').toBe(false);
+    const reason = rejectionReason(result);
+    expect(reason, 'the rejection names the blocking buried figure').toContain(
+      'Robert Devereux',
+    );
+
+    // Nothing is placed: the play leaves the hand and the board untouched.
+    const boardBefore = structuredClone(state.board);
+    const played = applyPlay(state, PLAY, CONTESTED_SLOT, SHIPPED_ROSTER);
+    expect(played.result.legal).toBe(false);
+    expect(played.state).toBe(state);
+    expect(played.state.hand).toEqual([...PLAY]);
+    expect(stackMembers(played.state.board, CONTESTED_SLOT, 'player')).toEqual([]);
+    expect(played.state.board).toEqual(boardBefore);
+  });
+});

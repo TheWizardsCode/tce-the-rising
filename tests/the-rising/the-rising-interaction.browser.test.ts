@@ -16475,4 +16475,95 @@ describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', ()
       expect(serializeRisingState(scene.risingState)).toBe(stateBefore);
     },
   );
+
+  // ── Confirmed zero-step contest: the board must accept the next action ──
+  //
+  // Red-pinned with `it.fails` (RISE-0MY6733K60025THV, parent
+  // RISE-0MY64VLOY006PHWN AC2). A hand-built legacy board holds a slot whose
+  // player and adversary cards cannot coexist, so the confirmed face-off
+  // resolves to zero steps (the resolver's void guard). The confirmation gate
+  // must still be released so the next player action is accepted rather than
+  // refused with "The end-of-round resolution is still playing.". Flip
+  // `it.fails` to `it` when RISE-0MY6734P7003EDQV lands.
+  it.fails(
+    'parent AC2 — a confirmed face-off that resolves to zero steps releases the board for a follow-up player action',
+    async () => {
+      const VOIDED_SLOT = 2;
+      const PLAYED_CARD = 'hugh-oneill';
+      const base = createInitialState({
+        seed: 'voided-confirmed-face-off',
+        drawDeck: ['cathal-crobhdearg'],
+        startingHand: [],
+        adversaryDeck: ['maurice-fitzgerald-offaly'],
+        adversaryHand: [],
+      });
+      const empty: BoardSlot = { player: [], adversary: [] };
+      // Sorley Boy MacDonnell (adult 1525–1590) and James Ussher (adult
+      // 1601–1656) cannot coexist, so the slot is void. Hugh O'Neill (adult
+      // 1570–1616) coexists with both, so the placement gate accepts the play
+      // even once it widens to the whole opposing stack; the legacy pair keeps
+      // the resolver at zero steps.
+      const board: BoardSlot[] = [
+        empty,
+        empty,
+        {
+          player: [
+            { spiritId: 'sorley-boy-macdonnell', eraId: 'gaelic-resurgence', year: 1505 },
+          ],
+          adversary: [{ adversaryId: 'james-ussher', eraId: 'plantation-cromwell' }],
+        },
+        empty,
+        empty,
+      ];
+      const state: RisingState = {
+        ...base,
+        board,
+        hand: [PLAYED_CARD, 'grace-omalley'],
+        playerVp: 0,
+        adversaryVp: 0,
+      };
+
+      // Reduced motion settles on the commit tick with no beat timers, so the
+      // gate's post-confirmation state is observed deterministically.
+      const scene = await bootScene(true);
+      expect((scene.animator as unknown as { reducedMotion: boolean }).reducedMotion).toBe(true);
+      setState(scene, state);
+
+      expect(
+        scene.turnController.handleHandCardClick(0).legal,
+        'the hand card is selected',
+      ).toBe(true);
+      expect(
+        scene.turnController.handleBoardSlotClick(VOIDED_SLOT).legal,
+        'the contested placement opens the confirmation gate',
+      ).toBe(true);
+      const dialog = confirmationDialogOf(scene);
+      expect(dialog.prompt, 'the Initiate Face-Off? dialog opens').toHaveLength(1);
+      expect(dialog.yes).toHaveLength(1);
+
+      await clickDialogAction(scene, dialog.yes[0]!);
+      expect(
+        await waitForCondition(
+          () => scene.turnController.lastImmediateResolution !== null,
+          DIALOG_WAIT_LIMIT_MS,
+        ),
+        'the confirmed face-off settles a resolution record',
+      ).toBe(true);
+      expect(
+        scene.turnController.lastImmediateResolution?.steps ?? [],
+        'the voided slot resolves to zero steps',
+      ).toHaveLength(0);
+
+      // The gate is released and the next player action is accepted.
+      expect(
+        scene.turnController.isResolutionSequencePlaying,
+        'the confirmed zero-step resolution releases the gate',
+      ).toBe(false);
+      const followUp = scene.turnController.handleHandCardClick(0);
+      expect(
+        followUp.legal,
+        followUp.legal ? 'the follow-up player action is accepted' : followUp.reason,
+      ).toBe(true);
+    },
+  );
 });
