@@ -592,38 +592,48 @@ VP spread leaves its band.
 
 - **Evidence:**
   [`rising-sweep-250-progressiveFaceOff-cadence-pin/`](./rising-sweep-250-progressiveFaceOff-cadence-pin/confirmed-clock-cadence.md)
-  — the fresh measurement the bands are derived from, generated at base commit
-  `1582b55d` by `scripts/rising-cadence-report.ts`, with its JSON twin. Like every
-  sweep in this directory it is generated, never hand-edited.
+  — the fresh measurement the bands are derived from, re-measured at base commit
+  `2e0bb1e4` by `scripts/rising-cadence-report.ts` (the widened contested-gate
+  re-measurement also left the figures byte-identical), with its JSON twin. Like
+  every sweep in this directory it is generated, never hand-edited.
+- **Post-moment re-measurement (RISE-0MX0J5XKM009W3CA):** the batch is
+  **figure-only** (no moments composed), so the moment rules are inert in it and
+  every measured figure is byte-identical to the pre-change baseline (`f0f1966b`).
+  No band moved, was widened or narrowed; the moment-driven movement is recorded
+  by the moment-aware sweeps in
+  [`moment-cadence-rebaseline-observation.md`](./moment-cadence-rebaseline-observation.md).
 - **Reproduce** (one batch, ~7 minutes on a quiet host — the length the
-  immobility end implies; the `vite.config.ts` timeout already covers it):
+  immobility end implies; the `vite.config.ts` timeout already covers it) — the
+  payload's recorded command:
 
   ```bash
-  npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
-    --player-policy legacy-single \
+  VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff \
+  VITE_RISING_FACE_OFF_SUPPORT_SWEEP=true VITE_RISING_TIMELINE_VICTORY=true \
+    npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
+    --seed-prefix rising-sweep --player-policy legacy-single --one-ply \
     --write docs/balance/rising-sweep-250-progressiveFaceOff-cadence-pin
   ```
 
 - **What the fresh measurement records** (250 seeds, `progressiveFaceOff`,
-  `legacy-single`, base commit `1582b55d`): **118** matches end by immobility
-  (`deck-exhausted`, 47.2%) and **132** on the completed wall
-  (`timeline-control`, 52.8%); **0** `masked-stall`, `stuck`, `turn-cap` or
-  illegal-transition outcomes; **21.36 / 23.22** discards per side per match
-  (5341 / 5804); **164.32** average player turns (p50 204, p90 232, max 239);
-  player win rate **0.540** (135 wins, 38 of them level match-level standings —
-  ties count as wins, decision D2); average VP **10.86** player against
-  **11.44** adversary, a spread of **−0.58**.
+  `legacy-single`, base commit `2e0bb1e4`): **142** matches end by immobility
+  (`deck-exhausted`, 56.8%) and **108** on the completed wall
+  (`timeline-control`, 43.2%); **0** `masked-stall`, `stuck`, `turn-cap` or
+  illegal-transition outcomes; **24.19 / 26.28** discards per side per match
+  (6047 / 6569); **183.42** average player turns (p50 222, p90 237, max 250);
+  player win rate **0.472** (118 wins, 34 of them level match-level standings —
+  ties count as wins, decision D2); average VP **12.10** player against
+  **13.35** adversary, a spread of **−1.25**.
 - **The pinned bands** (`ACCEPTED_CADENCE_TARGETS`, one documented constant per
   band):
 
-  | Pinned target | Band | Measured `1582b55d` | Headroom |
+  | Pinned target | Band | Measured `2e0bb1e4` | Headroom |
   | --- | --- | --- | --- |
-  | `minDeckExhaustedShare` | ≥ 0.35 | 0.472 | −0.12 |
-  | `maxDeckExhaustedShare` | ≤ 0.60 | 0.472 | +0.13 |
-  | `maxDiscardsPerSidePerMatch` | ≤ 35 | 21.36 / 23.22 | ≈1.5× |
-  | `maxAverageTurns` | ≤ 230 | 164.32 | ≈1.4× |
-  | `minWinRate` / `maxWinRate` | 0.44 ≤ win rate ≤ 0.64 | 0.540 | ±0.10 |
-  | `maxAverageVpSpread` (absolute) | ≤ 1.3 | 0.58 | +0.7 |
+  | `minDeckExhaustedShare` | ≥ 0.45 | 0.568 | −0.12 |
+  | `maxDeckExhaustedShare` | ≤ 0.70 | 0.568 | +0.13 |
+  | `maxDiscardsPerSidePerMatch` | ≤ 35 | 24.19 / 26.28 | ≈1.3× |
+  | `maxAverageTurns` | ≤ 230 | 183.42 | ≈1.2× |
+  | `minWinRate` / `maxWinRate` | 0.44 ≤ win rate ≤ 0.64 | 0.472 | −0.03 / +0.17 |
+  | `maxAverageVpSpread` (absolute) | ≤ 1.8 | 1.25 | +0.55 |
 
   The deck-exhaustion band is two-sided because the two rule-driven ends sum to
   the whole batch: a ceiling on the immobility share pins the completed-wall
@@ -633,7 +643,7 @@ VP spread leaves its band.
 - **What this is not:** a balance position. The accepted envelope stays the
   producer's (ruling A, RISE-0MVZEOVQG0075XSU — win-rate floor **0.38**,
   VP-spread ceiling **1.9**), and the fresh measurement lands inside it
-  (0.540 ≥ 0.38; |−0.58| ≤ 1.9), so this re-baseline carries **no** producer
+  (0.472 ≥ 0.38; |−1.25| ≤ 1.9), so this re-baseline carries **no** producer
   decision. The test bands are deliberately wider than the measurement so
   ordinary content and strength changes do not churn the suite; a measurement
   outside a band is a new balance item and a fresh sweep, never a band widened
@@ -920,8 +930,11 @@ records **zeros** for the search (never a missing figure) and a real wall-clock.
   [`shared-timeline-cadence-decision.md`](./shared-timeline-cadence-decision.md).
 - [`rising-sweep-250-progressiveFaceOff-cadence-pin/`](./rising-sweep-250-progressiveFaceOff-cadence-pin/confirmed-clock-cadence.md)
   — the fresh 250-seed sweep the **restored cadence bands** are derived from
-  (RISE-0MWX1XQJH001NUUY), measured at base commit `1582b55d` with
-  `--player-policy legacy-single`. Details in
+  (RISE-0MWX1XQJH001NUUY), re-measured at base commit `2e0bb1e4` with
+  `--player-policy legacy-single`; the post-moment re-measurement
+  (RISE-0MX0J5XKM009W3CA) is recorded in
+  [`moment-cadence-rebaseline-observation.md`](./moment-cadence-rebaseline-observation.md).
+  Details in
   ["Cadence bands — restored and pinned by the suite"](#cadence-bands--restored-and-pinned-by-the-suite-rise-0mwx1xqjh001nuuy)
   above.
 - [`rising-sweep-250-key-moments/`](./rising-sweep-250-key-moments/key-moments.md)

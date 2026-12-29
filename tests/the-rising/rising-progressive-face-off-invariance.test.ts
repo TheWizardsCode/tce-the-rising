@@ -288,7 +288,9 @@ describe('the committed 250-seed cadence reading and its pinned band are unchang
 
     // The exact committed figures the band was derived from. The final-chance
     // re-measurement (RISE-0MX1TBYQ4005NWI3) regenerated this payload on a clean
-    // base; these pins track that deliberate re-baseline.
+    // base, and the post-moment re-measurement (RISE-0MX0J5XKM009W3CA) confirmed
+    // every figure unchanged (the batch is figure-only); these pins track that
+    // deliberate re-baseline.
     expect(payload.cadence.deckExhaustedMatches).toBe(142);
     expect(payload.cadence.endReasons).toEqual({
       'deck-exhausted': 142,

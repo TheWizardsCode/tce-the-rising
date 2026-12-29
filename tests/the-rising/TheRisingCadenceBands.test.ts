@@ -103,9 +103,13 @@ const CLEAN_END_REASONS = ['deck-exhausted', 'timeline-control'] as const;
  *
  * Provenance: the fresh sweep recorded in
  * `docs/balance/rising-sweep-250-progressiveFaceOff-cadence-pin/confirmed-clock-cadence.json`
- * (base commit `f0f1966b`, `--seeds 250 --player-policy legacy-single --one-ply`;
+ * (base commit `2e0bb1e4`, `--seeds 250 --player-policy legacy-single --one-ply`;
  * re-measured after the Pat Nally / W. E. Forster pair and its retune,
- * RISE-0MXVURZJ8006UWA7), which
+ * RISE-0MXVURZJ8006UWA7, and again after the moment mechanic,
+ * RISE-0MX0J5XKM009W3CA — the post-moment re-measurement found every figure
+ * byte-identical because the batch is figure-only, see
+ * `docs/balance/moment-cadence-rebaseline-observation.md` — and again for the
+ * widened contested gate, RISE-0MY7JYPLR007U5Y6), which
  * supersedes the pre-purge figures twice over — the immobility/wall end
  * (RISE-0MW7V58ZP0058NMI) and the symmetric face-off damage exchange
  * (RISE-0MWKP0SOS003607R) both landed after them. **Nothing here is
