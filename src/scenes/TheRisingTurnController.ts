@@ -79,6 +79,7 @@ import {
   applyPlay,
   canMoveStackOnTimeline,
   canPlaceFromHand,
+  describeVoidedContestReason,
   evaluateMatchOutcome,
   evaluateSupportBonus,
   evaluateFinalChanceSettlement,
@@ -3105,6 +3106,25 @@ export class TheRisingTurnController {
     // below removes it from the board (AC1), so each disposal can fly from the
     // position the player saw it fight from.
     const disposalFlights = this.captureDisposalFlights(cascade);
+    // A confirmed contest that resolved to **zero steps** is a voided slot:
+    // the facing stacks cannot coexist, so the resolver fought nothing. Explain
+    // it through the single rejection-feedback choke point with the
+    // rules-layer reason, naming the blocking figures, instead of a silent
+    // no-op behind the `No contemporaries` slot label
+    // (RISE-0MY673591002LH6H). The reason helper reuses the coexistence
+    // predicate, so the copy can never disagree with the void guard.
+    if (
+      cascade.resolution.steps.length === 0
+      && this.isProspectiveContest(played, slotIndex)
+    ) {
+      const voidedReason = describeVoidedContestReason(
+        stateBoardToLoopBoard(played.state),
+        slotIndex,
+      );
+      if (voidedReason !== null) {
+        this.animator.rejectPlacement(null, voidedReason);
+      }
+    }
     // One undo step: the placement plus every cascade fold. Every card of the
     // play flies from its own captured hand position. For a contested play the
     // command starts on the interim pre-resolution pairing and the settled

@@ -197,7 +197,13 @@ The **void-slot guard** is widened with the stack shape: a contested slot whose
 two stacks contain **any** impossible pair (one member of each that could never
 have coexisted) resolves **void** — no battle, no victory points either side and
 neither stack removed. Cards without a birth year (legacy or synthetic
-fixtures) stay contestable, because they cannot be proven impossible.
+fixtures) stay contestable, because they cannot be proven impossible. When a
+confirmed contest resolves void, the player is not left with a silent no-op
+behind the slot's `No contemporaries` label: the transient rejection message
+explains that the slot was voided because the stacks cannot coexist, naming the
+blocking figures from the rules layer's shared reason helper
+(`describeVoidedContestReason`, which reuses the coexistence predicate; parent
+RISE-0MY64VLOY006PHWN, child RISE-0MY673591002LH6H).
 
 **Documented timeline consequence.** A defeated stack leaves whole, and its
 timeline year is its latest member death year. While it is on the board an

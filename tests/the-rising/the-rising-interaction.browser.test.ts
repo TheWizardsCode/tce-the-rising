@@ -15801,6 +15801,17 @@ describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', ()
     };
   }
 
+  /** The live reason toasts on the scene (the same surface the player sees). */
+  function toastTexts(scene: TheRisingScene): string[] {
+    return scene.children.list
+      .filter(
+        (child): child is Phaser.GameObjects.Text =>
+          child instanceof Phaser.GameObjects.Text
+          && child.depth === ILLEGAL_MOVE_TOAST_DEPTH,
+      )
+      .map((toast) => toast.text);
+  }
+
   /** The depth a display object is actually painted at (its outermost container's). */
   function paintedDepth(object: Phaser.GameObjects.GameObject): number {
     let outermost = object as Phaser.GameObjects.GameObject & {
@@ -16629,6 +16640,101 @@ describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', ()
         scene.turnController.isResolutionSequencePlaying,
         'the confirmed zero-step resolution releases the gate',
       ).toBe(false);
+      const followUp = scene.turnController.handleHandCardClick(0);
+      expect(
+        followUp.legal,
+        followUp.legal ? 'the follow-up player action is accepted' : followUp.reason,
+      ).toBe(true);
+    },
+  );
+
+  // ── Confirmed zero-step contest: the player is told why nothing happened ──
+  //
+  // RISE-0MY673591002LH6H: a confirmed face-off that resolves to zero steps is
+  // a **void** slot (the facing stacks cannot coexist). Instead of a silent
+  // no-op behind the `No contemporaries` slot label, the rules layer's reason
+  // is surfaced through the single rejection-feedback choke point, naming the
+  // blocking figures — and the board must still accept the next action.
+  it(
+    'AC1/AC3 — a confirmed face-off that resolves to zero steps shows the rules-layer void reason and stays responsive',
+    async () => {
+      const VOIDED_SLOT = 2;
+      const PLAYED_CARD = 'hugh-oneill';
+      const base = createInitialState({
+        seed: 'voided-confirmed-face-off-message',
+        drawDeck: ['cathal-crobhdearg'],
+        startingHand: [],
+        adversaryDeck: ['maurice-fitzgerald-offaly'],
+        adversaryHand: [],
+      });
+      const empty: BoardSlot = { player: [], adversary: [] };
+      // Sorley Boy MacDonnell (adult 1525–1590) and James Ussher (adult
+      // 1601–1656) cannot coexist, so the slot is void. Hugh O'Neill (adult
+      // 1570–1616) coexists with both, so the placement gate accepts the
+      // confirmed play and the resolver still returns zero steps.
+      const board: BoardSlot[] = [
+        empty,
+        empty,
+        {
+          player: [
+            { spiritId: 'sorley-boy-macdonnell', eraId: 'gaelic-resurgence', year: 1505 },
+          ],
+          adversary: [{ adversaryId: 'james-ussher', eraId: 'plantation-cromwell' }],
+        },
+        empty,
+        empty,
+      ];
+      const state: RisingState = {
+        ...base,
+        board,
+        hand: [PLAYED_CARD, 'grace-omalley'],
+        playerVp: 0,
+        adversaryVp: 0,
+      };
+
+      const scene = await bootScene(true);
+      expect((scene.animator as unknown as { reducedMotion: boolean }).reducedMotion).toBe(true);
+      setState(scene, state);
+      const rejectSpy = vi.spyOn(scene.turnController.animator, 'rejectPlacement');
+
+      expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+      expect(scene.turnController.handleBoardSlotClick(VOIDED_SLOT).legal).toBe(true);
+      const dialog = confirmationDialogOf(scene);
+      expect(dialog.prompt, 'the Initiate Face-Off? dialog opens').toHaveLength(1);
+      await clickDialogAction(scene, dialog.yes[0]!);
+      expect(
+        await waitForCondition(
+          () => scene.turnController.lastImmediateResolution !== null,
+          DIALOG_WAIT_LIMIT_MS,
+        ),
+        'the confirmed face-off settles a resolution record',
+      ).toBe(true);
+      expect(
+        scene.turnController.lastImmediateResolution?.steps ?? [],
+        'the voided slot resolves to zero steps',
+      ).toHaveLength(0);
+
+      // The rules-layer reason surfaces through the existing rejection-feedback
+      // path, and the player sees the toast naming the blocking figures.
+      expect(rejectSpy, 'the void reason routes through rejectPlacement').toHaveBeenCalledWith(
+        null,
+        expect.stringContaining('Sorley Boy MacDonnell'),
+      );
+      const toast = toastTexts(scene).map(flatten);
+      expect(
+        toast.some(
+          (text) =>
+            text.includes('Sorley Boy MacDonnell')
+            && text.includes('James Ussher')
+            && text.includes('could not have been alive at the same time')
+            && text.includes('cannot coexist'),
+        ),
+        `expected a void-reason toast, got: ${JSON.stringify(toast)}`,
+      ).toBe(true);
+
+      // The board stays responsive: the gate is released and the next player
+      // action is accepted.
+      expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
       const followUp = scene.turnController.handleHandCardClick(0);
       expect(
         followUp.legal,

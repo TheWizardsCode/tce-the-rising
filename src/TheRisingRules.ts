@@ -1234,6 +1234,90 @@ function stacksCannotCoexist(
   );
 }
 
+/**
+ * The display name of a board card's figure, resolved through the roster the
+ * rest of the rules layer reads (a spirit from the roster; an adversary from
+ * {@link ADVERSARIES}). An id outside both decks falls back to the raw id, so
+ * a hand-built legacy card still yields readable copy.
+ */
+function blockingFigureName(card: BoardCard, roster: Roster): string {
+  if (card.side === 'player') {
+    return roster.spirits.find((spirit) => spirit.id === card.cardId)?.name ?? card.cardId;
+  }
+  return ADVERSARIES.find((adversary) => adversary.id === card.cardId)?.name ?? card.cardId;
+}
+
+/** `A`, `A and B`, `A, B and C` — the reader-facing list of blocking names. */
+function joinBlockingNames(names: readonly string[]): string {
+  if (names.length <= 1) {
+    return names[0] ?? '';
+  }
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/**
+ * The player-facing reason a contested slot resolved **void**, or `null` when
+ * the slot's facing stacks coexist (or the slot is not contested).
+ *
+ * Reuses the same coexistence predicate the void guard reads
+ * ({@link boardCardsCoexist}, via the same cross-stack pair scan as
+ * {@link stacksCannotCoexist}), so the message can never disagree with the
+ * resolver about **whether** a contest is void — and it names every blocking
+ * figure from the rules layer (the roster's display names) so the player is
+ * told **why** nothing happened instead of a silent no-op
+ * (RISE-0MY673591002LH6H). Deterministic and renderer-free.
+ *
+ * @param board     The flat board whose contested slot emptied the resolution.
+ * @param slotIndex The slot the voided contest sat in.
+ * @param roster    The roster to resolve spirit names against (defaults to
+ *   {@link ROSTER}).
+ */
+export function describeVoidedContestReason(
+  board: LoopBoard,
+  slotIndex: number,
+  roster: Roster = ROSTER,
+): string | null {
+  if (!isValidSlotIndex(slotIndex)) {
+    return null;
+  }
+  const playerStack = boardCardsAt(board, 'player', slotIndex);
+  const adversaryStack = boardCardsAt(board, 'adversary', slotIndex);
+  if (playerStack.length === 0 || adversaryStack.length === 0) {
+    return null;
+  }
+  // Collect the blocking figures in a stable order (player stack bottom → top,
+  // then the adversary card it cannot meet), each named once.
+  const seen = new Set<string>();
+  const blockingNames: string[] = [];
+  const note = (card: BoardCard): void => {
+    const name = blockingFigureName(card, roster);
+    if (seen.has(name)) {
+      return;
+    }
+    seen.add(name);
+    blockingNames.push(name);
+  };
+  let voided = false;
+  for (const playerCard of playerStack) {
+    for (const adversaryCard of adversaryStack) {
+      if (boardCardsCoexist(playerCard, adversaryCard)) {
+        continue;
+      }
+      voided = true;
+      note(playerCard);
+      note(adversaryCard);
+    }
+  }
+  if (!voided) {
+    return null;
+  }
+  return (
+    `The contest in slot ${slotIndex} is void: ${joinBlockingNames(blockingNames)} `
+    + 'could not have been alive at the same time, so the stacks cannot coexist '
+    + 'and the face-off resolved to nothing.'
+  );
+}
+
 // ── Supporting actors (RISE-0MVPWOYCN002TC0M) ────────────────
 
 /**

@@ -41,6 +41,7 @@ import {
   canPlaceFromHand,
   canPlaceInOrder,
   canMoveStackOnTimeline,
+  describeVoidedContestReason,
   moveStackOnTimeline,
   enumerateHandPlays,
   evaluateProgressiveEndCondition,
@@ -3129,5 +3130,114 @@ describe('TheRisingRules — the contested gate reads every member of the opposi
     expect(played.state.hand).toEqual([...PLAY]);
     expect(stackMembers(played.state.board, CONTESTED_SLOT, 'player')).toEqual([]);
     expect(played.state.board).toEqual(boardBefore);
+  });
+});
+
+describe('TheRisingRules — the voided-contest reason helper (RISE-0MY673591002LH6H)', () => {
+  const VOIDED_SLOT = 2;
+
+  /**
+   * A hand-built legacy board: Sorley Boy MacDonnell (adult 1525–1590) and
+   * James Ussher (adult 1601–1656) share no adult year, so the slot's facing
+   * stacks resolve **void** — the same fixture the interaction spec drives.
+   */
+  const voidedBoardState = (extraPlayerMember = false): RisingState => {
+    const base = createInitialState({
+      roster: SHIPPED_ROSTER,
+      drawDeck: [],
+      startingHand: [],
+    });
+    const player: SpiritPlacement[] = [
+      { spiritId: 'sorley-boy-macdonnell', eraId: 'gaelic-resurgence', year: 1505 },
+    ];
+    // Gráinne Ní Mháille (adult 1550–1603) **does** coexist with James Ussher
+    // (1601–1603 overlap), so she is never a blocking figure.
+    if (extraPlayerMember) {
+      player.push({ spiritId: 'grace-omalley', eraId: 'gaelic-resurgence', year: 1530 });
+    }
+    const board = base.board.map((slot, index) =>
+      index === VOIDED_SLOT
+        ? {
+            ...slot,
+            player,
+            adversary: [{ adversaryId: 'james-ussher', eraId: 'plantation-cromwell' }],
+          }
+        : slot,
+    );
+    return { ...base, board };
+  };
+
+  it('names the blocking figures and explains the void, quoting no year', () => {
+    const reason = describeVoidedContestReason(
+      stateBoardToLoopBoard(voidedBoardState()),
+      VOIDED_SLOT,
+    );
+    expect(reason, 'the voided slot reports a reason').not.toBeNull();
+    expect(reason).toContain('Sorley Boy MacDonnell');
+    expect(reason).toContain('James Ussher');
+    expect(reason).toContain('could not have been alive at the same time');
+    expect(reason).toContain('cannot coexist');
+    // The copy never re-derives the rule: no inline year comparison, so no
+    // year figure appears anywhere in the message.
+    expect(reason).not.toMatch(/\d{4}/);
+  });
+
+  it('names only the blocking pair, never a coexisting stack mate', () => {
+    const reason = describeVoidedContestReason(
+      stateBoardToLoopBoard(voidedBoardState(true)),
+      VOIDED_SLOT,
+    );
+    expect(reason).not.toBeNull();
+    expect(reason).toContain('Sorley Boy MacDonnell');
+    expect(reason).toContain('James Ussher');
+    expect(
+      reason,
+      'Gráinne Ní Mháille coexists with Ussher, so she never blocks',
+    ).not.toContain('Gráinne');
+  });
+
+  it('returns null when the facing stacks coexist', () => {
+    const base = createInitialState({
+      roster: SHIPPED_ROSTER,
+      drawDeck: [],
+      startingHand: [],
+    });
+    // Hugh O'Neill (adult 1570–1616) meets Sorley Boy MacDonnell
+    // (1525–1590) in 1570–1590, so the slot is a live contest.
+    const board = base.board.map((slot, index) =>
+      index === VOIDED_SLOT
+        ? {
+            ...slot,
+            player: [{ spiritId: 'hugh-oneill', eraId: 'plantation-cromwell', year: 1550 }],
+            adversary: [{ adversaryId: 'sorley-boy-macdonnell', eraId: 'gaelic-resurgence' }],
+          }
+        : slot,
+    );
+    expect(
+      describeVoidedContestReason(stateBoardToLoopBoard({ ...base, board }), VOIDED_SLOT),
+    ).toBeNull();
+  });
+
+  it('returns null for a slot that is not contested', () => {
+    const loop = stateBoardToLoopBoard(voidedBoardState());
+    expect(describeVoidedContestReason(loop, 0)).toBeNull();
+  });
+
+  it('returns null for an invalid slot index', () => {
+    const loop = stateBoardToLoopBoard(voidedBoardState());
+    expect(describeVoidedContestReason(loop, -1)).toBeNull();
+  });
+
+  it('treats a legacy card without a birth year as contestable', () => {
+    const loop = stateBoardToLoopBoard(voidedBoardState());
+    // The widened void guard is defensive: a hand-built legacy card with no
+    // birth year cannot be proven impossible, so the pair stays contestable
+    // and no void reason is reported (the `boardCardsCoexist` convention).
+    const legacy = loop.cards.map((card) =>
+      card.side === 'player' && card.slotIndex === VOIDED_SLOT
+        ? { ...card, birthYear: undefined }
+        : card,
+    );
+    expect(describeVoidedContestReason({ ...loop, cards: legacy }, VOIDED_SLOT)).toBeNull();
   });
 });
