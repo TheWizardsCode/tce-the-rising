@@ -360,6 +360,9 @@ function makeHarness(initial: RisingState, options: HarnessOptions = {}) {
     duelExchange: vi.fn((beat: { onComplete?: () => void }) => {
       beat.onComplete?.();
     }),
+    // The resolved duel attacker is now found by card id (a moment may be the
+    // fan's top face), so a decided step reaches this reduced-motion audio beat.
+    attackCard: vi.fn(),
     discardToPile: vi.fn(() => ({ tween: { stop: vi.fn() }, landing: undefined })),
     beginDragFan: vi.fn(),
     endDragFan: vi.fn(),

@@ -9,7 +9,7 @@
  *
  * The unit project mocks `phaser` to `{}` (see the renderer-importing specs), so
  * a real card face cannot be constructed here. The **painted** surfaces — the
- * moment in hand, the hidden adversary hand, the board attachment chip and the
+ * moment in hand, the hidden adversary hand, the board slot-card face and the
  * discard-pile top — are therefore pinned in
  * `tests/the-rising/the-rising-interaction.browser.test.ts`, where a live Phaser
  * scene exists.
@@ -18,8 +18,8 @@
  * rests on —
  *
  * - each surface's display name ({@link momentFaceName},
- *   {@link momentCardBackName}, {@link momentAttachmentChipName},
- *   {@link discardMomentFaceName}), so the browser specs and the renderer can
+ *   {@link momentCardBackName}, {@link discardMomentFaceName}), so the browser
+ *   specs and the renderer can
  *   never drift on the name a regression would be caught by, and a moment can
  *   never be painted under a figure's name;
  * - the routing that decides whether a card is a moment at all
@@ -56,7 +56,6 @@ vi.mock('@ui', () => ({
 import {
   discardMomentFaceName,
   discardTopMomentId,
-  momentAttachmentChipName,
   momentCardBackName,
   momentFaceName,
 } from '../../src/scenes/TheRisingRenderer';
@@ -82,10 +81,6 @@ describe('moment surface names (RISE-0MWSD365I008AC70 AC5)', () => {
     // the sprite keeps the moment's name so the row lookup and the specs agree.
     expect(momentCardBackName(ADVERSARY_MOMENT)).toBe(`adversary-${ADVERSARY_MOMENT}`);
     expect(momentCardBackName(ADVERSARY_MOMENT)).not.toBe(momentFaceName('hand', ADVERSARY_MOMENT));
-  });
-
-  it('names the board attachment chip after the moment it carries', () => {
-    expect(momentAttachmentChipName(SPIRIT_MOMENT)).toBe(`moment-attachment-${SPIRIT_MOMENT}`);
   });
 
   it('names the discard-pile top per side and never collides with a hand/board face', () => {

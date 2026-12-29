@@ -4477,9 +4477,15 @@ export class TheRisingTurnController {
         ? topOfStack(settled.board, index, 'player')?.spiritId === winnerId
         : topOfStack(settled.board, index, 'adversary')?.adversaryId === winnerId,
     );
-    const attacker = winnerSlot >= 0
-      ? this.renderer.findBoardCard(winner, winnerSlot)
-      : undefined;
+    // Resolve the winning **figure** by id, never bare `findBoardCard`: a
+    // slot-bound moment is now the fan's top card (RISE-0MX2DW63R0026YEP), so
+    // the slot's top face may be the moment rather than the fighting figure.
+    const attacker =
+      winnerSlot >= 0
+        ? (typeof this.renderer.findBoardCardAtSlot === 'function'
+            ? this.renderer.findBoardCardAtSlot(winner, winnerId)?.sprite
+            : undefined) ?? this.renderer.findBoardCard(winner, winnerSlot)
+        : undefined;
     const target = slotCentre
       ? {
           x: slotCentre.x,

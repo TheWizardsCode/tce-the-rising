@@ -37,6 +37,7 @@ import {
 import {
   evaluateSupportBonus,
   evaluateTimelineControl,
+  slotMomentContributionForFigure,
   stateBoardToLoopBoard,
   type BoardCard,
 } from '../../src/TheRisingRules';
@@ -259,5 +260,140 @@ describe('moment slot aura — excluded from the support bonus and the wall (AC3
     const control = evaluateTimelineControl(played);
     expect(control.playerCoverage).toBe(4);
     expect(control.controllingSide).toBeNull();
+  });
+});
+
+
+describe('slot-moment aura read consumed by the renderer (RISE-0MX2DW63R0026YEP AC1/AC2)', () => {
+  it('reports the plain +value for every allied character when the key figure is absent', () => {
+    const base = handState([HELPER_ID, SECOND_ALLY_ID, BOOST_MOMENT.id]);
+    const placed = placeSpirits(base, 2, [HELPER_ID, SECOND_ALLY_ID]);
+    const played = playMoment(placed, 'player', BOOST_MOMENT.id, 2);
+
+    for (const figureId of [HELPER_ID, SECOND_ALLY_ID]) {
+      const contribution = slotMomentContributionForFigure(
+        played,
+        2,
+        'player',
+        figureId,
+        ROSTER,
+        ADVERSARIES,
+        MOMENT_DECK,
+      );
+      expect(contribution, figureId).toEqual({ momentId: BOOST_MOMENT.id, value: 1 });
+      // The read agrees with the resolved base-strength fold — one arithmetic.
+      expect(contribution?.value, figureId).toBe(foldedCard(played, figureId)?.momentStrength);
+    }
+  });
+
+  it('reports the key figure’s doubled printed strength as its contribution', () => {
+    const base = handState([CHAMPION_ID, HELPER_ID, BOOST_MOMENT.id]);
+    const placed = placeSpirits(base, 2, [CHAMPION_ID, HELPER_ID]);
+    const played = playMoment(placed, 'player', BOOST_MOMENT.id, 2);
+
+    const champion = slotMomentContributionForFigure(
+      played,
+      2,
+      'player',
+      CHAMPION_ID,
+      ROSTER,
+      ADVERSARIES,
+      MOMENT_DECK,
+    );
+    // Champion authored 2 → doubled contribution +2 (in place of the +1 aura).
+    expect(champion).toEqual({ momentId: BOOST_MOMENT.id, value: 2 });
+    expect(champion?.value).toBe(foldedCard(played, CHAMPION_ID)?.momentStrength);
+    expect(
+      slotMomentContributionForFigure(
+        played,
+        2,
+        'player',
+        HELPER_ID,
+        ROSTER,
+        ADVERSARIES,
+        MOMENT_DECK,
+      )?.value,
+    ).toBe(1);
+  });
+
+  it('reports the named-enemy debuff to the opposing character and null to an unaffected one', () => {
+    const base = handState([CHAMPION_ID, REDUCE_MOMENT.id], [REDUCED_ADVERSARY_ID]);
+    const placed = placeSpirits(base, 2, [CHAMPION_ID]);
+    const momentPlayed = playMoment(placed, 'player', REDUCE_MOMENT.id, 2);
+    const contested = placeAdversaries(momentPlayed, 2, [REDUCED_ADVERSARY_ID]);
+
+    expect(
+      slotMomentContributionForFigure(
+        contested,
+        2,
+        'adversary',
+        REDUCED_ADVERSARY_ID,
+        ROSTER,
+        ADVERSARIES,
+        MOMENT_DECK,
+      ),
+    ).toEqual({ momentId: REDUCE_MOMENT.id, value: -1 });
+    expect(
+      slotMomentContributionForFigure(
+        contested,
+        2,
+        'adversary',
+        REDUCED_ADVERSARY_ID,
+        ROSTER,
+        ADVERSARIES,
+        MOMENT_DECK,
+      )?.value,
+    ).toBe(foldedCard(contested, REDUCED_ADVERSARY_ID)?.momentStrength);
+  });
+
+  it('mirrors the read for the adversary’s own moment and its named enemy', () => {
+    const base = handState([CHAMPION_ID], [ADVERSARY_CHAMPION_ID, ADVERSARY_REDUCE_MOMENT.id]);
+    const adversaryPlaced = placeAdversaries(base, 2, [ADVERSARY_CHAMPION_ID]);
+    const momentPlayed = playMoment(
+      adversaryPlaced,
+      'adversary',
+      ADVERSARY_REDUCE_MOMENT.id,
+      2,
+    );
+    const contested = placeSpirits(momentPlayed, 2, [CHAMPION_ID]);
+
+    // King John (authored 3) is the adversary moment's key figure → +3.
+    expect(
+      slotMomentContributionForFigure(
+        contested,
+        2,
+        'adversary',
+        ADVERSARY_CHAMPION_ID,
+        ROSTER,
+        ADVERSARIES,
+        MOMENT_DECK,
+      ),
+    ).toEqual({ momentId: ADVERSARY_REDUCE_MOMENT.id, value: 3 });
+    // The spirit champion is its named enemy → −1.
+    expect(
+      slotMomentContributionForFigure(
+        contested,
+        2,
+        'player',
+        CHAMPION_ID,
+        ROSTER,
+        ADVERSARIES,
+        MOMENT_DECK,
+      ),
+    ).toEqual({ momentId: ADVERSARY_REDUCE_MOMENT.id, value: -1 });
+  });
+
+  it('returns null when no moment affects the figure or the slot/figure is unknown', () => {
+    const base = handState([CHAMPION_ID]);
+    const placed = placeSpirits(base, 2, [CHAMPION_ID]);
+    expect(
+      slotMomentContributionForFigure(placed, 2, 'player', CHAMPION_ID, ROSTER, ADVERSARIES, MOMENT_DECK),
+    ).toBeNull();
+    expect(
+      slotMomentContributionForFigure(placed, 2, 'player', 'no-such-figure', ROSTER, ADVERSARIES, MOMENT_DECK),
+    ).toBeNull();
+    expect(
+      slotMomentContributionForFigure(placed, 99, 'player', CHAMPION_ID, ROSTER, ADVERSARIES, MOMENT_DECK),
+    ).toBeNull();
   });
 });

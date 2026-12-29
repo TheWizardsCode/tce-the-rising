@@ -1,33 +1,32 @@
 /**
- * 1916: The Rising — the board figure's moment-contribution bubble
- * (RISE-0MXN08L9B000GJVM).
+ * 1916: The Rising — the board figure's adjacent moment bonus icon (the
+ * moment-contribution bubble, RISE-0MXN08L9B000GJVM, re-sourced by
+ * RISE-0MX2DW63R0026YEP).
  *
- * A board figure carrying an attached key moment paints a second, smaller
- * bubble below its main strength badge showing the moment's signed
- * contribution as that card's own side reads it. This suite pins the
- * **renderer-free** half of the contract:
+ * A board figure the slot-bound moment contributes to paints a second, smaller
+ * bubble directly below its main strength badge showing the moment's
+ * contribution to **that specific character** (allied `+value`, a key figure's
+ * doubled printed strength, or a named enemy's `−value`), read through the
+ * rules-layer aura (`slotMomentContributionForFigure`) — never re-derived in
+ * the renderer. This suite pins the **renderer-free** half of the contract:
  *
- *  - the naming helper (`momentBubbleNames`) beside `momentAttachmentChipName`,
- *    so the renderer and the browser specs can never drift on the names a
- *    regression would be caught by (AC6);
- *  - the sign source: the bubble label equals `momentSignedValueForCard`'s
- *    output for the card's own side over **every shipped moment** and both
- *    sides — positive single-person boosts, a spirit-side two-person moment on
- *    the adversary participant, and a mirrored adversary two-person moment on
- *    a spirit (AC1/AC2);
+ *  - the naming helper (`momentBubbleNames`), so the renderer and the browser
+ *    specs can never drift on the names a regression would be caught by;
+ *  - the label formatter (`momentBubbleLabel`): it delegates to the shared
+ *    `formatSignedMomentValue`, so the icon, the moment face text and the
+ *    tooltip can never disagree;
  *  - the arithmetic split: the main badge keeps `cardBadgeStrength`
  *    (`authored − strengthReduction`, the moment never folded in) and the two
- *    bubbles read together equal the rules total `stackStrength` fights at
- *    (AC3);
+ *    read together equal the rules total `stackStrength` fights at;
  *  - the tooltip agreement per card side: the attached-moment block's value
- *    phrase spells the bubble's signed label (`momentValuePhrase`,
- *    `attachedMomentLines`) (desired change 3);
+ *    phrase spells the shared signed labels (`momentValuePhrase`,
+ *    `attachedMomentLines`);
  *  - the mid-duel in-place badge repaint (`repaintStrengthBadgeOn`) leaves the
- *    bubble untouched and idempotent because the bubble is a **sibling** group
- *    of the strength-badge group (AC4).
+ *    icon untouched and idempotent because it is a **sibling** group of the
+ *    strength-badge group.
  *
- * The painted half — a real moment play adding the bubble and the pre-play
- * face carrying none, both polarities — lives in
+ * The painted half — a real moment play adding the icon and the pre-play face
+ * carrying none, both sides — lives in
  * `tests/the-rising/the-rising-interaction.browser.test.ts`, where a live
  * Phaser scene exists.
  *
@@ -65,7 +64,6 @@ import {
   badgeStrengthValue,
 } from '../../src/scenes/TheRisingCardFace';
 import {
-  momentAttachmentChipName,
   momentBubbleNames,
   repaintStrengthBadgeOn,
 } from '../../src/scenes/TheRisingRenderer';
@@ -86,8 +84,10 @@ import {
   BOARD_SLOT_COUNT,
   stackStrength,
   type BoardSlot,
+  type RisingState,
   type SpiritPlacement,
 } from '../../src/TheRisingState';
+import { slotMomentContributionForFigure } from '../../src/TheRisingRules';
 
 /** Both sides a moment can be played onto. */
 const SIDES: readonly MomentSide[] = ['spirit', 'adversary'];
@@ -129,16 +129,15 @@ describe('moment bubble naming helper (RISE-0MXN08L9B000GJVM AC6)', () => {
   it('keeps the three names distinct from each other and from the existing names', () => {
     const names = momentBubbleNames('richard-de-clare-strongbow');
     expect(new Set([names.group, names.circle, names.numeral]).size).toBe(3);
-    // The chip and the badge groups live beside the bubble on the same face.
-    expect(names.group).not.toBe(momentAttachmentChipName('richard-de-clare-strongbow'));
+    // The badge group lives beside the bonus icon on the same face.
     expect(names.group).not.toBe('strength-badge-group-richard-de-clare-strongbow');
     expect(names.circle).not.toBe('strength-badge-richard-de-clare-strongbow');
     expect(names.numeral).not.toBe('strength-badge-numeral-richard-de-clare-strongbow');
   });
 });
 
-describe('moment bubble sign and label (RISE-0MXN08L9B000GJVM AC1/AC2)', () => {
-  it('reads the signed value through momentSignedValueForCard for every shipped moment and side', () => {
+describe('moment bonus icon label formatting (shared formatter)', () => {
+  it('renders every shipped moment\'s side reading through the shared signed formatter', () => {
     for (const moment of MOMENT_CARDS) {
       for (const side of SIDES) {
         const signed = momentSignedValueForCard(moment, side);
@@ -218,25 +217,39 @@ describe('moment bubble arithmetic split (RISE-0MXN08L9B000GJVM AC3)', () => {
   it('badges the base strength unchanged and bubbles the signed moment alongside it', () => {
     expect(spirit.strength).toBe(2);
     expect(cardBadgeLabel(spirit.strength, 0)).toBe('2');
-    const signed = momentSignedValueForCard(moment, 'spirit');
-    expect(signed).toBe(1);
-    expect(momentBubbleLabel(signed)).toBe('+1');
-    // The two bubbles read together are the total the rules fight at.
-    expect(cardBadgeStrength(spirit.strength, 0) + signed).toBe(
-      stackStrength(playerBoard(placement(), moment.id), 0, 'player'),
+    const board = playerBoard(placement(), moment.id);
+    const contribution = slotMomentContributionForFigure(
+      { board } as unknown as RisingState,
+      0,
+      'player',
+      spirit.id,
     );
-    expect(stackStrength(playerBoard(placement(), moment.id), 0, 'player')).toBe(3);
+    expect(contribution?.momentId).toBe(moment.id);
+    expect(contribution?.value).toBe(1);
+    expect(momentBubbleLabel(contribution!.value)).toBe('+1');
+    // The two bubbles read together are the total the rules fight at.
+    expect(cardBadgeStrength(spirit.strength, 0) + contribution!.value).toBe(
+      stackStrength(board, 0, 'player'),
+    );
+    expect(stackStrength(board, 0, 'player')).toBe(3);
   });
 
   it('keeps badge + bubble equal to the rules total when the card is also damaged', () => {
     // A strength-2 spirit with reduction 1 and a +1 moment badges 1 and +1;
     // the rules reduce the moment-inclusive base (max(0, 2 + 1 − 1) = 2).
     expect(cardBadgeLabel(spirit.strength, 1)).toBe('1');
-    const signed = momentSignedValueForCard(moment, 'spirit');
-    expect(cardBadgeStrength(spirit.strength, 1) + signed).toBe(
-      stackStrength(playerBoard(placement({ strengthReduction: 1 }), moment.id), 0, 'player'),
+    const board = playerBoard(placement({ strengthReduction: 1 }), moment.id);
+    const contribution = slotMomentContributionForFigure(
+      { board } as unknown as RisingState,
+      0,
+      'player',
+      spirit.id,
     );
-    expect(stackStrength(playerBoard(placement({ strengthReduction: 1 }), moment.id), 0, 'player')).toBe(2);
+    expect(contribution?.value).toBe(1);
+    expect(cardBadgeStrength(spirit.strength, 1) + contribution!.value).toBe(
+      stackStrength(board, 0, 'player'),
+    );
+    expect(stackStrength(board, 0, 'player')).toBe(2);
   });
 
   it('never folds the moment into the main badge helper', () => {

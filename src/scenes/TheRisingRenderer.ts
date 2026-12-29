@@ -54,7 +54,7 @@ import {
   deckBackKey,
 } from './TheRisingDeckAssets';
 import { getTurnDraw } from '../TheRisingTurnDraw';
-import { ADVERSARIES, ROSTER, type Adversary, type MomentCard, type Spirit, figureNameById, figureSideById, findMomentById, isMomentId, momentSignedValueForCard } from '../TheRisingContent';
+import { ADVERSARIES, ROSTER, type Adversary, type MomentCard, type Spirit, figureNameById, figureSideById, findMomentById, isMomentId } from '../TheRisingContent';
 import {
   ERA_BAND_DIVIDER_WIDTH,
   ERA_BAND_SEGMENT_COUNT,
@@ -82,7 +82,11 @@ import {
   slotYearSpanLabelSide,
   type SlotYearSpanSide,
 } from '../TheRisingSlotYearSpan';
-import { evaluateMatchOutcome, evaluateProgressiveEndCondition } from '../TheRisingRules';
+import {
+  evaluateMatchOutcome,
+  evaluateProgressiveEndCondition,
+  slotMomentContributionForFigure,
+} from '../TheRisingRules';
 import {
   buildBoardStackMenu,
   buildHandCardMenu,
@@ -119,7 +123,6 @@ import {
   CARD_NAME_REGION,
   CARD_MOMENT_TEXT_FONT_SIZE,
   CARD_MOMENT_TEXT_MAX_LINES,
-  CARD_MOMENT_ATTACHMENT_CHIP_REGION,
   CARD_MOMENT_TEXT_REGION,
   MOMENT_BUBBLE_FONT_SIZE,
   MOMENT_BUBBLE_RADIUS,
@@ -478,16 +481,28 @@ interface FaceSurfacingOptions {
   /** The stack's tooltip summary, when the card sits in a multi-card stack. */
   readonly stackSummary?: CardStackSummary;
   /**
-   * The slot-bound moment whose aura reaches this board figure, when there is
-   * one.
+   * The slot-bound moment whose details this board figure's tooltip carries,
+   * when there is one.
    *
-   * A moment is not its own board card: it is bound to its owner's side of a
-   * slot, so every allied figure on that slot paints a small attachment chip
-   * naming the moment (RISE-0MWR1A414003RSF3 AC3; slot-bound by
-   * RISE-0MX0J5RV4003ZQDF). Absent on a figure on a slot with no moment (and on
-   * every hand card).
+   * The moment itself is painted as a slot card in the side's stack/fan
+   * (`paintBoardStack`); this field only feeds the figure tooltip's attached
+   * moment block (RISE-0MWTXTO86004BKXJ), replacing the pre-slot-card
+   * attachment chip (RISE-0MX2DW63R0026YEP). Absent on a figure on a slot with
+   * no own-side moment (and on every hand card).
    */
   readonly momentId?: string;
+  /**
+   * The signed strength the slot-bound moment contributes to **this specific
+   * character**, read from the rules-layer aura
+   * ({@link slotMomentContributionForFigure}).
+   *
+   * Painted as the adjacent bonus icon (the moment-contribution bubble beside
+   * the strength badge, RISE-0MX2DW63R0026YEP). `undefined` when no moment
+   * affects this figure; the renderer consumes the rules read and never
+   * re-derives it. The main strength badge excludes it
+   * (`RISE-0MW122SOF006HFB7` per-face badge rule).
+   */
+  readonly momentBonus?: number;
 }
 
 /**
@@ -802,17 +817,6 @@ export function momentCardBackName(momentId: string): string {
  */
 export function cardFaceName(zone: 'hand' | 'board', cardId: string): string {
   return isMomentId(cardId) ? momentFaceName(zone, cardId) : `${zone}-spirit-${cardId}`;
-}
-
-/**
- * The display name of the attachment chip a board figure paints for its moment.
- *
- * A moment is not its own board card: it is bound to a slot, so every allied
- * figure's face on that slot carries this chip (RISE-0MWSD365I008AC70
- * AC3/AC5).
- */
-export function momentAttachmentChipName(momentId: string): string {
-  return `moment-attachment-${momentId}`;
 }
 
 /**
@@ -1418,9 +1422,10 @@ export class TheRisingRenderer {
    * A hand is a **composed** row: it holds figure ids and moment ids alike
    * (RISE-0MWR1A414003RSF3), so the hand lookup resolves either kind through
    * {@link cardFaceName} — a figure's `hand-spirit-<id>` face or a moment's
-   * `hand-moment-<id>` one (RISE-0MWT53JRE0080EAK AC3). The board lookup stays
-   * figure-only: a moment is not its own board card, it is bound to a slot (the
-   * allied figures' faces carry the attachment chip).
+   * `hand-moment-<id>` one (RISE-0MWT53JRE0080EAK AC3). The board lookup also
+   * matches a slot-bound moment's `board-moment-<id>` face (by its moment id in
+   * {@link boardSprites}, RISE-0MX2DW63R0026YEP), so both card kinds are
+   * findable on the timeline.
    */
   findSpiritSprite(
     zone: 'hand' | 'board',
@@ -1452,11 +1457,13 @@ export class TheRisingRenderer {
    *
    * Under stacking a slot holds a fan of same-side cards, so "the card at the
    * slot" is the **top** of the stack — its last member, painted last so it
-   * covers the members below it. Every member paints its **own** strength
-   * badge and no face paints the stack's total strength or an `×N` count
-   * (`RISE-0MW122SOF006HFB7`); the summed strength and depth stay discoverable
-   * through the card tooltip's stack summary. Use {@link findBoardStack} when
-   * every member matters.
+   * covers the members below it. A slot-bound moment joins the fan as its top
+   * card (RISE-0MX2DW63R0026YEP), so a moment-bearing side returns the moment
+   * face here; use {@link findBoardCardAtSlot} to resolve a specific figure by
+   * id. Every member paints its **own** strength badge and no face paints the
+   * stack's total strength or an `×N` count (`RISE-0MW122SOF006HFB7`); the
+   * summed strength and depth stay discoverable through the card tooltip's
+   * stack summary. Use {@link findBoardStack} when every member matters.
    */
   findBoardCard(
     side: BoardSide,
@@ -1476,7 +1483,9 @@ export class TheRisingRenderer {
    *
    * The resolution beats treat a losing stack as one unit — every member splits
    * and leaves together — so they need the whole stack, not just its top card
-   * (RISE-0MVSRUEZ0009O4QG, parent AC5). `[]` when the side is empty.
+   * (RISE-0MVSRUEZ0009O4QG, parent AC5). A slot-bound moment joins the fan as
+   * its top card (RISE-0MX2DW63R0026YEP), so a moment-bearing side includes the
+   * `board-moment-<id>` face last. `[]` when the side is empty.
    */
   findBoardStack(
     side: BoardSide,
@@ -2219,9 +2228,8 @@ export class TheRisingRenderer {
       ),
     );
     container.add(this.createStrengthBadge(spirit.strength, spirit.id, surfacing));
-    const momentBubble = this.createMomentBubble(spirit.id, surfacing.momentId, 'spirit');
-    if (momentBubble) container.add(momentBubble);
-    container.add(this.createMomentAttachmentChip(surfacing.momentId));
+    const momentBonus = this.createMomentBubble(spirit.id, surfacing.momentBonus);
+    if (momentBonus) container.add(momentBonus);
 
     this.attachCardTooltip(container, () =>
       this.cardTooltipText(
@@ -2322,9 +2330,8 @@ export class TheRisingRenderer {
       ),
     );
     container.add(this.createStrengthBadge(adversary.strength, adversary.id, surfacing));
-    const momentBubble = this.createMomentBubble(adversary.id, surfacing.momentId, 'adversary');
-    if (momentBubble) container.add(momentBubble);
-    container.add(this.createMomentAttachmentChip(surfacing.momentId));
+    const momentBonus = this.createMomentBubble(adversary.id, surfacing.momentBonus);
+    if (momentBonus) container.add(momentBonus);
 
     this.attachCardTooltip(container, () =>
       this.cardTooltipText(
@@ -2339,85 +2346,42 @@ export class TheRisingRenderer {
   }
 
   /**
-   * Paint the moment-attachment chip a board figure carries when its slot bears
-   * a moment (RISE-0MWR1A414003RSF3 AC3).
+   * Paint the adjacent moment bonus icon a board figure carries when the slot's
+   * moment contributes to it (RISE-0MX2DW63R0026YEP; the per-face bubble first
+   * shipped as RISE-0MXN08L9B000GJVM).
    *
-   * Returns the container even when no moment is bound (an empty, zero-size
-   * holder named `moment-attachment-none`) so the face's add-order stays
-   * uniform; when the slot *does* bear a moment the chip names it through the
-   * moment title and carries the `moment-attachment-<momentId>` name the
-   * renderer's board-attachment tests resolve.
-   */
-  private createMomentAttachmentChip(momentId: string | undefined): Phaser.GameObjects.Container {
-    // The chip geometry comes from the shared metrics region so the
-    // renderer-free non-overlap test pins the rectangle this method paints.
-    const chip = CARD_MOMENT_ATTACHMENT_CHIP_REGION;
-    const chipCentre = toCardRelative(regionCentre(chip));
-    const container = this.scene.add.container(chipCentre.x, chipCentre.y);
-    if (!momentId) {
-      container.setName('moment-attachment-none');
-      container.setVisible(false);
-      return container;
-    }
-    container.setName(momentAttachmentChipName(momentId));
-    const moment = findMomentById(momentId);
-    const bg = this.scene.add.rectangle(0, 0, chip.width, chip.height, RISING_MOMENT_BG, 0.94);
-    bg.setStrokeStyle(1, RISING_MOMENT_BORDER);
-    bg.setName(`moment-attachment-bg-${momentId}`);
-    const label = moment ? moment.title : momentId;
-    const text = this.scene.add
-      .text(0, 0, label, {
-        fontSize: '11px',
-        color: '#efe6f7',
-        fontFamily: FONT_FAMILY,
-        align: 'center',
-        wordWrap: { width: RISING_CARD_W - 24 },
-        maxLines: 1,
-      })
-      .setOrigin(0.5);
-    text.setName(`moment-attachment-label-${momentId}`);
-    container.add([bg, text]);
-    return container;
-  }
-
-  /**
-   * Paint the signed moment-contribution bubble a board figure carries when its
-   * slot bears a moment (RISE-0MXN08L9B000GJVM).
+   * The icon sits directly below the main strength badge in the free top-left
+   * stamp column (geometry in `momentBubbleCentre`) and shows the **signed
+   * value the moment contributes to this specific character**, supplied by the
+   * rules-layer aura read ({@link slotMomentContributionForFigure}) — the same
+   * source the resolved strength uses. It renders through `momentBubbleLabel`
+   * (delegating to the shared `formatSignedMomentValue`), so the icon, the
+   * moment card text and the tooltip can never disagree. The main badge
+   * deliberately keeps its own value (`cardBadgeStrength`: authored −
+   * attrition reduction); the bonus is additive and adjacent, never folded in.
    *
-   * The bubble sits directly below the main strength badge in the free
-   * top-left stamp column (geometry in `momentBubbleCentre`) and shows the
-   * signed value of the slot's moment **as this card's own side reads it** —
-   * the value comes from `momentSignedValueForCard` (the one helper the rules,
-   * the state layer and the adversary judgement use) and the numeral from
-   * `momentBubbleLabel` (delegating to the shared `formatSignedMomentValue`),
-   * so base strength and moment contribution read side by side on the face.
-   * The main badge deliberately excludes the moment (`cardBadgeStrength`,
-   * `authored − reduction`).
-   *
-   * Returns `null` when the slot bears no moment (or the id is unknown), so a
-   * figure on a moment-less slot paints no bubble at all. The bubble lives in
-   * its own `moment-bubble-group-<cardId>` group — a sibling of the
+   * Returns `null` when no moment contributes to the figure (no bonus), so a
+   * figure the slot's moment does not affect paints no icon at all. The icon
+   * lives in its own `moment-bubble-group-<cardId>` group — a sibling of the
    * strength-badge group, never a child of it — so the mid-duel in-place
-   * `repaintStrengthBadgeOn` never touches it. One bubble is painted today: the
-   * shipped one-moment-per-slot cap keeps the slot's moment id a scalar, and
-   * the indexed `momentBubbleCentre` helper is ready for a future multi-moment
-   * model.
+   * `repaintStrengthBadgeOn` never touches it. It is rebuilt with the face on
+   * every board repaint (`clearBoard` destroys the face and its children), so
+   * no stale or duplicated icon survives a repaint. The indexed
+   * `momentBubbleCentre` helper is ready for a future multi-moment model; the
+   * shipped one-moment-per-slot cap paints at most one icon per face.
    */
   private createMomentBubble(
     cardId: string,
-    momentId: string | undefined,
-    side: 'spirit' | 'adversary',
+    momentBonus: number | undefined,
   ): Phaser.GameObjects.Container | null {
-    if (!momentId) return null;
-    const moment = findMomentById(momentId);
-    if (!moment) return null;
+    if (momentBonus === undefined || momentBonus === 0) return null;
     const names = momentBubbleNames(cardId);
     const group = this.scene.add.container(0, 0, []);
     group.setName(names.group);
 
     const centre = toCardRelative(momentBubbleCentre(0));
     // The moment palette (deep violet fill, violet-brown stroke, pale numeral)
-    // keeps the bubble visually distinct from the strength badge's green /
+    // keeps the bonus icon visually distinct from the strength badge's green /
     // amber / crimson fill, so it never reads as authored strength.
     const circle = this.scene.add.circle(
       centre.x,
@@ -2429,7 +2393,7 @@ export class TheRisingRenderer {
     circle.setName(names.circle);
 
     const numeral = this.scene.add
-      .text(centre.x, centre.y, momentBubbleLabel(momentSignedValueForCard(moment, side)), {
+      .text(centre.x, centre.y, momentBubbleLabel(momentBonus), {
         fontSize: `${MOMENT_BUBBLE_FONT_SIZE}px`,
         fontStyle: 'bold',
         color: '#efe6f7',
@@ -4239,6 +4203,18 @@ export class TheRisingRenderer {
    * contract, RISE-0MWBXMJXW0089NDF; the hover raise is its one exception and
    * is handled by {@link raiseCard}, not here).
    *
+   * **A slot-bound moment joins the fan as a card face** (RISE-0MX2DW63R0026YEP):
+   * the side's own moment paints through `renderMomentFace('board', …)` at the
+   * same side offset as the figures (`centre.y ± RISING_BOARD_CARD_OFFSET`) and
+   * takes the top fan position (index `depth`, rightmost, painted last) so it
+   * reads as a card standing on the slot rather than a detached attachment
+   * chip, and the figures keep their stack order and relative z-order. A slot
+   * holding only a moment paints that single upright card. Each character face
+   * paints the moment's contribution to **that** figure as an adjacent bonus
+   * icon, read from the rules-layer aura
+   * ({@link slotMomentContributionForFigure} — never re-derived here); the
+   * character's own strength badge keeps its own value.
+   *
    * The stack's **tooltip summary** — the depth, the summed strength and the
    * representative year — is read through the state's stack accessors, so the
    * renderer never re-derives a total (epic AC3). No badge on the face paints
@@ -4250,9 +4226,15 @@ export class TheRisingRenderer {
     side: BoardSide,
   ): void {
     const depth = stackDepth(this.state.board, slot, side);
-    if (depth === 0) return;
+    const slotMomentIdForSide = slotMomentId(this.state.board[slot]!, side);
+    const slotMoment =
+      slotMomentIdForSide === undefined ? undefined : findMomentById(slotMomentIdForSide);
+    if (depth === 0 && !slotMoment) return;
 
-    const spreads = stackFanSpreads(depth, { budget: this.stackFanBudget() });
+    // The moment joins the fan as its top card, so the fan spreads across the
+    // character depth plus that card's slot.
+    const fanDepth = depth + (slotMoment ? 1 : 0);
+    const spreads = stackFanSpreads(fanDepth, { budget: this.stackFanBudget() });
     const totalStrength = stackStrength(this.state.board, slot, side);
     const y = centre.y + (side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET);
     const stackSummary =
@@ -4266,9 +4248,6 @@ export class TheRisingRenderer {
         : undefined;
 
     const members = stackMembers(this.state.board, slot, side);
-    // A moment bound to the slot lifts every allied character on it, so each
-    // allied face paints the slot-bound moment's chip and allied buff bubble.
-    const slotMoment = slotMomentId(this.state.board[slot]!, side);
     members.forEach((member, index) => {
       const cardId =
         side === 'player'
@@ -4282,10 +4261,18 @@ export class TheRisingRenderer {
         : this.adversaryById.get(cardId)?.strength;
       const strengthReduction = member.strengthReduction;
       const effective = cardBadgeStrength(authored ?? 0, strengthReduction);
+      // The bonus icon reads the rules-layer aura for this specific character
+      // (allied `+value`, the key figure's doubled printed strength, or a
+      // named enemy's `−value`), never a re-derived copy of the moment's own
+      // value (RISE-0MX2DW63R0026YEP AC1/AC2).
+      const contribution = slotMomentContributionForFigure(this.state, slot, side, cardId);
       const surfacing: FaceSurfacingOptions = {
         ...(authored === undefined ? {} : { strength: effective }),
         ...(strengthReduction === undefined ? {} : { strengthReduction }),
-        ...(slotMoment === undefined ? {} : { momentId: slotMoment }),
+        // The figure tooltip carries the slot's moment details on its own side
+        // (RISE-0MWTXTO86004BKXJ); the moment face itself is a slot card now.
+        ...(slotMomentIdForSide === undefined ? {} : { momentId: slotMomentIdForSide }),
+        ...(contribution === null ? {} : { momentBonus: contribution.value }),
         // Every member — the top card included — shows its **own** strength
         // (RISE-0MW122SOF006HFB7 AC1); only the tooltip carries the stack
         // summary, so the summed total stays discoverable (AC4).
@@ -4312,10 +4299,27 @@ export class TheRisingRenderer {
       sprite.setData('boardSlot', slot);
       sprite.setData('cardId', cardId);
       sprite.setData('stackIndex', index);
-      sprite.setData('stackDepth', depth);
+      sprite.setData('stackDepth', fanDepth);
       this.scene.add.existing(sprite);
       this.boardSprites.push({ side, slotIndex: slot, cardId, sprite });
     });
+
+    // The slot-bound moment is one of the slot's card faces: painted in the
+    // remaining top fan position, at the same side offset and with the same
+    // no-explicit-depth z-order (painted last, so topmost and rightmost).
+    if (slotMoment) {
+      const sprite = this.renderMomentFace('board', slotMoment);
+      const spread = spreads[depth] ?? { offset: 0, angle: 0 };
+      sprite.setPosition(centre.x + spread.offset, y);
+      sprite.setRotation(spread.angle);
+      sprite.setData('boardSide', side);
+      sprite.setData('boardSlot', slot);
+      sprite.setData('cardId', slotMoment.id);
+      sprite.setData('stackIndex', depth);
+      sprite.setData('stackDepth', fanDepth);
+      this.scene.add.existing(sprite);
+      this.boardSprites.push({ side, slotIndex: slot, cardId: slotMoment.id, sprite });
+    }
   }
 
   /**
@@ -4645,6 +4649,10 @@ export class TheRisingRenderer {
     if (slotIndex === null) return;
 
     for (const card of this.findBoardStack('player', slotIndex)) {
+      // A slot-bound moment is a card in the fan but not a retire-eligible
+      // stack member (it stays on the slot inert), so it takes no retire ring.
+      const cardId = card.getData('cardId');
+      if (typeof cardId === 'string' && isMomentId(cardId)) continue;
       const ring = this.scene.add.rectangle(
         card.x,
         card.y,
@@ -5323,8 +5331,10 @@ export class TheRisingRenderer {
   }
 
   private clearBoard(): void {
-    // A repaint destroys every face, so the raise state is dropped with them:
-    // the pointer path re-derives it on the next move (AC2).
+    // A repaint destroys every face — figures, their adjacent bonus icons and
+    // slot-bound moment cards — so no stale icon or moment card survives a
+    // rebuild (RISE-0MX2DW63R0026YEP AC2), and the raise state is dropped with
+    // them: the pointer path re-derives it on the next move (AC2).
     this.raisedCard = undefined;
     this.clearFaceOffIndications();
     // A repaint rebuilds every board sprite, so the retire rings must be

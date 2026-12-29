@@ -750,13 +750,21 @@ appear after the interaction ended. **Leaving always restores**: on
   the representative year) and by the **face-off panel**, which paints each
   side's total plus its `×N` member count (`formatStackCountLabel`) — so
   removing the face total loses no face-off information.
-- **A slot-bound moment is described on every allied figure's tooltip
-  (RISE-0MWTXTO86004BKXJ).** A moment bound to a slot is not a stack member:
-  every allied figure on that slot paints the moment's attachment chip and
-  hovering it appends the moment's full details (title, figures, value,
-  historical text and polarity rule) after the stack summary, so one tooltip
-  explains both the stack's membership and the moment bound to its slot.
-  Presentation only — no rules, state or save-format change.
+- **A slot-bound moment is a card face on the slot (RISE-0MX2DW63R0026YEP).**
+  A moment bound to a slot is not a rules stack member (it never counts towards
+  depth, strength or the end-condition wall), but visually it joins its side's
+  fan as the top card — `renderMomentFace('board', …)` at the same side offset
+  as the figures and in the same left → right = bottom → top paint order, with
+  no explicit depth, so the at-rest z-order contract holds. It replaces the
+  earlier attachment chip on figures. Every allied figure on that slot keeps
+  the moment's full details in its tooltip (title, figures, value, historical
+  text and polarity rule) appended after the stack summary
+  (RISE-0MWTXTO86004BKXJ), and each figure the slot's moment affects paints an
+  adjacent signed bonus icon below its strength badge showing the rules-layer
+  contribution to that character (a plain allied `+value`, a key figure's
+  doubled printed strength, or a two-person moment's named-enemy `−value`),
+  cleared and rebuilt on every repaint. Presentation only — no rules, state or
+  save-format change.
 - **The support read-out names a helper's members (RISE-0MWJP9I3F002SR5B).**
   When a contributing neighbour is a **stack**, the face-off panel's support
   line and the events log name its cards individually in stack order —

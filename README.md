@@ -789,16 +789,22 @@ mouse, 0.5 s for a touch hold, so sweeping across faces never flashes tooltip
 text (RISE-0MWNEACUU009KOTH): the full historical text, the figures involved and
 the polarity rule. Once it is up, the tooltip keeps following the pointer across
 the same card while the pointer stays on it. Once a moment is played onto a
-slot, every allied figure on that slot paints the moment's attachment chip and
+slot, it stands on that slot **as a card face in its side's stack/fan** — below
+the slot centre for the player and above it for the adversary, in the same fan
+order and z-order as every other card there — rather than as an attachment chip
+on a figure (RISE-0MX2DW63R0026YEP). Every allied figure on that slot still
 carries the moment's details in its own tooltip — appended after the figure's
 facts and, in a stack, after the stack summary — so a player can read what the
 slot's moment does without a separate surface (RISE-0MWTXTO86004BKXJ). Each
-allied figure on a moment-bearing slot also paints a small signed `+N`/`−N`
-bubble directly below its strength badge: the main badge keeps the figure's
-own base strength (`authored − attrition damage`, the moment not folded in)
-and the bubble shows the moment's signed value as that card's side reads it.
-The shared metrics live in `src/scenes/TheRisingCardFace.ts` and the tooltip
-composition in `src/TheRisingCardTooltip.ts`.
+figure a slot-bound moment affects also paints a small signed `+N`/`−N` bonus
+icon directly below its strength badge, listing the value the rules-layer aura
+contributes to **that specific character** (the plain allied `+value`, a key
+figure's doubled printed strength, or a two-person moment's named-enemy `−value`
+on the opposing side), for both the player and the adversary; the main badge
+keeps the figure's own base strength (`authored − attrition damage`, the moment
+not folded in). The shared metrics live in `src/scenes/TheRisingCardFace.ts`,
+the aura read in `src/TheRisingRules.ts` (`slotMomentContributionForFigure`)
+and the tooltip composition in `src/TheRisingCardTooltip.ts`.
 
 The in-game **Help → Key Moments** page states the same rule in player-facing
 language (RISE-0MWJ74O1E009NYXW).

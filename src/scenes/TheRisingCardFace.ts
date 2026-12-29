@@ -619,15 +619,22 @@ export function momentSideValueAnchor(region: CardFaceRegion): { x: number; y: n
   return { x: region.x + region.width / 2, y: region.y + region.height - 2 };
 }
 
-// ── Board-figure moment bubble (RISE-0MXN08L9B000GJVM) ─────────────────────
+// ── Board-figure moment bonus icon (RISE-0MX2DW63R0026YEP, formerly the
+//    moment bubble RISE-0MXN08L9B000GJVM) ─────────────────────────────────
 //
-// A board figure carrying an attached key moment paints a second, smaller
-// bubble **directly below** its main strength badge, in the free top-left
-// stamp column. The two bubbles split the arithmetic:
+// A board figure lifted (or, as a two-person moment's named enemy, reduced) by
+// a slot-bound moment paints a second, smaller bubble **directly below** its
+// main strength badge, in the free top-left stamp column. The two read
+// together for the arithmetic the rules fight at:
 //
 //   main badge    = authored − strengthReduction  (cardBadgeStrength)
-//   moment bubble = signed moment value           (momentSignedValueForCard)
+//   bonus icon    = rules-layer aura contribution  (slotMomentContributionForFigure)
 //   total the rules fight at = the two read together
+//
+// The bonus icon is per-face and per-character: it lists the value the moment
+// contributes to *that* figure (a plain allied `+value`, a key figure's
+// doubled printed strength, or a named enemy's `−value`), never a re-derived
+// copy of the moment card's own value.
 //
 // The bubble never folds the moment into the main badge, so a strength-2
 // spirit carrying a `+1` moment badges `2` and `+1`, and a damaged strength-2
@@ -677,11 +684,12 @@ export function momentBubbleCentre(index: number): { x: number; y: number } {
 }
 
 /**
- * The bounding box of the `index`-th moment-contribution bubble.
+ * The bounding box of the `index`-th moment-contribution bubble (the per-face
+ * bonus icon).
  *
  * Exposed as a region so the metrics test can assert containment and
  * non-overlap against the badge, the era band, the portrait, the name band and
- * the attachment chip without a renderer.
+ * the dates band without a renderer.
  *
  * @param index The zero-based bubble index in the column.
  */
@@ -696,28 +704,17 @@ export function momentBubbleRegion(index: number): CardFaceRegion {
 }
 
 /**
- * The bounding box of the moment-attachment chip painted on the lower face.
- *
- * Mirrors `createMomentAttachmentChip` in the renderer (`RISING_CARD_W - 16`
- * wide × 24 high, centred 20 px above the card's bottom edge), so the metrics
- * test can assert the bubble column clears the chip rather than eyeballing it.
- */
-export const CARD_MOMENT_ATTACHMENT_CHIP_REGION: CardFaceRegion = {
-  x: (CARD_FACE_WIDTH - (CARD_FACE_WIDTH - 16)) / 2,
-  y: CARD_FACE_HEIGHT - 20 - 12,
-  width: CARD_FACE_WIDTH - 16,
-  height: 24,
-};
-
-/**
- * The signed-value label painted in a board figure's moment bubble.
+ * The signed-value label painted in a board figure's moment bonus icon (the
+ * moment-contribution bubble beside the main strength badge).
  *
  * Delegates to {@link formatSignedMomentValue} — the one signed formatter the
  * moment card face badge, the moment text and the tooltips all consume — so
- * the bubble can never disagree with the moment face or the host's tooltip.
- * The signed value itself comes from `momentSignedValueForCard` in
- * `src/TheRisingContent.ts` (read for the card's own side); this helper only
- * renders it: `+N` for a non-negative value, `−N` (U+2212) for a negative one.
+ * the icon can never disagree with the moment face or the host's tooltip. The
+ * signed value itself is the rules-layer aura contribution for that specific
+ * character (`slotMomentContributionForFigure` in `src/TheRisingRules.ts`,
+ * RISE-0MX2DW63R0026YEP); this helper only renders it: `+N` for a non-negative
+ * value, `−N` (U+2212) for a negative one. The renderer never re-derives the
+ * contribution.
  *
  * @param signedValue The moment's signed contribution to this card.
  */

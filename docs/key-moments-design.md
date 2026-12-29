@@ -167,47 +167,58 @@ ones, produced by the three design forks the producer resolved:
   in `src/TheRisingCardTooltip.ts` (`attachedMomentLines`); the renderer feeds
   it from the slot's moment id and the context menu repeats it, so the hover
   tooltip and the right-click detail block can never disagree.
-- **Board moment bubble (RISE-0MXN08L9B000GJVM).** Every allied board figure on
-  a moment-bearing slot paints a second, smaller **moment bubble** directly
-  below its main strength badge, in the free top-left stamp column. The numeral
-  is the moment's **signed** value as that card's own side reads it (`+N` or
-  `−N`, U+2212), resolved through one source — `momentSignedValueForCard` in
-  `src/TheRisingContent.ts`, the helper the rules, the state layer and the
-  adversary judgement all read — and rendered through the shared
-  `formatSignedMomentValue` formatter, so the bubble can never disagree with
-  the moment card face or the tooltip. A figure on a slot with no moment paints
-  no bubble.
+- **Slot-card placement (RISE-0MX2DW63R0026YEP).** A moment bound to a slot is
+  painted **as a card face on that slot**, like any other card: the side's own
+  moment paints through `renderMomentFace('board', …)` at the same side offset
+  as the figures (below the slot centre for the player, above it for the
+  adversary), joining the side's stack/fan as its top card and following the
+  same left → right = bottom → top paint order with no explicit depth, so the
+  at-rest z-order contract (`RISE-0MWBXMJXW0089NDF`) is preserved. A slot
+  holding only a moment paints that single upright card; a moment-bearing slot
+  no longer paints an attachment chip on its figures.
+- **Per-face bonus icon (RISE-0MX2DW63R0026YEP, re-sourcing the moment bubble
+  of RISE-0MXN08L9B000GJVM).** Every character the slot's moment affects paints
+  a small **bonus icon** directly below its main strength badge, in the free
+  top-left stamp column — the badge itself is untouched and the icon is
+  additive and adjacent. The numeral is the moment's **contributed value for
+  that specific character**, read from the rules-layer aura
+  (`slotMomentContributionForFigure` in `src/TheRisingRules.ts`) so the
+  renderer never re-derives it: a plain allied figure reads its side's
+  `+value`; the moment's **key figure** reads its own printed strength (the
+  doubling, e.g. `+2` for a strength-2 key figure instead of the `+1` value);
+  and a two-person moment's **named enemy** on the opposing side reads
+  `−value`. A figure the moment does not affect paints no icon. The label
+  renders through `formatSignedMomentValue` (`momentBubbleLabel`), the same
+  formatter the moment face and tooltip consume. The same rule applies to the
+  adversary side, and the icon is cleared and rebuilt with its face on every
+  repaint (never duplicated, never stale), while the mid-duel in-place badge
+  repaint (`repaintStrengthBadgeOn`) leaves it untouched as a sibling group.
   - **Arithmetic split (unchanged badge).** The main badge deliberately keeps
     the shipped value `authored − strengthReduction` (`cardBadgeStrength`,
     attrition damage only); the moment's adjustment is **not** folded into it.
-    The bubble is the signed moment value, and the two read together for an
-    ordinary allied figure as the rules total (`authored + moment − reduction`,
-    shown in the face-off panel and tooltip): a strength-2 spirit on a slot
-    carrying a `+1` moment badges `2` and `+1`, and a damaged strength-2 spirit
-    (reduction 1) on that slot badges `1` and `+1`, which sums to the rules
-    total `2`. The key figure's printed strength doubles instead (its rules
-    total is `2 × authored`), and a two-person moment's named enemy reads
-    `−value` on the opposing side.
+    The bonus icon is the moment contribution, and the two read together for
+    the rules total (`authored + moment − reduction`, shown in the face-off
+    panel and tooltip): a strength-2 spirit on a slot carrying a `+1` moment
+    badges `2` and `+1`, and a damaged strength-2 spirit (reduction 1) badges
+    `1` and `+1`, which sums to the rules total `2`.
   - **Geometry and names.** The geometry is renderer-free in
     `src/scenes/TheRisingCardFace.ts` (`MOMENT_BUBBLE_RADIUS`,
     `momentBubbleCentre(index)`, `momentBubbleRegion(index)`) and unit-tested
     for containment and non-overlap with the badge, era band, portrait, name
-    band and attachment chip. The layout helper is indexed so a future
-    multi-moment slot lays one bubble per moment without redesign; the shipped
-    one-moment-per-slot cap means one bubble paints today. The bubble group,
-    circle and numeral carry the stable names `moment-bubble-group-<cardId>`,
+    band and dates band. The layout helper is indexed so a future multi-moment
+    slot lays one icon per moment without redesign; the shipped
+    one-moment-per-slot cap means one icon paints today. The icon group, circle
+    and numeral carry the stable names `moment-bubble-group-<cardId>`,
     `moment-bubble-<cardId>` and `moment-bubble-numeral-<cardId>`
-    (`momentBubbleNames`), and the moment palette keeps the bubble visually
-    distinct from authored strength; the mid-duel in-place badge repaint
-    (`repaintStrengthBadgeOn`) leaves the sibling bubble group untouched.
+    (`momentBubbleNames`), and the moment palette keeps the icon visually
+    distinct from authored strength.
   - **Tooltip agreement.** The slot-moment tooltip block's value phrase and
-    the bubble route through the same signed formatter and are pinned to agree
-    per card side (`momentValuePhrase`, `attachedMomentLines`). On a mirrored
-    adversary two-person card the bubble follows the rules reading
-    (`momentSignedValueForCard`). The face phrase, tooltip `Value:` line,
-    polarity-rule sentence and per-participant portrait labels now read from
-    the card's own side too, and an all-shipped-cards agreement test pins
-    every card's copy against the rules helper (RISE-0MXSTT9P7006MGNO).
+    the icon route through the same signed formatter and are pinned to agree
+    per card side (`momentValuePhrase`, `attachedMomentLines`). The face
+    phrase, tooltip `Value:` line, polarity-rule sentence and per-participant
+    portrait labels read from the card's own side too, and an
+    all-shipped-cards agreement test pins every card's copy against the rules
+    helper (RISE-0MXSTT9P7006MGNO).
 
 ## Deck sourcing
 
@@ -270,8 +281,9 @@ single-swap option into a true hand-clearing tool for unwieldy hands.
 
 **Test coverage — shipped (RISE-0MWSD365I008AC70).** Every moment surface is
 pinned by a test, so a regression that paints a moment as a figure fails the
-suite: the hand face, the hidden adversary hand, the board attachment chip and
-the discard-pile top are covered by the browser interaction suite
+suite: the hand face, the hidden adversary hand, the board slot-card face and
+bonus icon and the discard-pile top are covered by the browser interaction
+suite
 (`tests/the-rising/the-rising-interaction.browser.test.ts`, a live Phaser
 scene), and the renderer-free routing behind them — each surface's display name,
 `isMomentId`/`findMomentById` for every shipped card, and the discard-top
@@ -487,7 +499,7 @@ The shipped slices are listed with their item; the remaining follow-up is the
 | No-battle moment sweep | Enemy placement onto an undefended moment slot sweeps it face-up to its owner's discard pile with no battle (RISE-0MX0J5U5Y001ZI8G) | Shipped |
 | Adversary (AI) moment policy | The win-first, deterministic, slot-targeted moment judgement and re-tuned threshold (RISE-0MWJHR4IQ000MHPU, RISE-0MX0J5VB7006NJHW) | Shipped |
 | In-game Help → Key Moments copy | Player-facing help section mirroring this design (RISE-0MWJ74O1E009NYXW) | Shipped |
-| Board moment bubble | Signed `+N`/`−N` bubble under every allied figure's strength badge on a moment-bearing slot; badge keeps `authored − reduction` (RISE-0MXN08L9B000GJVM) | Shipped |
+| Board moment card + bonus icon | Slot-bound moment paints as a card face in its side's stack/fan (replacing the figure attachment chip), and each affected figure paints a signed `+N`/`−N` bonus icon below its strength badge from the rules-layer per-character aura read; badge keeps `authored − reduction` (RISE-0MX2DW63R0026YEP) | Shipped |
 | Mirrored polarity copy | Two-person face phrase, tooltip value line, polarity rule and portrait labels read from the card's own side, pinned against `momentSignedValueForCard` (RISE-0MXSTT9P7006MGNO) | Shipped |
 | Documentation sweep | README, design pages, help copy and docs contract test moved onto the slot-bound rule (RISE-0MX0J5WGE003P3L6) | Shipped |
 | Balance sweeps for the 1–2 range | Measure ties, the damage exchange, VP inflation, removal rate and adversary fairness (RISE-0MWJ74OJI001RR53) | Shipped — [`rising-sweep-250-key-moments`](balance/rising-sweep-250-key-moments/key-moments.md) |

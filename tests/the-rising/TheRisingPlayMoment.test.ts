@@ -24,7 +24,7 @@
  *   damage exchange — whose VP award is damage-based and scores **nothing** on
  *   a mutual wipe (RISE-0MWKP0U1U008KN6T) — decides whether the award lands.
  *
- * The moment-attachment, legality, polarity, one-moment-cap and draw-path
+ * The moment slot-card, legality, polarity, one-moment-cap and draw-path
  * contracts live beside this module (`TheRisingMomentDeckWiring.test.ts`,
  * `TheRisingMomentPlumbing.test.ts`, `TheRisingMomentPersistence.test.ts`); this
  * module is deliberately limited to the arithmetic the design page states.

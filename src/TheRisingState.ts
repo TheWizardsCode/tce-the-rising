@@ -1533,6 +1533,10 @@ function slotMomentAdjustmentForFigure(
 
 /**
  * The slot-bound moment id owned by one side of a slot, if any.
+ *
+ * The single state read feeding the rules-layer aura
+ * (`slotMomentContributionForFigure`) and the renderer's slot-card placement
+ * and bonus icons (RISE-0MX2DW63R0026YEP).
  */
 export function slotMomentId(slot: BoardSlot, side: BoardSide): string | undefined {
   return side === 'player' ? slot.playerMomentId : slot.adversaryMomentId;

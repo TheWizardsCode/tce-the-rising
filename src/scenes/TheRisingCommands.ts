@@ -183,7 +183,7 @@ export class PlaceSpiritCommand implements Command {
  * reduction-to-zero removal): `execute()` reapplies the play, `undo()` restores
  * the previous hand, board and phase exactly. The state swap repaints the
  * board and hand through {@link RisingCommandHost.applyState}, so the moment's
- * attachment chip appears and disappears with the command — one undoable step,
+ * slot-card face and bonus icon appear and disappear with the command — one undoable step,
  * on the same footing as {@link PlaceSpiritCommand}.
  */
 export class PlayMomentCommand implements Command {

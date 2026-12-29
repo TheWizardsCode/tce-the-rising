@@ -84,6 +84,7 @@ import {
   BOARD_SLOT_COUNT,
   effectiveStrength,
   isValidSlotIndex,
+  slotMomentId,
   stackMembers,
   stackDepth,
   topOfStack,
@@ -915,15 +916,47 @@ function slotMomentAdjustment(
   roster: Roster,
   adversaryDeck: AdversaryDeck,
 ): SlotMomentAdjustment | null {
+  return slotMomentAdjustmentForCharacter(
+    card.cardId,
+    cardSide,
+    card.strength,
+    ownMoment,
+    opposingMoment,
+    roster,
+    adversaryDeck,
+  );
+}
+
+/**
+ * The one rules read that folds a slot's two possible moments (own-side aura
+ * and opposing-side named-enemy debuff) into a single per-character
+ * contribution.
+ *
+ * `stateBoardToLoopBoard` (base-strength folding) and
+ * {@link slotMomentContributionForFigure} (the presentation-facing aura read)
+ * both route through this helper, so the strength the resolver fights at and
+ * the bonus icon a character face paints can never disagree. A character the
+ * slot's moments do not change — including an opposing figure that is not a
+ * two-person moment's named enemy — yields `null`.
+ */
+function slotMomentAdjustmentForCharacter(
+  figureId: string,
+  cardSide: BoardSide,
+  authoredStrength: number,
+  ownMoment: SlotMomentAura | null,
+  opposingMoment: SlotMomentAura | null,
+  roster: Roster,
+  adversaryDeck: AdversaryDeck,
+): SlotMomentAdjustment | null {
   const figureSide = cardSide === 'player' ? 'spirit' : 'adversary';
   let adjustment = 0;
   let momentId: string | undefined;
   if (ownMoment !== null) {
     adjustment += momentSlotAdjustment(
       ownMoment.moment,
-      card.cardId,
+      figureId,
       figureSide,
-      card.strength,
+      authoredStrength,
       roster,
       adversaryDeck,
     );
@@ -932,9 +965,9 @@ function slotMomentAdjustment(
   if (opposingMoment !== null) {
     const opposing = momentSlotAdjustment(
       opposingMoment.moment,
-      card.cardId,
+      figureId,
       figureSide,
-      card.strength,
+      authoredStrength,
       roster,
       adversaryDeck,
     );
@@ -947,6 +980,76 @@ function slotMomentAdjustment(
     return null;
   }
   return { momentId, adjustment };
+}
+
+/** A slot-bound moment's contribution to one board character. */
+export interface SlotMomentContribution {
+  /** The moment card whose aura (or named-enemy debuff) contributes the value. */
+  readonly momentId: string;
+  /** The signed base-strength change the moment applies to this figure. */
+  readonly value: number;
+}
+
+/**
+ * The signed base-strength contribution one slot-bound moment makes to a
+ * specific board character (RISE-0MX2DW63R0026YEP AC1/AC2).
+ *
+ * This is the **rules-layer aura read** the renderer consumes for a character
+ * face's adjacent bonus icon: the renderer never re-derives the arithmetic. It
+ * folds the slot's own-side moment aura (plain `+value` for an allied figure;
+ * the key figure's authored strength in place of the bonus, i.e. its printed
+ * strength doubled) and an opposing two-person moment's named-enemy debuff
+ * (`-value`), through the same helper `stateBoardToLoopBoard` uses for the
+ * resolved strength. A figure the slot's moments do not affect — or an unknown
+ * slot/figure id — yields `null`, so no icon is painted.
+ *
+ * @param state The live state whose slot holds the moment(s).
+ * @param slotIndex The board slot the figure stands in.
+ * @param side Which side's stack the figure belongs to.
+ * @param figureId The figure's content id.
+ * @param roster Spirit roster to resolve authored strength (defaults to {@link ROSTER}).
+ * @param adversaryDeck Adversary deck to resolve authored strength (defaults to {@link ADVERSARIES}).
+ * @param momentDeck Moment deck the bound moment ids resolve against (defaults to {@link MOMENT_CARDS}).
+ */
+export function slotMomentContributionForFigure(
+  state: RisingState,
+  slotIndex: number,
+  side: BoardSide,
+  figureId: string,
+  roster: Roster = ROSTER,
+  adversaryDeck: AdversaryDeck = ADVERSARIES,
+  momentDeck: MomentDeck = MOMENT_CARDS,
+): SlotMomentContribution | null {
+  if (!isValidSlotIndex(slotIndex)) {
+    return null;
+  }
+  const slot = state.board[slotIndex];
+  if (!slot) {
+    return null;
+  }
+  const authoredStrength =
+    side === 'player'
+      ? roster.spirits.find((candidate) => candidate.id === figureId)?.strength
+      : adversaryDeck.find((candidate) => candidate.id === figureId)?.strength;
+  if (authoredStrength === undefined) {
+    return null;
+  }
+  const ownMoment = slotMomentAura(slotMomentId(slot, side), momentDeck);
+  const opposingSide: BoardSide = side === 'player' ? 'adversary' : 'player';
+  const opposingMoment = slotMomentAura(slotMomentId(slot, opposingSide), momentDeck);
+  const adjustment = slotMomentAdjustmentForCharacter(
+    figureId,
+    side,
+    authoredStrength,
+    ownMoment,
+    opposingMoment,
+    roster,
+    adversaryDeck,
+  );
+  if (adjustment === null || adjustment.adjustment === 0) {
+    return null;
+  }
+  return { momentId: adjustment.momentId, value: adjustment.adjustment };
 }
 
 /**

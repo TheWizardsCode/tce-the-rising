@@ -52,7 +52,6 @@ import {
   regionWithinCard,
   regionsOverlap,
   toCardRelative,
-  CARD_MOMENT_ATTACHMENT_CHIP_REGION,
   CARD_MOMENT_DUAL_ART_REGIONS,
   CARD_MOMENT_SINGLE_ART_REGION,
   CARD_MOMENT_TEXT_REGION,
@@ -852,12 +851,15 @@ describe('moment card face metrics and value formatting (RISE-0MWJ74HD700475S1)'
   });
 });
 
-// ── Board-figure moment bubble (RISE-0MXN08L9B000GJVM AC1/AC3/AC5) ──────────
+// ── Board-figure moment bonus icon (RISE-0MX2DW63R0026YEP, formerly the
+//    moment bubble RISE-0MXN08L9B000GJVM AC1/AC3/AC5) ──────────────────────
 //
-// A board figure carrying an attached moment paints a second, smaller bubble
-// directly below its main strength badge. These specs pin the label formatter,
-// the geometry (containment and non-overlap with everything already on the
-// face) and the indexed multi-bubble layout, all renderer-free.
+// A board figure lifted by a slot-bound moment paints a second, smaller bubble
+// directly below its main strength badge, showing the moment's contributed
+// value for that specific character. These specs pin the label formatter, the
+// geometry (containment and non-overlap with everything else on the face,
+// including the adjacent rather than replacing placement beside the badge) and
+// the indexed multi-bubble layout, all renderer-free.
 
 describe('Board-figure moment bubble metrics (RISE-0MXN08L9B000GJVM)', () => {
   const BADGE_REGION: CardFaceRegion = MOMENT_VALUE_BADGE_REGION;
@@ -869,7 +871,6 @@ describe('Board-figure moment bubble metrics (RISE-0MXN08L9B000GJVM)', () => {
     { name: 'portrait region', region: CARD_ART_REGION },
     { name: 'name band', region: CARD_NAME_REGION },
     { name: 'dates band', region: CARD_DATES_REGION },
-    { name: 'moment attachment chip', region: CARD_MOMENT_ATTACHMENT_CHIP_REGION },
   ];
 
   it('formats the signed value with the shared formatter (AC1)', () => {
@@ -937,19 +938,4 @@ describe('Board-figure moment bubble metrics (RISE-0MXN08L9B000GJVM)', () => {
     expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
   });
 
-  it('places the attachment chip where the renderer paints it (regression)', () => {
-    // The chip region must match the shipped placement: 116 wide × 24 high,
-    // centred 20 px above the card's bottom edge (card-centre-relative
-    // `RISING_CARD_H / 2 - 20`).
-    expect(CARD_MOMENT_ATTACHMENT_CHIP_REGION).toEqual({
-      x: 8,
-      y: CARD_FACE_HEIGHT - 32,
-      width: CARD_FACE_WIDTH - 16,
-      height: 24,
-    });
-    expect(regionCentre(CARD_MOMENT_ATTACHMENT_CHIP_REGION)).toEqual({
-      x: CARD_FACE_WIDTH / 2,
-      y: CARD_FACE_HEIGHT - 20,
-    });
-  });
 });
