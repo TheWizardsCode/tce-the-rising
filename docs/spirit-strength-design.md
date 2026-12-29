@@ -417,8 +417,10 @@ era-of-slot) and the +2/+1/+0 placement bonus tiers of the original design are
 position per spirit: **opening an empty slot** is **ordered** on the **shared
 timeline** (a card may only be played there where its death year keeps the whole
 board — both sides' cards — non-decreasing left → right, with gaps and equal
-death years allowed), a slot holding the **other side's** card is a contest pair
-gated by coexistence alone, and a slot the placing side **already holds** is a
+death years allowed), a contested slot — one holding the **other side's** cards
+— is gated by coexistence against **every member of the opposing stack**, not
+only its top card, so an impossible contest can no longer be formed
+(RISE-0MY67343I006PUSX), and a slot the placing side **already holds** is a
 stack target gated by adult-lifetime overlap alone, so a neighbour's death year
 never vetoes a stack addition (RISE-0MW6M3LBD001PDSW). At
 face-off a card compares its

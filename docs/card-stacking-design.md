@@ -39,18 +39,28 @@ stack mixes no sides by construction.
 **Contested-slot exception.** A slot the opposing side already holds is a
 **face-off**, and there the play-internal pair rule is relaxed
 (RISE-0MVXY28NQ007JTYV, parent RISE-0MVWXDQ16003427T). Each card of the play
-must still share an adult year with the **opposing figure** and with **every
-existing member of the placing side's own stack** in that slot, but the play's
-cards **need not share an adult year with each other**. That is what lets two
-spirits whose own lifetimes never meet — Thomas Meagher (adult 1843–1867) and
-Anna Parnell (adult 1872–1911) — be laid together into a slot held by William
-Monsell (adult 1832–1894): each of them can meet the occupant on its own, so
-combining force there is one decisive action rather than two refused ones.
+must still share an adult year with **every member of the opposing stack** and
+with **every existing member of the placing side's own stack** in that slot,
+but the play's cards **need not share an adult year with each other**
+(RISE-0MY67343I006PUSX). That is what lets two spirits whose own lifetimes never
+meet — Thomas Meagher (adult 1843–1867) and Anna Parnell (adult 1872–1911) — be
+laid together into a slot held by William Monsell (adult 1832–1894): each of
+them can meet every member of the opposing stack on its own, so combining force
+there is one decisive action rather than two refused ones.
+
+**The whole opposing stack is checked.** The contested gate reads **every**
+member of the opposing stack, not only its top card: a play is legal only when
+each of its cards could have coexisted with every card already in the slot on
+the opposing side. A play that meets the top card but not a buried member is
+therefore refused before it lands, so an **impossible contest can no longer be
+formed** and the void-slot guard below is a defensive backstop rather than a
+route real play can reach (RISE-0MY67343I006PUSX, parent RISE-0MY64VLOY006PHWN).
 
 **Why this exception exists.** The every-pair rule is there so a same-side
 stack reads as figures who could all have been alive at the same time. A
 face-off is already a contest between individuals: the stack there is a claim
-about which figures can meet the occupant, not a claim that its members shared
+about which figures can meet every member of the opposing stack, not a claim
+that its members shared
 a moment with each other, so refusing a legal combined attack over a
 play-internal pair the board does not otherwise care about would be a rule the
 player cannot see. The exception is **scoped to contested slots and symmetric**
@@ -65,8 +75,8 @@ which the combined play wins (a measured balance setting, not a rule; see
 [`balance/ai-contest-stacking-decision.md`](balance/ai-contest-stacking-decision.md))
 — so the `adversary-play` transition still accepts a wider set of plays than the
 policy offers. The scope
-is **raw occupancy**, not whether the occupant resolves from the shipped
-rosters: a slot held by an unresolvable figure is still a face-off.
+is **raw occupancy**, not whether the opposing members resolve from the shipped
+rosters: a slot holding an unresolvable figure is still a face-off.
 
 **One action, one slot, atomic.** The whole play is validated as one action and
 applied in one state transition (`src/TheRisingRules.ts`,
@@ -209,7 +219,9 @@ and the cascade stops with slot 0 still occupied (RISE-0MW6MIT3K006ODLN).
 The **void-slot guard** is widened with the stack shape: a contested slot whose
 two stacks contain **any** impossible pair (one member of each that could never
 have coexisted) resolves **void** — no battle, no victory points either side and
-neither stack removed. Cards without a birth year (legacy or synthetic
+neither stack removed. The placement gate checks the whole opposing stack too,
+so a legal play cannot form an impossible contest; the guard stands as the
+resolver's defensive backstop. Cards without a birth year (legacy or synthetic
 fixtures) stay contestable, because they cannot be proven impossible. When a
 confirmed contest resolves void, the player is not left with a silent no-op
 behind the slot's `No contemporaries` label: the transient rejection message
@@ -831,10 +843,10 @@ support read-out still names the stack as `+5 (3+1+1)`.
 - the **support sweep** ruleset (`VITE_RISING_FACE_OFF_SUPPORT_SWEEP`) — a swept
   helper is now staged and then leaves visibly, which changes neither whether it
   is swept nor when;
-- the **adversary policy** — it never contests a slot whose occupant it could
-  never have met, prefers a winnable contemporary slot, then an empty slot, then
-  a losing contemporary slot; it is never asked to confirm and never stages a
-  preview;
+- the **adversary policy** — it never contests a slot whose opposing stack
+  contains a member it could never have met, prefers a winnable contemporary
+  slot, then an empty slot, then a losing contemporary slot; it is never asked
+  to confirm and never stages a preview;
 - **undo/redo, the transcript, the autosave cadence and the save format**.
 
 **Cancelling a contest costs nothing.** On `No`, every staged supporting card

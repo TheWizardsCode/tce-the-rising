@@ -26,8 +26,9 @@ before ending it; placement splits on the slot you aim at: an **empty slot** mus
 in order** — the card's death year keeps the **whole shared timeline**, player
 **and** adversary cards together, in **non-decreasing order left → right** —
 while a slot the **other side already holds** is a **face-off**, legal whenever
-the two figures' adult lifetimes overlap, even when that leaves the combined row
-out of date order. Every **occupied slot** shows, in its **empty half**, the
+every card of the play and every member of the opposing stack are contemporaries
+— their adult lifetimes overlap — even when that leaves the combined row out of
+date order. Every **occupied slot** shows, in its **empty half**, the
 years every one of its occupants shares as an adult — `YYYY–YYYY`, or
 `No contemporaries` when a legal contest leaves no single common year. The **discard** action is the escape hatch
 when no card in hand can be legally placed: **selecting several cards and
@@ -80,8 +81,9 @@ rather than a figure who fought alongside it. In play the adversary holds a
 hand under the same five-card cap, draws for free from its own seeded deck,
 and places by a documented deterministic policy under the same
 **contested-vs-empty** placement gate as the player: a face-off answers to the
-**contemporary-only contest** rule — it never plays into a slot whose occupant
-it could never have met, even when its strength would win the face-off — while
+**contemporary-only contest** rule — it never plays into a slot whose opposing
+stack contains a member it could never have met, even when its strength would
+win the face-off — while
 its empty-slot placements stay in shared-timeline order. Inside that limit it
 prefers a slot it would win against a contemporary, then an empty (uncontested)
 slot, and only when nothing better is legal a slot it would lose against a
@@ -197,7 +199,8 @@ are:
    - **Contested slot (the other side already holds it)** — this is a
      **face-off**, gated by the
      [contemporary rule](#who-may-contest-a-slot) **alone**: you may contest it
-     whenever the two figures could have been alive at the same time, win or
+     whenever each card you lay there could have been alive at the same time as
+     every member of the opposing stack, win or
      lose, **even when the row around it is out of date order**. A legal
      contemporary contest may therefore leave the combined timeline
      non-monotonic — that is intended (the operator's rule), and it is the one
@@ -213,9 +216,10 @@ are:
      death years of cards in other slots never veto the addition — a legal one
      may leave the row out of date order, exactly as a legal contest may (see
      [Stacking and combined plays](#stacking-and-combined-plays)). A **contested**
-     slot relaxes only that play-internal pair: each card must still overlap the
-     opposing figure and your own stack there, but the cards of the play need
-     not overlap each other. A multi-card play must land in **one** slot; cards
+     slot relaxes only that play-internal pair: each card must still overlap
+     **every member of the opposing stack** and your own stack there, but the
+     cards of the play need not overlap each other, and a play that cannot meet
+     any opposing member is refused before it lands. A multi-card play must land in **one** slot; cards
      spread across different slots cost one action each.
 
    Existing cards are never re-sorted.
@@ -330,8 +334,11 @@ same `birth + 20` → `death` windows as the
 [contemporary rule](#who-may-contest-a-slot)). A **contested** slot (one the
 other side already holds) is a face-off, and there only the **play-internal
 pair** is relaxed: every card of the play must still share an adult year with
-the **opposing figure** and with **every member of your own stack** in that
-slot, but the cards laid together need not share one with each other. The rule
+**every member of the opposing stack** and with **every member of your own
+stack** in that slot, but the cards laid together need not share one with each
+other. The gate checks the **whole opposing stack**, not just its top card, so a
+play that cannot meet a buried member is refused before it lands and an
+**impossible contest can no longer be formed**. The rule
 is **symmetric** — the adversary plays by the same gate — and an uncontested
 stack still reads as figures who could all have been alive at the same time.
 There is **no depth cap** — only the hand, the deck and the five-slot board
@@ -538,32 +545,37 @@ Exchange** pages state the same rules with the live constants of the build.
 
 ### Who may contest a slot
 
-A slot may only be **contested** by two figures who could have been alive at
-the same time. Each figure's **adult lifetime** is the inclusive window from
-`birth + 20` to `death` — from the year the figure turns twenty until its death
-year, with no upper age cap (RISE-0MVXW2HRT000GO5E) — and two lifetimes count as
-overlapping when they share even a single year, the `birth + 20` and `death`
-boundary years included. A figure who died before turning twenty has an empty
-window and can never contest a slot.
+A slot may only be **contested** by figures that could have been alive at the
+same time: each card of the contesting play and **every member of the opposing
+stack** must share an adult year. Each figure's **adult lifetime** is the
+inclusive window from `birth + 20` to `death` — from the year the figure turns
+twenty until its death year, with no upper age cap (RISE-0MVXW2HRT000GO5E) — and
+two lifetimes count as overlapping when they share even a single year, the
+`birth + 20` and `death` boundary years included. A figure who died before
+turning twenty has an empty window and can never contest a slot.
 
 **Contested placements answer to this rule alone** (RISE-0MVPAAGM3008OJAB): a
-face-off is legal whenever the two lifetimes overlap, whatever the death years
-of the cards in other slots — so a contemporary contest may leave the combined
-row reading out of date order (Anna Parnell d. 1911, Michael Davitt d. 1906
-contesting the slot beside her, Edward Carson d. 1916 beyond). The death-year
-ordering rule binds **empty** slots only: the row you *open* is the timeline the
-reader follows, and a face-off is decided by whether the two figures could have
-met. See [Core loop](#core-loop) for the placement rules themselves.
+face-off is legal whenever each contested card's lifetime overlaps **every
+member of the opposing stack**, whatever the death years of the cards in other
+slots — so a contemporary contest may leave the combined row reading out of date
+order (Anna Parnell d. 1911, Michael Davitt d. 1906 contesting the slot beside
+her, Edward Carson d. 1916 beyond). The death-year ordering rule binds
+**empty** slots only: the row you *open* is the timeline the reader follows, and
+a face-off is decided by whether the contested cards and every member of the
+opposing stack could have met. Because the gate reads the whole opposing stack,
+an **impossible contest can no longer be formed**. See [Core loop](#core-loop)
+for the placement rules themselves.
 
 The rule is **symmetric**: it gates the player's `canPlaceFromHand` and the
 adversary's `adversary-play` transition alike, and both sides refuse an
 impossible contest with the same reader-facing reason. It decides only whether
-the pair could have met, never who would win — the player may contest any slot
-whose occupant they could have met, win or lose. The adversary additionally
-never plays into a slot whose occupant it could never have met, even when its
-strength would win the face-off; inside that limit it prefers a slot it would
-win against a contemporary, then an empty (uncontested) slot, and only when
-nothing better is legal a slot it would lose against a contemporary.
+they could have met, never who would win — the player may contest any slot whose
+opposing stack they could have met in full, win or lose. The adversary
+additionally never plays into a slot whose opposing stack contains a member it
+could never have met, even when its strength would win the face-off; inside that
+limit it prefers a slot it would win against a contemporary, then an empty
+(uncontested) slot, and only when nothing better is legal a slot it would lose
+against a contemporary.
 
 **Stacks and coexistence.** A stack accepts a new card only when the
 coexistence gate passes **member against member**: the candidate must overlap

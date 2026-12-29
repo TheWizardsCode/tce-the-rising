@@ -43,6 +43,14 @@ starts with three cards, holds at most five (`STARTING_HAND_SIZE`,
 shipped roster (`src/data/adversaries.json`, 68 figures of base strength 1–3;
 the player's roster is the 68 spirits of `src/data/spirit-strengths.json`).
 
+**Coexistence parity.** Both sides place through the one shared placement gate
+(`evaluatePlacementGate`), so the adversary obeys the same coexistence rule the
+player does. A contested play must share an adult year with **every member of
+the opposing stack**, not only its top card (RISE-0MY67343I006PUSX): the gate
+and the resolver's void guard agree on the whole opposing stack, so an
+**impossible contest** cannot be formed and the search never proposes one — its
+root actions and reply candidates are filtered through the same gate.
+
 The shipped build-time flags matter to the analysis, so they are stated once
 (all defaults in `src/`): **draw-and-play on**
 (`DEFAULT_DRAW_AND_PLAY = true`), **timeline victory on**
