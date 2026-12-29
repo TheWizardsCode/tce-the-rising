@@ -75,14 +75,21 @@ gender tilt are unchanged. W. E. Forster keeps the authored strength 2.
 
 | Instrument | Seeds | Win rate | Player VP | Adversary VP | VP spread | Verdict |
 | --- | --- | --- | --- | --- | --- | --- |
-| Pinned one-ply strategic (`rising-sweep-250-strategic-player`) | 250 | 0.564 | 18.22 | 16.85 | 1.37 | inside (≥ 0.38, ≤ 2.0) |
-| Pinned one-ply strategic, final-chance arm | 1,000 | 0.570 | 18.57 | 16.60 | 1.97 | inside (≥ 0.38, ≤ 2.0) |
+| Pinned one-ply strategic (`rising-sweep-250-strategic-player`) | 250 | 0.528 | 17.70 | 16.82 | 0.88 | inside (≥ 0.38, ≤ 2.0) |
+| Pinned one-ply strategic, final-chance arm | 1,000 | 0.544 | 17.85 | 16.57 | 1.28 | inside (≥ 0.38, ≤ 2.0) |
 | Shipped reply-aware AI (`rising-sweep-250-ai-epoch-deck-68`) | 250 | 0.548 | 18.14 | 17.11 | 1.03 | inside (≥ 0.38, ≤ 2.0) |
 | `legacy-single` cadence pin (`rising-sweep-250-progressiveFaceOff-cadence-pin`) | 250 | 0.472 | 12.10 | 13.35 | 1.25 | inside the pinned cadence bands |
 
 For comparison, the shipped reply-aware AI measured 0.564 / 1.61 on the
 68-card deck before the retune (67-card baseline 0.520 / 1.21), and the
 `legacy-single` pin measured 0.468 / 1.22.
+
+The pinned one-ply strategic rows above were re-measured for the widened
+contested gate (RISE-0MY7JYPLR007U5Y6, clean base commit `2e0bb1e4`); at retune
+time the same payloads read 0.564 / 1.37 (250 seeds) and 0.570 / 1.97 (1,000
+seeds). The candidate table above stays the retune-time record; the gate's
+before/after is in
+[`contested-slot-gate-widened-cadence-decision.md`](./contested-slot-gate-widened-cadence-decision.md).
 
 No envelope constant was changed: the win-rate floor stays 0.38 and the
 VP-spread ceiling stays 2.0.

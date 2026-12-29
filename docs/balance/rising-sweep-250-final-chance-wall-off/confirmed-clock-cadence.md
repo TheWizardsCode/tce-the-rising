@@ -1,6 +1,6 @@
 # Headless-match cadence report
 
-Generated 2026-12-20T21:40:09.315Z from base commit `f0f1966b` by `scripts/rising-cadence-report.ts`.
+Generated 2026-12-29T05:12:44.303Z from base commit `2e0bb1e4` by `scripts/rising-cadence-report.ts`.
 
 > This sweep was measured with the **strategic** reference player — the scoring opponent that stacks when stacking pays. Reproduce: `npx vite-node --script scripts/rising-cadence-report.ts --player-policy strategic --seeds <count> --write docs/balance/<directory>`.
 
@@ -26,11 +26,11 @@ Generated 2026-12-20T21:40:09.315Z from base commit `f0f1966b` by `scripts/risin
 | Single-board matches | 0 (0.0%) |
 | Ends by deck exhaustion | 250 (100.0%) |
 | Ends by completed wall | 0 (0.0%) |
-| Average immediate face-offs per match | 46.06 |
+| Average immediate face-offs per match | 44.42 |
 | Average timeline shifts per match | 0 |
-| Resolved face-offs | 11515 |
-| Denial-rung fires | 101 (78 seeds) |
-| Multi-card non-winning contest admissions | 91 (74 seeds) |
+| Resolved face-offs | 11105 |
+| Denial-rung fires | 88 (67 seeds) |
+| Multi-card non-winning contest admissions | 79 (65 seeds) |
 | Winners replayed from the deck bottom | 0 (0 seeds) |
 
 ## Before / after the retune
@@ -43,20 +43,20 @@ Baseline: **pre-retune (RISE-0MVJZB2HT00239HH, bf7a7ad)** (1,000 seeds, 66-card 
 | Median boards resolved | 2 | 0 |
 | Single-board matches | 43.4% | 0.0% |
 | Ends by deck exhaustion | 0.0% | 100.0% |
-| Average player turns per match | 21.19 | 244.51 |
+| Average player turns per match | 21.19 | 243.4 |
 
 ## Boards resolved per match
 
 - Distribution (count×matches): 0×250
 - p50 0, p90 0, max 0
-- Player turns per match: average 244.51, p50 244, p90 257, max 265
+- Player turns per match: average 243.4, p50 243, p90 255, max 269
 
 ## Outcomes
 
-- Player win rate (a level **match-level** VP standing counts as a win — decision D2): 65.6% — 164 wins, 7 match-level ties
-- Duel-level ties (a drawn face-off destroys both cards and scores nothing — decision D4): 2766 of 11515 resolved face-offs (24.0%), 426 of them at slot 0
-- Average victory points: player 28.13, adversary 23.64
-- Average match length: 244.51 player turns (p50 244, p90 257, max 265)
+- Player win rate (a level **match-level** VP standing counts as a win — decision D2): 60.8% — 152 wins, 10 match-level ties
+- Duel-level ties (a drawn face-off destroys both cards and scores nothing — decision D4): 2718 of 11105 resolved face-offs (24.5%), 439 of them at slot 0
+- Average victory points: player 26.14, adversary 22.97
+- Average match length: 243.4 player turns (p50 243, p90 255, max 269)
 
 ## Final chances
 
@@ -81,10 +81,10 @@ trigger's hits on this batch, folded from the harness's own per-match records
 more than one card into a player-held slot, and a **deep-contest placement** is
 such a contest against a player stack at least the deep-stack threshold deep.
 
-- Player plays: 14132; multi-card plays: 1382
-- Stacking rate (multi-card plays): 9.8%
-- Mean player stack depth left behind: 1.30 (max 10)
-- Trigger hits: 542 contest stacks, of which 490 are deep-contest placements against a player stack at least 2 deep
+- Player plays: 14087; multi-card plays: 1411
+- Stacking rate (multi-card plays): 10.0%
+- Mean player stack depth left behind: 1.32 (max 8)
+- Trigger hits: 513 contest stacks, of which 470 are deep-contest placements against a player stack at least 2 deep
 
 ## Adversary placement quality
 
@@ -92,8 +92,8 @@ Folded from the harness's per-placement records: how often each adversary
 play lands in the card's own epoch band, how far off-epoch it is, and how
 often the play extends an own stack instead of opening a fresh slot.
 
-- Placements: **10378**
-- In the card's epoch band: **5979** (57.6%); earlier than it: **4168** (40.2%); later than it: **231** (2.2%)
+- Placements: **10028**
+- In the card's epoch band: **5854** (58.4%); earlier than it: **3945** (39.3%); later than it: **229** (2.3%)
 - Mean absolute date-fit distance (bands): **0.62**
 - Own-stack extensions: **0** (0.0%)
 - Own cards left on final boards: 496; deepest own stack: **1**; stack-depth histogram (depth×slots): 0×754, 1×496
@@ -114,7 +114,7 @@ before payload and an after payload stay directly comparable.
 | Searched decisions | 0 (0 of 250 matches) |
 | Nodes visited per decision (mean / p50 / p90 / max) | 0 / 0 / 0 / 0 |
 | Decisions that spent the whole cap | 0 |
-| Sweep wall-clock | 3572248.3 ms (14289.0 ms/match over 250 seeds) |
+| Sweep wall-clock | 1346573.0 ms (5386.3 ms/match over 250 seeds) |
 | Measured on | linux/x64, AMD Ryzen 7 4800H with Radeon Graphics, 16 CPUs, node v22.22.1 |
 
 > The wall-clock is **measured overhead, not a benchmark claim**: it is the
@@ -126,20 +126,20 @@ Only the report's own mechanic was swept on this run (pass `--compare` to measur
 
 | Metric | progressiveFaceOff |
 | --- | --- |
-| Average player turns per match | 244.51 |
-| Average immediate face-offs per match | 46.06 |
+| Average player turns per match | 243.40 |
+| Average immediate face-offs per match | 44.42 |
 | Average timeline shifts per match | 0.00 |
 | Ends by deck exhaustion | 250 |
-| Player win rate (ties count as wins) | 65.6% |
-| Average victory points: player / adversary | 28.13 / 23.64 |
+| Player win rate (ties count as wins) | 60.8% |
+| Average victory points: player / adversary | 26.14 / 22.97 |
 | Winners replayed from the deck bottom | 0 |
 | Deliberate adversary sacrifices | 0 |
-| Denial-rung fires | 101 |
-| Multi-card non-winning contest admissions | 91 |
-| Stacking rate (multi-card plays) | 9.8% |
-| Mean player stack depth left behind | 1.30 |
-| Contest stacks (adversary multi-card contests) | 542 |
-| Deep-contest placements (trigger hits) | 490 |
+| Denial-rung fires | 88 |
+| Multi-card non-winning contest admissions | 79 |
+| Stacking rate (multi-card plays) | 10.0% |
+| Mean player stack depth left behind | 1.32 |
+| Contest stacks (adversary multi-card contests) | 513 |
+| Deep-contest placements (trigger hits) | 470 |
 
 Each column is one progression mechanic played over the **same** committed
 250-seed batch (`rising-sweep-0` … `rising-sweep-249`). The two shipped
@@ -168,8 +168,8 @@ losers.
 - By side: player 0, adversary 0
 - End-reason split: deck-exhausted 250, timeline-control 0, masked-stall 0, stuck 0, turn-cap 0
 - Masked-stall seeds: — (none)
-- Discard escapes taken: player 5256, adversary 6926 (250 of 250 seeds)
-- Retires taken (whole own stack off the timeline): player 2698, adversary 1455 (250 of 250 seeds)
+- Discard escapes taken: player 5560, adversary 7308 (250 of 250 seeds)
+- Retires taken (whole own stack off the timeline): player 2769, adversary 1438 (250 of 250 seeds)
 - Seeds with illegal transitions: —
 
 > A sweep that records **0** masked stalls, **0** `stuck` and **0** `turn-cap`

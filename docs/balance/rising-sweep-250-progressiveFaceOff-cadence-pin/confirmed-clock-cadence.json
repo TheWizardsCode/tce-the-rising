@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-20T21:52:18.511Z",
-  "baseCommit": "f0f1966b",
+  "generatedAt": "2026-12-29T05:05:27.288Z",
+  "baseCommit": "2e0bb1e4",
   "mechanic": "progressiveFaceOff",
   "mechanicSelection": {
     "source": "build-resolved",
@@ -192,10 +192,10 @@
       "atBudget": 0
     },
     "wallClock": {
-      "sweepMs": 1084738.24,
+      "sweepMs": 909459.5,
       "matches": 250,
       "seeds": 250,
-      "msPerMatch": 4338.95,
+      "msPerMatch": 3637.84,
       "machine": {
         "platform": "linux",
         "arch": "x64",

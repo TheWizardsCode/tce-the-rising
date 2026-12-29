@@ -34,9 +34,9 @@ report records the flag arm in its `generation` metadata.
 
 | Arm | Directory | Seeds | Wall | Matches | Granted | Broken | Survived | Break rate | Survival rate | Max per match | Matches >1 grant | Surviving-wall ends | Deck-exhausted ends |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 250 armed | [`rising-sweep-250-final-chance/`](./rising-sweep-250-final-chance/confirmed-clock-cadence.md) | 250 | on | 250 | 272 | 114 | 158 | 41.9% | 58.1% | 6 | 59 | 158 | 92 |
+| 250 armed | [`rising-sweep-250-final-chance/`](./rising-sweep-250-final-chance/confirmed-clock-cadence.md) | 250 | on | 250 | 264 | 113 | 151 | 42.8% | 57.2% | 6 | 63 | 151 | 99 |
 | 250 wall off | [`rising-sweep-250-final-chance-wall-off/`](./rising-sweep-250-final-chance-wall-off/confirmed-clock-cadence.md) | 250 | off | 250 | 0 | 0 | 0 | — (structural) | — (structural) | 0 | 0 | 0 | 250 |
-| 1,000 armed | [`rising-sweep-1000-final-chance/`](./rising-sweep-1000-final-chance/confirmed-clock-cadence.md) | 1000 | on | 1000 | 1102 | 477 | 625 | 43.3% | 56.7% | 8 | 231 | 625 | 375 |
+| 1,000 armed | [`rising-sweep-1000-final-chance/`](./rising-sweep-1000-final-chance/confirmed-clock-cadence.md) | 1000 | on | 1000 | 1125 | 518 | 607 | 46.0% | 54.0% | 8 | 258 | 607 | 393 |
 | 1,000 wall off | [`rising-sweep-1000-final-chance-wall-off/`](./rising-sweep-1000-final-chance-wall-off/confirmed-clock-cadence.md) | 1000 | off | 1000 | 0 | 0 | 0 | — (structural) | — (structural) | 0 | 0 | 0 | 1000 |
 
 The **wall-off** arms are the wall-free baseline: with
@@ -47,13 +47,19 @@ labels the arm and states that no rate exists.
 
 ## Wall survival and break reading
 
-- **On 250 seeds**, a completed wall is answered **41.9%** of the time
-  (114 of 272 grants) and survives **58.1%** (158).
-- **On 1,000 seeds**, it is answered **43.3%** of the time (477 of 1102) and
-  survives **56.7%** (625).
-- The figure is therefore **stable between the two batch sizes** (within 1.4
+- **On 250 seeds**, a completed wall is answered **42.8%** of the time
+  (113 of 264 grants) and survives **57.2%** (151).
+- **On 1,000 seeds**, it is answered **46.0%** of the time (518 of 1125) and
+  survives **54.0%** (607).
+- The figure is therefore **stable between the two batch sizes** (within 3.2
   points): roughly **four completed walls in ten are actually answered** by the
   opponent's final turn. The break/survival split is not a rare corner.
+
+> **Re-measured for the widened contested gate (RISE-0MY7JYPLR007U5Y6).** The
+> four arms above were regenerated on the clean base commit that carries the
+> widened contested gate (RISE-0MY67343I006PUSX); the previous reading was
+> 41.9% / 43.3% break. The before/after comparison is recorded in
+> [`contested-slot-gate-widened-cadence-decision.md`](./contested-slot-gate-widened-cadence-decision.md).
 
 ## Wall / break / rebuild loop evidence
 
@@ -63,12 +69,12 @@ fresh single chance, so more than one grant in a match means a wall was broken
 
 | Chances granted in the match | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 250-seed armed matches | 68 | 123 | 40 | 10 | 7 | 1 | 1 | 0 | 0 |
-| 1,000-seed armed matches | 283 | 486 | 148 | 41 | 27 | 7 | 4 | 2 | 2 |
+| 250-seed armed matches | 77 | 110 | 44 | 13 | 4 | 1 | 1 | 0 | 0 |
+| 1,000-seed armed matches | 288 | 454 | 176 | 43 | 21 | 7 | 7 | 3 | 1 |
 
 - The **maximum is 8** final chances granted in one match on the 1,000-seed
   batch (6 on the 250-seed batch) — the loop is real and bounded, not endless.
-- **59 of 250** armed matches (23.6%) and **231 of 1,000** (23.1%) record **more
+- **63 of 250** armed matches (25.2%) and **258 of 1,000** (25.8%) record **more
   than one** grant, so a break leading to a rebuild is a normal outcome, not an
   anomaly.
 - Every match, in all four arms, is bounded by a **rule-driven end**: deck
@@ -84,33 +90,33 @@ RISE-0MX1TBYQ4005NWI3; the accepted-envelope evidence is
 
 | Arm | Player / adversary VP | VP spread | Verdict vs 2.0 |
 | --- | --- | --- | --- |
-| 250 armed | 18.22 / 16.85 | 1.37 | **met** |
-| 1,000 armed | 18.57 / 16.60 | 1.97 | **met** |
-| 250 wall off | 28.13 / 23.64 | 4.49 | breached (wall-free baseline, not the shipped ruleset) |
-| 1,000 wall off | 28.01 / 23.02 | 4.99 | breached (wall-free baseline, not the shipped ruleset) |
+| 250 armed | 17.70 / 16.82 | 0.88 | **met** |
+| 1,000 armed | 17.85 / 16.57 | 1.28 | **met** |
+| 250 wall off | 26.14 / 22.97 | 3.17 | breached (wall-free baseline, not the shipped ruleset) |
+| 1,000 wall off | 26.75 / 22.65 | 4.10 | breached (wall-free baseline, not the shipped ruleset) |
 
 - The **shipped, wall-on** ruleset stays **inside** the 2.0 ceiling at both 250
-  (1.37) and 1,000 (1.97) seeds, so the re-baseline is **stable**: the 250-seed
+  (0.88) and 1,000 (1.28) seeds, so the re-baseline is **stable**: the 250-seed
   reading did not drift out of the envelope when the batch grew four-fold.
-- The **wall-off** arms breach the ceiling (4.49 at 250, 4.99 at 1,000). They are
+- The **wall-off** arms breach the ceiling (3.17 at 250, 4.10 at 1,000). They are
   the **baseline without the rule under test**, not the shipped game: with no
   wall, matches run to deck exhaustion and score far higher VP totals, which
   also widens the spread. They are recorded to show what the wall contributes,
   never as a shipped-game verdict.
-- Win rates: 0.564 (250 armed), 0.570 (1,000 armed), 0.656 (250 wall off),
-  0.665 (1,000 wall off) — the wall-off arms are also the historical
+- Win rates: 0.528 (250 armed), 0.544 (1,000 armed), 0.608 (250 wall off),
+  0.644 (1,000 wall off) — the wall-off arms are also the historical
   wall-free reference, not an accepted configuration.
 
 ## Observations — no decision, no retune
 
 - A completed wall is **answered a little under half the time**; the rule
   behaves as a near-win rather than a guaranteed win, and the behaviour does not
-  drift with batch size (41.9% → 43.3% break rate from 250 to 1,000 seeds).
+  drift with batch size (42.8% → 46.0% break rate from 250 to 1,000 seeds).
 - The **loop is present but bounded**: about a quarter of matches grant more
   than one chance, up to 8, and every match still terminates on deck
   exhaustion or a surviving wall with no stall.
 - The wall **compresses** the VP totals and the spread: the armed build sits at
-  1.37 / 1.97 against 2.0, while the wall-free baseline sits at 4.49 / 4.99. The
+  0.88 / 1.28 against 2.0, while the wall-free baseline sits at 3.17 / 4.10. The
   re-baselined 2.0 ceiling is therefore measured on the configuration the wall
   changes, and it holds.
 - **No rule changed in this item.** The figures are recorded so a later rules
@@ -126,6 +132,9 @@ RISE-0MX1TBYQ4005NWI3; the accepted-envelope evidence is
   measures (the wall is answered by one final turn).
 - **RISE-0MXDQLJRM005PFF3** — this observation, its four committed arms and the
   report's `Final chances` section.
+- **RISE-0MY7JYPLR007U5Y6** — the widened contested-gate re-measurement of all
+  four arms (before/after in
+  [`contested-slot-gate-widened-cadence-decision.md`](./contested-slot-gate-widened-cadence-decision.md)).
 - **RISE-0MW7V58ZP0058NMI** — the immediate wall end this rule superseded.
 - **RISE-0MWX1XQJH001NUUY**, **RISE-0MWT9SM3M0003GC3** — the pinned 250-seed
   cadence bands and the accepted-envelope evidence this measurement extends.

@@ -192,8 +192,13 @@ sweeps record:
 
 | Player | Win rate | Player / adversary VP | VP spread | Verdict vs current 1.9 ceiling |
 | --- | --- | --- | --- | --- |
-| strategic (calibrated, `hold: 0.25`), symmetric damage-exchange ruleset | **0.524** | **15.92 / 14.52** | **1.40** | met |
+| strategic (calibrated, `hold: 0.25`), symmetric damage-exchange + widened contested gate | **0.528** | **17.70 / 16.82** | **0.88** | met |
 | legacy-single (non-stacking) | **0.472** | **15.73 / 16.57** | **0.84** | met |
+
+The strategic row was re-measured for the widened contested gate
+(RISE-0MY7JYPLR007U5Y6, clean base `2e0bb1e4`); the pre-gate reading of the
+same payload was **0.564 / 18.22 / 16.85 / spread 1.37**, and the earlier
+damage-exchange re-record (base `f243089`) was 0.524 / 15.92 / 14.52 / 1.40.
 
 The retired arithmetic measured the strategic instrument at **0.744 / 21.69 /
 14.57 / spread 7.12** — a breach. The **symmetric damage-exchange ruleset**
@@ -260,8 +265,11 @@ Committed evidence:
   — the **current-configuration** strategic sweep. The pre-exchange payload
   (base `de13142`) measured 0.744 win rate, VP 21.69 / 14.57, spread **7.12**
   (breach); the **regenerated** payload under the symmetric damage-exchange
-  ruleset (base `f243089`) measures **0.524**, VP **15.92 / 14.52**, spread
-  **1.40** (met — RISE-0MWT9SM3M0003GC3).
+  ruleset (base `f243089`) measured **0.524**, VP **15.92 / 14.52**, spread
+  **1.40** (met — RISE-0MWT9SM3M0003GC3). It was re-measured again after the
+  68-card retune (`f0f1966b`: 0.564 / 1.37) and for the **widened contested
+  gate** (RISE-0MY7JYPLR007U5Y6, base `2e0bb1e4`): the current reading is
+  **0.528**, VP **17.70 / 16.82**, spread **0.88** (met).
 - [`rising-sweep-250-legacy-single/`](./rising-sweep-250-legacy-single/confirmed-clock-cadence.md)
   — the **current-configuration** non-stacking sweep (base `6dc17bf`): 0.472 win
   rate, VP 15.73 / 16.57, spread **0.84** (met).
@@ -1239,32 +1247,37 @@ npx tsx scripts/rising-cadence-report.ts --seeds 1000 \
   the re-baselined **2.0** ceiling. **No rule, VP value, face-off or wall value
   is retuned in that item.**
 - [`rising-sweep-250-final-chance/`](./rising-sweep-250-final-chance/confirmed-clock-cadence.md)
-  — 250-seed armed sweep: **298** chances granted, **143** broken (**48.0%**),
-  **155** survived (**52.0%**); 61 matches granted more than one (max 8); VP
-  18.39 / 16.48 (**spread 1.91**, inside 2.0).
+  — 250-seed armed sweep: **264** chances granted, **113** broken (**42.8%**),
+  **151** survived (**57.2%**); 63 matches granted more than one (max 6); VP
+  17.70 / 16.82 (**spread 0.88**, inside 2.0).
 - [`rising-sweep-250-final-chance-wall-off/`](./rising-sweep-250-final-chance-wall-off/confirmed-clock-cadence.md)
   — 250-seed wall-free baseline (`VITE_RISING_TIMELINE_VICTORY=false`): zero
   final chances by construction, all 250 matches end on deck exhaustion; VP
-  27.49 / 22.32 (**spread 5.17**, the baseline without the rule, not the shipped
+  26.14 / 22.97 (**spread 3.17**, the baseline without the rule, not the shipped
   game).
 - [`rising-sweep-1000-final-chance/`](./rising-sweep-1000-final-chance/confirmed-clock-cadence.md)
-  — 1,000-seed armed sweep: **1187** chances granted, **561** broken
-  (**47.3%**), **626** survived (**52.7%**); 252 matches granted more than one
-  (max 8); VP 18.54 / 16.94 (**spread 1.60**, inside 2.0).
+  — 1,000-seed armed sweep: **1125** chances granted, **518** broken
+  (**46.0%**), **607** survived (**54.0%**); 258 matches granted more than one
+  (max 8); VP 17.85 / 16.57 (**spread 1.28**, inside 2.0).
 - [`rising-sweep-1000-final-chance-wall-off/`](./rising-sweep-1000-final-chance-wall-off/confirmed-clock-cadence.md)
   — 1,000-seed wall-free baseline: zero final chances by construction, all 1,000
-  matches end on deck exhaustion; VP 27.65 / 23.02 (**spread 4.63**).
+  matches end on deck exhaustion; VP 26.75 / 22.65 (**spread 4.10**).
 
 **Verdict.** A completed wall is answered roughly **one time in two**
-(48.0% at 250 seeds, 47.3% at 1,000 — the rate is stable with batch size), and
+(42.8% at 250 seeds, 46.0% at 1,000 — the rate is stable with batch size), and
 the wall/break/rebuild loop is present but bounded (max 8 grants in a match,
 every match ending on deck exhaustion or a surviving wall, zero masked stalls,
 `stuck` or `turn-cap`). The armed configuration stays **inside the 2.0
-VP-spread ceiling** at both 250 (1.91) and 1,000 (1.60) seeds, so the
+VP-spread ceiling** at both 250 (0.88) and 1,000 (1.28) seeds, so the
 re-baseline is stable; the wall-off arms breach it because matches run to deck
 exhaustion without the wall, which is what the rule changes rather than a
 shipped-game verdict. This section is **measurement only** — a retune remains a
 separate decision.
+
+The four arms were re-measured for the widened contested gate
+(RISE-0MY7JYPLR007U5Y6, base `2e0bb1e4`); the pre-gate reading was 41.9% /
+43.3% break at 250 / 1,000 seeds, and the full before/after is in
+[`contested-slot-gate-widened-cadence-decision.md`](./contested-slot-gate-widened-cadence-decision.md).
 
 Reproduce any arm from its record; the 250-seed armed arm is:
 
@@ -1276,3 +1289,36 @@ npx vite-node --script scripts/rising-cadence-report.ts --seeds 250 \
   --seed-prefix rising-sweep --player-policy strategic \
   --write docs/balance/rising-sweep-250-final-chance
 ```
+
+## Widened contested gate — corpus re-measurement (RISE-0MY7JYPLR007U5Y6)
+
+- [`contested-slot-gate-widened-cadence-decision.md`](./contested-slot-gate-widened-cadence-decision.md)
+  — the **decision record** for the re-measured corpus: the widened contested
+  gate (**RISE-0MY67343I006PUSX**) requires every card of a contested play to
+  coexist with **every** member of the opposing stack, so contests the gate used
+  to admit are now refused and the committed evidence sweeps play differently.
+  The full before/after figures (nine payloads, clean base commit `2e0bb1e4`) are
+  recorded there.
+- **Headline movement** (same 250 seeds, `progressiveFaceOff`, strategic
+  player): win rate **0.564 → 0.528**, VP **18.22 / 16.85 → 17.70 / 16.82**
+  (spread **1.37 → 0.88**), turns **170.65 → 174.74**, deck-exhaustion ends
+  **92 → 99**; the final-chance arms move from **41.9% / 43.3%** to
+  **42.8% / 46.0%** break rate at 250 / 1,000 seeds. The `legacy-single`
+  cadence pin is unchanged (it never stacks), so the pinned cadence bands are
+  **not** re-tuned and remain satisfied. Every accepted envelope still holds
+  (win rate ≥ 0.38; VP spread ≤ 2.0); no rule or weight changed in this item.
+- **Re-measured evidence** (each payload regenerated with its recorded command,
+  `.json` + `.md` twins together, all recording base commit `2e0bb1e4`):
+  [`rising-sweep-250-strategic-player/`](./rising-sweep-250-strategic-player/confirmed-clock-cadence.md),
+  [`rising-sweep-250-final-chance/`](./rising-sweep-250-final-chance/confirmed-clock-cadence.md),
+  [`rising-sweep-250-final-chance-wall-off/`](./rising-sweep-250-final-chance-wall-off/confirmed-clock-cadence.md),
+  [`rising-sweep-1000-final-chance/`](./rising-sweep-1000-final-chance/confirmed-clock-cadence.md),
+  [`rising-sweep-1000-final-chance-wall-off/`](./rising-sweep-1000-final-chance-wall-off/confirmed-clock-cadence.md),
+  [`rising-sweep-250-retire-advantage/`](./rising-sweep-250-retire-advantage/confirmed-clock-cadence.md),
+  [`rising-sweep-250-retire-advantage-sensitivity/`](./rising-sweep-250-retire-advantage-sensitivity/weight-sensitivity.md),
+  [`rising-sweep-250-key-moments/`](./rising-sweep-250-key-moments/key-moments.md) and
+  [`rising-sweep-250-progressiveFaceOff-cadence-pin/`](./rising-sweep-250-progressiveFaceOff-cadence-pin/confirmed-clock-cadence.md).
+- The pre-gate readings remain recorded in the sections above, in
+  [`final-chance-survival-observation.md`](./final-chance-survival-observation.md)
+  and in the decision records; this is a new historical entry, never a silent
+  overwrite of a prior era's evidence.

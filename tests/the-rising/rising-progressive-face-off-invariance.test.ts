@@ -77,7 +77,7 @@ import {
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const BALANCE_DIR = join(REPO_ROOT, 'docs', 'balance');
 
-/** The committed strategic reading of the shipped mechanic (0.564 / 1.37). */
+/** The committed strategic reading of the shipped mechanic (0.528 / 0.88). */
 const STRATEGIC_PIN_DIR = 'rising-sweep-250-strategic-player';
 
 /** The committed 250-seed batch the pinned cadence band derives from. */
@@ -167,25 +167,27 @@ describe('the committed progressiveFaceOff reading stays inside the accepted env
     });
   });
 
-  it('records the committed 250-seed reading of 0.564 win rate / 1.37 VP spread', () => {
+  it('records the committed 250-seed reading of 0.528 win rate / 0.88 VP spread', () => {
     const payload = readPayload(STRATEGIC_PIN_DIR);
     expect(payload.mechanic).toBe('progressiveFaceOff');
     expect(payload.seeds).toBe(250);
     expect(payload.seedPrefix).toBe('rising-sweep');
     expect(payload.cadence.matches).toBe(250);
     expect(payload.cadence.mechanic).toBe('progressiveFaceOff');
-    // The two figures every retirement slice must leave untouched.
-    expect(payload.outcomes.winRate).toBe(0.564);
-    expect(payload.outcomes.averagePlayerVp).toBe(18.22);
-    expect(payload.outcomes.averageAdversaryVp).toBe(16.85);
+    // The two figures every retirement slice must leave untouched. They track
+    // the committed payload after the widened contested-gate re-measurement
+    // (RISE-0MY7JYPLR007U5Y6; before the gate the reading was 0.564 / 1.37).
+    expect(payload.outcomes.winRate).toBe(0.528);
+    expect(payload.outcomes.averagePlayerVp).toBe(17.7);
+    expect(payload.outcomes.averageAdversaryVp).toBe(16.82);
 
     const verdict = evaluateEnvelope(outcomesOf(payload), ACCEPTED_ENVELOPE);
-    expect(verdict.vpSpread).toBeCloseTo(1.37, 10);
+    expect(verdict.vpSpread).toBeCloseTo(0.88, 10);
     expect(verdict.inEnvelope).toBe(true);
     expect(verdict.failures).toEqual([]);
     // The stable, quotable line a decision record or report may carry.
     expect(describeEnvelopeVerdict(verdict)).toBe(
-      'in envelope (win rate 0.564; VP spread 1.37; win rate ≥ 0.38, spread ceiling 2)',
+      'in envelope (win rate 0.528; VP spread 0.88; win rate ≥ 0.38, spread ceiling 2)',
     );
   });
 
@@ -210,7 +212,7 @@ describe('the committed progressiveFaceOff reading stays inside the accepted env
       },
       {
         name: 'adversary VP lowered past the spread ceiling',
-        change: { averageAdversaryVp: 16.15 },
+        change: { averageAdversaryVp: 15.65 },
         failure: 'vp-spread-above-ceiling',
       },
     ];

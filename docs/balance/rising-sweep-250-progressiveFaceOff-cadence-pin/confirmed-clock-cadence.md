@@ -1,6 +1,6 @@
 # Headless-match cadence report
 
-Generated 2026-12-20T21:52:18.511Z from base commit `f0f1966b` by `scripts/rising-cadence-report.ts`.
+Generated 2026-12-29T05:05:27.288Z from base commit `2e0bb1e4` by `scripts/rising-cadence-report.ts`.
 
 > This sweep was measured with the **legacy-single** reference player — the constructive pre-seam opponent that never stacked contest cards. Reproduce: `npx vite-node --script scripts/rising-cadence-report.ts --player-policy legacy-single --seeds <count> --write docs/balance/<directory>`.
 
@@ -114,7 +114,7 @@ before payload and an after payload stay directly comparable.
 | Searched decisions | 0 (0 of 250 matches) |
 | Nodes visited per decision (mean / p50 / p90 / max) | 0 / 0 / 0 / 0 |
 | Decisions that spent the whole cap | 0 |
-| Sweep wall-clock | 1084738.2 ms (4338.9 ms/match over 250 seeds) |
+| Sweep wall-clock | 909459.5 ms (3637.8 ms/match over 250 seeds) |
 | Measured on | linux/x64, AMD Ryzen 7 4800H with Radeon Graphics, 16 CPUs, node v22.22.1 |
 
 > The wall-clock is **measured overhead, not a benchmark claim**: it is the

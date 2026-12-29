@@ -52,14 +52,16 @@ Delivered across the epic's slices, all in `src/TheRisingAdversary.ts`:
 
 1. **The trigger is exercised on the strategic batch.** The strategic reference
    opponent stacks at **10.3%** (`progressiveFaceOff`) and **17.5%**
-   (`instantFaceOff`), leaving stacks up to depth 7 / 7. This produces **344**
+   (`instantFaceOff`), leaving stacks up to depth 8 / 6. This produces **341**
    (`progressiveFaceOff`) and **392** (`instantFaceOff`) deep contest placements
    on the committed 250-seed batch — a measured, non-zero effect. The trigger
-   win-rate penalty is **−0.276** (armed 0.564 vs disarmed 0.84) for
+   win-rate penalty is **−0.288** (armed 0.528 vs disarmed 0.816) for
    `progressiveFaceOff` and **−0.072** (armed 0.908 vs disarmed 0.98) for
    `instantFaceOff`. These figures were re-recorded under the symmetric
    damage-exchange ruleset (RISE-0MWT9SM3M0003GC3; the pre-change arithmetic is
-   superseded).
+   superseded), and re-measured on the clean base commit carrying the widened
+   contested gate (RISE-0MY7JYPLR007U5Y6 — the `progressiveFaceOff` payload
+   moves with the gate; the retired `instantFaceOff` payload is frozen history).
    (RISE-0MW3GUJUA000XKGB / RISE-0MW3N3N95008SJ0O.)
 2. **The denial branch is priced *and* admitted (RISE-0MW3GUQKX004W74K).**
    `scoreDenialAttack` / `hasFollowUpPlan` are now consumed: a **denial rung**
@@ -161,15 +163,17 @@ On the committed 250-seed strategic batch (`rising-sweep-250-strategic-player` a
 
 | Mechanic | Contest stacks | Deep placements | Stacking rate | Mean stack depth |
 | --- | --- | --- | --- | --- |
-| `progressiveFaceOff` | **372** | **344** | 0.1034 | 1.2775 |
+| `progressiveFaceOff` | **366** | **341** | 0.1032 | 1.2884 |
 | `instantFaceOff` | **400** | **392** | 0.1752 | 1.0018 |
 
 Both mechanics produce deep contest placements at the shipped
 `DEEP_STACK_THRESHOLD = 2`. The trigger's win-rate effect is measured
-as the difference between the armed (threshold=2) and disarmed (threshold at
-least 69 / 72, above the reachable stack) outcomes: **−0.276** for
-`progressiveFaceOff` (armed 0.564 → disarmed 0.84) and **−0.072** for
-`instantFaceOff` (armed 0.908 → disarmed 0.98).
+as the difference between the armed (threshold=2) and disarmed (threshold
+above the reachable stack) outcomes: **−0.288** for
+`progressiveFaceOff` (armed 0.528 → disarmed 0.816) and **−0.072** for
+`instantFaceOff` (armed 0.908 → disarmed 0.98). The `progressiveFaceOff` row
+was re-measured for the widened contested gate (RISE-0MY7JYPLR007U5Y6); the
+retired `instantFaceOff` payload is frozen history.
 
 ## Verdict
 
@@ -211,17 +215,17 @@ least 69 / 72, above the reachable stack) outcomes: **−0.276** for
 
   | Metric | Value |
   | --- | --- |
-  | Win rate (ties count as wins) | **0.564** (141 wins, 17 ties) |
-  | Average VP: player / adversary | 18.22 / 16.85 |
-  | VP spread \|player − adversary\| | **1.37** |
-  | Contest stacks (armed) | 372 |
-  | Deep contest placements (armed) | 344 |
-  | Stacking rate | 0.1034 |
+  | Win rate (ties count as wins) | **0.528** (132 wins, 13 ties) |
+  | Average VP: player / adversary | 17.70 / 16.82 |
+  | VP spread \|player − adversary\| | **0.88** |
+  | Contest stacks (armed) | 366 |
+  | Deep contest placements (armed) | 341 |
+  | Stacking rate | 0.1032 |
 
   | Dimension | Envelope | Measured | Verdict |
   | --- | --- | --- | --- |
-  | Win rate | ≥ 0.38 | **0.564** | met |
-  | VP spread | ≤ 2.0 | **1.37** | met |
+  | Win rate | ≥ 0.38 | **0.528** | met |
+  | VP spread | ≤ 2.0 | **0.88** | met |
 
   Under the symmetric damage-exchange ruleset (RISE-0MWKP0SOS003607R) the
   `progressiveFaceOff` strategic configuration now sits **inside** the accepted
@@ -230,7 +234,11 @@ least 69 / 72, above the reachable stack) outcomes: **−0.276** for
   change moved the spread from 7.12 to **1.37**, clearing the ceiling. The
   payload was re-measured after the 68-card deck change and its retune
   (RISE-0MXVURZJ8006UWA7; see
-  [`pat-nally-deck-growth-retune-decision.md`](./pat-nally-deck-growth-retune-decision.md)).
+  [`pat-nally-deck-growth-retune-decision.md`](./pat-nally-deck-growth-retune-decision.md)),
+  and again for the widened contested gate (RISE-0MY7JYPLR007U5Y6, base
+  `2e0bb1e4`): the gate tightens contests, and the reading moves from
+  0.564 / 1.37 to **0.528 / 0.88**, still inside the envelope. Before/after in
+  [`contested-slot-gate-widened-cadence-decision.md`](./contested-slot-gate-widened-cadence-decision.md).
 
 - **Envelope verdict — instantFaceOff strategic opponent.**
 
