@@ -3,85 +3,117 @@
 > **Status: key moments shipped.** This page records the key-moments card type
 > for the GDD. The moment card **data and content** ship
 > (`src/data/moments.json` + `MOMENT_CARDS` / `validateMomentCards` in
-> `src/TheRisingContent.ts`, RISE-0MWJ74D7Z001TDJ3), and the moment **card face and tooltip** ship
-> (the shared metrics in `src/scenes/TheRisingCardFace.ts`, the renderer face
-> in `src/scenes/TheRisingRenderer.ts` and the tooltip composition in
-> `src/TheRisingCardTooltip.ts`, RISE-0MWJ74HD700475S1), the **deck and
-> play plumbing** ships (composed draw streams and moment-aware draws for both
-> sides, the `play-moment` transition with its base-strength arithmetic and
-> the one-moment-per-figure cap, and the v6→v7 save migration —
-> RISE-0MWJ74HWP002J54C), and the **adversary's moment-aware judgement**
-> ships (the weighted-score moment chooser in `src/TheRisingAdversary.ts`,
-> RISE-0MWJHR4IQ000MHPU), and the **in-game help entry** ships (a **Key
-> Moments** section in `src/help-content.json` mirroring this page's confirmed
-> rule, RISE-0MWJ74O1E009NYXW). The shipped rules are the README's § *The game*
-> (see the [Key moments](#relationship-to-the-shipped-rules) section below);
-> this page records the shipped decision rule an implementing work item
-> promoted from design intent.
+> `src/TheRisingContent.ts`, RISE-0MWJ74D7Z001TDJ3), the moment **card face and
+> tooltip** ship (the shared metrics in `src/scenes/TheRisingCardFace.ts`, the
+> renderer face in `src/scenes/TheRisingRenderer.ts` and the tooltip
+> composition in `src/TheRisingCardTooltip.ts`, RISE-0MWJ74HD700475S1), the
+> **slot-bound moment rule** ships (placement on a timeline slot under the
+> single-year gate, the allied slot aura with the key-figure doubling and
+> named-enemy debuff, the one-moment-per-slot cap, the no-battle sweep and the
+> v8→v9 save migration — RISE-0MX0J5RV4003ZQDF, RISE-0MX0J5T04005WR00,
+> RISE-0MX0J5U5Y001ZI8G), the **deck and play plumbing** ships (composed draw
+> streams and moment-aware draws for both sides, RISE-0MWJ74HWP002J54C), the
+> **adversary's moment-aware judgement** ships (the slot-targeted weighted-score
+> moment chooser in `src/TheRisingAdversary.ts`, RISE-0MWJHR4IQ000MHPU,
+> re-priced by RISE-0MX0J5VB7006NJHW), and the **in-game help entry** ships (a
+> **Key Moments** section in `src/help-content.json` mirroring this page's
+> confirmed rule, RISE-0MWJ74O1E009NYXW). The shipped rules are the README's
+> § *The game* (see the [Key moments](#relationship-to-the-shipped-rules)
+> section below); this page records the shipped decision rule an implementing
+> work item promoted from design intent.
 >
 > **Story arcs build on moments.** A moment that carries a `storylineId` opens
 > an authored story arc when it is played; the mechanic is designed in
 > [`story-arc-design.md`](./story-arc-design.md).
 
 A **moment** is a second, narrative card type that records *something a person
-did*: a point in time at which a figure acted. It is played onto a figure
-**already on the board** and changes that figure's **base strength**, so a
-two-person moment can be played to help one side of a face-off or hurt the
-other. This note records the confirmed rule (producer decisions Q1–Q3, see
-RISE-0MWEZ0CMM0077MKM), the eligibility and targeting constraints, the card
-anatomy, the deck sourcing, the worked arithmetic the rule implies, and the
-balance considerations a designer needs now the mechanic ships. Where the
-producer has not chosen a rule, the page records an **open design decision**
-rather than locking a number.
+did*: a point in time at which a figure acted. It is placed onto a **timeline
+slot** and lifts the characters there: every allied character on the slot gains
+its authored `+value`, the card's own-side **key figure** doubles its printed
+base strength in place of that bonus, and a two-person moment's **named enemy**
+loses the authored value on the slot's opposing side. This note records the
+confirmed rule (producer decisions Q1–Q3, see RISE-0MWEZ0CMM0077MKM; the
+slot-bound re-decision is RISE-0MX0HMVWT002YPMC), the eligibility and targeting
+constraints, the card anatomy, the deck sourcing, the worked arithmetic the
+rule implies, and the balance considerations a designer needs now the mechanic
+ships. Where the producer has not chosen a rule, the page records an **open
+design decision** rather than locking a number.
 
 ## The rule
 
 - **A moment is a card.** Each side has its **own moments deck**, and drawing
   from your deck may yield **either a figure or a moment** — the moment cards
-  are part of the draw stream, not a separate market or a free action. The
-  adversary plays moments too, under its existing win-first, deterministic
-  policy (see [The adversary's moments](#the-adversarys-moments)).
+  are part of the draw stream, not a separate market or a free action. Both
+  sides play moments: the adversary plays moments too, under its existing
+  win-first, deterministic policy (see
+  [The adversary's moments](#the-adversarys-moments)).
 - **Playing a moment is the turn's single action.** It replaces draw, play or
   discard — a turn never plays a moment *and* does something else.
-- **Target.** A moment is played onto a figure **already on the board**, on
-  **either side** of the board. It cannot open an empty slot and it is not a
-  figure: slots hold figures, not moments.
-- **Effect: base-strength addition.** A moment's strength is **added to that
-  figure's base strength**. The raised figure's effective base strength is
-  therefore what its face-off total, its victory-point award and its
-  damage-exchange arithmetic all read — a moment behaves exactly like
-  authored base strength.
-- **Not a modifier.** A moment is **not a face-off modifier** and never enters
-  the support bonus. The support bonus
-  remains *the only face-off modifier*; a moment is a change to a card's base
-  strength, in the same way stacking sums members' base strengths.
-- **Polarity.** A **single-person** moment is **positive-only** — played on a
-  figure it raises that figure's strength; it never reduces. A **two-person**
-  moment is played on **either participant** at the player's choice, with the
-  polarity as written on the card: `+N` strength on the spirit participant,
-  `−N` on the adversary participant. The same two-person moment can therefore
-  strengthen the spirit side of a face-off **or** weaken the adversary figure
-  in the same slot.
-- **Reduction to zero.** A figure reduced to zero by a moment leaves the
-  board under the same "reduced to zero leaves play" rule as the face-off
+- **Placement — a timeline slot under the single-year window.** A moment is
+  placed onto a **timeline slot** and occupies its owner's side of it, gated by
+  the same single placement gate as a character. Its authored `year` is its
+  whole window — a **single-year window** `[year, year]`, with no `+20` adult
+  offset — and its timeline death year is that same year: it may open an empty
+  slot in shared timeline order or join a slot its owner already holds, but it
+  may **not** be placed into a slot held by the enemy (a moment cannot contest).
+  **At most one moment per slot** may stand, across both sides.
+- **Effect — the allied slot aura.** Every **allied** character on the moment's
+  side of the slot gains the authored `+value` — including characters played
+  there later — and the adjustment is recomputed from the slot's current
+  occupants. The moment's **key figure** — its named participant on the card's
+  own side — doubles its own printed base strength (`2 × authored strength`)
+  in place of that bonus. A two-person moment's **named enemy** — its other
+  participant — loses the authored `value` from its base strength when it
+  stands on the slot's opposing side.
+- **Not a character, not a modifier.** A moment is **not a character**: it
+  never counts towards the whole-timeline wall victory or any "character in
+  every slot" end condition, and it never lends support. It is **not a
+  face-off modifier** and never enters the support bonus — the support bonus
+  remains *the only face-off modifier*; a moment is a change to the affected
+  figures' base strength, in the same way stacking sums its members' base
+  strengths.
+- **Polarity — read from the card's own side.** A **single-person** moment is
+  **positive-only**: every allied character on its slot gains its value and
+  never loses strength, and a single-person moment names no enemy, so it debuffs
+  no one. A **two-person** moment's own-side participant is the **key figure**
+  (printed strength doubled in place of the bonus) and its opposing participant
+  is the **named enemy** (loses `value` on the slot's opposing side) — so a
+  spirit card reads key figure spirit doubled / named enemy adversary `−N`, and
+  an adversary card mirrors it.
+- **No-battle sweep of an undefended moment.** When an enemy character is
+  placed onto a slot that holds a moment and **no allied characters** of the
+  moment's owner, the moment is **swept** from play to its owner's face-up
+  discard pile with **no battle** — no face-off is resolved and no victory
+  points are awarded. A moment on a slot an allied character defends is not
+  swept: the enemy placement resolves as a normal face-off. A moment whose last
+  allied character leaves through a face-off stays on its slot (inert) until the
+  next placement.
+- **Effective strength.** The aura is applied **before** any persisted
+  face-off reduction, so a figure's effective strength is
+  `max(0, authored + adjustment − reduction)`; a figure reduced to zero leaves
+  the board under the same "reduced to zero leaves play" rule as the face-off
   damage exchange, rather than through a parallel damage track.
 
 ## Eligibility and targeting constraints
 
 | Constraint | Rule |
 |---|---|
-| Target must be on the board | A moment attaches to a figure already in a slot; it never opens an empty slot. |
-| Either side | A moment may target a spirit or an adversary figure. |
+| Target | A moment is placed onto a **timeline slot**, on its owner's side; it may open an empty slot or join a slot its owner holds, never a slot held only by the enemy (a moment cannot contest). |
+| Year window | The moment's authored `year` is a single-year window `[year, year]` (no maturity offset): it must keep the shared timeline in non-decreasing death-year order on an empty-slot opening, and it is its own timeline death year. |
 | One action | Playing a moment consumes the turn's single action (replaces draw/play/discard). |
-| Attachment | A moment stays with the figure it was played on and leaves the board with it; it is not an object that moves between figures. |
-| Two-person polarity | The player chooses the target participant at play time; the polarity (`+N` spirit / `−N` adversary) is fixed on the card. |
-| Single-person polarity | Positive-only: adds strength, never reduces. |
+| Binding | A moment stays bound to the slot it was played on; it is not a figure and does not move between slots. |
+| Cap | At most one moment per slot, across both sides. |
+| Aura | Every allied character on the moment's side of the slot gains `+value`; the card's own-side key figure doubles its printed strength in place of the bonus; a two-person moment's named enemy loses `value` on the opposing side. |
+| Not a character | A moment does not count towards the whole-timeline wall (or any "character in every slot" end condition) and never lends support. |
+| Sweep | An enemy character placement onto a slot with the other side's moment and no allied characters of the moment's owner sweeps the moment face-up to its owner's discard pile with no battle. |
+| Single-person polarity | Positive-only: adds strength to allied characters, never reduces, and names no enemy. |
 
-**Per-figure cap — one moment per figure (shipped).** A figure carries at most
-**one** moment (RISE-0MWJH85S0002N6J3); a second moment played onto the same
-figure is rejected. The cap keeps the arithmetic bounded (see
-[Balance considerations](#balance-considerations)) and matches the "a moment
-changes a figure once" reading of the seed.
+**One-moment-per-slot cap (shipped).** A slot holds at most **one** moment,
+across both sides (RISE-0MX0J5RV4003ZQDF): a second moment played onto the same
+slot is rejected. The cap keeps the arithmetic bounded (see
+[Balance considerations](#balance-considerations)) and keeps the slot aura a
+single, readable rule. The historical figure-attached cap
+(RISE-0MWJH85S0002N6J3) was superseded when moments became slot cards.
 
 ## Card face and tooltip (implemented)
 
@@ -116,53 +148,59 @@ ones, produced by the three design forks the producer resolved:
   RISE-0MXSTT9P7006MGNO), so the polarity fork reads on the face. Each side-by-side region keeps
   the canonical 140:190 portrait aspect ratio.
 - **Tooltip fields.** The tooltip composes the **full historical text**, the
-  **figures involved** and the **polarity rule** (single-person: positive-only;
-  two-person: play on either participant, `+N` on the card's own-side
-  participant and `−N` on the opposing one — an adversary card mirrors the
-  spirit wording, RISE-0MXSTT9P7006MGNO), width-wrapped inside the shared
+  **figures involved** (each tagged as the key figure or the named enemy where
+  it has that role) and the **polarity rule** (place on a timeline slot;
+  single-person: positive-only, every allied character adds the value and the
+  key figure doubles its printed strength in place of the bonus, with no named
+  enemy; two-person: the key figure — the card's own-side participant — doubles
+  its printed strength in place of the bonus and the named enemy — the opposing
+  participant — is reduced by the value, so an adversary card mirrors the spirit
+  wording, RISE-0MXSTT9P7006MGNO), width-wrapped inside the shared
   `CARD_TOOLTIP_MAX_WIDTH_PX` budget. The composition lives in `src/TheRisingCardTooltip.ts`
   (`momentTooltipContent` / `momentPolarityRule`).
-- **Attached-moment tooltip (RISE-0MWTXTO86004BKXJ).** Once a moment is played
-  onto a board figure it attaches to that figure, and the host figure's tooltip
-  appends the moment's full details — its title, figures, value, historical
-  text and polarity rule — after the figure's own facts and, when the figure
-  sits in a stack, after the stack summary. The block is the moment's own
-  composition with a labelled header (`Moment played: <title>`) and lives in
-  `src/TheRisingCardTooltip.ts` (`attachedMomentLines`); the renderer feeds it
-  from the placement's `momentId` and the context menu repeats it, so the hover
+- **Slot-moment tooltip block on allied figures (RISE-0MWTXTO86004BKXJ).**
+  Once a moment is bound to a slot, every allied figure on that slot carries the
+  moment's full details in its tooltip — its title, figures, value, historical
+  text and polarity rule — appended after the figure's own facts and, when the
+  figure sits in a stack, after the stack summary. The block is the moment's
+  own composition with a labelled header (`Moment played: <title>`) and lives
+  in `src/TheRisingCardTooltip.ts` (`attachedMomentLines`); the renderer feeds
+  it from the slot's moment id and the context menu repeats it, so the hover
   tooltip and the right-click detail block can never disagree.
-- **Board moment bubble (RISE-0MXN08L9B000GJVM).** A board figure that carries
-  an attached moment paints a second, smaller **moment bubble** directly below
-  its main strength badge, in the free top-left stamp column. The numeral is
-  the moment's **signed** value as that card's own side reads it (`+N` or `−N`,
-  U+2212), resolved through one source — `momentSignedValueForCard` in
+- **Board moment bubble (RISE-0MXN08L9B000GJVM).** Every allied board figure on
+  a moment-bearing slot paints a second, smaller **moment bubble** directly
+  below its main strength badge, in the free top-left stamp column. The numeral
+  is the moment's **signed** value as that card's own side reads it (`+N` or
+  `−N`, U+2212), resolved through one source — `momentSignedValueForCard` in
   `src/TheRisingContent.ts`, the helper the rules, the state layer and the
   adversary judgement all read — and rendered through the shared
   `formatSignedMomentValue` formatter, so the bubble can never disagree with
-  the moment card face or the tooltip. A figure with no moment paints no
-  bubble.
+  the moment card face or the tooltip. A figure on a slot with no moment paints
+  no bubble.
   - **Arithmetic split (unchanged badge).** The main badge deliberately keeps
     the shipped value `authored − strengthReduction` (`cardBadgeStrength`,
-    attrition damage only); the moment is **not** folded into it. The bubble is
-    the signed moment value, and the two bubbles read together equal the total
-    the rules fight at (`authored + moment − reduction`, shown in the face-off
-    panel and tooltip): a strength-2 spirit carrying a `+1` moment badges `2`
-    and `+1`, and a damaged strength-2 spirit (reduction 1) with the same
-    moment badges `1` and `+1`, which sums to the rules total `2`.
+    attrition damage only); the moment's adjustment is **not** folded into it.
+    The bubble is the signed moment value, and the two read together for an
+    ordinary allied figure as the rules total (`authored + moment − reduction`,
+    shown in the face-off panel and tooltip): a strength-2 spirit on a slot
+    carrying a `+1` moment badges `2` and `+1`, and a damaged strength-2 spirit
+    (reduction 1) on that slot badges `1` and `+1`, which sums to the rules
+    total `2`. The key figure's printed strength doubles instead (its rules
+    total is `2 × authored`), and a two-person moment's named enemy reads
+    `−value` on the opposing side.
   - **Geometry and names.** The geometry is renderer-free in
     `src/scenes/TheRisingCardFace.ts` (`MOMENT_BUBBLE_RADIUS`,
     `momentBubbleCentre(index)`, `momentBubbleRegion(index)`) and unit-tested
     for containment and non-overlap with the badge, era band, portrait, name
     band and attachment chip. The layout helper is indexed so a future
-    multi-moment figure lays one bubble per moment without redesign; the shipped
-    one-moment-per-figure cap means only the first bubble paints today. The
-    bubble group, circle and numeral carry the stable names
-    `moment-bubble-group-<cardId>`, `moment-bubble-<cardId>` and
-    `moment-bubble-numeral-<cardId>` (`momentBubbleNames`), and the moment
-    palette keeps the bubble visually distinct from authored strength; the
-    mid-duel in-place badge repaint (`repaintStrengthBadgeOn`) leaves the
-    sibling bubble group untouched.
-  - **Tooltip agreement.** The attached-moment tooltip block's value phrase and
+    multi-moment slot lays one bubble per moment without redesign; the shipped
+    one-moment-per-slot cap means one bubble paints today. The bubble group,
+    circle and numeral carry the stable names `moment-bubble-group-<cardId>`,
+    `moment-bubble-<cardId>` and `moment-bubble-numeral-<cardId>`
+    (`momentBubbleNames`), and the moment palette keeps the bubble visually
+    distinct from authored strength; the mid-duel in-place badge repaint
+    (`repaintStrengthBadgeOn`) leaves the sibling bubble group untouched.
+  - **Tooltip agreement.** The slot-moment tooltip block's value phrase and
     the bubble route through the same signed formatter and are pinned to agree
     per card side (`momentValuePhrase`, `attachedMomentLines`). On a mirrored
     adversary two-person card the bubble follows the rules reading
@@ -220,8 +258,9 @@ once its discard flight has landed, exactly as a figure does.
 escape hatch covers every card in hand, the moment included: selecting a moment
 and clicking the discard zone (or dragging it there) discards it through the
 same `discard-spirit` transition as a figure, as one undoable step, and its
-flight paints the moment face. A moment is unplayable until a figure stands on
-the board, so this is what keeps a moment-heavy hand from having no legal action.
+flight paints the moment face. A moment is unplayable until a timeline slot
+accepts its single-year window, so this is what keeps a moment-heavy hand from
+having no legal action.
 
 **Multiple discards per turn — shipped (RISE-0MX0HTUAO0023VIJ).** A discard
 action leaves the phase in `discard`, which allows further discard actions
@@ -291,40 +330,48 @@ judgement** says the moment improves a slot's outcome.
 
 ## Worked arithmetic examples
 
-The three examples below are the arithmetic the play-moment tests pin
-(`tests/the-rising/TheRisingPlayMoment.test.ts`). A moment's value joins the
-figure's **base strength**, so
-the support bonus (every contributing helper's full base strength, and the only
-face-off modifier) is computed **after** the moment's addition and never
-includes it.
+The examples below are the arithmetic the slot-aura tests pin
+(`tests/the-rising/TheRisingMomentSlotAura.test.ts`,
+`tests/the-rising/TheRisingPlayMoment.test.ts`). A moment's adjustment joins the
+affected figure's **base strength**, so the support bonus (every contributing
+helper's full base strength, and the only face-off modifier) is computed
+**after** the moment's adjustment and never includes it.
 
-**1. A moment boosting a champion.** A strength-2 spirit champion in the
-middle slot receives a single-person moment of `+1`. Its base strength becomes
-`2 + 1 = 3`. It faces an adversary champion of strength 3 with no support:
-totals `3` (spirit) vs `3` (adversary) — an **exact tie**, resolved as a
-**mutual destruction**: both figures leave the board and neither side scores.
-The moment's `+1` turned a losing contest (2 vs 3) into a level one; the tie
-rule, not the moment, decides the aftermath.
+**1. A slot aura boosting an allied champion.** A strength-2 spirit champion
+alone in a slot with a single-person `+1` moment whose key figure is absent
+gains the plain `+1` aura: its base strength becomes `2 + 1 = 3`. It faces an
+adversary champion of strength 3 with no support: totals `3` (spirit) vs `3`
+(adversary) — an **exact tie**, resolved as a **mutual destruction**: both
+figures leave the board and neither side scores. The moment's `+1` turned a
+losing contest (2 vs 3) into a level one; the tie rule, not the moment, decides
+the aftermath.
 
-**2. A two-person moment reducing an opposing figure.** A two-person moment
-`+1 / −1` is played on the **adversary participant** of a face-off: a
-strength-2 adversary champion is reduced to `2 − 1 = 1`. A strength-2 spirit
-champion facing it now totals `2` vs `1` and **wins**, scoring the adversary's
-**reduced** base strength of **1 VP** — the reduction is a change to base
-strength, so the VP award reads the reduced value, exactly as the damage
-exchange's reductions do.
+**2. The key figure doubles its printed strength.** With the same `+1`
+single-person moment, a strength-2 spirit that is the moment's **key figure**
+doubles its own printed base strength to `2 × 2 = 4` (not `2 + 1 = 3`). Another
+allied strength-2 spirit on the same slot still takes the plain `+1` aura and
+reads 3 — every allied character is lifted, and the key figure's doubling
+replaces its `+1` rather than adding to it.
 
-**3. Interaction with full-strength support, and a boost-then-loss VP award.** A
-strength-2 spirit champion with a strength-3 helper adjacent lends the helper's
-**full 3** support (the shipped support rules are full-strength, with no cap and
-no halving, RISE-0MWKP0SOS003607R). A `+1` moment on the champion raises its
-**base strength** to 3, so the champion totals `3 + 3 = 6` against a strength-3
-adversary champion: the moment sits in the base-strength column and never in the
-support one (the bonus stays 3, not 4). The champion **wins** the comparison,
-but the shipped symmetric damage exchange deals the adversary's 3 back onto the
-boosted base of 3, so both contested stacks leave play: a **mutual wipe** scores
-nothing (RISE-0MWKP0U1U008KN6T), and the `+1` decides the contest without paying
-out.
+**3. A two-person moment weakening its named enemy.** A spirit two-person
+moment `+1 / −1` sits on a slot the spirit holds. The adversary later places
+the moment's **named enemy** (authored strength 2) onto that slot's opposing
+side, so the enemy reads `2 − 1 = 1`. A strength-2 spirit champion facing it now
+totals `2` vs `1` and **wins**, scoring the adversary's **reduced** base
+strength of **1 VP** — the debuff is a change to base strength, so the VP award
+reads the reduced value, exactly as the damage exchange's reductions do.
+
+**4. Interaction with full-strength support, and a boost-then-loss VP award.**
+A strength-2 spirit champion with a strength-3 helper adjacent lends the
+helper's **full 3** support (the shipped support rules are full-strength, with
+no cap and no halving, RISE-0MWKP0SOS003607R). A `+1` slot moment raises the
+champion's **base strength** to 3, so the champion totals `3 + 3 = 6` against a
+strength-3 adversary champion: the moment sits in the base-strength column and
+never in the support one (the bonus stays 3, not 4). The champion **wins** the
+comparison, but the shipped symmetric damage exchange deals the adversary's 3
+back onto the boosted base of 3, so both contested stacks leave play: a
+**mutual wipe** scores nothing (RISE-0MWKP0U1U008KN6T), and the `+1` decides the
+contest without paying out.
 
 If instead the adversary champion is strength 4 backed by a strength-3 helper —
 totalling `4 + 3 = 7` — the moment-boosted champion **loses** and concedes its
@@ -338,40 +385,50 @@ moment's added strength is consumed by a loss exactly like authored base
 strength: it raises the VP a losing card concedes and is attackable by the
 damage exchange on the same terms.
 
+**5. Order with the persisted reduction.** A strength-2 spirit on a slot with a
+`+1` aura that has taken one point of face-off reduction reads
+`max(0, 2 + 1 − 1) = 2` — the aura is added to the base **first**, then the
+accumulated exchange reduction is subtracted.
+
 ## Balance considerations
 
-- **Tie / mutual-destruction interaction.** Adding strength to either
-  participant can move a face-off into or out of the exact-tie band. Example 1
-  above shows a moment *creating* a tie; the shipped exact-tie rule (both
-  figures leave, neither side scores, RISE-0MVPAGZP0003EKZU) already applies to
+- **Tie / mutual-destruction interaction.** Adding strength to either side of a
+  slot can move a face-off into or out of the exact-tie band. Example 1 above
+  shows a moment *creating* a tie; the shipped exact-tie rule (both figures
+  leave, neither side scores, RISE-0MVPAGZP0003EKZU) already applies to
   moment-modified totals, so no new tie rule is needed — but balance sweeps
-  should watch whether `+N` moments cluster totals on equal values and
-  increase tie frequency.
-- **Damage-exchange interaction.** Because a moment adds **base strength**,
-  every rule that reads base strength reads the raised value: the symmetric
+  should watch whether `+N` moments cluster totals on equal values and increase
+  tie frequency.
+- **Damage-exchange interaction.** Because a moment adjusts **base strength**,
+  every rule that reads base strength reads the adjusted value: the symmetric
   exchange absorbs against the raised member (weakest first, a card reduced to
   zero leaves play), a loss concedes the raised figure, and the flag-gated
   support sweep sweeps supporters over the raised totals. The moment is consumed
   by the exchange exactly like authored base strength; a moment never shields a
   figure from it. Concretely, a figure's effective strength is
-  `max(0, authored + momentValue − totalReduction)`: the moment is added to the
-  base **first**, then the accumulated exchange reduction is subtracted, so a
-  moment raises the ceiling a figure can absorb and a figure reduced to zero
-  still leaves play.
-- **Per-figure cap.** Without a cap, a stack of moments on one champion could
-  stack `+N` values without limit and inflate face-off totals far beyond the
-  1–3 scale (up to `5 × 3 + moments` per resolved stack). The shipped cap of
-  **one moment per figure** keeps the arithmetic within the existing
-  summed-base-strength envelope.
-- **VP inflation.** A two-person moment lowering an adversary's base strength
-  also lowers the VP its loss concedes (example 2), and a `−N` reduction that
-  takes a figure to zero removes it from the board without a face-off —
-  consistent with the damage exchange's "reduced to zero leaves play". Sweeps for the
-  1–2 range should measure both the VP effect and the removal rate.
-- **Adversary fairness.** The moment-aware judgement ships (see
-  [The adversary's moments](#the-adversarys-moments)); the balance sweep for
-  the 1–2 range (RISE-0MWJ74OJI001RR53) measures its fairness rather than
-  gating the ship.
+  `max(0, authored + adjustment − totalReduction)`: the moment's adjustment is
+  applied to the base **first**, then the accumulated exchange reduction is
+  subtracted, so a moment raises the ceiling a figure can absorb and a figure
+  reduced to zero still leaves play.
+- **Per-slot cap.** Without a cap, moments could pile onto one slot and inflate
+  face-off totals far beyond the 1–3 scale (a `+value` aura per member plus
+  stacking key-figure doublings, and a named-enemy debuff on top). The shipped
+  cap of **one moment per slot** keeps the arithmetic within the existing
+  summed-base-strength envelope and keeps the sweep rule simple.
+- **Key-figure doubling.** Doubling a printed strength (up to `3 → 6`) is a
+  large swing relative to the 1–2 moment values, so the re-measured cadence and
+  fairness bands (RISE-0MX0J5XKM009W3CA) carry the balance decision.
+- **VP inflation.** A two-person moment lowering the named enemy's base
+  strength also lowers the VP its loss concedes (example 3), and a `−N`
+  reduction that takes a figure to zero removes it from the board without a
+  separate removal rule — consistent with the damage exchange's "reduced to
+  zero leaves play". Sweeps for the 1–2 range should measure both the VP effect
+  and the removal rate.
+- **Adversary fairness.** The slot-targeted moment judgement ships (see
+  [The adversary's moments](#the-adversarys-moments)); its weights and
+  threshold were re-tuned on the 250-seed batch (RISE-0MX0J5VB7006NJHW), and the
+  cadence re-measurement (RISE-0MX0J5XKM009W3CA) measures the finished
+  mechanic's fairness.
 
 ## Open design decisions
 
@@ -379,49 +436,58 @@ damage exchange on the same terms.
 |---|---|---|
 | Moment strength values | **1–2** on the existing 1–3 figure scale (`src/data/moments.json`) | Shipped |
 | Card counts per side's moments deck | **10–15 per side** (24 in total), moments scarcer than figures | Shipped |
-| Per-figure moment cap | **One moment per figure** (RISE-0MWJH85S0002N6J3) | Shipped |
+| Per-slot moment cap | **One moment per slot**, across both sides (RISE-0MX0J5RV4003ZQDF) | Shipped |
+| Slot placement and no-battle sweep | Single-year window `[year, year]`; enemy placement onto an undefended moment slot sweeps it with no battle (RISE-0MX0J5RV4003ZQDF, RISE-0MX0J5U5Y001ZI8G) | Shipped |
+| Key-figure doubling and named-enemy debuff | Key figure doubles its printed strength in place of the bonus; the two-person named enemy loses `value` on the opposing side (RISE-0MX0J5T04005WR00) | Shipped |
 | Card face layout and tooltip fields | Implemented (see [Card face and tooltip](#card-face-and-tooltip-implemented)) | Shipped |
 | Adversary moment policy detail | Win-first, deterministic; mirrored polarity, weighted-score judgement, rung below the winning rung (RISE-0MWJHR4IQ000MHPU) | Shipped |
 
 ## Relationship to the shipped rules
 
 - **Shipped and delivered:** the README § *The game* **Key moments** section
-  states the confirmed rule (own moments deck per side, a draw may yield either
-  a figure or a moment, playing a moment is the turn's single action, a moment
-  is played onto a figure already on the board, either side's, and its strength
-  is added to that figure's base strength; a moment is not a face-off modifier
-  and never enters the support bonus; single-person moments are
-  positive-only; two-person moments are played on either participant at the
-  player's choice with `+N` spirit / `−N` adversary polarity; both sides play
-  moments). That section is the **shipped rulebook copy**, and this page never
-  contradicts it — where the two documents both state a rule, they state the
-  same rule.
-- **Shipped, previously design intent:** the adversary's **moment-aware
-  judgement** — the concrete decision rule for which moment the adversary
-  plays, on which target and when — is now shipped by RISE-0MWJHR4IQ000MHPU,
-  alongside the deck composition, the 1–2 value range, the per-figure cap and
-  the card face/tooltip fields before it. The balance sweep for the 1–2 range
-  has run (RISE-0MWJ74OJI001RR53): its baseline-comparison evidence lives in
+  states the shipped slot-bound rule (own moments deck per side, a draw may
+  yield either a figure or a moment, playing a moment is the turn's single
+  action onto a timeline slot under the single-year `[year, year]` window, at
+  most one moment per slot and never into an enemy-held slot; every allied
+  character on the slot gains the authored `+value`, the card's own-side key
+  figure doubles its printed strength in place of the bonus, a two-person
+  moment's named enemy loses `value` on the opposing side; a moment is not a
+  character — no wall credit and no support — and never enters the support
+  bonus; an undefended moment is swept to its owner's discard pile with no
+  battle when an enemy character is placed there; both sides play moments).
+  That section is the **shipped rulebook copy**, and this page never contradicts
+  it — where the two documents both state a rule, they state the same rule.
+- **Shipped, previously design intent:** the slot-bound moment mechanic and the
+  adversary's **moment-aware judgement** — the concrete decision rule for which
+  moment the adversary plays, on which slot and when — are now shipped
+  (RISE-0MX0J5RV4003ZQDF, RISE-0MX0J5T04005WR00, RISE-0MX0J5U5Y001ZI8G,
+  RISE-0MX0J5VB7006NJHW, RISE-0MWJHR4IQ000MHPU). The balance sweeps for the 1–2
+  range have run (RISE-0MWJ74OJI001RR53): their baseline-comparison evidence
+  lives in
   [`docs/balance/rising-sweep-250-key-moments/`](balance/rising-sweep-250-key-moments/key-moments.md).
-  The remaining player-facing follow-up is the in-game help copy
-  (RISE-0MWJ74O1E009NYXW); see the status banner at the top of this page.
+  The cadence re-measurement for the finished slot-bound mechanic is
+  RISE-0MX0J5XKM009W3CA.
 
 ## Where the mechanic lives (shipped vs remaining follow-up)
 
 The work items that implement this GDD expansion are tracked from
 RISE-0MWEZ0CMM0077MKM and reference this page as the design source of truth.
 The shipped slices are listed with their item; the remaining follow-up is the
-balance sweep.
+250-seed cadence re-measurement (RISE-0MX0J5XKM009W3CA).
 
 | Follow-up | Scope | Status |
 |---|---|---|
-| Moment card data and content | The concrete moment cards, their historical text, figures and values (RISE-0MWJ74D7Z001TDJ3) | Shipped |
+| Moment card data and content | The concrete moment cards, their historical text, figures, years and values (RISE-0MWJ74D7Z001TDJ3) | Shipped |
 | Moment card face layout and art | The card face, strength presentation and tooltip fields (RISE-0MWJ74HD700475S1) | Shipped |
 | Deck plumbing | A draw may yield either a figure or a moment; per-side moments decks (RISE-0MWJH83S10088RXN) | Shipped |
 | Draw path for both kinds | A moment at the deck front draws, is presented and is recorded like a figure; every refusal is a toast (RISE-0MWT53JRE0080EAK) | Shipped |
-| Play-moment transition | The play action, polarity, one-moment cap and base-strength arithmetic (RISE-0MWJH85S0002N6J3) | Shipped |
-| Adversary (AI) moment policy | The win-first, deterministic moment judgement (RISE-0MWJHR4IQ000MHPU) | Shipped |
+| Play-moment transition | The retired figure-attached play action, polarity, one-moment cap and base-strength arithmetic (RISE-0MWJH85S0002N6J3) | Superseded by slot placement |
+| Slot placement, aura and v8 save | Timeline-slot placement under the single-year window, the allied slot aura and the slot-bound save shape (RISE-0MX0J5RV4003ZQDF) | Shipped |
+| Key figure doubling and named-enemy debuff | The own-side key figure doubles its printed strength; the two-person named enemy loses `value` on the opposing side (RISE-0MX0J5T04005WR00) | Shipped |
+| No-battle moment sweep | Enemy placement onto an undefended moment slot sweeps it face-up to its owner's discard pile with no battle (RISE-0MX0J5U5Y001ZI8G) | Shipped |
+| Adversary (AI) moment policy | The win-first, deterministic, slot-targeted moment judgement and re-tuned threshold (RISE-0MWJHR4IQ000MHPU, RISE-0MX0J5VB7006NJHW) | Shipped |
 | In-game Help → Key Moments copy | Player-facing help section mirroring this design (RISE-0MWJ74O1E009NYXW) | Shipped |
-| Board moment bubble | Signed `+N`/`−N` bubble under a figure's strength badge; badge keeps `authored − reduction` (RISE-0MXN08L9B000GJVM) | Shipped |
+| Board moment bubble | Signed `+N`/`−N` bubble under every allied figure's strength badge on a moment-bearing slot; badge keeps `authored − reduction` (RISE-0MXN08L9B000GJVM) | Shipped |
 | Mirrored polarity copy | Two-person face phrase, tooltip value line, polarity rule and portrait labels read from the card's own side, pinned against `momentSignedValueForCard` (RISE-0MXSTT9P7006MGNO) | Shipped |
+| Documentation sweep | README, design pages, help copy and docs contract test moved onto the slot-bound rule (RISE-0MX0J5WGE003P3L6) | Shipped |
 | Balance sweeps for the 1–2 range | Measure ties, the damage exchange, VP inflation, removal rate and adversary fairness (RISE-0MWJ74OJI001RR53) | Shipped — [`rising-sweep-250-key-moments`](balance/rising-sweep-250-key-moments/key-moments.md) |

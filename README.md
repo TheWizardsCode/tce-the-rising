@@ -701,7 +701,7 @@ rule.
 
 A **moment** is a second card type that records *something a figure did* — a
 point in time at which a spirit or an adversary acted — and is played onto a
-figure that is **already on the board** to change its strength. Each side has
+**timeline slot**, where it strengthens the characters there. Each side has
 its **own moments deck**, and drawing from your deck may yield **either a
 figure or a moment** (see
 [`docs/key-moments-design.md`](docs/key-moments-design.md) for the mechanic's
@@ -709,26 +709,56 @@ full design, its card anatomy, the worked arithmetic and the adversary's
 moment judgement).
 
 Playing a moment is the turn's **single action** — it replaces draw, play or
-discard — and it may target a figure on **either side** of the board. A figure
-carries at most **one** moment; a second moment cannot be played onto a figure
-that already has one. A moment's strength is **added to that figure's base
-strength**: it raises the
-victory points a losing card concedes, exactly as authored base strength does,
-and it is consumed by the symmetric damage exchange on the same terms (a
-figure reduced to zero by a moment leaves the board). A moment is **not a
-face-off modifier** and never enters the support bonus (see
-[Supporting actors](#supporting-actors)); it is a change to a card's **base
-strength**, in the same way stacking sums its members' base strengths. A
-**single-person** moment is **positive-only** — it can only raise the figure it
-is played on. A **two-person** moment is played on **either participant** at
-the player's choice — `+N` strength on the spirit participant, `−N` on the
-adversary participant — so the same moment can help one side of a face-off or
-hurt the other. The adversary plays moments too, under its existing win-first
-deterministic policy: it never passes over a winning placement to play a
-moment, and otherwise it plays the moment its **weighted-score judgement**
-prices highest, with the moment's **mirrored polarity** read from the card as
-written (`+N` on the adversary participant, `−N` on the spirit participant of
-a two-person moment, positive-only for a single-person moment).
+discard. A moment is placed under the same **year** rules as a character: its
+authored year is a **single-year window** (`[year, year]`, with no maturity
+offset), so it may open an empty **timeline slot** in shared timeline order or
+join a slot its owner already holds, but it may **not** be placed into a slot
+held by the enemy — a moment cannot contest a face-off. A moment occupies its
+owner's side of the slot, and at most **one moment per slot** may stand
+(across both sides).
+
+**A moment on a slot lifts every allied character there.** Its authored value
+is added to **every allied character on that slot** — including characters
+played there later — and the bonus is recomputed from the slot's current
+occupants. The moment's **key figure** — its named participant on the card's
+own side — has its own printed base strength **doubled** in place of that
+bonus, and a two-person moment's **named enemy** — the other participant —
+loses the authored value from its base strength when it stands on that slot's
+opposing side. A **single-person** moment is **positive-only**: every allied
+character on its slot gains its value and never loses strength, and a
+single-person moment names no enemy, so it debuffs no one.
+
+**A moment is not a character.** It never counts towards the whole-timeline
+wall victory and it never lends support. It is **not a face-off modifier** and
+never enters the support bonus (see [Supporting actors](#supporting-actors));
+its adjustment is a change to the affected figures' **base strength**, in the
+same way stacking sums its members' base strengths, so it raises the victory
+points a losing card concedes and is consumed by the symmetric damage exchange
+on the same terms (a figure reduced to zero leaves the board).
+
+**An undefended moment is swept when the enemy takes the slot.** When an enemy
+character is placed onto a slot that holds a moment and **no allied
+characters** of the moment's owner, the moment is **swept from play to its
+owner's face-up discard pile with no battle** — no face-off is resolved and no
+victory points are awarded. A moment on a slot where an allied character
+stands is not swept: the enemy placement resolves as a normal face-off. A
+moment whose last allied character leaves through a face-off stays on its
+slot (inert) until the next placement.
+
+**Polarity is read from the card's own side.** A two-person moment's own-side
+participant is the **key figure**, whose printed strength is doubled in place
+of the bonus, and the opposing participant is the **named enemy**, which
+loses the authored value when it stands on the slot's opposing side — so a
+**spirit card** reads key figure spirit doubled / named enemy adversary `−N`
+and an **adversary card** mirrors it key figure adversary doubled / named
+enemy spirit `−N`.
+
+The adversary plays moments too, under its existing win-first deterministic
+policy: it never passes over a winning placement to play a moment, and
+otherwise it plays the moment its **weighted-score judgement** prices highest
+(slot-targeted: the allied aura swing, the key-figure doubling, the
+named-enemy debuff and a sweep penalty on an undefended slot), with the
+moment's **mirrored polarity** read from the card as written.
 
 **The shipped decks.** Each side's moments deck ships a curated 10–15 sourced
 moment cards (24 in total) spanning all seven era chapters — see
@@ -758,17 +788,16 @@ touch) shows the card tooltip after the shared hover-intent dwell — 1 s with a
 mouse, 0.5 s for a touch hold, so sweeping across faces never flashes tooltip
 text (RISE-0MWNEACUU009KOTH): the full historical text, the figures involved and
 the polarity rule. Once it is up, the tooltip keeps following the pointer across
-the same card while the pointer stays on it. Once the moment is played onto a
-board figure it attaches to that figure, and the figure's own tooltip carries
-the moment's details — appended after the figure's facts and, in a stack, after
-the stack summary — so a player can read what was played onto a figure without
-a separate surface (RISE-0MWTXTO86004BKXJ). A figure that carries a moment
-also paints a small signed `+N`/`−N` bubble directly below its strength badge:
-the main badge keeps the figure's own base strength (`authored − attrition
-damage`, the moment not folded in), the bubble shows the moment's signed
-contribution as that card's side reads it, and the two read together equal the
-strength the figure fights at. The
-shared metrics live in `src/scenes/TheRisingCardFace.ts` and the tooltip
+the same card while the pointer stays on it. Once a moment is played onto a
+slot, every allied figure on that slot paints the moment's attachment chip and
+carries the moment's details in its own tooltip — appended after the figure's
+facts and, in a stack, after the stack summary — so a player can read what the
+slot's moment does without a separate surface (RISE-0MWTXTO86004BKXJ). Each
+allied figure on a moment-bearing slot also paints a small signed `+N`/`−N`
+bubble directly below its strength badge: the main badge keeps the figure's
+own base strength (`authored − attrition damage`, the moment not folded in)
+and the bubble shows the moment's signed value as that card's side reads it.
+The shared metrics live in `src/scenes/TheRisingCardFace.ts` and the tooltip
 composition in `src/TheRisingCardTooltip.ts`.
 
 The in-game **Help → Key Moments** page states the same rule in player-facing
@@ -1596,7 +1625,7 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   the strength badge or the border — shows a tooltip with all the information
   about that card: name, dates, era, strength and description — plus, on the
   board, the stack summary when the card sits in a stack and the full details
-  of any key moment played onto it — via the engine's
+  of any key moment bound to its slot — via the engine's
   shared tooltip (`core/src/ui/Tooltip.ts`; the tooltip can be disabled with the
   Tooltips toggle in Settings). The tooltip is gated on **hover intent**
   (RISE-0MWNEACUU009KOTH): it appears only once the pointer has rested on the

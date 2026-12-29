@@ -232,7 +232,7 @@ enforces:
 | Every `#cost` / `#extra` is a non-negative number and `#cost` a positive one; only `playerVp` / `adversaryVp` | `negative-extra-effect`, `non-positive-cost` |
 | Every `primaryReference` resolves into `sources` | `unknown-reference` |
 | Every arc **terminates** — every path through its successor graph reaches a card with no successor | `non-terminating-arc` |
-| Every story-bearing moment respects the shipped moment invariants (one moment per figure, 24 moments, 12 per side, 20 single + 4 two-person) | `moment-invariant` |
+| Every story-bearing moment respects the shipped moment invariants (one card per figure, 24 moments, 12 per side, 20 single + 4 two-person) | `moment-invariant` |
 
 The deck is **data**, not runtime synthesis: a beat is an authored card with an
 authored successor, so there is no chain naming and no `pushChainCard` call.

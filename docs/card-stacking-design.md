@@ -95,6 +95,19 @@ the same order, so a play replays identically however the cards were selected.
 **One occupant.** A stack counts as **one occupied slot** for the end condition
 and every fullness trigger — five occupied slots, not five cards per side.
 
+**A moment is a slot occupant, not a character.** A slot-bound moment
+(`docs/key-moments-design.md`) occupies **its owner's side of the slot**,
+alongside that side's stack rather than as a member of it, and at most one
+moment may occupy a slot across both sides. It is **not a character**: it does
+not count as a stack member, it never counts towards the whole-timeline wall or
+any "character in every slot" end condition, and it never lends support or
+enters the support bonus. Its aura adjusts the **base strength** of the figures
+on the slot — every allied character on the owner's side gains the authored
+value, the own-side key figure doubles its printed strength in place of that
+bonus, and a two-person moment's named enemy loses the value on the opposing
+side — and an undefended moment is swept face-up to its owner's discard pile
+with no battle when an enemy character is placed there.
+
 ## What the slot year span means
 
 Every **occupied** slot displays one large line of text — the years in which a
@@ -737,13 +750,13 @@ appear after the interaction ended. **Leaving always restores**: on
   the representative year) and by the **face-off panel**, which paints each
   side's total plus its `×N` member count (`formatStackCountLabel`) — so
   removing the face total loses no face-off information.
-- **An attached moment is described on the host card's tooltip
-  (RISE-0MWTXTO86004BKXJ).** A moment played onto a stack member attaches to
-  that figure; hovering the member appends the moment's full details (title,
-  figures, value, historical text and polarity rule) after the stack summary,
-  so one tooltip explains both the stack's membership and the card played onto
-  one of its members. Presentation only — no rules, state or save-format
-  change.
+- **A slot-bound moment is described on every allied figure's tooltip
+  (RISE-0MWTXTO86004BKXJ).** A moment bound to a slot is not a stack member:
+  every allied figure on that slot paints the moment's attachment chip and
+  hovering it appends the moment's full details (title, figures, value,
+  historical text and polarity rule) after the stack summary, so one tooltip
+  explains both the stack's membership and the moment bound to its slot.
+  Presentation only — no rules, state or save-format change.
 - **The support read-out names a helper's members (RISE-0MWJP9I3F002SR5B).**
   When a contributing neighbour is a **stack**, the face-off panel's support
   line and the events log name its cards individually in stack order —

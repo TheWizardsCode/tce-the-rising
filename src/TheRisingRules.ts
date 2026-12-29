@@ -1168,11 +1168,11 @@ export interface FaceOffStackMember {
  * {@link FaceOffStackMember} records; `[]` when the side is empty.
  *
  * A member's `strength` is its **moment-inclusive** base strength: the
- * {@link BoardCard.strength} already folds in the attached moment's signed
- * value (`stateBoardToLoopBoard` applies it), so the face-off total, VP award,
- * the damage exchange reads a moment exactly like authored base
- * strength (RISE-0MWJH85S0002N6J3). The support bonus reads the
- * moment-exclusive strength separately, never through this record.
+ * {@link BoardCard.strength} already folds in the slot-bound moment's
+ * adjustment (`stateBoardToLoopBoard` applies it), so the face-off total, VP
+ * award and the damage exchange read a moment exactly like authored base
+ * strength. The support bonus reads the moment-exclusive strength separately,
+ * never through this record.
  */
 function faceOffStackMembers(
   board: LoopBoard,
@@ -1197,8 +1197,8 @@ function stackedBaseStrength(members: readonly FaceOffStackMember[]): number {
  * summed strength.
  *
  * The support contribution reads a helper stack through this helper (never
- * through {@link faceOffStackMembers}), so a moment played onto a helper never
- * enters the support contribution (RISE-0MWJH85S0002N6J3).
+ * through {@link faceOffStackMembers}), so a slot-bound moment that lifts a
+ * helper never enters the support contribution.
  *
  * Each member's moment-exclusive strength is clamped at zero
  * (RISE-0MWS1745E00585IX): a moment raises the recorded `strength` above the

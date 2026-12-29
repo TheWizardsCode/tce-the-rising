@@ -660,12 +660,11 @@ export const MOMENT_BUBBLE_FONT_SIZE = Math.round(9 * CARD_FACE_SCALE_X);
  * The bubble column is centred on the main strength badge's x
  * ({@link BADGE_CENTRE}) and starts directly below the badge's bottom edge, so
  * the bubble sits in the free top-left stamp column. The helper takes a
- * **bubble index** so a figure carrying more than one moment lays out one
- * bubble below another without redesign; the shipped one-moment-per-figure cap
- * (RISE-0MWJH85S0002N6J3) means only index `0` is reachable today, and the
- * metrics test pins both index `0` and index `1` so a future multi-moment
- * figure (the v8 slot-moment model, RISE-0MX2DW63R0026YEP) can feed the same
- * column without a redesigned layout.
+ * **bubble index** so a figure reached by more than one moment lays out one
+ * bubble below another without redesign; the shipped one-moment-per-slot cap 
+ * (RISE-0MX0J5RV4003ZQDF) means only index `0` is reachable today, and the
+ * metrics test pins both index `0` and index `1` so a future multi-moment model
+ * can feed the same column without a redesigned layout.
  *
  * @param index The zero-based bubble index in the column.
  */

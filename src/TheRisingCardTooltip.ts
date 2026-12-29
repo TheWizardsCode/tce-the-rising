@@ -32,7 +32,7 @@
  *   Strength: <1|2|3>
  *   <description>
  *   <stack summary block, when the card sits in a stack>
- *   <attached moment block, when a moment is played onto the card>
+ *   <slot-moment block, when the card's slot bears a moment>
  *   <extra lines, e.g. portrait attribution>
  *
  * @module TheRisingCardTooltip
@@ -384,10 +384,10 @@ export function adversaryTooltipSource(
  *   @link stackSummaryLines}) placed directly after the description and before
  *   `extraLines`, so the hovered card's own details read first and the stack's
  *   membership follows them.
- * @param attachedLines Optional description of a moment played onto this card
- *   ({@link attachedMomentLines}), placed after the stack summary and before
- *   `extraLines`, so the card's own details, its stack and the card played onto
- *   it all read in that order.
+ * @param attachedLines Optional description of the moment bound to this card's
+ *   slot ({@link attachedMomentLines}), placed after the stack summary and
+ *   before `extraLines`, so the card's own details, its stack and its slot's
+ *   moment all read in that order.
  */
 export function cardTooltipLines(
   source: CardTooltipSource,
@@ -577,33 +577,33 @@ export function momentTooltipContent(
     .join('\n');
 }
 
-// ── Attached moment on a host card ──────────────────────────────────────────
+// ── Slot-bound moment on the figures of its slot ────────────────────────────
 //
-// A moment is played **onto** a figure and attaches to it (`surfacing.momentId`
-// on a board placement). The host figure's tooltip already lists the figure's
+// A moment is bound to a slot's owning side (`surfacing.momentId` on every
+// allied figure of that slot). The figure's tooltip already lists the figure's
 // own facts and, when it sits in a stack, the stack membership — but it said
-// nothing about the moment played onto it, so a player had to guess what the
-// attached card does (RISE-0MWTXTO86004BKXJ). These helpers append the moment's
+// nothing about the moment bound to its slot, so a player had to guess what the
+// moment does (RISE-0MWTXTO86004BKXJ). These helpers append the moment's
 // **full** details — its title, figures, value, historical text and polarity
-// rule — to the host card's tooltip, reusing the same width budget as every
-// other tooltip block.
+// rule — to the figure's tooltip, reusing the same width budget as every other
+// tooltip block.
 
 /**
- * Compose the logical (pre-wrap) lines describing a moment attached to a host
- * card (RISE-0MWTXTO86004BKXJ).
+ * Compose the logical (pre-wrap) lines describing the moment bound to a figure's
+ * slot (RISE-0MWTXTO86004BKXJ).
  *
  * The block is the moment's own tooltip composition with a labelled header
- * (`Moment played: <title>`) in place of the bare title: when appended below a
- * figure's own details, a bare title could be mistaken for the figure's, so the
- * label makes clear that this is the card played onto the host. The rest of the
- * block — figures, value, full historical text and polarity rule — is exactly
- * {@link momentTooltipLines}'s output, so the attached card's description can
- * never drift from its own tooltip.
+ * (`Moment on this slot: <title>`) in place of the bare title: when appended
+ * below a figure's own details, a bare title could be mistaken for the figure's,
+ * so the label makes clear that this is the moment bound to its slot. The rest
+ * of the block — figures, value, full historical text and polarity rule — is
+ * exactly {@link momentTooltipLines}'s output, so the slot moment's description
+ * can never drift from its own tooltip.
  *
- * @param source The attached moment's facts (figure names already resolved), or
- *   `undefined` when the host card has no moment. An absent moment yields `[]`,
- *   which keeps an unattached card's tooltip byte-identical.
- * @returns The attached-card lines, or `[]` when there is no attached moment.
+ * @param source The slot moment's facts (figure names already resolved), or
+ *   `undefined` when the slot has no moment. An absent moment yields `[]`, which
+ *   keeps a moment-less card's tooltip byte-identical.
+ * @returns The slot-moment lines, or `[]` when there is no moment.
  */
 export function attachedMomentLines(
   source: MomentTooltipSource | undefined,

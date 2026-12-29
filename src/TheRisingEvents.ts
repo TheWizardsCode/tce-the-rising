@@ -200,10 +200,11 @@ export interface TheRisingRetirePayload
 }
 
 /**
- * A moment card was played onto a board figure (RISE-0MWR1A414003RSF3).
+ * A moment card was played onto a board slot (RISE-0MWR1A414003RSF3; slot-bound
+ * by RISE-0MX0J5RV4003ZQDF).
  *
- * Carries the moment, the target figure and the slot it sat in, plus the
- * signed base-strength change, so the live feed can narrate the play.
+ * Carries the moment, the slot it was bound to and the side that played it,
+ * plus the signed value, so the live feed can narrate the play.
  */
 export interface TheRisingMomentPlayedPayload
   extends Omit<RisingMomentPlayedEvent, 'type'> {}
@@ -591,7 +592,7 @@ export class TheRisingEventLog {
   }
 
   /**
-   * Record and emit a moment played onto a board figure (either side).
+   * Record and emit a moment played onto a board slot (either side).
    *
    * Call at the **commit point** — after the moment-play transition, before its
    * settle/presentation — so the play appears exactly once in both sinks

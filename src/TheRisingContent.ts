@@ -280,11 +280,13 @@ export const MIN_MOMENT_CARDS_PER_SIDE = 10;
 export const MAX_MOMENT_CARDS_PER_SIDE = 15;
 
 /**
- * A key-moments card: a sourced historical moment played onto a figure
- * already on the board, adding to its base strength (see
- * `docs/key-moments-design.md`). Played as the turn's single action; a
- * single-person moment is positive-only, a two-person moment is played on
- * either participant with the polarity as written on the card.
+ * A key-moments card: a sourced historical moment placed onto a timeline slot
+ * (`docs/key-moments-design.md`). Bound to a slot, it lifts every allied
+ * character there by its authored `value`, doubles the printed strength of its
+ * own-side key figure in place of that bonus, and shaves the value from a
+ * two-person moment's named enemy on the opposing side. Played as the turn's
+ * single action under the single-year placement window; a single-person moment
+ * is positive-only.
  */
 export interface MomentCard {
   /** Stable identifier (unique across the deck). */
@@ -481,10 +483,11 @@ export function findMomentById(
 /**
  * Which deck a figure id belongs to, for moment polarity and portrait lookup.
  *
- * A two-person moment attaches `+N` to its **spirit** participant and `−N` to
- * its **adversary** participant, so the face must know each participant's side
- * from the id alone. An unknown id returns `null` (never throws), letting the
- * face fall back to a placeholder rather than crash.
+ * A two-person moment names a **spirit** participant and an **adversary**
+ * participant, so the face must know each participant's side from the id alone
+ * to label the own-side key figure and the opposing named enemy correctly. An
+ * unknown id returns `null` (never throws), letting the face fall back to a
+ * placeholder rather than crash.
  *
  * @param figureId The spirit or adversary id.
  * @param roster   The roster to search (defaults to {@link ROSTER}).

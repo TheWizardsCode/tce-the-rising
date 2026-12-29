@@ -300,11 +300,12 @@ export interface SpiritPlacement {
    */
   readonly strengthReduction?: number;
   /**
-   * The key-moment card id played onto this figure, if any
-   * (RISE-0MWJH85S0002N6J3). A figure carries at most **one** moment; the
-   * moment's signed value folds into the figure's **base strength** in the
-   * rules layer and never the support bonus. Optional, so a board without a
-   * moment serialises exactly as before.
+   * Legacy figure-attached key-moment id that v7–v8 saves carried on a figure
+   * (RISE-0MWJH85S0002N6J3). A slot-bound moment now lives on
+   * {@link BoardSlot.playerMomentId} / {@link BoardSlot.adversaryMomentId}
+   * (schema v9), and the v8→v9 migration strips this field from every
+   * placement; the structural guard still accepts a well-formed value so an
+   * older payload parses cleanly.
    */
   readonly momentId?: string;
 }
@@ -322,8 +323,8 @@ export interface AdversaryPlacement {
    */
   readonly strengthReduction?: number;
   /**
-   * The key-moment card id played onto this figure, if any
-   * (RISE-0MWJH85S0002N6J3). See {@link SpiritPlacement.momentId}.
+   * Legacy figure-attached key-moment id (schema v7–v8); see
+   * {@link SpiritPlacement.momentId}.
    */
   readonly momentId?: string;
 }
@@ -2364,22 +2365,18 @@ export function retireRejection(
  */
 
 /**
- * Apply one played moment onto a board figure, shared by the player's
+ * Apply one played moment onto a board slot, shared by the player's
  * `play-moment` and the adversary's `adversary-play-moment` transitions.
  *
  * The two transitions differ only in **which hand** holds the moment (the
  * player's `hand` or the adversary's `adversaryHand`) and the **phase** check
- * each caller runs; the board arithmetic — find the target figure on either
- * side, require it to be one of the moment's participants, enforce the
- * one-moment-per-figure cap, fold the moment's signed value into the figure's
- * base strength, and drop a figure reduced to zero — is one shared path, so the
- * two sides can never drift apart.
- *
- * The signed value is {@link momentSignedValueForCard}, which honours the
- * card's own {@link MomentCard.side}: a player `side: 'spirit'` moment reads
- * `+value` on the spirit participant and `−value` on the adversary participant
- * of a two-person moment, while the adversary's mirrored `side: 'adversary'`
- * moment reads the opposite sign (producer Q1 = A).
+ * each caller runs; the board arithmetic — bind the moment to its owner's side
+ * of the target slot, enforce the one-moment-per-slot cap, and run the shared
+ * placement gate with the moment's single-year window (`momentGateFigure`) —
+ * is one shared path, so the two sides can never drift apart. The moment's
+ * aura (the allied `+value`, the key-figure doubling and the two-person
+ * named-enemy debuff) is read from the slot when the rules layer builds the
+ * board, not folded into any placement here.
  *
  * Pure: never mutates `state`; a rejected play returns the original state.
  */

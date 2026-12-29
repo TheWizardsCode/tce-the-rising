@@ -589,14 +589,14 @@ function boardStackSummary(
 }
 
 /**
- * Resolve the logical tooltip lines for a moment attached to a stack's top
- * member, or `[]` when there is none (RISE-0MWTXTO86004BKXJ).
+ * Resolve the logical tooltip lines for the moment bound to a stack's slot, or
+ * `[]` when there is none (RISE-0MWTXTO86004BKXJ).
  *
  * The renderer-free {@link attachedMomentLines} composes the block; this helper
  * only resolves the moment from its id and its participants' display names, so
- * the menu and the hover tooltip show the same attached-card facts.
+ * the menu and the hover tooltip show the same slot-moment facts.
  *
- * @param momentId The top member's attached moment id, if any.
+ * @param momentId The slot's moment id, if any.
  */
 function attachedMomentDetailLines(momentId: string | undefined): readonly string[] {
   if (!momentId) return [];
@@ -631,8 +631,7 @@ function attachedMomentDetailLines(momentId: string | undefined): readonly strin
  * dispatch still owns the phase gate the `move-timeline-card` transition
  * applies (exactly as the click/drag path does). The detail lines reuse the
  * tooltip composition — the top member's facts, the stack summary block and any
- * moment played onto that member — so the menu can never disagree with the
- * tooltip.
+ * moment bound to the slot — so the menu can never disagree with the tooltip.
  * Renderer-free: no Phaser or scene import is involved.
  *
  * @param subject  The clicked slot and its side.

@@ -478,12 +478,14 @@ interface FaceSurfacingOptions {
   /** The stack's tooltip summary, when the card sits in a multi-card stack. */
   readonly stackSummary?: CardStackSummary;
   /**
-   * The moment attached to this board figure, when one is played onto it.
+   * The slot-bound moment whose aura reaches this board figure, when there is
+   * one.
    *
-   * A moment is not its own board card: it attaches to a figure (`momentId` on
-   * the placement) and leaves with it, so the figure face paints a small
-   * attachment chip naming the moment (RISE-0MWR1A414003RSF3 AC3). Absent on a
-   * figure with no moment (and on every hand card).
+   * A moment is not its own board card: it is bound to its owner's side of a
+   * slot, so every allied figure on that slot paints a small attachment chip
+   * naming the moment (RISE-0MWR1A414003RSF3 AC3; slot-bound by
+   * RISE-0MX0J5RV4003ZQDF). Absent on a figure on a slot with no moment (and on
+   * every hand card).
    */
   readonly momentId?: string;
 }
@@ -805,8 +807,9 @@ export function cardFaceName(zone: 'hand' | 'board', cardId: string): string {
 /**
  * The display name of the attachment chip a board figure paints for its moment.
  *
- * A moment is not its own board card: it attaches to a figure and leaves with
- * it, so the figure's face carries this chip (RISE-0MWSD365I008AC70 AC3/AC5).
+ * A moment is not its own board card: it is bound to a slot, so every allied
+ * figure's face on that slot carries this chip (RISE-0MWSD365I008AC70
+ * AC3/AC5).
  */
 export function momentAttachmentChipName(momentId: string): string {
   return `moment-attachment-${momentId}`;
@@ -1416,8 +1419,8 @@ export class TheRisingRenderer {
    * (RISE-0MWR1A414003RSF3), so the hand lookup resolves either kind through
    * {@link cardFaceName} — a figure's `hand-spirit-<id>` face or a moment's
    * `hand-moment-<id>` one (RISE-0MWT53JRE0080EAK AC3). The board lookup stays
-   * figure-only: a moment is not its own board card, it attaches to a figure
-   * (the figure's face carries the attachment chip).
+   * figure-only: a moment is not its own board card, it is bound to a slot (the
+   * allied figures' faces carry the attachment chip).
    */
   findSpiritSprite(
     zone: 'hand' | 'board',
@@ -2336,14 +2339,14 @@ export class TheRisingRenderer {
   }
 
   /**
-   * Paint the moment-attachment chip a board figure carries when a moment is
-   * played onto it (RISE-0MWR1A414003RSF3 AC3).
+   * Paint the moment-attachment chip a board figure carries when its slot bears
+   * a moment (RISE-0MWR1A414003RSF3 AC3).
    *
-   * Returns the container even when no moment is attached (an empty, zero-size
+   * Returns the container even when no moment is bound (an empty, zero-size
    * holder named `moment-attachment-none`) so the face's add-order stays
-   * uniform; when a moment *is* attached the chip names it through the moment
-   * title and carries the `moment-attachment-<momentId>` name the renderer's
-   * board-attachment tests resolve.
+   * uniform; when the slot *does* bear a moment the chip names it through the
+   * moment title and carries the `moment-attachment-<momentId>` name the
+   * renderer's board-attachment tests resolve.
    */
   private createMomentAttachmentChip(momentId: string | undefined): Phaser.GameObjects.Container {
     // The chip geometry comes from the shared metrics region so the
@@ -2378,28 +2381,27 @@ export class TheRisingRenderer {
   }
 
   /**
-   * Paint the signed moment-contribution bubble a board figure carries when a
-   * key moment is attached (RISE-0MXN08L9B000GJVM).
+   * Paint the signed moment-contribution bubble a board figure carries when its
+   * slot bears a moment (RISE-0MXN08L9B000GJVM).
    *
    * The bubble sits directly below the main strength badge in the free
    * top-left stamp column (geometry in `momentBubbleCentre`) and shows the
-   * signed value of the attached moment **as this card's own side reads it** —
+   * signed value of the slot's moment **as this card's own side reads it** —
    * the value comes from `momentSignedValueForCard` (the one helper the rules,
    * the state layer and the adversary judgement use) and the numeral from
    * `momentBubbleLabel` (delegating to the shared `formatSignedMomentValue`),
    * so base strength and moment contribution read side by side on the face.
    * The main badge deliberately excludes the moment (`cardBadgeStrength`,
-   * `authored − reduction`), so the two read together equal the total the rules
-   * fight at.
+   * `authored − reduction`).
    *
-   * Returns `null` when no moment is attached (or the id is unknown), so a
-   * figure with no moment paints no bubble at all. The bubble lives in its own
-   * `moment-bubble-group-<cardId>` group — a sibling of the strength-badge
-   * group, never a child of it — so the mid-duel in-place
-   * `repaintStrengthBadgeOn` never touches it. One bubble is painted today:
-   * the shipped one-moment-per-figure cap (RISE-0MWJH85S0002N6J3) leaves the
-   * placement's `momentId` a scalar, and the indexed `momentBubbleCentre`
-   * helper is ready for a future multi-moment figure.
+   * Returns `null` when the slot bears no moment (or the id is unknown), so a
+   * figure on a moment-less slot paints no bubble at all. The bubble lives in
+   * its own `moment-bubble-group-<cardId>` group — a sibling of the
+   * strength-badge group, never a child of it — so the mid-duel in-place
+   * `repaintStrengthBadgeOn` never touches it. One bubble is painted today: the
+   * shipped one-moment-per-slot cap keeps the slot's moment id a scalar, and
+   * the indexed `momentBubbleCentre` helper is ready for a future multi-moment
+   * model.
    */
   private createMomentBubble(
     cardId: string,
@@ -2807,10 +2809,10 @@ export class TheRisingRenderer {
    * (RISE-0MVSRUEZ0009O4QG, parent AC5). The total is the one the rules/state
    * accessors supplied — never re-derived here.
    *
-   * A board card that has a **moment played onto it** additionally carries the
-   * moment's full details ({@link attachedMomentLines}): its title, figures,
-   * value, historical text and polarity rule, so a player can read what the
-   * attached card does without leaving the board (RISE-0MWTXTO86004BKXJ).
+   * A board card on a **moment-bearing slot** additionally carries the moment's
+   * full details ({@link attachedMomentLines}): its title, figures, value,
+   * historical text and polarity rule, so a player can read what the slot's
+   * moment does without leaving the board (RISE-0MWTXTO86004BKXJ).
    */
   private cardTooltipText(
     card: Spirit | Adversary,
@@ -2832,12 +2834,13 @@ export class TheRisingRenderer {
   }
 
   /**
-   * Resolve the logical tooltip lines for a moment attached to a board card.
+   * Resolve the logical tooltip lines for the moment bound to a board card's
+   * slot.
    *
    * The renderer-free {@link attachedMomentLines} composes the block; this method
    * only resolves the moment from its id and its participants' display names.
-   * An absent or unknown id yields `[]`, leaving an unattached card's tooltip
-   * byte-identical.
+   * An absent or unknown id yields `[]`, leaving a card on a moment-less slot's
+   * tooltip byte-identical.
    */
   private attachedMomentTooltipLines(momentId: string | undefined): readonly string[] {
     if (!momentId) return [];

@@ -329,13 +329,14 @@ export type RisingFaceOffInput = Omit<
 };
 
 /**
- * A moment card was played onto a board figure (RISE-0MWR1A414003RSF3).
+ * A moment card was played onto a board slot (RISE-0MWR1A414003RSF3; slot-bound
+ * by RISE-0MX0J5RV4003ZQDF).
  *
- * A moment is not placed in a slot as its own board card; it attaches to a
- * figure already on the board, so the record names the **target figure** (and
- * the slot it sat in) rather than a slot the play created. `signedValue` is the
- * base-strength change the play applied, read from the card's own side, so a
- * balance pass can read the effect without re-deriving the polarity.
+ * A moment is bound to the owner's side of the slot it was played on rather than
+ * attaching to a figure, so the record names the **slot** it was bound to.
+ * `signedValue` is the authored value of the moment's aura, read from the
+ * card's own side, so a balance pass can read the effect without re-deriving
+ * the polarity.
  */
 export interface RisingMomentPlayedEvent {
   readonly type: 'moment-played';
@@ -989,7 +990,7 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
     return this.recordEvent(event) as RisingPlacementAttemptedEvent;
   }
 
-  /** Record a moment played onto a board figure (RISE-0MWR1A414003RSF3). */
+  /** Record a moment played onto a board slot (RISE-0MWR1A414003RSF3). */
   recordMomentPlayed(
     turn: number,
     side: 'player' | 'adversary',

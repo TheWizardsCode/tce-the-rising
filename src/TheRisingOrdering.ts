@@ -114,18 +114,18 @@ export interface BoardCard {
    */
   readonly birthYear?: number;
   /**
-   * The key-moment card id played onto this figure, if any (a figure carries
-   * at most one moment — `docs/key-moments-design.md`). Resolved through
+   * The slot-bound moment card id whose aura reaches this card, if any (see
+   * `docs/key-moments-design.md`). Resolved through
    * {@link ./TheRisingContent.findMomentById}; the signed value it contributes
    * is carried by {@link momentStrength}.
    */
   readonly momentId?: string;
   /**
-   * The signed base-strength change the attached {@link momentId} contributes
-   * (`+N` for a single-person or spirit-side target, `−N` for an
-   * adversary-side two-person target). Absent when the figure carries no
-   * moment. Kept separate from {@link strength} so the support bonus — which
-   * never reads a moment — can read the authored effective strength alone.
+   * The signed base-strength adjustment the slot's moment(s) contribute to this
+   * card (the allied `+value` or key-figure doubling, or the two-person named
+   * enemy's `−value`). Absent when no slot moment reaches the card. Kept
+   * separate from {@link strength} so the support bonus — which never reads a
+   * moment — can read the moment-exclusive strength alone.
    */
   readonly momentStrength?: number;
 }
