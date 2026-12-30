@@ -1815,9 +1815,10 @@ export class TheRisingTurnController {
     const cardId = state.hand[handIndex]!;
     if (isMomentId(cardId)) {
       // A moment is its own single-card play (never stacked with figures):
-      // select it alone (or toggle it off), highlight the participant figures
-      // it can target, and skip the placement explanation — a moment is not
-      // placed into a slot (RISE-0MWR1A414003RSF3 AC4).
+      // select it alone (or toggle it off), highlight the slots it can be
+      // played to under the shared placement gate, and skip the placement
+      // explanation — a moment targets a board slot, not a figure
+      // (RISE-0MX0HMVWT002YPMC).
       const alreadySelected =
         this.selection.length === 1 && this.selection[0] === handIndex;
       this.setSelection(alreadySelected ? [] : [handIndex]);
@@ -5088,8 +5089,8 @@ export class TheRisingTurnController {
    * Present the adversary's moment round (RISE-0MWR1A414003RSF3 AC5).
    *
    * The chooser ({@link adversaryChooseMoment}) has surfaced which moment lands
-   * on which figure; this seam applies the `adversary-play-moment` transition,
-   * records and presents the play (the target figure and the signed value it
+   * on which slot; this seam applies the `adversary-play-moment` transition,
+   * records and presents the play (the target slot and the signed value it
    * changed), then settles the round through the shared end check — the same
    * settle every other adversary decision uses. A defensive disagreement between
    * chooser and transition settles the round with the rules reason rather than
@@ -5481,10 +5482,9 @@ export class TheRisingTurnController {
             onPrimaryDown: () => {
               const live = renderer.boardCardSlotIndex(card);
               if (live === undefined) return;
-              // With a moment selected, a card click names the **figure** the
-              // moment lands on — the precise polarity choice for a two-person
-              // moment (RISE-0MWR1A414003RSF3 Q1). Otherwise the click is the
-              // ordinary slot gesture.
+              // With a moment selected, a card click names the **slot** the
+              // moment is played onto (RISE-0MX0HMVWT002YPMC). Otherwise the
+              // click is the ordinary slot gesture.
               const momentId = this.selectedMomentId();
               if (momentId !== null) {
                 this.commitMomentPlayOnSlot(momentId, live);
@@ -6341,9 +6341,9 @@ export class TheRisingTurnController {
       return;
     }
     if (isMomentId(cardId)) {
-      // A moment targets figures already on the board, so its highlights are
-      // the slots that hold one of its participants (RISE-0MWR1A414003RSF3
-      // AC4).
+      // A moment targets a slot under the shared placement gate, so its
+      // highlights are the slots it may legally be played to
+      // ({@link momentTargetSlots}).
       this.renderer.setBoardSlotHighlights(this.momentTargetSlots(cardId));
       return;
     }
@@ -6369,9 +6369,9 @@ export class TheRisingTurnController {
     const pressed = this.selection[this.selection.length - 1]!;
     const spiritId = this.getState().hand[pressed];
     if (!spiritId) return false;
-    // A moment is not placed into a slot, so the "no legal slot" explanation
-    // never applies to it: it explains its own rejection when a target is
-    // clicked (RISE-0MWR1A414003RSF3 AC4).
+    // A moment's rejection is explained when a target slot is clicked
+    // (commitMomentPlayOnSlot), so the generic "no legal slot" explanation
+    // never applies to it (RISE-0MWR1A414003RSF3 AC4).
     if (isMomentId(spiritId)) return false;
     const slots = this.getValidDropSlots({ kind: 'hand', handIndex: pressed, spiritId });
     if (slots.length > 0) return false;

@@ -589,20 +589,22 @@ export function momentSlotAdjustment(
 }
 
 /**
- * The signed base-strength change a moment applies when played onto a figure
- * on the given side (see `docs/key-moments-design.md`).
+ * The signed base-strength change a moment reads against a participant on the
+ * given side (see `docs/key-moments-design.md`).
  *
- * A **single-person** moment is positive-only: it always adds `+value`, never
- * reduces. A **two-person** moment is played on either participant with the
- * polarity as written on the card — `+value` on the spirit participant,
- * `−value` on the adversary participant — so the sign is fixed by the target's
- * side, not the player's choice.
+ * A **single-person** moment is positive-only: it always reads `+value`, never
+ * reduces. A **two-person** moment reads the polarity as written on the card —
+ * `+value` on the spirit participant, `−value` on the adversary participant —
+ * so the sign is fixed by the participant's side, not the player's choice. A
+ * slot-bound moment is applied to each figure through
+ * {@link momentSlotAdjustment}.
  *
- * @param moment     The moment card being played.
- * @param targetSide Which side the target figure sits on (`spirit` for the
- *   player's side, `adversary` for the adversary's).
- * @returns `+moment.value` for a single-person moment or a spirit-side target,
- *   `−moment.value` for an adversary-side target of a two-person moment.
+ * @param moment     The moment card.
+ * @param targetSide The side of the participant the reading is taken against
+ *   (`spirit` for the player's side, `adversary` for the adversary's).
+ * @returns `+moment.value` for a single-person moment or a spirit-side
+ *   participant, `−moment.value` for an adversary-side participant of a
+ *   two-person moment.
  */
 export function momentSignedValue(moment: MomentCard, targetSide: MomentSide): number {
   if (moment.polarity === 'single') {
@@ -612,8 +614,8 @@ export function momentSignedValue(moment: MomentCard, targetSide: MomentSide): n
 }
 
 /**
- * The base-strength change a moment applies to a target figure, read **from the
- * card's own side** (its {@link MomentCard.side} tag).
+ * The signed value a moment reads for a participant, read **from the card's
+ * own side** (its {@link MomentCard.side} tag).
  *
  * A moment's polarity is written as the **spirit-facing** reading
  * ({@link momentSignedValue}): `+value` on the spirit participant, `−value` on
@@ -622,15 +624,16 @@ export function momentSignedValue(moment: MomentCard, targetSide: MomentSide): n
  * two-person moment reads `+value` on the **adversary** participant and
  * `−value` on the spirit participant, while a single-person moment stays
  * positive-only on either side. This helper collapses both readings into one
- * by honouring the card's own side, so the rules layer and both sides'
- * play-moment transitions fold one consistent value.
+ * by honouring the card's own side, so the card face and the moment bubble
+ * fold one consistent polarity copy; the slot-bound strength effect is applied
+ * by {@link momentSlotAdjustment}.
  *
- * @param moment     The moment card being played.
- * @param targetSide Which side the target figure sits on (`spirit` for the
+ * @param moment     The moment card.
+ * @param targetSide Which side the participant sits on (`spirit` for the
  *   player's side, `adversary` for the adversary's).
- * @returns `+moment.value` for a single-person moment or when the target sits
- *   on the card's own side; `−moment.value` for a two-person moment played on
- *   the card's opposing side.
+ * @returns `+moment.value` for a single-person moment or when the participant
+ *   sits on the card's own side; `−moment.value` for a two-person moment read
+ *   against the card's opposing side.
  */
 export function momentSignedValueForCard(moment: MomentCard, targetSide: MomentSide): number {
   if (moment.polarity === 'single') {

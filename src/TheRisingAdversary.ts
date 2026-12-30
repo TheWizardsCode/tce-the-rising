@@ -262,15 +262,17 @@
  * shipped mechanics keep their documented ladder byte-identical
  * ({@link scoreSacrificePlacement} / {@link adversaryChooseSacrifice}).
  *
- * **The moment rung (RISE-0MWJHR4IQ000MHPU).** Directly below the
- * winning-placement rung and above the denial / sacrifice / draw / retire /
- * discard rungs, the adversary may **play a moment** when one improves a
- * slot's outcome: {@link adversaryChooseMoment} enumerates each held moment
- * crossed with each of its participant figures already on the board, prices
- * it with {@link scoreMomentPlay} — a weighted score over the **verdict
- * flip**, the **strength delta** and the **denial-like value**, reading the
- * moment's **mirrored polarity as written** — and the best admissible play
- * (`net > {@link MOMENT_NET_THRESHOLD}`) becomes the turn's single action.
+ * **The moment rung (RISE-0MWJHR4IQ000MHPU; slot-targeted since
+ * RISE-0MX0J5VB7006NJHW).** Directly below the winning-placement rung and
+ * above the denial / sacrifice / draw / retire / discard rungs, the adversary
+ * may **play a moment** when one improves a slot's outcome:
+ * {@link adversaryChooseMoment} enumerates each held moment crossed with each
+ * board slot, prices it with {@link scoreMomentPlay} — a weighted score over
+ * the **verdict flip**, the **strength delta**, the **denial-like value** and
+ * the no-battle **sweep penalty**, built from the summed allied slot buff and
+ * the named-enemy debuff ({@link momentSlotAuraTerms}) — and the best
+ * admissible play (`net > {@link MOMENT_NET_THRESHOLD}`) becomes the turn's
+ * single action.
  * A moment in hand is never a placement candidate, and a winning placement
  * is never passed over for a moment.
  *
@@ -2803,17 +2805,17 @@ export function adversarySlot(
  * kept rather than dismantled, and the turn falls through to the discard rung —
  * spending the turn on a dead hand card instead of giving up the wall.
  *
- * **The moment rung (RISE-0MWJHR4IQ000MHPU).** Directly below the winning
- * placement rung and above the denial / sacrifice / draw / retire / discard
- * rungs, the adversary may **play a moment** when one improves a slot's
- * outcome: {@link adversaryChooseMoment} enumerates each held moment crossed
- * with each of its participant figures on the board, prices it with
- * {@link scoreMomentPlay}, and the best admissible play (`net > threshold`)
- * becomes the turn's single action — replacing draw / play / discard. The
- * decision surfaces the play (which moment, which target) so the caller
- * applies the model's `play-moment` transition. A moment in hand is never a
- * placement candidate, and a winning placement is never passed over for a
- * moment.
+ * **The moment rung (RISE-0MWJHR4IQ000MHPU; slot-targeted since
+ * RISE-0MX0J5VB7006NJHW).** Directly below the winning placement rung and
+ * above the denial / sacrifice / draw / retire / discard rungs, the adversary
+ * may **play a moment** when one improves a slot's outcome:
+ * {@link adversaryChooseMoment} enumerates each held moment crossed with each
+ * board slot, prices it with {@link scoreMomentPlay}, and the best admissible
+ * play (`net > threshold`) becomes the turn's single action — replacing draw /
+ * play / discard. The decision surfaces the play (which moment, which slot)
+ * so the caller applies the model's `play-moment` transition. A moment in hand
+ * is never a placement candidate, and a winning placement is never passed over
+ * for a moment.
  */
 export type AdversaryDecision = 'draw' | 'place' | 'discard' | 'retire' | 'moment';
 
@@ -5328,7 +5330,7 @@ function playAdversaryOneActionRound(
     // The chooser surfaced the play; the state is unchanged and the play is
     // carried on the result for the turn controller to apply. The
     // `TheRisingTurnController` seam applies the `adversary-play-moment` transition
-    // (naming the moment and its target figure), so this driver never duplicates
+    // (naming the moment and the target slot), so this driver never duplicates
     // that transition (RISE-0MWJHR4IQ000MHPU).
     const moment = adversaryChooseMoment(state, options);
     return {
