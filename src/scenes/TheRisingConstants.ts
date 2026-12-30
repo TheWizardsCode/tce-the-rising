@@ -86,15 +86,19 @@ export const RISING_CARD_H = CARD_FACE_HEIGHT;
 export const RISING_FACE_OFF_DEPTH = 20;
 
 /**
- * Horizontal spacing (px) between supporting cards staged at the contested
- * slot while the player decides the `Initiate Face-Off?` confirmation gate
- * (RISE-0MXUB0TD90093OOV).
+ * Paint depth a supporting card is raised to while it is staged at the
+ * contested slot for the `Initiate Face-Off?` confirmation gate
+ * (RISE-0MXUB0TD90093OOV, parent RISE-0MXU9ZQ8Q004QFNP).
  *
- * The preview fans every supporting card around the contested slot centre so
- * all contributing members are visibly off their own slots; the return beat
- * restores each card's captured home position exactly.
+ * Board cards all rest on Phaser's default depth `0`, so a staged card would
+ * paint under the contested slot's own stack in display-list order. Raising
+ * every staged card above the board (and below the hand band, the face-off
+ * panel and the dialog) keeps the whole staged fan visible; the per-card step
+ * orders the fan left → right = back → front.
  */
-export const RISING_SUPPORT_PREVIEW_FAN_STEP = 18;
+export const RISING_SUPPORT_PREVIEW_DEPTH = 2;
+/** Depth step between adjacent members of the staged support preview fan. */
+export const RISING_SUPPORT_PREVIEW_DEPTH_STEP = 0.01;
 
 /**
  * Compact `Initiate Face-Off?` confirmation surface

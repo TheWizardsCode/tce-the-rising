@@ -2243,6 +2243,9 @@ describe('progressiveFaceOff cascade presentation (AC2)', () => {
       onComplete?: () => void;
     };
     expect(move).toMatchObject({ x: 100, y: 300, duration: RISING_TIMELINE_SHIFT_DURATION });
+    // A slot-0 shift carries no fan rotation, so the tween leaves the card's
+    // rotation alone (the staging preview's rotation support is opt-in).
+    expect(move).not.toHaveProperty('rotation');
     // The completion fires once every card has landed.
     [...scene.tweens.add.mock.calls].forEach(([options]) => {
       (options as { onComplete?: () => void }).onComplete?.();
@@ -2544,6 +2547,90 @@ describe('reduced-motion support staging preview (RISE-0MXUB0VTY000H4T8)', () =>
     const emptyComplete = vi.fn();
     reduced.stageSupportPreview([], emptyComplete);
     expect(emptyComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC1 — a staged card carries the fan rotation and raised depth, and the return restores the resting pose', () => {
+    type StagedTarget = {
+      x: number;
+      y: number;
+      rotation: number;
+      depth: number;
+      setDepth: (value: number) => void;
+    };
+    const makeTarget = (x: number, y: number, rotation: number): StagedTarget => ({
+      x,
+      y,
+      rotation,
+      depth: 0,
+      setDepth(value: number) {
+        this.depth = value;
+      },
+    });
+
+    // Animated staging: the card is raised above the board (depth applied at
+    // the start) and its rotation tweens to the fan's tilt.
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const target = makeTarget(110, 430, 0.3);
+    animator.stageSupportPreview([
+      {
+        target: target as never,
+        from: { x: 110, y: 430 },
+        to: { x: 600, y: 465 },
+        fromRotation: 0.3,
+        toRotation: 0.12,
+        fromDepth: 0,
+        toDepth: 2.02,
+      },
+    ]);
+    expect(target.depth).toBe(2.02);
+    const [options] = scene.tweens.add.mock.calls[0]!;
+    expect(options).toMatchObject({ x: 600, y: 465, rotation: 0.12 });
+
+    // Reduced motion: the same staged pose snaps on the same tick with no tween.
+    const reducedScene = makeScene();
+    const reduced = new TheRisingAnimator(reducedScene as never, null);
+    reduced.reducedMotion = true;
+    const snapped = makeTarget(110, 430, 0.3);
+    reduced.stageSupportPreview([
+      {
+        target: snapped as never,
+        from: { x: 110, y: 430 },
+        to: { x: 600, y: 465 },
+        fromRotation: 0.3,
+        toRotation: 0.12,
+        fromDepth: 0,
+        toDepth: 2.02,
+      },
+    ]);
+    expect(reducedScene.tweens.add).not.toHaveBeenCalled();
+    expect(snapped).toMatchObject({
+      x: 600,
+      y: 465,
+      rotation: 0.12,
+      depth: 2.02,
+    });
+
+    // The return move swaps the ends, so the resting rotation and depth return
+    // exactly and the tween retraces them.
+    const returnScene = makeScene();
+    const returning = new TheRisingAnimator(returnScene as never, null);
+    const home = makeTarget(110, 430, 0.3);
+    home.depth = 2.02;
+    returning.returnSupportPreview([
+      {
+        target: home as never,
+        from: { x: 600, y: 465 },
+        to: { x: 110, y: 430 },
+        fromRotation: 0.12,
+        toRotation: 0.3,
+        fromDepth: 2.02,
+        toDepth: 0,
+      },
+    ]);
+    expect(home.depth).toBe(0);
+    const [returnOptions] = returnScene.tweens.add.mock.calls[0]!;
+    expect(returnOptions).toMatchObject({ x: 110, y: 430, rotation: 0.3 });
   });
 });
 

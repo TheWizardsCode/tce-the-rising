@@ -828,6 +828,15 @@ base strength **once**, exactly as the rule above describes; the arena simply
 stages each of its members so every card that took part is visible, and the
 support read-out still names the stack as `+5 (3+1+1)`.
 
+**The staging fan is the shared stack fan.** The supporting cards do not pile
+onto the contested slot: each side fans its own supporters about the slot
+centre with the same tilted stack-fan geometry the board's stacks use
+(`stackFanSpreads`), budgeted by `supportPreviewFanBudget` from the viewport
+edge so the outermost tilted card stays inside the screen. Every staged card
+therefore keeps a visible sliver with its top-left strength badge and the
+fan's tilt, is raised above the board in fan order while staged, and returns to
+its captured resting position, rotation and depth on `No`.
+
 **The confirmation surface is compact and scrim-free**
 (RISE-0MY64FNEJ002XHLK). The `Initiate Face-Off?` dialog is a game-local
 compact surface in `TheRisingScene`, not the shared `createOverlayDialog`

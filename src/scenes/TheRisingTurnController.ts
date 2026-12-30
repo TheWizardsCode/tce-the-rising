@@ -135,8 +135,13 @@ import {
 import {
   RISING_DISCARD_FLIGHT_DEPTH,
   RISING_SLOT_DROP_PADDING,
-  RISING_SUPPORT_PREVIEW_FAN_STEP,
+  RISING_SUPPORT_PREVIEW_DEPTH,
+  RISING_SUPPORT_PREVIEW_DEPTH_STEP,
 } from './TheRisingConstants';
+import {
+  stackFanSpreads,
+  supportPreviewFanBudget,
+} from './TheRisingLayoutAdapter';
 import {
   RISING_CASCADE_HOLD,
   RISING_DISCARD_FLIGHT_DURATION,
@@ -2988,6 +2993,10 @@ export class TheRisingTurnController {
           target: move.target,
           from: move.to,
           to: move.from,
+          ...(move.toRotation === undefined ? {} : { fromRotation: move.toRotation }),
+          ...(move.fromRotation === undefined ? {} : { toRotation: move.fromRotation }),
+          ...(move.toDepth === undefined ? {} : { fromDepth: move.toDepth }),
+          ...(move.fromDepth === undefined ? {} : { toDepth: move.fromDepth }),
         })),
         releaseOnNo,
       );
@@ -3029,6 +3038,15 @@ export class TheRisingTurnController {
    * contributing support stacks, from its own slot to the contested slot.
    * Rules-sourced: the stacks are exactly the request's
    * {@link SupportBonus.helpers}, expanded to every member bottom → top.
+   *
+   * Each side fans its own supporting cards around the contested slot centre
+   * through the shared stack-fan geometry ({@link stackFanSpreads}, budgeted by
+   * {@link supportPreviewFanBudget} against the viewport edge) so every
+   * participating card reads as its own card — a visible sliver with its
+   * strength badge and the fan's tilt — instead of stacking behind its
+   * neighbours. The staged cards are raised above the board in fan order
+   * (`toDepth`) and their resting rotation and depth are captured so the `No`
+   * return restores the exact home pose.
    */
   private buildSupportPreviewMoves(
     state: RisingState,
@@ -3037,38 +3055,41 @@ export class TheRisingTurnController {
   ): TimelineShiftCardMove[] {
     const centre = this.renderer.boardSlots()[slotIndex];
     if (!centre) return [];
-    const staged: Array<{ side: BoardSide; cardId: string }> = [];
-    for (const side of ['player', 'adversary'] as const) {
-      const support = side === 'player' ? request.playerSupport : request.adversarySupport;
+    const layoutViewport = (
+      this.renderer as unknown as { getLayout?: () => { viewport?: { width?: number } } }
+    ).getLayout?.()?.viewport;
+    const budget = supportPreviewFanBudget(centre.x, layoutViewport?.width);
+    const moves: TimelineShiftCardMove[] = [];
+    const stageSide = (side: BoardSide, support: SupportBonus): void => {
+      const cardIds: string[] = [];
       for (const helper of support.helpers) {
-        if (side === 'player') {
-          for (const member of stackMembers(state.board, helper.slotIndex, 'player')) {
-            staged.push({ side, cardId: member.spiritId });
-          }
-        } else {
-          for (const member of stackMembers(state.board, helper.slotIndex, 'adversary')) {
-            staged.push({ side, cardId: member.adversaryId });
-          }
+        for (const member of stackMembers(state.board, helper.slotIndex, side)) {
+          cardIds.push('spiritId' in member ? member.spiritId : member.adversaryId);
         }
       }
-    }
-    const moves: TimelineShiftCardMove[] = [];
-    const count = staged.length;
-    staged.forEach((card, index) => {
-      const found = this.renderer.findBoardCardAtSlot(card.side, card.cardId);
-      if (!found) return;
-      const sprite = found.sprite;
-      const fanOffset = (index - (count - 1) / 2) * RISING_SUPPORT_PREVIEW_FAN_STEP;
-      const to = {
-        x: centre.x + fanOffset,
-        y: centre.y + (card.side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET),
-      };
-      moves.push({
-        target: sprite,
-        from: { x: sprite.x, y: sprite.y },
-        to,
+      const spreads = stackFanSpreads(cardIds.length, { budget });
+      const y = centre.y + (side === 'player'
+        ? RISING_BOARD_CARD_OFFSET
+        : -RISING_BOARD_CARD_OFFSET);
+      cardIds.forEach((cardId, index) => {
+        const found = this.renderer.findBoardCardAtSlot(side, cardId);
+        if (!found) return;
+        const sprite = found.sprite;
+        const spread = spreads[index] ?? { offset: 0, angle: 0 };
+        moves.push({
+          target: sprite,
+          from: { x: sprite.x, y: sprite.y },
+          to: { x: centre.x + spread.offset, y },
+          fromRotation: sprite.rotation,
+          toRotation: spread.angle,
+          fromDepth: (sprite as unknown as { depth?: number }).depth ?? 0,
+          toDepth: RISING_SUPPORT_PREVIEW_DEPTH
+            + moves.length * RISING_SUPPORT_PREVIEW_DEPTH_STEP,
+        });
       });
-    });
+    };
+    stageSide('player', request.playerSupport);
+    stageSide('adversary', request.adversarySupport);
     return moves;
   }
 

@@ -884,6 +884,38 @@ const TILTED_FAN_HALF_WIDTH_PX = tiltedCardHalfWidth(
 );
 
 /**
+ * The horizontal budget the pre-face-off support staging fan may spend on each
+ * side of the contested slot centre (RISE-0MXUB0TD90093OOV, parent
+ * RISE-0MXU9ZQ8Q004QFNP).
+ *
+ * The staged supporters fan out around the contested slot through
+ * {@link stackFanSpreads} so every contributing card reads as its own card
+ * (a sliver and its top-left strength badge) rather than stacking behind its
+ * neighbours. A board stack's fan is bounded by its own slot cell; the staged
+ * cards are only shown over the slots their own supporters vacated, so their
+ * bound is the **viewport edge**: the outermost tilted corner stays a margin
+ * inside it. The budget only compresses deeper fans — a shallow one reaches
+ * the stack fan's own preferred step (twice the badge step).
+ *
+ * @param slotCentreX The x of the contested slot's centre.
+ * @param viewportWidth The resolved viewport width (defaults to the shipped 1280).
+ * @param maxAngleDegrees The fan's tilt cap (defaults to the stack fan's 19°).
+ * @param margin Gap kept between the fan's outermost tilted corner and the edge.
+ */
+export function supportPreviewFanBudget(
+  slotCentreX: number,
+  viewportWidth: number = THE_RISING_VIEWPORT.width,
+  maxAngleDegrees: number = RISING_STACK_TILT_MAX_DEGREES,
+  margin: number = RISING_STACK_FAN_BAND_MARGIN_PX,
+): number {
+  const halfExtent = maxAngleDegrees === RISING_STACK_TILT_MAX_DEGREES
+    ? TILTED_FAN_HALF_WIDTH_PX
+    : tiltedCardHalfWidth(Math.max(0, maxAngleDegrees) * DEGREES_TO_RADIANS);
+  const sideRoom = Math.min(slotCentreX, Math.max(0, viewportWidth - slotCentreX));
+  return Math.max(0, sideRoom - halfExtent - margin);
+}
+
+/**
  * The horizontal extent of the top-left strength badge from the card's left
  * edge, in logical pixels.
  *

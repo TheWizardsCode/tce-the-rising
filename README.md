@@ -680,12 +680,16 @@ presentation work**.
 
 - **Staging preview** — every member of both sides' contributing support stacks
   (`SupportBonus.helpers`, expanded bottom → top) slides from its own slot to the
-  contested slot, fanned about the slot centre by
-  `RISING_SUPPORT_PREVIEW_FAN_STEP` (18 px), so the whole commitment reads before
-  you answer. The preview is rules-sourced: the staged set **is** the set the
-  resolution will read, never a reading of the display list. The dialog opens
-  only once the staging slide has settled (`stageSupportPreview`'s completion
-  hook), so every staged card is in place when the question appears.
+  contested slot, **fanned per side around the slot centre** through the shared
+  stack-fan geometry (`stackFanSpreads`, budgeted by `supportPreviewFanBudget`
+  against the viewport edge), so each supporting card reads as its own card —
+  its sliver, its top-left strength badge and the fan's tilt — instead of
+  stacking behind its neighbours. The staged cards are raised above the board
+  in fan order while staged; the preview is rules-sourced: the staged set **is**
+  the set the resolution will read, never a reading of the display list. The
+  dialog opens only once the staging slide has settled
+  (`stageSupportPreview`'s completion hook), so every staged card is in place
+  when the question appears.
 - **The dialog** — `Initiate Face-Off?` is a compact, scrim-free confirmation
   surface (RISE-0MY64FNEJ002XHLK) rather than a full-screen modal: one
   HUD-parented container holding a small opaque box

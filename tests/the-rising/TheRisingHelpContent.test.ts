@@ -288,7 +288,12 @@ describe('docs — the face-off confirmation gate is documented (RISE-0MXUB0WG80
     // rules layer, never from what is on screen.
     expect(README).toMatch(/provisional/);
     expect(README).toContain('evaluateSupportBonus');
-    expect(README).toContain('RISING_SUPPORT_PREVIEW_FAN_STEP');
+    expect(README).toContain('stackFanSpreads');
+    expect(README).toContain('supportPreviewFanBudget');
+    // Every staged supporting card fans out around the contested slot so it
+    // reads as its own card instead of stacking behind its neighbours.
+    expect(README).toMatch(/fanned per side around the slot centre/);
+    expect(README).toMatch(/instead of\s+stacking behind its neighbours/);
     // The dialog is a compact, scrim-free surface placed clear of the staged
     // cards (RISE-0MY64FNEJ002XHLK), not the shared full-screen overlay helper.
     expect(README).toContain('RISING_FACE_OFF_DIALOG_WIDTH');
@@ -340,6 +345,8 @@ describe('docs — the face-off confirmation gate is documented (RISE-0MXUB0WG80
     expect(body).toMatch(/\*\*`No`\*\*/);
     // The staged set is both sides' whole commitment, from the rules records.
     expect(body).toMatch(/every member of each contributing support stack/);
+    expect(body).toMatch(/fanned out side by side around the slot/);
+    expect(body).toMatch(/every participating card is visible/);
     expect(body).toMatch(/rules records/);
     // Cancelling costs nothing.
     expect(body).toMatch(/cancels the contest at no cost/);
@@ -401,6 +408,11 @@ describe('docs — the face-off confirmation gate is documented (RISE-0MXUB0WG80
     expect(STACKING_DESIGN).toMatch(/confirmation surface is compact and scrim-free/i);
     expect(STACKING_DESIGN).toMatch(/no\*\* full-screen scrim/);
     expect(STACKING_DESIGN).toContain('RISING_FACE_OFF_DIALOG_WIDTH');
+    // The staged cards fan out side by side around the contested slot so each
+    // one stays visible (the shared stack-fan geometry, budgeted to the
+    // viewport edge) while the player answers.
+    expect(STACKING_DESIGN).toMatch(/The staging fan is the shared stack fan/);
+    expect(STACKING_DESIGN).toContain('supportPreviewFanBudget');
     // The staged cards stay visible while the player answers, and the dialog
     // opens only once the staging slide has settled.
     expect(STACKING_DESIGN).toMatch(/stay visible while the player answers/);

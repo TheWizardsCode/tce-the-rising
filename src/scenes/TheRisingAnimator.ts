@@ -1814,6 +1814,25 @@ export interface TimelineShiftCardMove {
   readonly from: { x: number; y: number };
   /** The card's post-shift resting position. */
   readonly to: { x: number; y: number };
+  /**
+   * Optional rotation (radians) the card rests at before the slide. Omitted
+   * when the slide leaves the rotation alone (the slot-0 shift does).
+   */
+  readonly fromRotation?: number;
+  /**
+   * Optional rotation (radians) the card settles at. The support staging
+   * preview fans its cards with the shared stack-fan tilt; the return beat
+   * swaps `from`/`to` so the resting tilt comes back exactly.
+   */
+  readonly toRotation?: number;
+  /** Optional resting paint depth before the slide. */
+  readonly fromDepth?: number;
+  /**
+   * Optional paint depth the card sits at while it moves (applied at the start
+   * of the slide and snapped under reduced motion). The support staging preview
+   * raises its cards above the board in fan order so the fan is visible.
+   */
+  readonly toDepth?: number;
 }
 
 /**
@@ -3061,7 +3080,11 @@ export class TheRisingAnimator {
    *
    * Split out of {@link TheRisingAnimator.shiftTimelineCards} so the owning
    * mechanic is named positively at the fork: the caller decides whether the
-   * shift plays, this method plays it.
+   * shift plays, this method plays it. A move that carries `toRotation` /
+   * `fromRotation` tweens the rotation alongside the position and a `toDepth`
+   * raises the card into its seat's paint band at the start (the support
+   * staging preview fans its cards above the board); both snap under reduced
+   * motion so the settled pose loses no information.
    */
   private slideTimelineCards(
     moves: readonly TimelineShiftCardMove[],
@@ -3075,6 +3098,11 @@ export class TheRisingAnimator {
       for (const move of moves) {
         move.target.x = move.to.x;
         move.target.y = move.to.y;
+        if (move.toRotation !== undefined) move.target.rotation = move.toRotation;
+        if (move.toDepth !== undefined) {
+          (move.target as unknown as { setDepth?: (depth: number) => void })
+            .setDepth?.(move.toDepth);
+        }
       }
       onComplete?.();
       return;
@@ -3083,10 +3111,16 @@ export class TheRisingAnimator {
     for (const move of moves) {
       move.target.x = move.from.x;
       move.target.y = move.from.y;
+      if (move.fromRotation !== undefined) move.target.rotation = move.fromRotation;
+      if (move.toDepth !== undefined) {
+        (move.target as unknown as { setDepth?: (depth: number) => void })
+          .setDepth?.(move.toDepth);
+      }
       this.scene.tweens.add({
         targets: move.target as unknown as object,
         x: move.to.x,
         y: move.to.y,
+        ...(move.toRotation === undefined ? {} : { rotation: move.toRotation }),
         duration: RISING_TIMELINE_SHIFT_DURATION,
         ease: 'Sine.inOut',
         onComplete: () => {

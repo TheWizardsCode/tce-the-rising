@@ -66,7 +66,9 @@
  * of RISE-0MXU9ZQ8Q004QFNP) documents the presentation-only staging and
  * confirmation stage a player-initiated contest goes through: both sides'
  * contributing supporting cards are staged at the contested slot from the rules
- * records, and only once they have settled is `Initiate Face-Off?` asked in a
+ * records, fanned out side by side around the slot so every participating card
+ * stays visible (its sliver, strength badge and tilt), and only once they have
+ * settled is `Initiate Face-Off?` asked in a
  * compact, scrim-free dialog placed below the staged cards so they stay visible
  * (RISE-0MY64FNEJ002XHLK). `No` returns every staged card and spends nothing
  * (no turn, no state, no transcript, no autosave write) while `Yes` continues

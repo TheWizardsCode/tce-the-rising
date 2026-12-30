@@ -195,6 +195,7 @@ import {
   boardSlotFanBudget,
   boardRowGeometry,
   stackFanSpreads,
+  supportPreviewFanBudget,
   stackMemberRaise,
   targetChevronY,
   tiltedCardHalfWidth,
@@ -16306,6 +16307,45 @@ describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', ()
     return `${side}:${cardId}`;
   }
 
+  /** The live pose (position, tilt, paint depth) of every supporting card. */
+  function supportPoses(
+    scene: TheRisingScene,
+  ): Array<{
+    readonly key: string;
+    readonly x: number;
+    readonly y: number;
+    readonly rotation: number;
+    readonly depth: number;
+  }> {
+    const poses: Array<{
+      readonly key: string;
+      readonly x: number;
+      readonly y: number;
+      readonly rotation: number;
+      readonly depth: number;
+    }> = [];
+    for (const stack of SUPPORT_STACKS) {
+      for (const cardId of stack.memberIds) {
+        const found = scene.boardRenderer.findBoardCardAtSlot(stack.side, cardId);
+        expect(found, `${stack.side} supporter ${cardId} is rendered`).toBeDefined();
+        const sprite = found!.sprite as unknown as {
+          x: number;
+          y: number;
+          rotation: number;
+          depth: number;
+        };
+        poses.push({
+          key: supportKey(stack.side, cardId),
+          x: sprite.x,
+          y: sprite.y,
+          rotation: sprite.rotation,
+          depth: sprite.depth,
+        });
+      }
+    }
+    return poses;
+  }
+
   /** Map every contributing supporter's live display object to its participant key. */
   function supportSpriteKeys(scene: TheRisingScene): Map<object, string> {
     const keys = new Map<object, string>();
@@ -17374,6 +17414,82 @@ describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', ()
         followUp.legal,
         followUp.legal ? 'the follow-up player action is accepted' : followUp.reason,
       ).toBe(true);
+    },
+  );
+
+  // ── The staged support fan (parent AC1, RISE-0MXU9ZQ8Q004QFNP) ──
+  //
+  // The producer's manual review rejected the staged preview because the
+  // supporting cards "stack behind one another" instead of fanning out: an
+  // 18 px step left every card all but covered. The staged cards now fan out
+  // per side through the shared stack-fan geometry, raised above the board in
+  // fan order, and `No` returns every card's position, tilt and depth exactly.
+  it(
+    'AC1 — the staged support cards fan out side by side around the contested slot and No restores every resting pose',
+    async () => {
+      const scene = await bootScene(true);
+      expect((scene.animator as unknown as { reducedMotion: boolean }).reducedMotion).toBe(true);
+      setState(scene, gateState());
+      const homes = supportPoses(scene);
+      const homesByKey = new Map(homes.map((pose) => [pose.key, pose]));
+      const slotCentre = scene.boardRenderer.boardSlots()[GATE_SLOT]!;
+
+      playContestedPlacement(scene);
+      expect(confirmationDialogOf(scene).prompt, 'the dialog opens').toHaveLength(1);
+
+      for (const side of ['player', 'adversary'] as const) {
+        const memberCount = SUPPORT_STACKS.filter((stack) => stack.side === side)
+          .reduce((count, stack) => count + stack.memberIds.length, 0);
+        const budget = supportPreviewFanBudget(slotCentre.x, VIEWPORT.width);
+        const spreads = stackFanSpreads(memberCount, { budget });
+        const staged = supportPoses(scene)
+          .filter((pose) => pose.key.startsWith(`${side}:`))
+          .sort((a, b) => a.x - b.x);
+        expect(staged, `${side} supporters are staged`).toHaveLength(memberCount);
+        staged.forEach((pose, index) => {
+          const spread = spreads[index]!;
+          // Seated on the shared stack fan about the contested slot centre,
+          // with its tilt, and raised above the board (depth > 0) so the fan
+          // paints over the contested slot's own stack.
+          expect(pose.x).toBeCloseTo(slotCentre.x + spread.offset, 1);
+          expect(pose.rotation).toBeCloseTo(spread.angle, 3);
+          expect(pose.depth).toBeGreaterThan(0);
+        });
+        // Adjacent seats are at least the strength badge's width apart, so
+        // every card's top-left badge stays visible in its own sliver.
+        for (let index = 1; index < staged.length; index += 1) {
+          expect(staged[index]!.x - staged[index - 1]!.x).toBeGreaterThanOrEqual(
+            RISING_STACK_BADGE_STEP_PX,
+          );
+        }
+        // Left → right paints back → front.
+        for (let index = 1; index < staged.length; index += 1) {
+          expect(staged[index]!.depth).toBeGreaterThan(staged[index - 1]!.depth);
+        }
+        // The outer cards carry the fan's tilt rather than sitting square.
+        expect(Math.abs(staged[0]!.rotation)).toBeGreaterThan(0);
+        expect(Math.abs(staged[staged.length - 1]!.rotation)).toBeGreaterThan(0);
+      }
+
+      // No returns every card's resting pose exactly — position, tilt and
+      // depth — so the pre-drop layout is restored byte-for-byte.
+      const dialog = confirmationDialogOf(scene);
+      expect(dialog.no, 'exactly one No action').toHaveLength(1);
+      await clickDialogAction(scene, dialog.no[0]!);
+      expect(confirmationDialogOf(scene).prompt).toHaveLength(0);
+      for (const pose of supportPoses(scene)) {
+        const home = homesByKey.get(pose.key)!;
+        expect(pose.x, `${pose.key} returns to its home x`).toBeCloseTo(home.x, 3);
+        expect(pose.y, `${pose.key} returns to its home y`).toBeCloseTo(home.y, 3);
+        expect(pose.rotation, `${pose.key} returns to its resting tilt`).toBeCloseTo(
+          home.rotation,
+          6,
+        );
+        expect(pose.depth, `${pose.key} returns to its resting depth`).toBeCloseTo(
+          home.depth,
+          6,
+        );
+      }
     },
   );
 });

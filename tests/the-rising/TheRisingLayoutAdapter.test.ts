@@ -46,6 +46,7 @@ import {
   boardSlotGap,
   boardSlotFanBudget,
   stackFanSpreads,
+  supportPreviewFanBudget,
   stackMemberRaise,
   RISING_CARD_RAISE_LIFT_PX,
   RISING_STACK_BADGE_STEP_PX,
@@ -1630,6 +1631,67 @@ describe('TheRisingLayoutAdapter — legal-target chevron anchor (RISE-0MVWNZ21U
     expect(targetChevronY(narrow, CARD_FACE_HEIGHT)).toBeCloseTo(
       targetChevronY(wide, CARD_FACE_HEIGHT),
       5,
+    );
+  });
+});
+
+describe('TheRisingLayoutAdapter — pre-face-off staging fan budget (RISE-0MXU9ZQ8Q004QFNP)', () => {
+  const band = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT).board;
+  const SLOT_COUNT = 5;
+  const centres = boardRowGeometry(band, SLOT_COUNT).centres;
+  const MAX_ANGLE = (RISING_STACK_TILT_MAX_DEGREES * Math.PI) / 180;
+
+  it('bounds the fan by the viewport edge for every contested slot', () => {
+    for (const centre of centres) {
+      const budget = supportPreviewFanBudget(centre.x, VIEWPORT.width);
+      expect(budget).toBeGreaterThan(0);
+      // The outermost tilted card stays the margin inside the viewport on the
+      // side nearest the edge.
+      expect(centre.x - budget - tiltedCardHalfWidth(MAX_ANGLE)).toBeGreaterThanOrEqual(
+        RISING_STACK_FAN_BAND_MARGIN_PX - 1e-6,
+      );
+      expect(centre.x + budget + tiltedCardHalfWidth(MAX_ANGLE)).toBeLessThanOrEqual(
+        VIEWPORT.width - RISING_STACK_FAN_BAND_MARGIN_PX + 1e-6,
+      );
+    }
+  });
+
+  it('lets a four-card staging fan reach the preferred stack-fan step', () => {
+    const stepTarget = RISING_STACK_BADGE_STEP_PX * RISING_STACK_FAN_STEP_SCALE;
+    for (const centre of centres) {
+      const budget = supportPreviewFanBudget(centre.x, VIEWPORT.width);
+      const spreads = stackFanSpreads(4, { budget });
+      // Every adjacent pair is the fan's preferred doubled badge step, so each
+      // card keeps a visible sliver with its top-left strength badge.
+      for (let index = 1; index < spreads.length; index += 1) {
+        expect(spreads[index]!.offset - spreads[index - 1]!.offset).toBeCloseTo(
+          stepTarget,
+          5,
+        );
+      }
+      expect(Math.abs(spreads[0]!.angle)).toBeCloseTo(MAX_ANGLE, 5);
+      expect(Math.abs(spreads[3]!.angle)).toBeCloseTo(MAX_ANGLE, 5);
+    }
+  });
+
+  it('compresses a deep staging fan onto the budget rather than overrunning the viewport', () => {
+    for (const centre of centres) {
+      const budget = supportPreviewFanBudget(centre.x, VIEWPORT.width);
+      const spreads = stackFanSpreads(12, { budget });
+      expect(Math.abs(spreads[0]!.offset)).toBeLessThanOrEqual(budget + 1e-6);
+      expect(Math.abs(spreads[spreads.length - 1]!.offset)).toBeLessThanOrEqual(
+        budget + 1e-6,
+      );
+    }
+  });
+
+  it('shrinks the budget with the viewport and honours an explicit margin', () => {
+    const centre = centres[2]!;
+    expect(supportPreviewFanBudget(centre.x, 1024)).toBeLessThan(
+      supportPreviewFanBudget(centre.x, VIEWPORT.width),
+    );
+    expect(supportPreviewFanBudget(centre.x, VIEWPORT.width, undefined, 20)).toBeLessThan(
+      supportPreviewFanBudget(centre.x, VIEWPORT.width),
     );
   });
 });
