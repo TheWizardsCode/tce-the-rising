@@ -3011,9 +3011,17 @@ export class TheRisingAnimator {
    * contested-slot target; this is the existing slot-to-slot slide beat, which
    * snaps under reduced motion so the staged information never depends on
    * motion.
+   *
+   * @param onComplete fired once every staged card has landed (synchronously
+   *        under reduced motion or for an empty move list), so the caller can
+   *        open the confirmation only after the preview is fully in place
+   *        (RISE-0MY6R2TXW000ALCD AC4).
    */
-  stageSupportPreview(moves: readonly TimelineShiftCardMove[]): void {
-    this.slideTimelineCards(moves);
+  stageSupportPreview(
+    moves: readonly TimelineShiftCardMove[],
+    onComplete?: () => void,
+  ): void {
+    this.slideTimelineCards(moves, onComplete);
   }
 
   /**

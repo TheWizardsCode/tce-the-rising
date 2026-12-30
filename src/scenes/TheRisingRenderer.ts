@@ -1254,6 +1254,14 @@ export class TheRisingRenderer {
   };
   /** Whether the scene pointer is already wired to the tooltip router. */
   private cardTooltipPointerWired = false;
+  /**
+   * Whether the compact `Initiate Face-Off?` confirmation dialog is open
+   * (RISE-0MY64FNEJ002XHLK). The dialog sits in the lower band over the hand
+   * row, so while it is open the cards beneath it are not hoverable: the
+   * pointer router must not raise a card or arm a tooltip dwell for a card the
+   * player is not actually looking at.
+   */
+  private faceOffConfirmationOpen = false;
   /** The whole-face trigger rectangle, in card-local coordinates. */
   private readonly cardTooltipFaceRect = risingCardFaceRect();
   /** Reusable transform scratches for the whole-face pointer test. */
@@ -3307,7 +3315,10 @@ export class TheRisingRenderer {
         // see; while it is open the board behind it is not hoverable, so a dwell
         // started before it opened can never surface a tooltip on top of it
         // (RISE-0MWO84GB3005W79O AC4).
-        scene.contextMenuView?.isOpen,
+        scene.contextMenuView?.isOpen ||
+        // The compact face-off confirmation dialog is a game-local surface the
+        // geometric hover test cannot see either (RISE-0MY64FNEJ002XHLK).
+        this.faceOffConfirmationOpen,
     );
   }
 
@@ -3406,6 +3417,18 @@ export class TheRisingRenderer {
    */
   dismissCardTooltip(): void {
     this.hideCardTooltip();
+  }
+
+  /**
+   * Mark the compact `Initiate Face-Off?` confirmation dialog open or closed
+   * so the card-hover router treats the board and hand beneath it as not
+   * hoverable (RISE-0MY64FNEJ002XHLK). Opening the block also dismisses any
+   * tooltip that was already pending or showing, mirroring the game-over
+   * modal's hover block.
+   */
+  setFaceOffConfirmationOpen(open: boolean): void {
+    this.faceOffConfirmationOpen = open;
+    if (open) this.hideCardTooltip();
   }
 
   /**

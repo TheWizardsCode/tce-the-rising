@@ -326,7 +326,11 @@ function makeHarness(initial: RisingState, options: HarnessOptions = {}) {
     endDragFan: vi.fn(),
     moveDragFan: vi.fn(),
     slideStackMove: vi.fn(),
-    stageSupportPreview: vi.fn(),
+    stageSupportPreview: vi.fn(
+      (_moves: readonly unknown[], onComplete?: () => void) => {
+        onComplete?.();
+      },
+    ),
     cancelSupportPreview: vi.fn(),
     returnSupportPreview: vi.fn(
       (_moves: readonly unknown[], onComplete?: () => void) => {

@@ -97,6 +97,34 @@ export const RISING_FACE_OFF_DEPTH = 20;
 export const RISING_SUPPORT_PREVIEW_FAN_STEP = 18;
 
 /**
+ * Compact `Initiate Face-Off?` confirmation surface
+ * (RISE-0MY6R2TXW000ALCD, parent RISE-0MY64FNEJ002XHLK).
+ *
+ * A small opaque box **without** a full-screen scrim, placed in the free lower
+ * band of the 1280×720 viewport. The staged support fan spans y ≈ 221–547, so
+ * a 116 px box anchored {@link RISING_FACE_OFF_DIALOG_BOTTOM_MARGIN} above the
+ * viewport bottom (top edge y = 580) stays clear of every staged card for all
+ * five contested slots — the staged commitment stays visible while the player
+ * answers.
+ */
+export const RISING_FACE_OFF_DIALOG_WIDTH = 400;
+export const RISING_FACE_OFF_DIALOG_HEIGHT = 116;
+/** Gap between the dialog's bottom edge and the viewport bottom (px). */
+export const RISING_FACE_OFF_DIALOG_BOTTOM_MARGIN = 24;
+/** Distance from the box's top edge to the title's centre line (px). */
+export const RISING_FACE_OFF_DIALOG_TITLE_INSET = 36;
+/** Distance from the box's bottom edge to the actions' centre line (px). */
+export const RISING_FACE_OFF_DIALOG_ACTION_INSET = 32;
+/** Half the centre-to-centre spacing of the `Yes` and `No` actions (px). */
+export const RISING_FACE_OFF_DIALOG_ACTION_HALF_SPACING = 84;
+/** Fill colour of the compact confirmation box. */
+export const RISING_FACE_OFF_DIALOG_FILL = 0x0a0d14;
+/** Border colour of the compact confirmation box. */
+export const RISING_FACE_OFF_DIALOG_BORDER = 0xf0c040;
+/** Depth of the confirmation dialog container (above every board/HUD sprite). */
+export const RISING_FACE_OFF_DIALOG_DEPTH = 2000;
+
+/**
  * Depth of a discarded card's flight to its owner's discard pile.
  *
  * Above the hand row and the board cards (both painted at

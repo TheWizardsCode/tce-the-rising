@@ -2497,6 +2497,54 @@ describe('reduced-motion support staging preview (RISE-0MXUB0VTY000H4T8)', () =>
     expect(onComplete).toHaveBeenCalledTimes(1);
     expect(scene.tweens.add).not.toHaveBeenCalled();
   });
+
+  it('AC4 — stageSupportPreview reports completion once every staged card has landed (RISE-0MY6R2TXW000ALCD)', () => {
+    // Animated path: completion waits until every slide tween has completed.
+    const animatedScene = makeScene();
+    const animated = new TheRisingAnimator(animatedScene as never, null);
+    const animatedTargets = PARTICIPANTS.map((participant) => ({
+      x: participant.x,
+      y: participant.y,
+    }));
+    const animatedMoves = PARTICIPANTS.map((participant, index) => ({
+      target: animatedTargets[index] as never,
+      from: { x: participant.x, y: participant.y },
+      to: DESTINATIONS[index]!,
+    }));
+    const animatedComplete = vi.fn();
+    animated.stageSupportPreview(animatedMoves, animatedComplete);
+
+    expect(animatedComplete).not.toHaveBeenCalled();
+    const tweenConfigs = animatedScene.tweens.add.mock.calls.map(
+      ([options]) => options as { onComplete?: () => void },
+    );
+    expect(tweenConfigs).toHaveLength(PARTICIPANTS.length);
+    tweenConfigs.forEach((config) => config.onComplete?.());
+    expect(animatedComplete).toHaveBeenCalledTimes(1);
+
+    // Reduced motion: the snap is synchronous, so completion fires at once.
+    const reducedScene = makeScene();
+    const reduced = new TheRisingAnimator(reducedScene as never, null);
+    reduced.reducedMotion = true;
+    const reducedTargets = PARTICIPANTS.map((participant) => ({
+      x: participant.x,
+      y: participant.y,
+    }));
+    const reducedMoves = PARTICIPANTS.map((participant, index) => ({
+      target: reducedTargets[index] as never,
+      from: { x: participant.x, y: participant.y },
+      to: DESTINATIONS[index]!,
+    }));
+    const reducedComplete = vi.fn();
+    reduced.stageSupportPreview(reducedMoves, reducedComplete);
+    expect(reducedScene.tweens.add).not.toHaveBeenCalled();
+    expect(reducedComplete).toHaveBeenCalledTimes(1);
+
+    // Empty move list: completes immediately so the gate can never hang.
+    const emptyComplete = vi.fn();
+    reduced.stageSupportPreview([], emptyComplete);
+    expect(emptyComplete).toHaveBeenCalledTimes(1);
+  });
 });
 
 // ── Non-immediate mechanic gates (RISE-0MVS96P6U005WXSM AC4) ──

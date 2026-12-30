@@ -16059,6 +16059,187 @@ describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', ()
     await clickPointerAt(scene, bounds.centerX, bounds.centerY);
   }
 
+  // ── Compact confirmation surface geometry (RISE-0MY6R2Q0T003BLMD) ──
+
+  const VIEWPORT = { width: 1280, height: 720 } as const;
+  const CONTESTED_SLOT_COUNT = 5;
+  const LEFT_SUPPORT_MEMBERS = {
+    player: ['diarmait-mac-murchada', 'aoife-mac-murrough'],
+    adversary: ['henry-ii', 'william-marshal'],
+  } as const;
+  const RIGHT_SUPPORT_MEMBERS = {
+    player: ['richard-de-clare-strongbow', 'ruaidri-ua-conchobair'],
+    adversary: ['william-de-burgh'],
+  } as const;
+
+  interface PaintedRect {
+    readonly left: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+  }
+
+  /** The axis-aligned painted bounds of a display object, in scene pixels. */
+  function paintedRectOf(object: Phaser.GameObjects.GameObject): PaintedRect | null {
+    const getBounds = (object as unknown as {
+      getBounds?: () => { x: number; y: number; width: number; height: number };
+    }).getBounds;
+    if (typeof getBounds !== 'function') return null;
+    const bounds = getBounds.call(object);
+    if (!bounds || bounds.width <= 0 || bounds.height <= 0) return null;
+    return {
+      left: bounds.x,
+      top: bounds.y,
+      right: bounds.x + bounds.width,
+      bottom: bounds.y + bounds.height,
+    };
+  }
+
+  function rectsIntersect(a: PaintedRect, b: PaintedRect): boolean {
+    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  }
+
+  /**
+   * Every object painted as part of the open confirmation modal: the children
+   * of the HUD container the prompt text lives in (its box, title, actions and
+   * any scrim the modal drew).
+   */
+  function confirmationModalSurfaces(
+    scene: TheRisingScene,
+  ): Phaser.GameObjects.GameObject[] {
+    const prompt = confirmationDialogOf(scene).prompt[0];
+    if (!prompt) return [];
+    const root = (prompt as unknown as {
+      parentContainer?: Phaser.GameObjects.Container | null;
+    }).parentContainer;
+    if (!root) return [prompt];
+    const found: Phaser.GameObjects.GameObject[] = [];
+    const walk = (container: Phaser.GameObjects.Container): void => {
+      for (const child of container.list) {
+        const object = child as unknown as Phaser.GameObjects.GameObject;
+        found.push(object);
+        const nested = (object as unknown as { list?: readonly unknown[] }).list;
+        if (Array.isArray(nested)) {
+          walk(object as unknown as Phaser.GameObjects.Container);
+        }
+      }
+    };
+    walk(root);
+    return found;
+  }
+
+  /**
+   * A contested-slot fixture for any slot 0–4: the same contributing support
+   * stacks as {@link gateState}, placed in the contested slot's existing
+   * neighbours, so the staged fan is as wide as that slot can hold.
+   */
+  function gateStateAt(slotIndex: number): RisingState {
+    const base = createInitialState({
+      seed: `face-off-confirmation-gate-slot-${slotIndex}`,
+      drawDeck: ['cathal-crobhdearg'],
+      startingHand: [],
+      adversaryDeck: ['maurice-fitzgerald-offaly'],
+      adversaryHand: [],
+    });
+    const board: BoardSlot[] = Array.from(
+      { length: CONTESTED_SLOT_COUNT },
+      () => ({ player: [], adversary: [] }),
+    );
+    if (slotIndex - 1 >= 0) {
+      board[slotIndex - 1] = {
+        player: [
+          { spiritId: 'diarmait-mac-murchada', eraId: 'norman-lordship', year: 1110 },
+          { spiritId: 'aoife-mac-murrough', eraId: 'norman-lordship', year: 1145 },
+        ],
+        adversary: [
+          { adversaryId: 'henry-ii', eraId: 'norman-lordship' },
+          { adversaryId: 'william-marshal', eraId: 'norman-lordship' },
+        ],
+      };
+    }
+    board[slotIndex] = {
+      player: [],
+      adversary: [{ adversaryId: 'king-john', eraId: 'norman-lordship' }],
+    };
+    if (slotIndex + 1 < CONTESTED_SLOT_COUNT) {
+      board[slotIndex + 1] = {
+        player: [
+          { spiritId: 'richard-de-clare-strongbow', eraId: 'norman-lordship', year: 1130 },
+          { spiritId: 'ruaidri-ua-conchobair', eraId: 'norman-lordship', year: 1116 },
+        ],
+        adversary: [{ adversaryId: 'william-de-burgh', eraId: 'norman-lordship' }],
+      };
+    }
+    return {
+      ...base,
+      board,
+      hand: [PLAYED_CARD, 'hugh-de-lacy'],
+      playerVp: 0,
+      adversaryVp: 0,
+    };
+  }
+
+  /** Every contributing support stack of the fixture contested at `slotIndex`. */
+  function supportStacksAt(slotIndex: number): Array<{
+    readonly side: 'player' | 'adversary';
+    readonly slotIndex: number;
+    readonly memberIds: readonly string[];
+  }> {
+    const stacks: Array<{
+      readonly side: 'player' | 'adversary';
+      readonly slotIndex: number;
+      readonly memberIds: readonly string[];
+    }> = [];
+    if (slotIndex - 1 >= 0) {
+      stacks.push({
+        side: 'player',
+        slotIndex: slotIndex - 1,
+        memberIds: LEFT_SUPPORT_MEMBERS.player,
+      });
+      stacks.push({
+        side: 'adversary',
+        slotIndex: slotIndex - 1,
+        memberIds: LEFT_SUPPORT_MEMBERS.adversary,
+      });
+    }
+    if (slotIndex + 1 < CONTESTED_SLOT_COUNT) {
+      stacks.push({
+        side: 'player',
+        slotIndex: slotIndex + 1,
+        memberIds: RIGHT_SUPPORT_MEMBERS.player,
+      });
+      stacks.push({
+        side: 'adversary',
+        slotIndex: slotIndex + 1,
+        memberIds: RIGHT_SUPPORT_MEMBERS.adversary,
+      });
+    }
+    return stacks;
+  }
+
+  /** Painted bounds of every staged supporting card of the fixture at `slotIndex`. */
+  function stagedSupportRects(
+    scene: TheRisingScene,
+    slotIndex: number,
+  ): Array<{ readonly key: string; readonly rect: PaintedRect }> {
+    const staged: Array<{ readonly key: string; readonly rect: PaintedRect }> = [];
+    for (const stack of supportStacksAt(slotIndex)) {
+      for (const cardId of stack.memberIds) {
+        const found = scene.boardRenderer.findBoardCardAtSlot(stack.side, cardId);
+        expect(
+          found,
+          `${stack.side} supporter ${cardId} is rendered for contested slot ${slotIndex}`,
+        ).toBeDefined();
+        const rect = paintedRectOf(
+          found!.sprite as unknown as Phaser.GameObjects.GameObject,
+        );
+        expect(rect, `${stack.side} supporter ${cardId} has painted bounds`).not.toBeNull();
+        staged.push({ key: supportKey(stack.side, cardId), rect: rect! });
+      }
+    }
+    return staged;
+  }
+
   interface PlaySpies {
     readonly stageReveal: ReturnType<typeof vi.spyOn>;
     readonly duelPairs: ReturnType<typeof vi.spyOn>;
@@ -16565,11 +16746,44 @@ describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', ()
       expect(scene.turnController.redo()).toBe(false);
 
       // A real pointer drag over the board changes nothing while the modal owns
-      // input.
+      // input: whether the compact dialog absorbs the press or the resolution
+      // gate refuses the pickup or the drop, no card moves, no drag survives the
+      // release and the state stays equal.
       const handCard = scene.boardRenderer.handView.getBasePosition(1)!;
       const boardSlot = scene.boardRenderer.boardSlots()[0]!;
-      await dragGesture(scene, { x: handCard.x, y: handCard.y }, { x: boardSlot.x, y: boardSlot.y });
+      dispatchPointerAt(scene, 'mousedown', handCard.x, handCard.y);
+      await settlePointer();
+      dispatchPointerAt(scene, 'mousemove', boardSlot.x, boardSlot.y);
+      await settlePointer();
+      dispatchPointerAt(scene, 'mouseup', boardSlot.x, boardSlot.y);
+      await settlePointer();
+      expect(scene.turnController.isCardDragInFlight).toBe(false);
       expect(serializeRisingState(scene.risingState)).toBe(stateBefore);
+      expect(
+        confirmationDialogOf(scene).prompt,
+        'the drag attempt leaves the unfinished dialog open',
+      ).toHaveLength(1);
+
+      // A drag attempt from an uncovered staged support stack is likewise
+      // refused: the state stays equal and the dialog stays open.
+      const stagedSupport = scene.boardRenderer.findBoardCardAtSlot(
+        'player',
+        'aoife-mac-murrough',
+      );
+      expect(stagedSupport, 'the staged supporting card is rendered').toBeDefined();
+      const stagedSprite = stagedSupport!.sprite as unknown as { x: number; y: number };
+      dispatchPointerAt(scene, 'mousedown', stagedSprite.x, stagedSprite.y);
+      await settlePointer();
+      dispatchPointerAt(scene, 'mousemove', boardSlot.x, boardSlot.y);
+      await settlePointer();
+      dispatchPointerAt(scene, 'mouseup', boardSlot.x, boardSlot.y);
+      await settlePointer();
+      expect(scene.turnController.isCardDragInFlight).toBe(false);
+      expect(serializeRisingState(scene.risingState)).toBe(stateBefore);
+      expect(
+        confirmationDialogOf(scene).prompt,
+        'the stack drag attempt leaves the unfinished dialog open',
+      ).toHaveLength(1);
 
       // No closes the dialog and accepts input again.
       const dialog = confirmationDialogOf(scene);
@@ -16782,6 +16996,198 @@ describe('TheRisingScene face-off confirmation gate (RISE-0MXUB0SS6005SGQY)', ()
         expect(Math.abs(position!.y - home.y)).toBeLessThanOrEqual(SUPPORT_HOME_TOLERANCE_PX);
       });
       expect(serializeRisingState(scene.risingState)).toBe(stateBefore);
+    },
+  );
+
+  // ── Compact confirmation surface: geometry (RISE-0MY6R2Q0T003BLMD) ──
+  //
+  // The `Initiate Face-Off?` dialog must stay small and clear of the staged
+  // support fan so the player can read the commitment they are answering for.
+
+  it(
+    'AC1/AC2 — the confirmation dialog never overlaps any staged support card for any contested slot (0–4)',
+    async () => {
+      const scene = await bootScene();
+
+      for (let slotIndex = 0; slotIndex < CONTESTED_SLOT_COUNT; slotIndex += 1) {
+        setState(scene, gateStateAt(slotIndex));
+
+        expect(
+          scene.turnController.handleHandCardClick(0).legal,
+          `slot ${slotIndex}: the played card is selected`,
+        ).toBe(true);
+        expect(
+          scene.turnController.handleBoardSlotClick(slotIndex).legal,
+          `slot ${slotIndex}: the contested placement is accepted`,
+        ).toBe(true);
+        expect(
+          await waitForCondition(
+            () => confirmationDialogOf(scene).prompt.length > 0,
+            DIALOG_WAIT_LIMIT_MS,
+          ),
+          `slot ${slotIndex}: the Initiate Face-Off? dialog opens`,
+        ).toBe(true);
+
+        const surfaces = confirmationModalSurfaces(scene)
+          .map((object) => ({ object, rect: paintedRectOf(object) }))
+          .filter(
+            (entry): entry is {
+              object: Phaser.GameObjects.GameObject;
+              rect: PaintedRect;
+            } => entry.rect !== null,
+          );
+        expect(
+          surfaces.length,
+          `slot ${slotIndex}: the dialog paints surfaces`,
+        ).toBeGreaterThan(0);
+
+        const staged = stagedSupportRects(scene, slotIndex);
+        expect(
+          staged.length,
+          `slot ${slotIndex}: the fixture has supporting cards`,
+        ).toBeGreaterThan(0);
+
+        for (const surface of surfaces) {
+          for (const card of staged) {
+            expect(
+              rectsIntersect(surface.rect, card.rect),
+              `slot ${slotIndex}: confirmation modal surface `
+                + `(${surface.rect.left},${surface.rect.top}–${surface.rect.right},${surface.rect.bottom}) `
+                + `overlaps staged ${card.key} `
+                + `(${card.rect.left},${card.rect.top}–${card.rect.right},${card.rect.bottom})`,
+            ).toBe(false);
+          }
+        }
+
+        // No abandons the contest so the same scene can cover the next slot.
+        const dialog = confirmationDialogOf(scene);
+        expect(dialog.no, `slot ${slotIndex}: exactly one No action`).toHaveLength(1);
+        await clickDialogAction(scene, dialog.no[0]!);
+        expect(
+          await waitForCondition(
+            () => confirmationDialogOf(scene).prompt.length === 0
+              && !scene.turnController.isResolutionSequencePlaying,
+            DIALOG_WAIT_LIMIT_MS,
+          ),
+          `slot ${slotIndex}: No dismisses the dialog and releases the gate`,
+        ).toBe(true);
+      }
+    },
+  );
+
+  it(
+    'AC2 — the compact dialog stays inside the viewport and both actions are hit-testable at their painted centres',
+    async () => {
+      const scene = await bootScene();
+      setState(scene, gateState());
+      expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+      expect(scene.turnController.handleBoardSlotClick(GATE_SLOT).legal).toBe(true);
+      expect(
+        await waitForCondition(
+          () => confirmationDialogOf(scene).prompt.length > 0,
+          DIALOG_WAIT_LIMIT_MS,
+        ),
+        'the Initiate Face-Off? dialog opens',
+      ).toBe(true);
+
+      const surfaces = confirmationModalSurfaces(scene)
+        .map((object) => paintedRectOf(object))
+        .filter((rect): rect is PaintedRect => rect !== null);
+      expect(surfaces.length, 'the dialog paints surfaces').toBeGreaterThan(0);
+      for (const surface of surfaces) {
+        expect(surface.left, 'dialog surface is inside the left edge').toBeGreaterThanOrEqual(0);
+        expect(surface.top, 'dialog surface is inside the top edge').toBeGreaterThanOrEqual(0);
+        expect(surface.right, 'dialog surface is inside the right edge').toBeLessThanOrEqual(
+          VIEWPORT.width,
+        );
+        expect(surface.bottom, 'dialog surface is inside the bottom edge').toBeLessThanOrEqual(
+          VIEWPORT.height,
+        );
+        // No full-screen scrim: no painted surface fills the whole viewport.
+        expect(
+          surface.right - surface.left < VIEWPORT.width,
+          'no dialog surface spans the full viewport width',
+        ).toBe(true);
+        expect(
+          surface.bottom - surface.top < VIEWPORT.height,
+          'no dialog surface spans the full viewport height',
+        ).toBe(true);
+      }
+
+      // No is hit-testable at its painted centre.
+      const dialog = confirmationDialogOf(scene);
+      expect(dialog.no, 'exactly one No action').toHaveLength(1);
+      await clickDialogAction(scene, dialog.no[0]!);
+      expect(
+        await waitForCondition(
+          () => confirmationDialogOf(scene).prompt.length === 0
+            && !scene.turnController.isResolutionSequencePlaying,
+          DIALOG_WAIT_LIMIT_MS,
+        ),
+        'No at its painted centre dismisses the dialog and releases the gate',
+      ).toBe(true);
+
+      // Yes is hit-testable at its painted centre (reduced motion settles the
+      // confirmed resolution on the click tick).
+      destroyPhaserGame(game);
+      game = null;
+      document.getElementById('game-container')?.remove();
+      const reduced = await bootScene(true);
+      setState(reduced, gateState());
+      expect(reduced.turnController.handleHandCardClick(0).legal).toBe(true);
+      expect(reduced.turnController.handleBoardSlotClick(GATE_SLOT).legal).toBe(true);
+      const reducedDialog = confirmationDialogOf(reduced);
+      expect(reducedDialog.prompt, 'the reduced-motion dialog opens').toHaveLength(1);
+      expect(reducedDialog.yes, 'exactly one Yes action').toHaveLength(1);
+      await clickDialogAction(reduced, reducedDialog.yes[0]!);
+      expect(confirmationDialogOf(reduced).prompt).toHaveLength(0);
+      expect(reduced.turnController.lastImmediateResolution).not.toBeNull();
+    },
+  );
+
+  it(
+    'AC4 — both sides\' support cards are already staged at the contested slot when the dialog opens',
+    async () => {
+      const scene = await bootScene();
+      setState(scene, gateState());
+      const homes = supportHomes(scene);
+      expect(homes, 'the fixture contributing support stacks carry every member').toHaveLength(7);
+
+      playContestedPlacement(scene);
+      expect(
+        await waitForCondition(
+          () => confirmationDialogOf(scene).prompt.length > 0,
+          DIALOG_WAIT_LIMIT_MS,
+        ),
+        'the Initiate Face-Off? dialog opens',
+      ).toBe(true);
+
+      // The dialog only opens once the staging slide has settled: every
+      // supporting card is already at its staged seat, off its home slot.
+      const staged = supportPositions(scene, homes);
+      homes.forEach((home, index) => {
+        const position = staged[index];
+        expect(
+          position,
+          `${home.side} supporter ${home.cardId} is still rendered`,
+        ).toBeDefined();
+        expect(
+          Math.hypot(position!.x - home.x, position!.y - home.y),
+          `${home.side} supporter ${home.cardId} is already staged when the dialog opens`,
+        ).toBeGreaterThan(SUPPORT_MOVED_THRESHOLD_PX);
+      });
+
+      const dialog = confirmationDialogOf(scene);
+      expect(dialog.no, 'exactly one No action').toHaveLength(1);
+      await clickDialogAction(scene, dialog.no[0]!);
+      expect(
+        await waitForCondition(
+          () => confirmationDialogOf(scene).prompt.length === 0
+            && !scene.turnController.isResolutionSequencePlaying,
+          DIALOG_WAIT_LIMIT_MS,
+        ),
+        'No dismisses the dialog and releases the gate',
+      ).toBe(true);
     },
   );
 

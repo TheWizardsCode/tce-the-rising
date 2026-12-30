@@ -2971,7 +2971,6 @@ export class TheRisingTurnController {
     };
 
     const staging = this.buildSupportPreviewMoves(played.state, request, slotIndex);
-    this.animator.stageSupportPreview(staging);
 
     const releaseOnNo = (): void => {
       this.renderer.setHandSelection([], HAND_SELECTION_LIFT);
@@ -3003,16 +3002,25 @@ export class TheRisingTurnController {
       }
       returnStaged();
     };
-    let choice: Promise<boolean> | boolean;
-    try {
-      choice = this.onFaceOffConfirmation!(request);
-    } catch {
-      // A hook that throws synchronously is a failed confirmation: return the
-      // staged cards and release the gate, exactly as a rejected promise does.
-      returnStaged();
-      return legalAction();
-    }
-    void Promise.resolve(choice).then(accepted, returnStaged);
+    // Stage first, then ask: the dialog opens only once the supporting cards
+    // have settled at the contested slot, so the player sees the whole
+    // commitment before answering (RISE-0MY6R2TXW000ALCD AC4). Under reduced
+    // motion (or with no supporting cards) the slide completes synchronously,
+    // so the question still opens on this tick.
+    const askForChoice = (): void => {
+      let choice: Promise<boolean> | boolean;
+      try {
+        choice = this.onFaceOffConfirmation!(request);
+      } catch {
+        // A hook that throws synchronously is a failed confirmation: return
+        // the staged cards and release the gate, exactly as a rejected promise
+        // does.
+        returnStaged();
+        return;
+      }
+      void Promise.resolve(choice).then(accepted, returnStaged);
+    };
+    this.animator.stageSupportPreview(staging, askForChoice);
     return legalAction();
   }
 

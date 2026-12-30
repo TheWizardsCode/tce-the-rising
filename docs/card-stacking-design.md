@@ -828,6 +828,20 @@ base strength **once**, exactly as the rule above describes; the arena simply
 stages each of its members so every card that took part is visible, and the
 support read-out still names the stack as `+5 (3+1+1)`.
 
+**The confirmation surface is compact and scrim-free**
+(RISE-0MY64FNEJ002XHLK). The `Initiate Face-Off?` dialog is a game-local
+compact surface in `TheRisingScene`, not the shared `createOverlayDialog`
+helper: a small opaque box (`RISING_FACE_OFF_DIALOG_WIDTH` ×
+`RISING_FACE_OFF_DIALOG_HEIGHT`, ≈ 400×116) in the lower band below the staged
+support fan, with **no** full-screen scrim and no dimming of the tableau. It
+opens only after the staging slide has settled (`stageSupportPreview`'s
+completion hook), so the staged support cards at the contested slot — both
+sides, every member — stay visible while the player answers. Inside it the
+contract is unchanged: the exact title `Initiate Face-Off?`, exactly
+`[ Yes ]` and `[ No ]`, the box itself interactive so a click inside it never
+leaks to the board, and the controller's resolution gate still refusing board,
+hand and drag input while it is open.
+
 **What the change does not touch.**
 
 - the **face-off arithmetic** — base strength plus full-strength support, a

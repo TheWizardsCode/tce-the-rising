@@ -289,7 +289,13 @@ describe('docs — the face-off confirmation gate is documented (RISE-0MXUB0WG80
     expect(README).toMatch(/provisional/);
     expect(README).toContain('evaluateSupportBonus');
     expect(README).toContain('RISING_SUPPORT_PREVIEW_FAN_STEP');
-    expect(README).toContain('createOverlayDialog');
+    // The dialog is a compact, scrim-free surface placed clear of the staged
+    // cards (RISE-0MY64FNEJ002XHLK), not the shared full-screen overlay helper.
+    expect(README).toContain('RISING_FACE_OFF_DIALOG_WIDTH');
+    expect(README).toContain('RISING_FACE_OFF_DIALOG_HEIGHT');
+    expect(README).toMatch(/compact, scrim-free confirmation\s+surface/);
+    expect(README).toMatch(/no\*\*\s+full-screen scrim/);
+    expect(README).toMatch(/staged support card at the contested slot stays\s+visible/);
     expect(README).toMatch(/RISE-0MXUB0TD90093OOV/);
     // The contested-placement bullet links the new section.
     expect(README).toMatch(/\[Confirming a contested placement\]\(#confirming-a-contested-placement\)/);
@@ -389,6 +395,25 @@ describe('docs — the face-off confirmation gate is documented (RISE-0MXUB0WG80
     // The supporting rules sections stay untouched by the presentation change.
     expect(STACKING_DESIGN).toMatch(/RISE-0MXUB0ULW007RC7A/);
     expect(STACKING_DESIGN).toMatch(/RISE-0MXUB0V7M0068KB9/);
+  });
+
+  it('the docs describe the compact, scrim-free confirmation surface (RISE-0MY64FNEJ002XHLK)', () => {
+    expect(STACKING_DESIGN).toMatch(/confirmation surface is compact and scrim-free/i);
+    expect(STACKING_DESIGN).toMatch(/no\*\* full-screen scrim/);
+    expect(STACKING_DESIGN).toContain('RISING_FACE_OFF_DIALOG_WIDTH');
+    // The staged cards stay visible while the player answers, and the dialog
+    // opens only once the staging slide has settled.
+    expect(STACKING_DESIGN).toMatch(/stay visible while the player answers/);
+    expect(STACKING_DESIGN).toMatch(/staging slide has settled/);
+
+    const body = sectionBody('Confirming a Face-Off');
+    expect(body).toMatch(/small `Initiate Face-Off\?` dialog appears below them/);
+    expect(body).toMatch(/no full-screen dimming/);
+    expect(body).toMatch(/compact enough that every staged card stays visible/);
+    expect(body).toMatch(/settled/);
+
+    const testPlan = sectionBody('Test Plan');
+    expect(testPlan).toMatch(/once they have settled, a small `Initiate Face-Off\?` dialog opens below them leaving the staged cards visible/);
   });
 });
 

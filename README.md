@@ -683,12 +683,19 @@ presentation work**.
   contested slot, fanned about the slot centre by
   `RISING_SUPPORT_PREVIEW_FAN_STEP` (18 px), so the whole commitment reads before
   you answer. The preview is rules-sourced: the staged set **is** the set the
-  resolution will read, never a reading of the display list.
-- **The dialog** — `Initiate Face-Off?` opens over the hand as one HUD-parented
-  container built by the shared `@ui` `createOverlayDialog` helper (the
-  game-over modal's pattern), with exactly `[ Yes ]` and `[ No ]` actions, and is
-  destroyed as a unit on either choice and on scene shutdown. Board, hand and
-  drag input is refused while it is open.
+  resolution will read, never a reading of the display list. The dialog opens
+  only once the staging slide has settled (`stageSupportPreview`'s completion
+  hook), so every staged card is in place when the question appears.
+- **The dialog** — `Initiate Face-Off?` is a compact, scrim-free confirmation
+  surface (RISE-0MY64FNEJ002XHLK) rather than a full-screen modal: one
+  HUD-parented container holding a small opaque box
+  (`RISING_FACE_OFF_DIALOG_WIDTH` × `RISING_FACE_OFF_DIALOG_HEIGHT`, ≈ 400×116)
+  anchored in the lower band below the staged support fan, with **no**
+  full-screen scrim, so every staged support card at the contested slot stays
+  visible while you answer. It carries exactly `[ Yes ]` and `[ No ]` actions,
+  its box stays interactive so pointer input inside it never leaks to the
+  board, and it is destroyed as a unit on either choice and on scene shutdown.
+  Board, hand and drag input is refused while it is open.
 - **`Yes`** stops the preview tweens and continues through the existing
   `presentContestedPlacement` sequencer unchanged — the same beats, transcript,
   VP, damage, removals and autosave behaviour.

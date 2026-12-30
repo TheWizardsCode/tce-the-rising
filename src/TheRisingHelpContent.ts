@@ -66,11 +66,12 @@
  * of RISE-0MXU9ZQ8Q004QFNP) documents the presentation-only staging and
  * confirmation stage a player-initiated contest goes through: both sides'
  * contributing supporting cards are staged at the contested slot from the rules
- * records, `Initiate Face-Off?` is asked over the hand, and `No` returns every
- * staged card and spends nothing (no turn, no state, no transcript, no autosave
- * write) while `Yes` continues through the existing sequence. The copy states no
- * rule and no balance value — the gate decides only *whether* a contest the
- * player starts happens.
+ * records, and only once they have settled is `Initiate Face-Off?` asked in a
+ * compact, scrim-free dialog placed below the staged cards so they stay visible
+ * (RISE-0MY64FNEJ002XHLK). `No` returns every staged card and spends nothing
+ * (no turn, no state, no transcript, no autosave write) while `Yes` continues
+ * through the existing sequence. The copy states no rule and no balance value —
+ * the gate decides only *whether* a contest the player starts happens.
  *
  * The **Stacking** section (RISE-0MVSRUGLB001KNO4, the documentation slice of
  * the card-stacking epic RISE-0MVOHRK1Z008MEN2) documents the shipped stacking
