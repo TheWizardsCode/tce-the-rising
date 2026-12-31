@@ -54,13 +54,26 @@
  * The same section documents the **per-member support read-out**
  * (RISE-0MWJPCUQY001WV1G, documented by RISE-0MWJP9I3F002SR5B): a stacked
  * helper is named card by card (`+5 (3+1+1)` for a 3/1/1 neighbour) in the
- * panel line and the events log, matching the single representative card the
- * arena stages for it, while the contribution still reads the stack's
+ * panel line and the events log, matching the arena, which stages every
+ * member of that stack, while the contribution still reads the stack's
  * summed base strength once and a one-member helper still reads its own figure.
  * It also states that support is part of the **damage exchange**, not a rescue:
  * the contributed strength is dealt to the opponent and the helper can be
  * removed by the damage it absorbs (or by the support sweep), so the copy never
  * implies the support contribution rescues the champion.
+ *
+ * The **Confirming a Face-Off** section (RISE-0MXUB0WG8005GSU5, the docs slice
+ * of RISE-0MXU9ZQ8Q004QFNP) documents the presentation-only staging and
+ * confirmation stage a player-initiated contest goes through: both sides'
+ * contributing supporting cards are staged at the contested slot from the rules
+ * records, fanned out side by side around the slot so every participating card
+ * stays visible (its sliver, strength badge and tilt), and only once they have
+ * settled is `Initiate Face-Off?` asked in a
+ * compact, scrim-free dialog placed below the staged cards so they stay visible
+ * (RISE-0MY64FNEJ002XHLK). `No` returns every staged card and spends nothing
+ * (no turn, no state, no transcript, no autosave write) while `Yes` continues
+ * through the existing sequence. The copy states no rule and no balance value —
+ * the gate decides only *whether* a contest the player starts happens.
  *
  * The **Stacking** section (RISE-0MVSRUGLB001KNO4, the documentation slice of
  * the card-stacking epic RISE-0MVOHRK1Z008MEN2) documents the shipped stacking
@@ -88,20 +101,25 @@
  * RISE-0MWEZ0CMM0077MKM) documents the second card type the shipped rulebook
  * states: each side's **own moments deck** and a draw that may yield **either a
  * figure or a moment**, playing a moment as the turn's **single action** onto a
- * figure **already on the board** (either side's), the moment's strength being
- * **added to that figure's base strength** — so it raises the victory points a
- * losing card concedes and is consumed by the face-off damage exchange like
- * authored base strength, and a figure reduced to zero leaves the board — the
- * **not-a-face-off-modifier** invariant (it never enters the support bonus, the
- * only face-off modifier), the
- * **single-person positive-only** and **two-person either-participant**
- * polarity, and that the **adversary plays moments too** under its existing
- * win-first deterministic policy. The How to Play copy carries a short
- * cross-reference to it. Following producer decision Q3=a the section states
- * no moment strength value, no deck card count and no per-figure cap — those
- * stay open design decisions in `docs/key-moments-design.md` — and, because
- * moments are a confirmed core rule rather than a build-time flag, it needs no
- * interpolation value of its own.
+ * **timeline slot** under the character placement gate (its authored year is a
+ * single-year window, so it may open an empty slot or join the owner's slot but
+ * never an enemy-held slot), the moment's authored value being **added to every
+ * allied character on that slot**, the card's own-side **key figure** doubling
+ * its printed base strength in place of that bonus, and a two-person moment's
+ * opposing **named enemy** losing the authored value (a single-person moment
+ * names no enemy) — so it raises the victory points a losing card concedes and
+ * is consumed by the face-off damage exchange like authored base strength,
+ * and a figure reduced to zero leaves the board — a moment's
+ * **not-a-character** status (it never counts towards the whole-timeline wall
+ * victory and never enters the support bonus), the **single-person
+ * positive-only** and **two-person** polarity, the one-moment-per-slot cap, the
+ * **no-battle sweep** (an enemy placement onto a slot holding a moment and no
+ * allied characters moves it face-up to its owner's discard pile with no
+ * face-off; a moment on a defended slot is not swept, and a moment whose last
+ * ally leaves stays inert until the next placement), and that the **adversary
+ * plays moments too** under its existing win-first deterministic policy. The How to Play copy carries a short cross-reference to
+ * it. Because moments are a confirmed core rule rather than a build-time flag,
+ * the section needs no interpolation value of its own.
  *
  * Dynamic values (the face-off victory-point constant, the board slot count,
  * the hand cap and the active progression mechanic) are interpolated from the
@@ -163,22 +181,37 @@
  * `docs/balance/instantFaceOff-retirement-decision.md`, so the help copy can
  * never present the retired mechanic as a current one.
  *
+ * The **turn-draw** copy (parent RISE-0MXN027SG002QVJ9, docs slice
+ * RISE-0MXN5PEA7004T4E8) documents the shipped default from the parent epic's
+ * End turn button and automatic turn-start draw: each player turn opens with
+ * the front card already drawn when the hand is below the cap and the deck is
+ * not empty, the parked turn keeps the whole action window (play, discard,
+ * retire, move a timeline stack, play a moment) and is settled by one of those
+ * actions or the HUD **End turn** pass (the "nothing worth placing" escape
+ * hatch, which never draws and never moves a card), and the legacy manual-draw
+ * ruleset keeps the deck click with no End turn button. The copy names the ruleset this build
+ * plays through `{{turnDraw}}` (interpolated from {@link getTurnDraw}),
+ * exactly as the timeline-victory and support-sweep copy names theirs, so it
+ * never describes a ruleset the build does not play.
+ *
  * The **Right-click Menu** section (RISE-0MWO84H4V000ESXO, parent
  * RISE-0MWNEC7QC003KN5W) documents the pointer menu the sibling items build:
  * right-clicking a hand card or a player timeline stack shows the same details
  * the tooltip composes plus only the actions the rules allow — *Play to Slot N*
  * (1-based labels, so Slot 1 is timeline index 0) and *Discard* for a hand
  * card, *Move up* / *Move down* and *Discard* (retire) for a whole stack —
- * which slot each move direction targets (*Move up* is the next
- * higher-numbered slot, *Move down* the next lower-numbered one) — and
+ * which slot each move direction targets (*Move up* moves the stack one slot
+ * to the **right** — the next higher-numbered slot, a later time period;
+ * *Move down* one slot to the **left** — the next lower-numbered one, an
+ * earlier time period) — and
  * applying one performs the same transition, undo step and settle as the
  * equivalent click or drag. It also names every dismissal path (Escape, an
  * outside click, another card, a repaint or the card leaving play, blur or a
  * hidden tab), the viewport clamp, and that right-click never drags, selects,
  * arms a stack or spends a turn. It is the player-facing counterpart of
- * {@link ./TheRisingContextMenu} and
- * {@link ./scenes/TheRisingContextMenuView}, and the copy names only actions
- * those modules derive from the shared legality seams.
+ * {@link ./TheRisingContextMenu} and the engine's shared menu component
+ * (`ui/ContextMenu`: `ContextMenuView` / `ContextMenuSceneController`), and the
+ * copy names only actions those modules derive from the shared legality seams.
  *
  * Section order follows the Gym scene pattern: Features, Controls, Usage
  * Example and Test Plan, alongside the game-specific How to Play and
@@ -194,6 +227,7 @@ import { BOARD_SLOT_COUNT, HAND_CAP } from './TheRisingState';
 import { FACE_OFF_VP_PER_STRENGTH } from './TheRisingRules';
 import { getTimelineVictory } from './TheRisingTimelineVictory';
 import { getFaceOffSupportSweep } from './TheRisingSupportSweep';
+import { getTurnDraw } from './TheRisingTurnDraw';
 import {
   getProgressionMechanic,
   type ProgressionMechanic,
@@ -239,6 +273,17 @@ export interface RisingHelpValues {
    * the legacy ruleset keeps them.
    */
   readonly faceOffSupportSweep: 'enabled' | 'disabled';
+  /**
+   * Whether this build plays the turn-draw ruleset.
+   *
+   * Resolved from {@link getTurnDraw} so the copy names the draw ruleset the
+   * build actually plays (parent RISE-0MXN027SG002QVJ9, docs slice
+   * RISE-0MXN5PEA7004T4E8). With it on (the default) each player turn opens
+   * with the draw already done and the **End turn** pass (between the timeline and your hand) is available;
+   * with it off the legacy manual-draw ruleset keeps the deck click and has no
+   * End turn button.
+   */
+  readonly turnDraw: 'enabled' | 'disabled';
 }
 
 /** A value that can be interpolated into the help copy. */
@@ -266,6 +311,7 @@ export function defaultRisingHelpValues(): RisingHelpValues {
     progressionMechanic: getProgressionMechanic(),
     timelineVictory: getTimelineVictory() ? 'enabled' : 'disabled',
     faceOffSupportSweep: getFaceOffSupportSweep() ? 'enabled' : 'disabled',
+    turnDraw: getTurnDraw() ? 'enabled' : 'disabled',
   };
 }
 

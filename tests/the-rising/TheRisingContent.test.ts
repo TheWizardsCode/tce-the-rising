@@ -30,6 +30,7 @@ import {
   getSpiritsByEra,
   isMomentId,
   lifetimesOverlap,
+  momentParticipants,
   seedToNumber,
   selectSpirits,
   validateAdversaries,
@@ -378,6 +379,9 @@ describe('TheRisingContent — spirit strength (RISE-0MV75X0CS0059QL1)', () => {
  * `tom-clarke` was added after the refactor by the content-rebalance
  * (RISE-0MW2VG0CN0065SOT) with the authored value that shipped; the balance
  * re-solve at the 67-card target (138) left it unchanged, so it needs no
+ * re-assignment entry. `pat-nally` was added by the Pat Nally / W. E. Forster
+ * pair (RISE-0MXVURZJ8006UWA7) at the authored strength 2 that shipped; the
+ * 68-card target (140) leaves it unchanged, so it likewise needs no
  * re-assignment entry.
  */
 const PRE_REFACTOR_SPIRIT_STRENGTHS: Readonly<Record<string, number>> = {
@@ -439,6 +443,7 @@ const PRE_REFACTOR_SPIRIT_STRENGTHS: Readonly<Record<string, number>> = {
   'john-devoy': 2,
   'fanny-parnell': 1,
   'anna-parnell': 2,
+  'pat-nally': 2,
   'james-connolly': 3,
   'constance-markievicz': 2,
   'patrick-pearse': 3,
@@ -451,19 +456,23 @@ const PRE_REFACTOR_SPIRIT_STRENGTHS: Readonly<Record<string, number>> = {
 };
 
 /**
- * The 16 spirit strengths the balance pass re-assigned (RISE-0MVPZ33MJ002CRJC),
- * each with the pre-balance value it superseded.
+ * The 19 spirit strengths re-assigned from the pre-refactor baseline — the
+ * balance pass (RISE-0MVPZ33MJ002CRJC) plus the later Lady Augusta Gregory
+ * retune (RISE-0MX4ITRMY009I1GH) that raised Gregory to 3 and demoted both
+ * James Larkin and Patrick Pearse to 2 so both decks stay at 138 points — each
+ * with the pre-balance value it superseded.
  *
- * `npm run balance:strength -- --write` produced this set from the ranked
- * priorities: equal deck totals (136/136) first, then a bell curve in every era
- * chapter on both sides, then a women's mean 0 < delta <= 0.5 above the men's,
- * then the direction rule (increases on female cards, decreases on male ones),
- * then fewest cards changed. Thirteen of the sixteen changes follow the
- * direction rule outright; the seven male cards that gain strength across both
- * decks (two spirits here — `dubhaltach-mac-fhirbhisigh` and `brian-merriman` —
- * and five adversaries) are forced, because those chapters' only low-strength
- * cards are male and the per-era bell curve outranks the direction rule. The
- * solver minimises such violations rather than eliminating them.
+ * `npm run balance:strength -- --write` produced the balance pass from the
+ * ranked priorities: equal deck totals (136/136) first, then a bell curve in
+ * every era chapter on both sides, then a women's mean 0 < delta <= 0.5 above
+ * the men's, then the direction rule (increases on female cards, decreases on
+ * male ones), then fewest cards changed. Seventeen of the nineteen changes
+ * follow the direction rule outright; the seven male cards that gain strength
+ * across both decks (two spirits here — `dubhaltach-mac-fhirbhisigh` and
+ * `brian-merriman` — and five adversaries) are forced, because those
+ * chapters' only low-strength cards are male and the per-era bell curve
+ * outranks the direction rule. The solver minimises such violations rather
+ * than eliminating them.
  */
 const BALANCE_PASS_SPIRIT_REASSIGNMENT: Readonly<
   Record<string, { readonly from: number; readonly to: number }>
@@ -484,6 +493,19 @@ const BALANCE_PASS_SPIRIT_REASSIGNMENT: Readonly<
   'roger-casement': { from: 3, to: 2 },
   'james-connolly': { from: 3, to: 2 },
   'eva-gore-booth': { from: 1, to: 2 },
+  'lady-augusta-gregory': { from: 1, to: 3 },
+  'james-larkin': { from: 3, to: 2 },
+  'patrick-pearse': { from: 3, to: 2 },
+  // Added by the 68-card retune (RISE-0MXVURZJ8006UWA7): two within-chapter
+  // swaps — the Fenians chapter's third 3-strength slot passes to the new
+  // `pat-nally` card, and the Plantation chapter's third 3-strength slot moves
+  // to Felim O'Neill — which restore the pinned strategic reading to the
+  // accepted balance envelope without changing either chapter's shape or
+  // points.
+  'pat-nally': { from: 2, to: 3 },
+  'charles-stewart-parnell': { from: 3, to: 2 },
+  'felim-oneill-kinard': { from: 2, to: 3 },
+  'richard-talbot-tyrconnell': { from: 3, to: 2 },
 };
 
 /** The committed data file parsed straight from disk (not the typed import). */
@@ -1518,7 +1540,7 @@ function momentEraIds(card: MomentCard): string[] {
 }
 
 describe('TheRisingContent — moment deck content (RISE-0MWJ74D7Z001TDJ3)', () => {
-  it('ships a curated 10–15 moment cards per side, scarcer than the 67 figures', () => {
+  it('ships a curated 10–15 moment cards per side, scarcer than the figures', () => {
     expect(MOMENT_CARDS.length).toBeGreaterThanOrEqual(20);
     expect(MOMENT_CARDS.length).toBeLessThanOrEqual(30);
     const spiritCount = MOMENT_CARDS.filter((card) => card.side === 'spirit').length;
@@ -1576,6 +1598,28 @@ describe('TheRisingContent — moment deck content (RISE-0MWJ74D7Z001TDJ3)', () 
           .filter((eraId) => eraIds.has(eraId)),
       );
       expect(covered.size, `side "${side}" must cover all seven era chapters`).toBe(eraIds.size);
+    }
+  });
+
+  it('resolves every moment card’s key figure and named enemy from figures and side', () => {
+    const spiritIds = new Set(SPIRITS.map((spirit) => spirit.id));
+    const adversaryIds = new Set(ADVERSARIES.map((adversary) => adversary.id));
+    for (const card of MOMENT_CARDS) {
+      const { keyFigure, namedEnemy } = momentParticipants(card);
+      expect(keyFigure, `${card.id} must name a key figure`).not.toBeNull();
+      const keyIsSpirit = spiritIds.has(keyFigure!);
+      const keyIsAdversary = adversaryIds.has(keyFigure!);
+      expect(keyIsSpirit || keyIsAdversary, `${card.id} key figure must resolve`).toBe(true);
+      expect(keyIsSpirit ? 'spirit' : 'adversary', `${card.id} key figure side`).toBe(card.side);
+      if (card.polarity === 'single') {
+        expect(namedEnemy, `${card.id} single-person names no enemy`).toBeNull();
+      } else {
+        expect(namedEnemy, `${card.id} two-person names an enemy`).not.toBeNull();
+        const enemyIsSpirit = spiritIds.has(namedEnemy!);
+        expect(enemyIsSpirit ? 'spirit' : 'adversary', `${card.id} named enemy side`).not.toBe(
+          card.side,
+        );
+      }
     }
   });
 
@@ -1786,5 +1830,52 @@ describe('TheRisingContent — moment id namespace and lookup (RISE-0MWJH81U8008
     expect(findMomentById(SPIRITS[0].id)).toBeUndefined();
     expect(findMomentById(ADVERSARIES[0].id)).toBeUndefined();
     expect(findMomentById('not-a-moment')).toBeUndefined();
+  });
+});
+
+describe('TheRisingContent — Pat Nally spirit and W. E. Forster adversary (RISE-0MXVURZJ8006UWA7)', () => {
+  const spiritById = new Map(SPIRITS.map((spirit) => [spirit.id, spirit]));
+  const adversaryById = new Map(ADVERSARIES.map((adversary) => [adversary.id, adversary]));
+
+  it('ships Pat Nally as a spirit in the Fenians, the Land War & Home Rule chapter', () => {
+    const nally = spiritById.get('pat-nally');
+    expect(nally).toBeDefined();
+    expect(nally?.eraId).toBe('fenians-land-war-home-rule');
+    // The 68-card retune (same work item) moved the Fenians chapter's third
+    // strength-3 slot to Nally, keeping the chapter's 2 / 6 / 3 shape and 23
+    // points; Forster stays at the authored strength 2.
+    expect(nally?.strength).toBe(3);
+    expect(nally?.dateRange.birthEstimated).toBe(true);
+    const era = ERAS.find((candidate) => candidate.id === 'fenians-land-war-home-rule');
+    const ids = era?.spiritIds ?? [];
+    expect(ids).toContain('pat-nally');
+    // Chronological placement: after Anna Parnell (b. 1852), before Maud Gonne (b. 1866).
+    expect(ids.indexOf('pat-nally')).toBe(ids.indexOf('anna-parnell') + 1);
+    expect(ids.indexOf('pat-nally')).toBeLessThan(ids.indexOf('maud-gonne'));
+  });
+
+  it('carries his refusal to inform on Parnell in a sourced testimony', () => {
+    const nally = spiritById.get('pat-nally')!;
+    const refusal = nally.testimonies.find((testimony) =>
+      testimony.answer.includes('Go back and tell those whom you represent'),
+    );
+    expect(refusal).toBeDefined();
+    expect(refusal?.answer).toContain('would not be a traitor to his country');
+    expect(refusal?.answer).toContain('Mint of England');
+    expect(SOURCES[refusal!.source.id]).toBeDefined();
+  });
+
+  it('pairs W. E. Forster with Pat Nally in the same chapter and keeps the decks 1:1', () => {
+    const forster = adversaryById.get('william-edward-forster');
+    expect(forster).toBeDefined();
+    expect(forster?.eraId).toBe('fenians-land-war-home-rule');
+    expect(forster?.strength).toBe(2);
+    expect(forster?.counterSpiritId).toBe('pat-nally');
+    expect(ADVERSARIES).toHaveLength(SPIRITS.length);
+    const paired = new Set(ADVERSARIES.map((adversary) => adversary.counterSpiritId));
+    expect(paired.size).toBe(SPIRITS.length);
+    for (const spirit of SPIRITS) {
+      expect(paired.has(spirit.id), `no adversary counters ${spirit.id}`).toBe(true);
+    }
   });
 });

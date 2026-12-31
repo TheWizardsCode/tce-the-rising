@@ -110,6 +110,133 @@ The measured distribution has an unambiguous gap between **36.2 s** and
 Eight files clear it. They account for **1878.1 s of the 1926.7 s** summed
 per-file time (**97.5 %**), while the other 83 files sum to 48.6 s.
 
+## Per-test sweep overrides must not undercut the unit ceiling
+
+A file-local per-test timeout **replaces** the unit project's `testTimeout` for
+that spec; it does not supplement it. A lower override therefore reintroduces
+the host-contention failure the ceiling exists to prevent: a contended host
+aborts a green sweep on a timeout artifact.
+
+> **Rule:** a per-test sweep override must never be below the unit project's
+> `testTimeout`. Prefer inheriting the ceiling — delete the override — rather
+> than restating a smaller number.
+
+Evidence (RISE-0MXHND0V5004I7CN, parent RISE-0MXHIA20S0055DO7): the legacy
+constructive player's whole-batch spec inherits `testTimeout` now; its stale
+`BATCH_SWEEP_TIMEOUT = 1_500_000` aborted a contended unit run that needed
+**2,214,187 ms** (the same spec measured 1,281.9 s on a quieter host), and
+`TheRisingMechanicCadence.test.ts`'s `SWEEP_TIMEOUT = 1_200_000` undercut the
+same ceiling despite a comment claiming to match it. Both overrides were
+removed so the specs inherit the 2,400,000 ms ceiling.
+`tests/the-rising/test-sweep-timeout-ceiling.test.ts` pins the rule: it reads
+the config and the specs as text and fails on any per-test timeout below the
+ceiling.
+
+## CLI subprocess spawn budget (RISE-0MY3YV32Q003FFE9, parent RISE-0MY3W6C0B00759L2)
+
+> **Rule:** every CLI spec that spawns a transpiling child (`tsx` / a script
+> through `node`) routes the spawn through the shared bounded helper
+> `tests/the-rising/cliSpawn.ts` (`spawnCli`). A bare `spawnSync` with no
+> `timeout` must never be the shape of a CLI spec's invocation: a starved or
+> wedged child then burns the unit project's whole **2,400,000 ms**
+> `testTimeout` ceiling and fails the spec with the unattributable
+> `Error: Test timed out in 2400000ms`.
+
+**Measurements behind the rule.** The balance CLI spec
+(`tests/the-rising/rising-strength-balance-cli.test.ts`) runs nominally in
+**7.7 s** for its 9 specs — ~**0.86 s per spec**. Under host contention the
+same work degrades sharply: one CLI invocation measured **2.6 s** on a host
+at load average ~25 (RISE-0MY3YUWFF003YPYZ, verification verdict), and a
+triage timeout originally misattributed the degradation to the product. The
+helper's per-invocation budget is **`CLI_SPAWN_TIMEOUT_MS = 120_000`** —
+~46× the measured contention figure — and stays well below the unit ceiling:
+even ten timed-out invocations cost 1,200,000 ms, half the 2,400,000 ms
+ceiling, and the **first** one already fails diagnosably (command, arguments,
+budget, captured stderr) instead of letting vitest kill the test.
+
+Fast pure-git/shell/python spawns are exempt by measurement, not by habit:
+`pre-push-hook`, `engine-sync-dev`, `test-extension-profiles` and
+`test-config-changed-scope` spawn local git plumbing, `sh` hooks over
+throwaway repos and `python3 -c` selector snippets — no transpiling child, no
+tsx startup tax — and stay bounded by their own nature (the audit is recorded
+as a comment on RISE-0MY3YV32Q003FFE9).
+
+The contract is pinned by `tests/the-rising/cli-spawn-budget.test.ts`
+(RISE-0MY3YV1HT002103U): the helper declares a budget strictly below the unit
+ceiling parsed from `vite.config.ts`, `runCli` in the balance CLI spec routes
+through the helper, and a deliberately hung child fails within ~2× its
+budget with the budget named in the error.
+
+### Committed-batch budget: one batch per test, measured (RISE-0MXIX7D8K002QF65, 2026-12-11)
+
+The two specs that re-drive the committed 250-seed batch exhausted the
+2,400,000 ms ceiling in a full-suite gate run. Measured **in isolation** through
+the test skill on the `dev` tree at `1c59f440` (a marker comment in the spec
+made it the only changed file, so `run_tests.py --type full --scope changed`
+selected exactly that file):
+
+| Spec | Wall clock | Tests | Host load at launch |
+| --- | ---: | ---: | --- |
+| `the-rising/TheRisingLegacyPlayer.test.ts` (two batches) | **1,720.8 s** | 7 passed | ~15–22 (1m/5m/15m) |
+| `the-rising/TheRisingCadenceBands.test.ts` (one batch) | **744.5 s** | 9 passed | ~19–20 |
+
+Both are genuinely slow, not hung: every seed reached a terminal end and every
+assertion passed. That is ~3.0–3.4 s/seed per 250-seed batch on a contended
+host, and the whole unit project still ran green in 1,522 s at load 15–18 — so
+the ceiling holds at moderate load and is exhausted only at far higher
+contention.
+
+The structural finding is why the legacy spec failed first: its whole-batch
+proof paid for **both** batches inside a single test (1,720.8 s = 0.72 of the
+ceiling), while the cadence spec paid for one (0.31 of the ceiling). That test
+now runs **one test per mechanic** — the per-mechanic cache means the file's
+total cost is unchanged, but each test holds ~860 s.
+
+Both committed-batch specs also carry an explicit per-test budget rather than
+inheriting the ceiling:
+
+> **Rule:** a committed-batch sweep test that pays for a 250-seed batch declares
+> `SWEEP_BUDGET_MS = 3_600_000` — above the unit ceiling (never an undercutting
+> override) at **4.2×** the measured single-batch cost and **two thirds** of the
+> suite's 5,400 s command cap (`.pi/test-config.json` `timeoutPerCommand`), which
+> is the real backstop at extreme contention. A per-test budget above that cap
+> would buy nothing.
+
+`test-sweep-timeout-ceiling.test.ts` pins both halves: every per-test override
+stays at or above the ceiling, the two committed-batch specs pass
+`SWEEP_BUDGET_MS` to their sweep test at or above the measured floor, and the
+legacy spec generates one whole-batch test per mechanic rather than bundling
+them.
+
+### Measured contention evidence (RISE-0MXHPHO4T00641J8, 2026-12-10)
+
+The 250-seed `progressiveFaceOff` sweep was measured on the current `dev` tree
+(`860007dd`) through the test skill, with a temporary project-local `measure`
+type (`vitest run --project unit --reporter=json …
+TheRisingMechanicCadence.test.ts`). All 250 seeds passed — every match reached a
+terminal end, with no illegal transition and no masked stall — so the recorded
+`Test timed out in 1200000ms` was a timeout artifact, not a deadlock.
+
+| Figure | Measured | Comparator | Multiple |
+| --- | --- | --- | --- |
+| 250-seed sweep | **434,738 ms** (1.74 s/seed) | retired `SWEEP_TIMEOUT` 1,200,000 ms | 0.36x (2.8x inside) |
+| 250-seed sweep | **434,738 ms** | inherited ceiling 2,400,000 ms | 0.18x (5.5x inside) |
+| 250-seed sweep | **434,738 ms** | `rising-sweep-250-ai-before` payload wall-clock, 226,831 ms (907.3 ms/match, pre-retune ruleset) | 1.92x |
+| whole file | 495.9 s | 2026-11-29 table above: 470.2 s for **4** tests (two 250-seed sweeps plus two determinism tests) | 2.11x per test |
+
+Host context: 16 vCPU, load average 5.95 / 7.18 / 10.20 at launch, with a
+sibling session's full unit suite (its own four workers) running for the first
+~4 minutes. The file now holds two tests, so its 495.9 s against the earlier
+470.2 s for four tests is ~2.11x per test — the same order as the ~2x load
+ratio, i.e. host contention rather than a slower match (normalised per sweep,
+the earlier run implies ~206 s for a 250-seed sweep, i.e. ~0.82 s/seed).
+Extrapolated to the recorded failure's load of 31.4, the same per-seed cost
+lands at ~2,290 s — above the retired 1,200,000 ms budget and inside the
+inherited 2,400,000 ms ceiling, which is exactly the observed failure and its
+fix. The spec's earlier `~0.4–0.5 s/seed` estimate was stale (the measured
+figure is 1.74 s/seed under contention, ~0.82 s/seed inferred from the quieter
+2026-11-29 run); the comment beside the sweep now cites the measured figure.
+
 ## Exclude list (the `fast` project in `vite.config.ts`)
 
 The canonical copy of this list is the `fast` project's `exclude` array in
@@ -202,3 +329,66 @@ R3).
   (12.7 s) and `rising-key-moments-sweep-evidence.test.ts` (5.5 s) are evidence
   files but far cheaper than the excluded eight, so the fast profile keeps them:
   the threshold, not the filename, decides.
+
+## Browser-suite pointer drags
+
+The browser project's `testTimeout` is **240 s** (`vite.config.ts`). Its
+`hookTimeout` is **300 s** — above the test budget, with contention headroom
+(RISE-0MY3ZVNVW0073CWU raised both; RISE-0MY3O155B0092G6O, parent
+RISE-0MY3LB4K9005BH84, introduced the explicit hook budget).
+
+The rules (RISE-0MY3ZVNVW0073CWU):
+
+- **Every bounded wait — including the scene-boot bound plus its guard margin
+  — sits below the project `testTimeout`.** The AC8 disposal-flight spec
+  declares a 90 000 ms boot bound and `tests/helpers/sceneBootGuard.ts` adds a
+  5 000 ms margin (95 000 ms); under the old 60 000 ms scaffold budget a
+  contended host (load average 77–86) killed the test with an opaque `Error:
+  Test timed out in 60000ms` before the bound could settle and report its
+  retryable `did not become active within` diagnostic. The ordering is pinned
+  by `tests/the-rising/test-browser-wait-budget.test.ts`.
+- **Browser hooks declare `hookTimeout` ≥ the browser `testTimeout`; the 30 s
+  browser-mode default is not a budget.** Without an explicit `hookTimeout`,
+  the project's teardown hooks (`afterEach` → `destroyPhaserGame` +
+  `await clearTurnCheckpoint`) inherit Vitest's browser-mode default of
+  30 000 ms — half the test budget of the day — and host contention failed
+  them with `Error: Hook timed out in 30000ms` in the pre-push full suite
+  (load average 26–60), manufacturing critical test-failure work items out of
+  a ten-second teardown overrun. The shape is pinned by
+  `tests/the-rising/test-browser-hook-budget.test.ts`. A hook still
+  overrunning 300 s is a real teardown hang, not contention.
+
+A browser
+spec that simulates a pointer drag cannot pace itself by wall clock: a drag's
+observable progress is driven by the Phaser **frame loop** — `dragstart` only
+fires once a move passes the drag manager's 5 px threshold
+(`HandView.DRAG_THRESHOLD`), a refused drop's reason is reported from the
+snap-back tween's completion (`DEFAULT_SNAP_BACK_DURATION`, 200 ms of *tween*
+time) and a hand reorder settles over `REORDER_ANIMATION_MS` (240 ms). On a
+CPU-starved host a fixed `setTimeout` per beat races the loop, so the same spec
+passes on an idle machine and fails (or hangs) on a loaded one
+(RISE-0MX7G1GXA002U2BI, RISE-0MXHG3T32005V1FY, RISE-0MX7O0XGD004UTIA).
+
+Every simulated drag therefore goes through the one shared
+completion-driven helper `tests/the-rising/dragGestures.ts`
+(`dragGesture` / `startDragGesture` / `moveDragPointer` / `releaseDragGesture`):
+
+- **No fixed-sleep beat.** The helper waits for the gesture's own observable
+  progress — `TheRisingTurnController.isCardDragInFlight` (set for every
+  payload kind: hand card and board stack) before the release, then the drag's
+  end and the pressed hand card's tweens after it. `setTimeout` survives only
+  as the poll interval inside a bounded wait.
+- **Loud failure on a no-start.** A gesture that never reaches in-flight state
+  throws, so a coalesced press + move can never leave a spec asserting on a
+  board that never saw a drag.
+- **One budget per gesture.** `DRAG_SETTLE_LIMIT_MS = 30_000` is the ceiling
+  for the **whole** gesture, not per beat: a start, a drag end and a tween
+  settle that never arrive fail once, 30 s < the configured `testTimeout`
+  (240 s). Paying a
+  fresh ceiling per beat (3 × 30 s) would outgrow the timeout and turn a stuck
+  wait into a vitest kill rather than the helper's assertion.
+
+The adoption and budget contracts are pinned by unit specs
+(`tests/the-rising/drag-gestures-adoption.test.ts`,
+`tests/the-rising/drag-gestures-budget.test.ts`), and the failure path by the
+browser spec `tests/the-rising/the-rising-drag-gestures.browser.test.ts`.

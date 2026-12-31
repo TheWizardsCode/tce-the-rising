@@ -78,7 +78,11 @@ import { createDragDropManager, type DragDropManager } from '@ui';
 import {
   applyPlay,
   canMoveStackOnTimeline,
+  canPlaceFromHand,
+  describeVoidedContestReason,
   evaluateMatchOutcome,
+  evaluateSupportBonus,
+  evaluateFinalChanceSettlement,
   evaluateMoveStackOnTimeline,
   evaluateProgressiveEndCondition,
   orderSpiritPlay,
@@ -86,6 +90,8 @@ import {
   stateBoardToLoopBoard,
   type BoardSide,
   type CardDisposal,
+  type PlayResult,
+  type SupportBonus,
   type ImmediateFaceOffResolution,
   type ImmediateFaceOffStep,
   type ImmediatePlacement,
@@ -97,10 +103,8 @@ import {
   ADVERSARIES,
   adultWindow,
   adultWindowsOverlap,
-  figureSideById,
   findMomentById,
   isMomentId,
-  momentSignedValueForCard,
   type AdultWindow,
   type Spirit,
   type Adversary,
@@ -108,25 +112,36 @@ import {
 } from '../TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
+  canDraw,
   reorderHand,
+  momentSweptByPlacement,
   stackDepth,
   stackMembers,
   stackStrength,
   topOfStack,
   transition,
+  type MomentSweepInfo,
   type RisingState,
 } from '../TheRisingState';
 import type { ContextMenuRequest } from '../TheRisingContextMenu';
 import { drawCard } from '../TheRisingEconomy';
+import { getDrawAndPlay } from '../TheRisingDrawAndPlay';
+import { getTurnDraw } from '../TheRisingTurnDraw';
 import { playAdversaryRound, type AdversaryRoundResult, type MomentPlayScore } from '../TheRisingAdversary';
 import {
   RISING_BOARD_CARD_OFFSET, RISING_CARD_H, RISING_CARD_W,
-  TheRisingRenderer
+  TheRisingRenderer, risingFinalChanceCopy
 } from './TheRisingRenderer';
 import {
   RISING_DISCARD_FLIGHT_DEPTH,
   RISING_SLOT_DROP_PADDING,
+  RISING_SUPPORT_PREVIEW_DEPTH,
+  RISING_SUPPORT_PREVIEW_DEPTH_STEP,
 } from './TheRisingConstants';
+import {
+  stackFanSpreads,
+  supportPreviewFanBudget,
+} from './TheRisingLayoutAdapter';
 import {
   RISING_CASCADE_HOLD,
   RISING_DISCARD_FLIGHT_DURATION,
@@ -138,6 +153,7 @@ import {
   dragFanOffsets,
   type ArenaRowCard,
   type ArenaRows,
+  type CardExitTarget,
   type DragFanMember,
   type RisingCardTarget,
   type TimelineShiftCardMove,
@@ -146,15 +162,60 @@ import {
 import type { TheRisingTranscriptRecorder } from '../TheRisingTranscript';
 import { TheRisingEventLog } from '../TheRisingEvents';
 import type { GameEventEmitter } from '@core-engine/GameEventEmitter';
-import { DiscardSpiritCommand, MoveTimelineStackCommand, PlaceSpiritCommand, PlayMomentCommand, ReorderHandCommand, RetireSpiritCommand } from './TheRisingCommands';
+import { DiscardSpiritCommand, EndTurnCommand, MoveTimelineStackCommand, PlaceSpiritCommand, PlayMomentCommand, ReorderHandCommand, RetireSpiritCommand } from './TheRisingCommands';
 
 // The turn's undo/redo commands live in a Phaser-free module
 // (`TheRisingCommands.ts`) so they can be unit-tested in Node; they are
 // re-exported here for callers that referenced them on the controller.
-export { DiscardSpiritCommand, MoveTimelineStackCommand, PlaceSpiritCommand, PlayMomentCommand, ReorderHandCommand, RetireSpiritCommand } from './TheRisingCommands';
+export { DiscardSpiritCommand, EndTurnCommand, MoveTimelineStackCommand, PlaceSpiritCommand, PlayMomentCommand, ReorderHandCommand, RetireSpiritCommand } from './TheRisingCommands';
 
 /** The UI interaction mode (separate from the pure state-machine phase). */
 export type RisingUiPhase = 'idle' | 'placing';
+
+/**
+ * The inputs to the HUD End turn button's enable gate
+ * (RISE-0MXN5P81T0097O33 AC3).
+ */
+export interface EndTurnGateInput {
+  readonly phase: RisingState['phase'];
+  readonly gameOver: boolean;
+  readonly uiPhase: RisingUiPhase;
+  readonly resolutionSequenceActive: boolean;
+  readonly drawPresentationActive: boolean;
+  readonly discardPresentationActive: boolean;
+  readonly retirePresentationActive: boolean;
+}
+
+/**
+ * Whether the End turn button is enabled: the player's turn (phase `idle` or
+ * `draw`, not game over), no non-idle UI phase, and no draw/discard/retire
+ * presentation or end-of-round resolution sequence in flight.
+ */
+export function isEndTurnGateOpen(input: EndTurnGateInput): boolean {
+  if (input.gameOver) return false;
+  if (input.phase !== 'idle' && input.phase !== 'draw') return false;
+  if (input.uiPhase !== 'idle') return false;
+  if (input.resolutionSequenceActive) return false;
+  if (input.drawPresentationActive) return false;
+  if (input.discardPresentationActive) return false;
+  if (input.retirePresentationActive) return false;
+  return true;
+}
+
+/**
+ * Build the End turn button's press handler: dispatch the controller's
+ * `handleEndTurn()` exactly once, then refresh the button's gated state
+ * (RISE-0MXN5P81T0097O33 AC5).
+ */
+export function createEndTurnPressHandler(
+  controller: { handleEndTurn: () => unknown } | null | undefined,
+  refresh: () => void,
+): () => void {
+  return () => {
+    controller?.handleEndTurn();
+    refresh();
+  };
+}
 
 /** Distance (px) a selected hand card is raised out of the hand row. */
 export const HAND_SELECTION_LIFT = 20;
@@ -207,12 +268,13 @@ export const TIMELINE_STACK_DESTINATION_REASON =
  * The direction a context menu's *Move up* / *Move down* action moves a stack
  * (RISE-0MWO84FJP0019WPR).
  *
- * `up` is the **later** adjacent timeline slot (a higher index — moving a stack
- * from slot 3 into slot 4) and `down` the **earlier** one, matching the menu
- * model's labels and the producer's correction recorded on the parent item
- * (RISE-0MWJNMYZ4002CK5V). The menu never offers a direction with no legal
- * adjacent slot, but the dispatch still validates the single step so a stale
- * menu can never move a stack two slots.
+ * `up` is the **later** adjacent timeline slot — a higher index, which is
+ * drawn to the **right** (moving a stack from slot 3 into slot 4, a later time
+ * period) — and `down` the **earlier** one, drawn to the **left** (an earlier
+ * time period), matching the menu model's labels and the producer's correction
+ * recorded on the parent item (RISE-0MWJNMYZ4002CK5V). The menu never offers a
+ * direction with no legal adjacent slot, but the dispatch still validates the
+ * single step so a stale menu can never move a stack two slots.
  */
 export type StackMoveDirection = 'up' | 'down';
 
@@ -583,6 +645,30 @@ export interface RisingTurnControllerOptions {
    * inert — the scene-integration item installs it.
    */
   readonly onContextMenu?: (request: ContextMenuRequest) => void;
+  /**
+   * Ask the player to confirm a player-initiated contested placement before
+   * the play commits (RISE-0MXUB0TD90093OOV). Called with the rules-sourced
+   * contest request; resolves `true` for Yes and `false` for No. Without the
+   * hook the play proceeds directly (headless harnesses keep the existing
+   * direct sequence).
+   */
+  readonly onFaceOffConfirmation?: (
+    request: FaceOffConfirmationRequest,
+  ) => Promise<boolean> | boolean;
+}
+
+/**
+ * The rules-sourced request passed to {@link RisingTurnControllerOptions.onFaceOffConfirmation}.
+ */
+export interface FaceOffConfirmationRequest {
+  /** The contested board slot the play targets. */
+  readonly slotIndex: number;
+  /** The ids of the cards the player is placing. */
+  readonly playedCardIds: readonly string[];
+  /** The player's contributing support for the prospective contest. */
+  readonly playerSupport: SupportBonus;
+  /** The adversary's contributing support for the prospective contest. */
+  readonly adversarySupport: SupportBonus;
 }
 
 /**
@@ -633,6 +719,37 @@ export function compatibleHandIndexes(
     }
   });
   return compatible;
+}
+
+/**
+ * How one legal free draw is applied and presented (RISE-0MXN5P4SS004IK3H).
+ *
+ * The click path and the turn-start automatic draw share one implementation, so
+ * the two can never drift on what a draw does: the rules transition, the
+ * recorded `draw` event, the deal presentation and the settle cadence are one
+ * path. Only the two caller-specific choices are parameters.
+ */
+export interface PerformDrawOptions {
+  /**
+   * Report a boundary refusal (hand at `HAND_CAP`, empty deck) through the
+   * rejection toast instead of staying silent.
+   *
+   * `false` for the manual deck click, whose refusal must be audible (a silent
+   * click reads as a dead deck). `true` for the automatic turn-start draw,
+   * where the cap and the empty deck are ordinary states: the turn simply opens
+   * without a card (parent A3), so nothing is refused and nothing is toasted.
+   */
+  readonly silentAtBoundaries: boolean;
+  /**
+   * Park the drawn state in the `draw` phase and keep the turn open, rather
+   * than letting the draw settle the round.
+   *
+   * Defaults to {@link getDrawAndPlay} — the draw-and-play rule. The turn-draw
+   * ruleset passes `true` so a turn opens as **draw, then act or pass**
+   * (parent RISE-0MXN027SG002QVJ9 AC5: turn-draw on parks a drawn turn in the
+   * `draw` phase even with draw-and-play off).
+   */
+  readonly parkDrawnTurn?: boolean;
 }
 
 /**
@@ -751,6 +868,30 @@ export class TheRisingTurnController {
   }
 
   /**
+   * Whether the HUD End turn button should be enabled
+   * (RISE-0MXN5P81T0097O33 AC3/AC7).
+   *
+   * Enabled exactly when the turn-draw flag is on and it is the player's turn
+   * (`idle` or `draw`, not game over) with an idle UI phase and no draw,
+   * discard or retire presentation or end-of-round resolution sequence in
+   * flight. It does not depend on whether a placement or discard is legal —
+   * the player may always pass.
+   */
+  public get isEndTurnEnabled(): boolean {
+    if (!getTurnDraw()) return false;
+    const state = this.getState();
+    return isEndTurnGateOpen({
+      phase: state.phase,
+      gameOver: state.gameOver,
+      uiPhase: this.uiPhase,
+      resolutionSequenceActive: this.resolutionSequenceActive,
+      drawPresentationActive: this.drawPresentationActive,
+      discardPresentationActive: this.discardPresentationActive,
+      retirePresentationActive: this.retirePresentationActive,
+    });
+  }
+
+  /**
    * Whether a hand-drag fan is currently in flight.
    *
    * Read by the renderer's hover router to suppress the board-card raise while
@@ -785,6 +926,17 @@ export class TheRisingTurnController {
    * interaction tests rely on. Presentation-only: no rules state is touched.
    */
   private drawPresentationActive = false;
+
+  /**
+   * The rules turn number {@link autoDrawForTurn} last drew for, or `null`
+   * before the first automatic draw.
+   *
+   * The idempotence key of the turn-start draw (RISE-0MXN5P4SS004IK3H AC3): a
+   * draw never advances `turn`, so a repeated call, a repaint, a resumed
+   * checkpoint or two turn-boundary callbacks in one frame all see the same
+   * key and draw nothing a second time.
+   */
+  private autoDrawnTurn: number | null = null;
 
   /**
    * True while a discarded card's flight to the player's discard pile is
@@ -825,6 +977,18 @@ export class TheRisingTurnController {
   private pendingDisposalLandings = new Map<BoardSide, number>();
 
   /**
+   * A gate release deferred until the last cascade step's disposal flights
+   * land (RISE-0MXAV59A5008X14P).
+   *
+   * The arena tail starts a step's disposal flights on its final beat, so when
+   * the last step's stage clear settles the gate release waits for those
+   * flights rather than releasing their held piles early through the safety net.
+   * The release still runs once the final landing settles (and an interrupted
+   * flight is covered by the safety net when it does). Consumed exactly once.
+   */
+  private pendingGateRelease: (() => void) | null = null;
+
+  /**
    * True while a discard's commit application is on the board but the round has
    * not settled yet (see {@link applyState}).
    *
@@ -849,6 +1013,10 @@ export class TheRisingTurnController {
   private readonly onGameEnd?: (state: RisingState) => void;
   /** The scene's menu sink for a resolved secondary-button press. */
   private readonly onContextMenu?: (request: ContextMenuRequest) => void;
+  /** The confirmation gate for player-initiated contested placements. */
+  private readonly onFaceOffConfirmation?: (
+    request: FaceOffConfirmationRequest,
+  ) => Promise<boolean> | boolean;
   private readonly transcript: TheRisingTranscriptRecorder | null;
   /**
    * The single record-and-emit path every significant action goes through
@@ -999,6 +1167,7 @@ export class TheRisingTurnController {
     this.onResolutionSequenceReleased = options.onResolutionSequenceReleased;
     this.onGameEnd = options.onGameEnd;
     this.onContextMenu = options.onContextMenu;
+    this.onFaceOffConfirmation = options.onFaceOffConfirmation;
     this.transcript = options.transcript ?? null;
     this.eventLog = new TheRisingEventLog({
       recorder: this.transcript,
@@ -1455,11 +1624,51 @@ export class TheRisingTurnController {
     if (this.uiPhase !== 'idle' || state.phase === 'game-over') {
       return illegalAction('A turn is already in progress.');
     }
+    // Draw-and-play (RISE-0MX1TETZA009I0AG): once a side has drawn, its turn is
+    // a follow-up play or discard, never a second draw. The applied draw state
+    // sits in the `draw` phase, so a repeat draw is refused here rather than
+    // silently drawing a second card.
+    // The turn-draw ruleset (RISE-0MXN5P4SS004IK3H, parent A4) parks the
+    // automatic turn-start draw in the same phase, so the same refusal
+    // supersedes the manual deck click: no new toast path, one reason.
+    if ((getDrawAndPlay() || getTurnDraw()) && state.phase === 'draw') {
+      const reason = 'You have already drawn this turn — play a card or discard.';
+      this.animator.rejectPlacement(null, reason);
+      return illegalAction(reason);
+    }
+    return this.performDraw({ silentAtBoundaries: false });
+  }
+
+  /**
+   * Draw the front card of the deck into the hand for free and present it —
+   * the one implementation behind both the manual click and
+   * {@link autoDrawForTurn}.
+   *
+   * Assumes the caller has cleared the interaction gates (resolution
+   * sequence, draw presentation, UI phase) and that {@link drawCard} decides
+   * legality: a refused draw returns the rules' own refusal, toasted unless
+   * {@link PerformDrawOptions.silentAtBoundaries} is set.
+   *
+   * The `draw` game event is emitted through the shared record-and-emit helper
+   * at the **commit point** — immediately after the rules transition and
+   * before the deal animation — never from the animation's completion callback
+   * (parent AC3). With no transcript recorder attached the event is still
+   * emitted, so the dev feed works without transcript recording (parent AC2).
+   *
+   * @param options how the boundary refusals are reported and whether the
+   *        drawn turn stays open (see {@link PerformDrawOptions}).
+   */
+  private performDraw(options: PerformDrawOptions): LegalityResult {
+    const state = this.getState();
     const drawn = drawCard(state);
     if (!drawn.result.legal) {
       // A refused draw is explained too: the shared routine renders the toast
-      // even with no card to shake (RISE-0MVPXGMQD0001DUI).
-      this.animator.rejectPlacement(null, drawn.result.reason);
+      // even with no card to shake (RISE-0MVPXGMQD0001DUI). The automatic
+      // turn-start draw stays silent — its boundary is not a refusal
+      // (RISE-0MXN5P4SS004IK3H AC2/A3).
+      if (!options.silentAtBoundaries) {
+        this.animator.rejectPlacement(null, drawn.result.reason);
+      }
       return drawn.result;
     }
     const drawnId = drawn.drawnId;
@@ -1468,16 +1677,31 @@ export class TheRisingTurnController {
       // unreachable — but a contradiction must still be audible rather than a
       // silent no-op (AC2), so it is refused through the toast, not discarded.
       const reason = 'The draw deck is empty.';
-      this.animator.rejectPlacement(null, reason);
+      if (!options.silentAtBoundaries) {
+        this.animator.rejectPlacement(null, reason);
+      }
       return illegalAction(reason);
     }
     // The drawn card's display name: a spirit's name, or a moment's title.
     const drawnName = drawn.drawnName ?? drawnId;
 
+    // Draw-and-play (RISE-0MX1TETZA009I0AG): park the drawn state in the `draw`
+    // phase so the rules know a draw is awaiting a follow-up (a play or a
+    // discard), the controller refuses a second draw, and the turn does **not**
+    // settle until that follow-up lands. With the flag off the draw keeps the
+    // legacy idle phase and settles via `notifyTurnSettled` below.
+    //
+    // The turn-draw ruleset (RISE-0MXN5P4SS004IK3H AC4) parks the same way, so
+    // a turn is draw-then-act-or-pass whatever draw-and-play says.
+    const parkDrawnTurn = options.parkDrawnTurn ?? getDrawAndPlay();
+    const drawnState = parkDrawnTurn
+      ? { ...drawn.state, phase: 'draw' as const }
+      : drawn.state;
+
     const layout = this.renderer.getLayout();
     const source = { x: layout.drawDeck.center.x, y: layout.drawDeck.center.y };
 
-    this.applyState(drawn.state);
+    this.applyState(drawnState);
     // The drawn card's position in the pre-draw deck, when it can be resolved
     // (always the front card, index 0, for the free draw — whatever its kind).
     const deckIndex = state.drawDeck.indexOf(drawnId);
@@ -1500,15 +1724,70 @@ export class TheRisingTurnController {
       // A draw can push the drawing side's hand to the cap while the
       // opponent holds the wall, so the end condition (immobility or a
       // completed wall) is re-evaluated after the draw settles.
-      const checked = this.applyProgressiveEndCheck(drawn.state);
+      const checked = this.applyProgressiveEndCheck(
+        drawnState,
+        !parkDrawnTurn,
+        parkDrawnTurn,
+      );
       this.applyState(checked.state);
       if (checked.over) {
         this.finishProgressiveGame(checked.state);
         return;
       }
+      if (parkDrawnTurn) {
+        // Keep the turn active: the player may now play card(s) or discard, and
+        // that follow-up action settles the round (`commitPlay` /
+        // `commitDiscard`). A drawn turn is never settled on the draw alone.
+        return;
+      }
       this.notifyTurnSettled(checked.state, checked.state.phase);
     });
     return legalAction();
+  }
+
+  /**
+   * The turn's automatic draw: open a player turn already holding the new card
+   * (RISE-0MXN5P4SS004IK3H, parent RISE-0MXN027SG002QVJ9 AC2/AC3/A3/A4).
+   *
+   * The scene calls this at the start of a player turn (after a fresh session's
+   * setup and after the adversary's round settles). It is the **same draw** as a
+   * manual deck click — the same rules gate, the same deal presentation and the
+   * same recorded `draw` event — because it runs the very same
+   * {@link performDraw} body.
+   *
+   * Every guard is a **silent** legal no-op: with no state change and no toast,
+   * a boundary here is never a refusal the player caused. That covers the flag
+   * being off, an end-of-round resolution playing, a draw presentation still in
+   * flight, a non-idle UI phase, a game over, a turn already in progress (any
+   * phase other than `idle`) and the two draw boundaries — the hand at
+   * `HAND_CAP` or an empty deck, where the turn simply opens normally (A3).
+   *
+   * Idempotence is keyed on the state's own `turn` number, so a repeated call,
+   * a repaint, a resumed checkpoint or two turn-boundary callbacks in one frame
+   * can never draw a second card for the same turn (AC3).
+   *
+   * @returns a legal result on every path — a draw when the turn could open
+   *          with a card, and a legal no-op otherwise.
+   */
+  autoDrawForTurn(): LegalityResult {
+    // The ruleset switch: with the flag off the manual deck click stays the
+    // player's only draw path (AC5), so nothing happens here.
+    if (!getTurnDraw()) return legalAction();
+
+    const state = this.getState();
+    if (this.resolutionSequenceActive) return legalAction();
+    if (this.drawPresentationActive) return legalAction();
+    if (this.uiPhase !== 'idle') return legalAction();
+    if (state.phase === 'game-over' || state.phase !== 'idle') return legalAction();
+    // One draw per turn: the key is the rules' own turn number, which a draw
+    // never advances, so a repeat call in the same turn is inert.
+    if (this.autoDrawnTurn === state.turn) return legalAction();
+    // The draw boundaries are ordinary states, not refusals: at the cap or with
+    // an empty deck the turn opens normally and nothing is toasted (A3).
+    if (!canDraw(state.hand, state.drawDeck).legal) return legalAction();
+
+    this.autoDrawnTurn = state.turn;
+    return this.performDraw({ silentAtBoundaries: true, parkDrawnTurn: true });
   }
 
   // ── Hand interaction ────────────────────────────────────
@@ -1541,9 +1820,10 @@ export class TheRisingTurnController {
     const cardId = state.hand[handIndex]!;
     if (isMomentId(cardId)) {
       // A moment is its own single-card play (never stacked with figures):
-      // select it alone (or toggle it off), highlight the participant figures
-      // it can target, and skip the placement explanation — a moment is not
-      // placed into a slot (RISE-0MWR1A414003RSF3 AC4).
+      // select it alone (or toggle it off), highlight the slots it can be
+      // played to under the shared placement gate, and skip the placement
+      // explanation — a moment targets a board slot, not a figure
+      // (RISE-0MX0HMVWT002YPMC).
       const alreadySelected =
         this.selection.length === 1 && this.selection[0] === handIndex;
       this.setSelection(alreadySelected ? [] : [handIndex]);
@@ -1794,16 +2074,106 @@ export class TheRisingTurnController {
     this.clearBoardStackSelection();
     this.clearSelection();
     this.uiPhase = 'idle';
+    // A move forfeits a pending final chance at the end of the turn
+    // (RISE-0MX1TBYQ4005NWI3): run the shared end check only while a chance is
+    // pending, so the ordinary move path keeps its existing settle behaviour
+    // (no end check) and this stays a narrow addition.
+    const checked = moved.state.finalChance !== null
+      ? this.applyProgressiveEndCheck(moved.state, true)
+      : null;
+    const settled = checked?.state ?? moved.state;
     this.undoRedo.execute(
-      new MoveTimelineStackCommand(this, before, moved.state, sourceSlot, targetSlot),
+      new MoveTimelineStackCommand(this, before, settled, sourceSlot, targetSlot),
     );
     // The board was repainted at its post-move slots, so the shared collector
     // can derive each member's pre-move position from the slot delta and slide
     // the whole fan as one unit.
-    this.slideBoardStackMove(before, moved.state, () => {
-      this.notifyTurnSettled(moved.state, moved.state.phase);
+    this.slideBoardStackMove(before, settled, () => {
+      if (checked?.over) {
+        this.finishProgressiveGame(settled);
+        return;
+      }
+      this.notifyTurnSettled(settled, settled.phase);
     });
     return legalAction();
+  }
+
+  // ── End turn (turn-draw pass) ───────────────────────────
+
+  /**
+   * Handle the End turn pass
+   * (RISE-0MXN5P6F0006N1CQ, parent RISE-0MXN027SG002QVJ9 AC4/AC5/A6).
+   *
+   * Under the turn-draw ruleset (`VITE_RISING_TURN_DRAW`, see
+   * {@link getTurnDraw}) a player turn opens with the draw already done, so
+   * the player always has a way to settle the round without acting. Pressing
+   * End turn applies the pure `end-turn` pass, re-evaluates the end condition
+   * through the shared progressive end check, and hands the round to the
+   * adversary exactly once (`onSpiritTurnSettled`). A settled match finalises
+   * through {@link finishProgressiveGame}, never a silent stall (AC1).
+   *
+   * The pass is **one undo step** ({@link EndTurnCommand}): one undo restores
+   * the previous turn number, phase and every card position (AC3). It never
+   * draws and never moves a card: the `end-turn` transition changes only
+   * `phase` and `turn`, so the hand, the draw deck, both discard piles and the
+   * board are untouched (AC4/AC6).
+   *
+   * Every refusal is reported through the one toast choke point
+   * ({@link TheRisingAnimator.rejectPlacement}), never a silent
+   * `illegalAction`: while a resolution sequence is playing, while a
+   * draw/discard/retire presentation is in flight, while `uiPhase` is not
+   * `idle`, at `game-over`, and when the pure transition refuses (AC2). With
+   * the flag off no End turn button exists, so a direct call is a silent no-op
+   * that never applies the transition and leaves the state untouched.
+   */
+  handleEndTurn(): LegalityResult {
+    if (!getTurnDraw()) {
+      // Flag off: the manual-draw ruleset has no End turn action. A direct
+      // call must not apply the transition or change state.
+      return illegalAction('End turn is not available in this build.');
+    }
+    if (this.resolutionSequenceActive) {
+      return this.rejectEndTurn('The end-of-round resolution is still playing.');
+    }
+    if (this.drawPresentationActive) {
+      return this.rejectEndTurn('The drawn card is still settling.');
+    }
+    if (this.discardPresentationActive) {
+      return this.rejectEndTurn('The discarded card is still settling.');
+    }
+    if (this.retirePresentationActive) {
+      return this.rejectEndTurn('The retired stack is still settling.');
+    }
+    if (this.uiPhase !== 'idle') {
+      return this.rejectEndTurn('A turn is already in progress.');
+    }
+    const state = this.getState();
+    if (state.phase === 'game-over') {
+      return this.rejectEndTurn('The game is over.');
+    }
+    const ended = transition(state, { type: 'end-turn' });
+    if (!ended.result.legal) {
+      return this.rejectEndTurn(ended.result.reason);
+    }
+    // Re-evaluate the end condition before the single settled apply, so the
+    // one undo step carries the final state (a final-chance grant/clear or a
+    // settled match) and the round is never painted twice.
+    const checked = this.applyProgressiveEndCheck(ended.state);
+    const command = new EndTurnCommand(this, state, ended.state);
+    command.foldSettle(checked.state);
+    this.undoRedo.execute(command);
+    if (checked.over) {
+      this.finishProgressiveGame(checked.state);
+      return legalAction();
+    }
+    this.notifyTurnSettled(checked.state, checked.state.phase);
+    return legalAction();
+  }
+
+  /** Refuse the End turn pass through the one toast choke point (AC2). */
+  private rejectEndTurn(reason: string): LegalityResult {
+    this.animator.rejectPlacement(null, reason);
+    return illegalAction(reason);
   }
 
   // ── Discard / retire interaction (RISE-0MVLJDY46000S9I7, AC3) ──────
@@ -2078,6 +2448,71 @@ export class TheRisingTurnController {
       return;
     }
     this.scene.time.delayedCall(RISING_DISCARD_FLIGHT_DURATION, onLanding);
+  }
+
+  /**
+   * Record a no-battle moment sweep in the transcript and live feed
+   * (RISE-0MX0J5U5Y001ZI8G AC2).
+   *
+   * Call at the commit point alongside the enemy placement that swept the
+   * moment, so the removal is presented rather than an invisible loss.
+   */
+  private recordMomentSweep(sweep: MomentSweepInfo, turn: number): void {
+    const moment = findMomentById(sweep.momentId);
+    this.eventLog.momentSwept(
+      turn,
+      sweep.side,
+      sweep.momentId,
+      moment?.title ?? sweep.momentId,
+      sweep.slotIndex,
+    );
+  }
+
+  /**
+   * Present a swept moment leaving its slot face-up for its owner's discard
+   * pile (RISE-0MX0J5U5Y001ZI8G AC2). Presentation only: the state already
+   * moved the moment. A missing renderer/animator surface degrades to the
+   * settled repaint, and the held discard pile is always released.
+   */
+  private presentMomentSweep(sweep: MomentSweepInfo): void {
+    const release = (): void => {
+      this.renderer.releaseDiscardPile?.(sweep.side);
+    };
+    const moment = findMomentById(sweep.momentId);
+    const slotCentre = this.renderer.boardSlots()[sweep.slotIndex];
+    if (!moment || !slotCentre) {
+      release();
+      return;
+    }
+    const layout = this.renderer.getLayout();
+    const destination =
+      sweep.side === 'player'
+        ? { x: layout.discard.center.x, y: layout.discard.center.y }
+        : { x: layout.adversaryDiscard.center.x, y: layout.adversaryDiscard.center.y };
+    const source = { x: slotCentre.x, y: slotCentre.y };
+    const target = this.renderer.createMomentDiscardFlightGhost(moment, source);
+    if (!target) {
+      release();
+      return;
+    }
+    const flight = this.animator.sweepMomentFromSlot({
+      target: target as unknown as RisingCardTarget,
+      source,
+      destination,
+      depth: RISING_DISCARD_FLIGHT_DEPTH,
+      destroyAfter: true,
+    });
+    const landing = flight?.landing;
+    if (landing && typeof landing.then === 'function') {
+      void landing.then(release, release);
+      return;
+    }
+    // A presentation stub with no landing handle settles on the exported
+    // flight window, so the held pile can never be stranded.
+    this.scene.time.delayedCall(
+      this.animator.reducedMotion ? 50 : RISING_DISCARD_FLIGHT_DURATION,
+      release,
+    );
   }
 
   /**
@@ -2482,6 +2917,193 @@ export class TheRisingTurnController {
       return played.result;
     }
 
+    // A prospective contest on a player-initiated placement opens the
+    // confirmation gate *before* any state, transcript, undo or presentation
+    // work: the provisional play is read for both sides' rules-sourced support
+    // and the gate awaits the player's choice (RISE-0MXUB0TD90093OOV).
+    if (
+      this.onFaceOffConfirmation
+      && this.isProspectiveContest(played, slotIndex)
+    ) {
+      return this.openFaceOffConfirmation(state, played, play, slotIndex, sources);
+    }
+
+    return this.commitLegalPlay(state, played, play, slotIndex, sources);
+  }
+
+  /**
+   * Whether the provisional play forms a contested slot: both sides occupy the
+   * target slot after the legal placement.
+   */
+  private isProspectiveContest(played: PlayResult, slotIndex: number): boolean {
+    const slot = played.state.board[slotIndex];
+    if (!slot) return false;
+    return slot.player.length > 0 && slot.adversary.length > 0;
+  }
+
+  /**
+   * Open the player-initiated face-off confirmation gate: stage both sides'
+   * supporting cards at the contested slot (presentation only), ask for the
+   * choice, and either continue through the existing commit path (Yes) or
+   * return the staged cards and leave every rules/transcript/undo surface
+   * untouched (No).
+   *
+   * Input stays gated from the moment the dialog opens: the shared
+   * resolution gate is held across the pending choice, then handed to the
+   * existing presented sequence on Yes or released after the return on No.
+   */
+  private openFaceOffConfirmation(
+    state: RisingState,
+    played: PlayResult,
+    play: readonly Spirit[],
+    slotIndex: number,
+    sources: ReadonlyMap<string, { x: number; y: number }>,
+  ): LegalityResult {
+    this.resolutionSequenceActive = true;
+    this.clearSelection();
+    // Drop the selected card's raised hover-lift back to its resting hand
+    // position now: on `No` there is no repaint, so the hand row must already
+    // match its pre-drop geometry (RISE-0MXUB0TD90093OOV AC3).
+    this.renderer.setHandSelection([], HAND_SELECTION_LIFT);
+    this.uiPhase = 'idle';
+
+    const board = stateBoardToLoopBoard(played.state);
+    const request: FaceOffConfirmationRequest = {
+      slotIndex,
+      playedCardIds: play.map((spirit) => spirit.id),
+      playerSupport: evaluateSupportBonus(board, 'player', slotIndex),
+      adversarySupport: evaluateSupportBonus(board, 'adversary', slotIndex),
+    };
+
+    const staging = this.buildSupportPreviewMoves(played.state, request, slotIndex);
+
+    const releaseOnNo = (): void => {
+      this.renderer.setHandSelection([], HAND_SELECTION_LIFT);
+      this.releaseResolutionGate();
+    };
+    const returnStaged = (): void => {
+      // Nothing to animate home when no support was staged: release at once so
+      // an empty return timeline can never hang the gate (AC1).
+      if (staging.length === 0) {
+        releaseOnNo();
+        return;
+      }
+      this.animator.returnSupportPreview(
+        staging.map((move) => ({
+          target: move.target,
+          from: move.to,
+          to: move.from,
+          ...(move.toRotation === undefined ? {} : { fromRotation: move.toRotation }),
+          ...(move.fromRotation === undefined ? {} : { toRotation: move.fromRotation }),
+          ...(move.toDepth === undefined ? {} : { fromDepth: move.toDepth }),
+          ...(move.fromDepth === undefined ? {} : { toDepth: move.fromDepth }),
+        })),
+        releaseOnNo,
+      );
+    };
+    const accepted = (ok: boolean): void => {
+      if (ok) {
+        // The staged preview's sprites are about to be repainted away by
+        // the existing sequence, so stop their tweens first.
+        this.animator.cancelSupportPreview(staging);
+        this.commitLegalPlay(state, played, play, slotIndex, sources);
+        return;
+      }
+      returnStaged();
+    };
+    // Stage first, then ask: the dialog opens only once the supporting cards
+    // have settled at the contested slot, so the player sees the whole
+    // commitment before answering (RISE-0MY6R2TXW000ALCD AC4). Under reduced
+    // motion (or with no supporting cards) the slide completes synchronously,
+    // so the question still opens on this tick.
+    const askForChoice = (): void => {
+      let choice: Promise<boolean> | boolean;
+      try {
+        choice = this.onFaceOffConfirmation!(request);
+      } catch {
+        // A hook that throws synchronously is a failed confirmation: return
+        // the staged cards and release the gate, exactly as a rejected promise
+        // does.
+        returnStaged();
+        return;
+      }
+      void Promise.resolve(choice).then(accepted, returnStaged);
+    };
+    this.animator.stageSupportPreview(staging, askForChoice);
+    return legalAction();
+  }
+
+  /**
+   * Build the staged-preview moves for every member of both sides'
+   * contributing support stacks, from its own slot to the contested slot.
+   * Rules-sourced: the stacks are exactly the request's
+   * {@link SupportBonus.helpers}, expanded to every member bottom → top.
+   *
+   * Each side fans its own supporting cards around the contested slot centre
+   * through the shared stack-fan geometry ({@link stackFanSpreads}, budgeted by
+   * {@link supportPreviewFanBudget} against the viewport edge) so every
+   * participating card reads as its own card — a visible sliver with its
+   * strength badge and the fan's tilt — instead of stacking behind its
+   * neighbours. The staged cards are raised above the board in fan order
+   * (`toDepth`) and their resting rotation and depth are captured so the `No`
+   * return restores the exact home pose.
+   */
+  private buildSupportPreviewMoves(
+    state: RisingState,
+    request: FaceOffConfirmationRequest,
+    slotIndex: number,
+  ): TimelineShiftCardMove[] {
+    const centre = this.renderer.boardSlots()[slotIndex];
+    if (!centre) return [];
+    const layoutViewport = (
+      this.renderer as unknown as { getLayout?: () => { viewport?: { width?: number } } }
+    ).getLayout?.()?.viewport;
+    const budget = supportPreviewFanBudget(centre.x, layoutViewport?.width);
+    const moves: TimelineShiftCardMove[] = [];
+    const stageSide = (side: BoardSide, support: SupportBonus): void => {
+      const cardIds: string[] = [];
+      for (const helper of support.helpers) {
+        for (const member of stackMembers(state.board, helper.slotIndex, side)) {
+          cardIds.push('spiritId' in member ? member.spiritId : member.adversaryId);
+        }
+      }
+      const spreads = stackFanSpreads(cardIds.length, { budget });
+      const y = centre.y + (side === 'player'
+        ? RISING_BOARD_CARD_OFFSET
+        : -RISING_BOARD_CARD_OFFSET);
+      cardIds.forEach((cardId, index) => {
+        const found = this.renderer.findBoardCardAtSlot(side, cardId);
+        if (!found) return;
+        const sprite = found.sprite;
+        const spread = spreads[index] ?? { offset: 0, angle: 0 };
+        moves.push({
+          target: sprite,
+          from: { x: sprite.x, y: sprite.y },
+          to: { x: centre.x + spread.offset, y },
+          fromRotation: sprite.rotation,
+          toRotation: spread.angle,
+          fromDepth: (sprite as unknown as { depth?: number }).depth ?? 0,
+          toDepth: RISING_SUPPORT_PREVIEW_DEPTH
+            + moves.length * RISING_SUPPORT_PREVIEW_DEPTH_STEP,
+        });
+      });
+    };
+    stageSide('player', request.playerSupport);
+    stageSide('adversary', request.adversarySupport);
+    return moves;
+  }
+
+  /**
+   * Commit a legal player play through the existing uncontested/contested
+   * path (after any confirmation gate has already accepted).
+   */
+  private commitLegalPlay(
+    state: RisingState,
+    played: PlayResult,
+    play: readonly Spirit[],
+    slotIndex: number,
+    sources: ReadonlyMap<string, { x: number; y: number }>,
+  ): LegalityResult {
     this.clearSelection();
     this.uiPhase = 'idle';
 
@@ -2500,6 +3122,10 @@ export class TheRisingTurnController {
         stackTotal: stackStrength(played.state.board, slotIndex, 'player'),
       },
     );
+    // An enemy (adversary-owned) undefended moment on this slot was swept by
+    // the placement: record it at the commit point so the removal is visible.
+    const sweep = momentSweptByPlacement(state, slotIndex, 'player');
+    if (sweep) this.recordMomentSweep(sweep, state.turn);
     const cascade = this.resolveProgressiveCascade(
       played.state,
       { side: 'player', slotIndex },
@@ -2510,6 +3136,25 @@ export class TheRisingTurnController {
     // below removes it from the board (AC1), so each disposal can fly from the
     // position the player saw it fight from.
     const disposalFlights = this.captureDisposalFlights(cascade);
+    // A confirmed contest that resolved to **zero steps** is a voided slot:
+    // the facing stacks cannot coexist, so the resolver fought nothing. Explain
+    // it through the single rejection-feedback choke point with the
+    // rules-layer reason, naming the blocking figures, instead of a silent
+    // no-op behind the `No contemporaries` slot label
+    // (RISE-0MY673591002LH6H). The reason helper reuses the coexistence
+    // predicate, so the copy can never disagree with the void guard.
+    if (
+      cascade.resolution.steps.length === 0
+      && this.isProspectiveContest(played, slotIndex)
+    ) {
+      const voidedReason = describeVoidedContestReason(
+        stateBoardToLoopBoard(played.state),
+        slotIndex,
+      );
+      if (voidedReason !== null) {
+        this.animator.rejectPlacement(null, voidedReason);
+      }
+    }
     // One undo step: the placement plus every cascade fold. Every card of the
     // play flies from its own captured hand position. For a contested play the
     // command starts on the interim pre-resolution pairing and the settled
@@ -2535,7 +3180,9 @@ export class TheRisingTurnController {
     if (!contested) {
       // An empty-slot play has no contest to sequence: commit it, then hand the
       // turn on (the shared cascade entry immediately continues with no steps).
+      if (sweep) this.renderer.holdDiscardPile?.(sweep.side);
       this.undoRedo.execute(command);
+      if (sweep) this.presentMomentSweep(sweep);
       this.presentProgressiveCascade(played.state, cascade, disposalFlights, continueCascade);
       return legalAction();
     }
@@ -2826,16 +3473,17 @@ export class TheRisingTurnController {
         next = shifted.state;
       }
     }
-    const evaluation = evaluateProgressiveEndCondition(next);
-    if (evaluation.over) {
-      return {
-        next: { ...next, phase: 'game-over', gameOver: true },
-        resolution,
-        evaluation,
-        over: true,
-      };
-    }
-    return { next: this.settleProgressivePhase(next), resolution, evaluation, over: false };
+    // The end-of-action decision now owns the final-chance grant: a completed
+    // wall grants the opponent its single final turn instead of ending the
+    // match, and a pending chance settles or clears at the end of the final
+    // turn (RISE-0MX1TBYQ4005NWI3).
+    const checked = this.applyProgressiveEndCheck(next, true);
+    return {
+      next: checked.state,
+      resolution,
+      evaluation: checked.evaluation,
+      over: checked.over,
+    };
   }
 
   /**
@@ -2844,8 +3492,18 @@ export class TheRisingTurnController {
    * A placement (or discard) leaves the pure state in `draw` / `place` /
    * `discard`; an `end-turn` transition normalises it.
    */
-  private settleProgressivePhase(state: RisingState): RisingState {
+  private settleProgressivePhase(
+    state: RisingState,
+    parkDrawnTurn = false,
+  ): RisingState {
     const next = state;
+    // Under draw-and-play a drawn turn is never auto-settled here — the side
+    // continues with a follow-up action (RISE-0MX1UKVAG0091C9L). The turn-draw
+    // ruleset parks a drawn turn the same way so the player acts or passes
+    // (RISE-0MXN5P4SS004IK3H AC4, RISE-0MXN5P2Q100756OO AC5). `parkDrawnTurn` is
+    // set only by that automatic turn-start draw, so the manual-draw path under
+    // the draw-and-play ruleset is untouched.
+    if (next.phase === 'draw' && (getDrawAndPlay() || parkDrawnTurn)) return next;
     if (next.phase === 'draw' || next.phase === 'place' || next.phase === 'discard') {
       const ended = transition(next, { type: 'end-turn' });
       if (ended.result.legal) return ended.state;
@@ -2862,20 +3520,99 @@ export class TheRisingTurnController {
    * `instantFaceOff` (parent AC6). The wall ends a match the moment a single
    * side completes it.
    */
-  private applyProgressiveEndCheck(state: RisingState): {
+  private applyProgressiveEndCheck(
+    state: RisingState,
+    turnEnded = true,
+    parkDrawnTurn = false,
+  ): {
     readonly state: RisingState;
     readonly over: boolean;
     readonly evaluation: ProgressiveEndConditionEvaluation;
   } {
+    // A pending final chance is settled at the **end** of the opponent's final
+    // turn (RISE-0MX1TBYQ4005NWI3): a win or an exact tie broke the wall → clear
+    // the grant and continue; the wall still stands → settle the match through
+    // the composed outcome. `turnEnded` is false for a draw-and-play draw, whose
+    // turn continues with a follow-up action.
+    if (state.finalChance !== null && turnEnded) {
+      const settlement = evaluateFinalChanceSettlement(state);
+      if (settlement.broken) {
+        const cleared = transition(state, { type: 'clear-final-chance' });
+        const next = cleared.result.legal ? cleared.state : state;
+        const after = evaluateProgressiveEndCondition(next);
+        if (after.over) {
+          this.presentFinalChanceBanner({ ...next, phase: 'game-over', gameOver: true });
+          return {
+            state: { ...next, phase: 'game-over', gameOver: true },
+            over: true,
+            evaluation: after,
+          };
+        }
+        return {
+          state: this.settleProgressivePhase(next, parkDrawnTurn),
+          over: false,
+          evaluation: after,
+        };
+      }
+      if (settlement.settle) {
+        this.presentFinalChanceBanner({ ...state, phase: 'game-over', gameOver: true });
+        return {
+          state: { ...state, phase: 'game-over', gameOver: true },
+          over: true,
+          evaluation: evaluateProgressiveEndCondition(state),
+        };
+      }
+    }
+    // No pending chance: the wall now grants one instead of ending the match.
     const evaluation = evaluateProgressiveEndCondition(state);
     if (evaluation.over) {
+      this.presentFinalChanceBanner({ ...state, phase: 'game-over', gameOver: true });
       return {
         state: { ...state, phase: 'game-over', gameOver: true },
         over: true,
         evaluation,
       };
     }
-    return { state: this.settleProgressivePhase(state), over: false, evaluation };
+    if (evaluation.finalChanceDue && evaluation.controllingSide !== null) {
+      // Record the grant and keep the match alive: the opponent is owed exactly
+      // one final turn. Settle the phase so the turn passes to that opponent.
+      const granted = transition(state, {
+        type: 'grant-final-chance',
+        wallSide: evaluation.controllingSide,
+      });
+      const next = granted.result.legal ? granted.state : state;
+      this.presentFinalChanceBanner(next);
+      return { state: this.settleProgressivePhase(next, parkDrawnTurn), over: false, evaluation };
+    }
+    this.presentFinalChanceBanner(state);
+    return {
+      state: this.settleProgressivePhase(state, parkDrawnTurn),
+      over: false,
+      evaluation,
+    };
+  }
+
+  /**
+   * Surface the dedicated final-chance banner (RISE-0MX1TBYQ4005NWI3 AC6).
+   *
+   * Shows the neutral banner while a grant is pending and clears it once the
+   * chance settles or is broken. Optional-called so a headless/mock renderer
+   * without the banner surface is a safe no-op.
+   */
+  private presentFinalChanceBanner(state: RisingState): void {
+    // The banner is a live-turn warning, never a game-over banner: clear it as
+    // soon as the match is settled (the end-state copy names the survived
+    // chance instead).
+    if (state.gameOver || state.phase === 'game-over') {
+      this.renderer.clearFinalChanceIndication?.();
+      return;
+    }
+    const copy = risingFinalChanceCopy(state);
+    if (copy === null) {
+      this.renderer.clearFinalChanceIndication?.();
+      return;
+    }
+    this.renderer.showFinalChanceIndication?.(copy);
   }
 
   /**
@@ -3000,7 +3737,7 @@ export class TheRisingTurnController {
    * beat per resolved step on the existing per-slot cadence
    * ({@link cascadeStepOffset}) with the slot-0 both-card indication and VP
    * pop. Under reduced motion every beat lands on the same tick and the slide
-   * snaps (AC5); the gate releases on the derived final beat.
+   * snaps (AC5); the gate releases on the last step's synchronous stage clear.
    *
    * The placement motion is already over by the time these beats play: the
    * shared sequencer applies the settled state at the flight's landing plus
@@ -3014,10 +3751,10 @@ export class TheRisingTurnController {
    * that repaint (and the positions they stood on); a step with no capture — a
    * tie's mutual destruction, a `deck`-destination winner, or a sprite that was
    * already gone — simply presents the settled repaint, as before (AC5/AC7).
-   * The flight runs inside the step's existing beat window, so the cascade
-   * cadence and its gate release are untouched (AC3/AC10). The
-   * `card-disposal` transcript events remain the assertable record of where
-   * each card went.
+   * The flight runs inside the step's existing beat window; the gate release
+   * waits for the **last** step's disposal flights to land before it opens, so
+   * the hold is never cut short. The `card-disposal` transcript events remain
+   * the assertable record of where each card went.
    */
   private presentProgressiveCascade(
     beforeCascade: RisingState,
@@ -3028,11 +3765,20 @@ export class TheRisingTurnController {
     this.lastImmediateResolution = cascade.resolution;
     const steps = cascade.resolution.steps;
     if (steps.length === 0) {
+      // A zero-step (voided) cascade presents nothing: release any gate still
+      // held by an earlier step of this action (the confirmation gate), so the
+      // settled board accepts the next action (RISE-0MY6734P7003EDQV).
+      if (this.resolutionSequenceActive) {
+        this.deferResolutionContinuation(onContinue);
+        this.releaseResolutionGate();
+        return;
+      }
       onContinue();
       return;
     }
 
     this.resolutionSequenceActive = true;
+    this.pendingGateRelease = null;
     this.deferResolutionContinuation(onContinue);
 
     if (steps.some((step) => step.shifted)) {
@@ -3040,27 +3786,54 @@ export class TheRisingTurnController {
       this.slideTimelineShift(beforeCascade, cascade.next);
     }
 
+    // The gate release is driven by the **last step's arena tail** (the finale
+    // of its stage clear), not the fixed cascade offset: a long duel exit plus
+    // the stage clear can outlast {@link cascadeReleaseOffset}, and releasing
+    // early would let the adversary act over a still-animating arena
+    // (RISE-0MXAQY9PE0073DDA AC1/AC2). Reduced motion fires the stage clear
+    // synchronously, so the same hook releases on that tick (AC4).
+    let released = false;
+    const release = (): void => {
+      if (released) return;
+      released = true;
+      this.releaseResolutionGate();
+    };
+    // The last step's arena tail starts its disposal flights on its final beat;
+    // hold the gate release until they land, so the safety net above never cuts
+    // a live flight short (the release runs when the last landing settles, and
+    // an interrupted flight is covered by the safety net when it does).
+    const requestRelease = (): void => {
+      if (this.pendingDisposalLandings.size > 0) {
+        this.pendingGateRelease = release;
+        return;
+      }
+      release();
+    };
+
+    const lastIndex = steps.length - 1;
+    let arenaTailPending = false;
     steps.forEach((step, index) => {
       const flights = disposalFlights.get(index) ?? [];
+      const isLast = index === lastIndex;
       this.scheduleResolutionBeat(cascadeStepOffset(index), () => {
-        this.paintCascadeStep(step, cascade.next, flights);
+        const staged = this.paintCascadeStep(
+          step,
+          cascade.next,
+          flights,
+          isLast ? requestRelease : undefined,
+          beforeCascade,
+        );
+        if (isLast && staged) arenaTailPending = true;
       });
     });
 
+    // Static settlement: a renderer with no arena stages no tail, so the gate
+    // still releases on the derived offset (AC2). When the last step did stage
+    // the arena, its stage clear owns the release — the flag is set when that
+    // step's beat starts, always before this offset fires.
     this.scheduleResolutionBeat(cascadeReleaseOffset(steps.length), () => {
-      this.renderer.clearFaceOffIndications();
-      // Safety net: a pile held for a disposal flight is released at the latest
-      // by the gate release, so an interrupted flight can never strand a
-      // pending top card on the pile (AC7).
-      for (const side of [...this.pendingDisposalLandings.keys()]) {
-        this.pendingDisposalLandings.delete(side);
-        this.renderer.releaseDiscardPile(side);
-      }
-      this.resolutionSequenceActive = false;
-      const continuation = this.pendingResolutionContinuation;
-      this.pendingResolutionContinuation = null;
-      continuation?.();
-      this.onResolutionSequenceReleased?.();
+      if (arenaTailPending) return;
+      requestRelease();
     });
   }
 
@@ -3105,7 +3878,9 @@ export class TheRisingTurnController {
     step: ImmediateFaceOffStep,
     settled: RisingState,
     disposalFlights: readonly CapturedDisposal[] = [],
-  ): void {
+    onArenaSettled?: () => void,
+    preResolution?: RisingState,
+  ): boolean {
     const battle: SlotFaceOff = {
       slotIndex: step.slotIndex,
       playerId: step.playerId,
@@ -3216,7 +3991,17 @@ export class TheRisingTurnController {
     // Under reduced motion the arena is still shown — statically (parent AC5,
     // producer Q3: B): no fade, no lift, no strokes, no flights, and it
     // settles on this same tick.
-    if (this.presentArenaStep(step, slotCentre, disposalFlights)) return;
+    if (
+      this.presentArenaStep(
+        step,
+        slotCentre,
+        disposalFlights,
+        onArenaSettled,
+        preResolution,
+      )
+    ) {
+      return true;
+    }
 
     // **Static settlement** when the renderer cannot stage the arena. The
     // settled repaint already paints the resolved board, so the step adds no
@@ -3228,6 +4013,7 @@ export class TheRisingTurnController {
     for (const side of new Set(disposalFlights.map((flight) => flight.side))) {
       this.renderer.releaseDiscardPile(side);
     }
+    return false;
   }
 
   /**
@@ -3240,27 +4026,30 @@ export class TheRisingTurnController {
    * time its step presents: each card is resolved by id from the live board
    * sprite, else re-staged as the disposable copy a disposal flight already
    * uses — never invented from the settled board (parent AC2). The batch then
-   * plays the one shipped crumble per card
-   * ({@link TheRisingAnimator.crumbleCards}), so a flightless removed card exits
-   * exactly like a paired duel defender.
+   * plays the one two-phase crumple-and-throw exit per card
+   * ({@link TheRisingAnimator.crumbleCards}), thrown away from each card's own
+   * row, so a flightless removed card exits exactly like a paired duel defender.
    *
    * Excluded, because their own beat already presents the removal:
    *
    * - **a captured disposal flight** — a `discard`-destined card flies to its
    *   pile and is destroyed on landing; it is never also faded (parent AC3);
-   * - **the cards another beat consumed** (`alreadyPresented`) — a staged
-   *   defender crumbles through `duelPairs`, so the new beat adds
-   *   only the swept supporters (parent AC1);
+   * - **the cards another beat consumed** (`alreadyPresented`) — every staged
+   *   participant is excluded: a paired defender crumbles through
+   *   `duelPairs`, and since the all-participant rows (RISE-0MXUB0ULW007RC7A)
+   *   a removed supporter is staged too, so its removal plays through the
+   *   duel's straggler pass (parent AC1);
    * - **a tie's contesting stacks** — both tied cards keep the arena's
    *   mutual-destruction clash leaves both tied cards leaving together (parent
-   *   AC3). A tie also sweeps both
-   *   sides' supporters, and those are never staged by the arena rows, so the
-   *   exit beat **does** own them: it is the only beat that can present a
-   *   swept helper on a drawn stand-off.
+   *   AC3). The tie branch still adds the tied members defensively: the
+   *   all-participant rows stage a tie's swept supporters as removed
+   *   stragglers, and the exit beat must never double-play a removal the
+   *   straggler pass already presented.
    *
    * Under reduced motion nothing new travels: the settled repaint paints the
-   * removal on the commit tick, so no crumble is scheduled (parent AC4). Every
-   * card keeps its own truth — the beat plays where it fought, and a card the
+   * removal on the commit tick, so no crumple or throw is scheduled (parent
+   * AC4). Every card keeps its own truth — the beat plays where it fought, and
+   * a card the
    * record keeps is never in `removedCardIds` and so is never faded (parent
    * AC2). A removed card whose sprite cannot be resolved is skipped, never
    * invented (parent AC5).
@@ -3277,12 +4066,12 @@ export class TheRisingTurnController {
     const flown = new Set(disposalFlights.map((flight) => flight.cardId));
     const presented = new Set(alreadyPresented);
     if (step.outcome === 'tie') {
-      // The arena's tied pair clash presents both tied stacks (the shared
-      // `duelExchange` beat through `duelPairs`), so
-      // the exit beat owns only what that beat cannot present: a supporter a
-      // **tie** also sweeps. Both support bonuses are swept on a draw, and the
-      // rows never stage a swept supporter, so without this the helper would
-      // blink away with the settled repaint.
+      // Defensive: the arena's tied pair clash presents both tied stacks (the
+      // shared `duelExchange` beat through `duelPairs`), and the
+      // all-participant rows stage a tie's swept supporters as removed
+      // stragglers, so `alreadyPresented` already carries every participant.
+      // The tied members are added here regardless, so the exit beat can never
+      // double-play a removal the straggler pass already presented.
       for (const cardId of [
         ...step.playerMembers.map((member) => member.cardId),
         ...step.adversaryMembers.map((member) => member.cardId),
@@ -3291,7 +4080,7 @@ export class TheRisingTurnController {
       }
     }
     const slots = this.renderer.boardSlots();
-    const targets: RisingCardTarget[] = [];
+    const targets: CardExitTarget[] = [];
     /** Stand-in copies the beat created; destroyed once the last card lands. */
     const ghosts: Array<{ destroy?: () => void }> = [];
     for (const cardId of step.removedCardIds) {
@@ -3300,7 +4089,10 @@ export class TheRisingTurnController {
       if (!seat) continue;
       const found = this.renderer.findBoardCardAtSlot(seat.side, cardId);
       if (found) {
-        targets.push(found.sprite as unknown as RisingCardTarget);
+        targets.push({
+          target: found.sprite as unknown as RisingCardTarget,
+          side: seat.side,
+        });
         continue;
       }
       const slotCentre = slots[seat.slotIndex];
@@ -3320,7 +4112,10 @@ export class TheRisingTurnController {
       );
       if (!ghost) continue;
       ghosts.push(ghost as unknown as { destroy?: () => void });
-      targets.push(ghost as unknown as RisingCardTarget);
+      targets.push({
+        target: ghost as unknown as RisingCardTarget,
+        side: seat.side,
+      });
     }
     if (targets.length === 0) return;
     this.animator.crumbleCards(targets, () => {
@@ -3402,6 +4197,8 @@ export class TheRisingTurnController {
     step: ImmediateFaceOffStep,
     slotCentre: { readonly x: number; readonly y: number } | undefined,
     disposalFlights: readonly CapturedDisposal[],
+    onArenaSettled?: () => void,
+    preResolution?: RisingState,
   ): boolean {
     const layout = this.renderer.getLayout();
     const arenaBands = layout?.arena;
@@ -3417,10 +4214,26 @@ export class TheRisingTurnController {
     ) {
       return false;
     }
-    const rows: ArenaRows = composeArenaRows(step, {
-      adversaryRow: arenaBands.adversaryRow,
-      playerRow: arenaBands.playerRow,
-    });
+    const rows: ArenaRows = composeArenaRows(
+      step,
+      {
+        adversaryRow: arenaBands.adversaryRow,
+        playerRow: arenaBands.playerRow,
+      },
+      preResolution
+        ? {
+            supporterCardId: (side, slotIndex, stackIndex) => {
+              const member = stackMembers(
+                preResolution.board,
+                slotIndex,
+                side,
+              )[stackIndex];
+              if (!member) return undefined;
+              return 'spiritId' in member ? member.spiritId : member.adversaryId;
+            },
+          }
+        : undefined,
+    );
 
     // Resolve every composed row card onto its live sprite **by card id** — the
     // record names cards, and a shift can move a slot between record and
@@ -3500,13 +4313,28 @@ export class TheRisingTurnController {
       );
     }
 
+    // Resting-position capture (RISE-0MXC9YP6L0019ZAL): capture each staged
+    // card's pre-lift `x`/`y` — the settled fanned resting position the renderer
+    // painted — so a survivor's return lands on its own member of the fan
+    // rather than the slot centre. Keyed by side and card id, so a conveyor
+    // shift cannot carry a stale slot index; the map lives for this step only,
+    // so a later stage re-captures afresh. A removed card never reaches
+    // `returns`, and a card with no captured pose keeps the slot/seat fallback.
+    // Presentation only: no rules state is read or written.
+    const restingPositions = new Map<string, { readonly x: number; readonly y: number }>();
+    const lifts = stagedCards.map((stagedCard) => {
+      const from = { x: stagedCard.sprite.x, y: stagedCard.sprite.y };
+      restingPositions.set(`${stagedCard.side}:${stagedCard.card.cardId}`, from);
+      return {
+        target: stagedCard.sprite as unknown as RisingCardTarget,
+        from,
+        to: { x: stagedCard.card.seat.x, y: stagedCard.card.seat.y },
+      };
+    });
+
     this.animator.stageReveal({
       revealBackdrop: (settled) => this.renderer.revealArenaBackdrop(settled),
-      lifts: stagedCards.map((stagedCard) => ({
-        target: stagedCard.sprite as unknown as RisingCardTarget,
-        from: { x: stagedCard.sprite.x, y: stagedCard.sprite.y },
-        to: { x: stagedCard.card.seat.x, y: stagedCard.card.seat.y },
-      })),
+      lifts,
       onComplete: () => {
         // The both-card award the legacy beat carried still pops on the stage
         // (AC5): the arena changes the choreography, not the feedback.
@@ -3546,6 +4374,34 @@ export class TheRisingTurnController {
             const stagedStraggler = staged.get(`${straggler.side}:${straggler.cardId}`);
             return stagedStraggler?.sprite as unknown as RisingCardTarget | undefined;
           },
+          // The support attack beat strikes where the record left the foe
+          // (RISE-0MXUB0V7M0068KB9 AC1): the left-most standing card on the
+          // opposite row. A card a pair already defeated has left the stage
+          // by the time the beats play, so it is not a valid target —
+          // everything else still stands (removed stragglers exit only
+          // after the beats). With no standing card the beat falls back to
+          // the opposite row's anchor, so every participant still attacks.
+          resolveSupportTarget: (straggler) => {
+            const otherSide: BoardSide =
+              straggler.side === 'player' ? 'adversary' : 'player';
+            const defeated = new Set<string>();
+            for (const pair of sequence.pairs) {
+              if (pair.attackerFinalStrength <= 0) {
+                defeated.add(`${pair.attackerSide}:${pair.attackerCardId}`);
+              }
+              if (pair.defenderFinalStrength <= 0) {
+                defeated.add(`${pair.defenderSide}:${pair.defenderCardId}`);
+              }
+            }
+            for (const card of rows[otherSide]) {
+              if (defeated.has(`${card.side}:${card.cardId}`)) continue;
+              const entry = staged.get(`${card.side}:${card.cardId}`);
+              if (entry) {
+                return { x: entry.sprite.x, y: entry.sprite.y };
+              }
+            }
+            return undefined;
+          },
           onStrengthChange: (cardId, side, slotIndex, strength) => {
             this.renderer.repaintCardStrength(cardId, side, slotIndex, strength);
           },
@@ -3564,7 +4420,8 @@ export class TheRisingTurnController {
               .filter((entry) => !entry.card.removed)
               .map((entry) => {
                 const slot = boardSlots[entry.card.slotIndex];
-                const to = slot
+                const resting = restingPositions.get(`${entry.side}:${entry.card.cardId}`);
+                const to = resting ?? (slot
                   ? {
                       x: slot.x,
                       y: slot.y
@@ -3572,7 +4429,7 @@ export class TheRisingTurnController {
                           ? RISING_BOARD_CARD_OFFSET
                           : -RISING_BOARD_CARD_OFFSET),
                     }
-                  : { x: entry.card.seat.x, y: entry.card.seat.y };
+                  : { x: entry.card.seat.x, y: entry.card.seat.y });
                 return {
                   target: entry.sprite as unknown as RisingCardTarget,
                   from: { x: entry.card.seat.x, y: entry.card.seat.y },
@@ -3593,9 +4450,11 @@ export class TheRisingTurnController {
                 // The staged cards' removals are already presented by
                 // `duelPairs` (a paired defender crumbles; a removed straggler
                 // crumbles through the straggler pass), so they are excluded
-                // from the exit beat. What remains is a card the rows
-                // deliberately never staged — a **swept supporter**
-                // (`composeArenaSideRow` drops it) — which would otherwise blink
+                // from the exit beat. The all-participant rows
+                // (RISE-0MXUB0ULW007RC7A) stage every participant — including a
+                // swept supporter — so the exit beat now only owns a removed
+                // card the rows could not seat (a record it has no participant
+                // for), which would otherwise blink
                 // away when the settled repaint lands
                 // (RISE-0MWOW7KL1003UFAW AC2/AC3, arena tail RISE-0MWR0QCV9000UWOC).
                 this.flyDisposalFlights(disposalFlights);
@@ -3605,6 +4464,9 @@ export class TheRisingTurnController {
                   stagedCards.map((stagedCard) => stagedCard.card.cardId),
                 );
                 for (const ghost of ghosts) ghost.destroy?.();
+                // The arena tail has fully settled: hand the last step's gate
+                // release to the sequencer (RISE-0MXAV59A5008X14P).
+                onArenaSettled?.();
               },
             });
           },
@@ -3645,9 +4507,15 @@ export class TheRisingTurnController {
         ? topOfStack(settled.board, index, 'player')?.spiritId === winnerId
         : topOfStack(settled.board, index, 'adversary')?.adversaryId === winnerId,
     );
-    const attacker = winnerSlot >= 0
-      ? this.renderer.findBoardCard(winner, winnerSlot)
-      : undefined;
+    // Resolve the winning **figure** by id, never bare `findBoardCard`: a
+    // slot-bound moment is now the fan's top card (RISE-0MX2DW63R0026YEP), so
+    // the slot's top face may be the moment rather than the fighting figure.
+    const attacker =
+      winnerSlot >= 0
+        ? (typeof this.renderer.findBoardCardAtSlot === 'function'
+            ? this.renderer.findBoardCardAtSlot(winner, winnerId)?.sprite
+            : undefined) ?? this.renderer.findBoardCard(winner, winnerSlot)
+        : undefined;
     const target = slotCentre
       ? {
           x: slotCentre.x,
@@ -3875,6 +4743,48 @@ export class TheRisingTurnController {
     }
     this.pendingDisposalLandings.delete(side);
     this.renderer.releaseDiscardPile(side);
+    this.flushPendingGateRelease();
+  }
+
+  /**
+   * Run a gate release that was deferred until the last disposal flight landed
+   * (RISE-0MXAV59A5008X14P). Idempotent: the pending release is consumed once,
+   * and only once every held pile has settled.
+   */
+  private flushPendingGateRelease(): void {
+    if (this.pendingDisposalLandings.size > 0) return;
+    const release = this.pendingGateRelease;
+    this.pendingGateRelease = null;
+    release?.();
+  }
+
+  /**
+   * Release the held resolution gate exactly once: clear the face-off
+   * indications, flush any pending disposal piles, run the deferred
+   * continuation and notify the release hook, then open the gate.
+   *
+   * Idempotent: a gate that is not held is left untouched, so a duplicate or
+   * spurious release can never fire the hook twice or cut a live flight/beat
+   * short. Shared by every exit of a held sequence — the stepped cascade's
+   * arena tail, the zero-step cascade and the confirmation cancel/reject path
+   * (RISE-0MY6734P7003EDQV).
+   */
+  private releaseResolutionGate(): void {
+    if (!this.resolutionSequenceActive) return;
+    this.pendingGateRelease = null;
+    this.renderer.clearFaceOffIndications?.();
+    // Safety net: a pile held for a disposal flight is released at the latest
+    // by the gate release, so an interrupted flight can never strand a
+    // pending top card on the pile (AC7).
+    for (const side of [...this.pendingDisposalLandings.keys()]) {
+      this.pendingDisposalLandings.delete(side);
+      this.renderer.releaseDiscardPile(side);
+    }
+    this.resolutionSequenceActive = false;
+    const continuation = this.pendingResolutionContinuation;
+    this.pendingResolutionContinuation = null;
+    continuation?.();
+    this.onResolutionSequenceReleased?.();
   }
 
   /**
@@ -4063,9 +4973,15 @@ export class TheRisingTurnController {
         // saw the card arrive on, so paint it first, then fly the card
         // fire-and-forget and hand the round on immediately (unchanged,
         // RISE-0MVN2IDVL002NA9C).
+        const sweep = momentSweptByPlacement(state, slotIndex, 'adversary');
+        if (sweep) {
+          this.recordMomentSweep(sweep, result.state.turn);
+          this.renderer.holdDiscardPile?.(sweep.side);
+        }
         this.applyState(cascade.next);
         this.animateAdversaryPlacement(adversaryId, slotIndex, source);
         this.recordAdversaryRound(result);
+        if (sweep) this.presentMomentSweep(sweep);
         this.presentProgressiveCascade(result.state, cascade, disposalFlights, continueCascade);
       } else {
         // Contested placement: the **same** shared sequencer the player's
@@ -4202,8 +5118,8 @@ export class TheRisingTurnController {
    * Present the adversary's moment round (RISE-0MWR1A414003RSF3 AC5).
    *
    * The chooser ({@link adversaryChooseMoment}) has surfaced which moment lands
-   * on which figure; this seam applies the `adversary-play-moment` transition,
-   * records and presents the play (the target figure and the signed value it
+   * on which slot; this seam applies the `adversary-play-moment` transition,
+   * records and presents the play (the target slot and the signed value it
    * changed), then settles the round through the shared end check — the same
    * settle every other adversary decision uses. A defensive disagreement between
    * chooser and transition settles the round with the rules reason rather than
@@ -4217,7 +5133,7 @@ export class TheRisingTurnController {
     const played = transition(result.state, {
       type: 'adversary-play-moment',
       momentId: moment.momentId,
-      targetFigureId: moment.targetFigureId,
+      slotIndex: moment.slotIndex,
     });
     if (!played.result.legal) {
       this.animator.rejectPlacement(null, played.result.reason);
@@ -4234,9 +5150,8 @@ export class TheRisingTurnController {
       'adversary',
       moment.momentId,
       card?.title ?? moment.momentId,
-      moment.targetFigureId,
       moment.slotIndex,
-      moment.signedValue,
+      card?.value ?? 0,
     );
     const checked = this.applyProgressiveEndCheck(played.state);
     this.applyState(checked.state);
@@ -4365,8 +5280,9 @@ export class TheRisingTurnController {
    *
    * @param side The stack's side (only `'player'` is actionable).
    * @param slotIndex The 0-based timeline slot holding the whole stack.
-   * @param direction `up` for the later (higher-numbered) adjacent slot, `down`
-   *   for the earlier one.
+   * @param direction `up` for the later (higher-numbered, drawn to the right)
+   *   adjacent slot, `down` for the earlier (lower-numbered, drawn to the left)
+   *   one.
    * @returns The seam's {@link LegalityResult}.
    */
   dispatchStackMove(
@@ -4595,17 +5511,13 @@ export class TheRisingTurnController {
             onPrimaryDown: () => {
               const live = renderer.boardCardSlotIndex(card);
               if (live === undefined) return;
-              // With a moment selected, a card click names the **figure** the
-              // moment lands on — the precise polarity choice for a two-person
-              // moment (RISE-0MWR1A414003RSF3 Q1). Otherwise the click is the
-              // ordinary slot gesture.
+              // With a moment selected, a card click names the **slot** the
+              // moment is played onto (RISE-0MX0HMVWT002YPMC). Otherwise the
+              // click is the ordinary slot gesture.
               const momentId = this.selectedMomentId();
               if (momentId !== null) {
-                const cardId = card.getData('cardId');
-                if (typeof cardId === 'string') {
-                  this.commitMomentPlay(momentId, cardId);
-                  return;
-                }
+                this.commitMomentPlayOnSlot(momentId, live);
+                return;
               }
               this.surfaceBoardSlotClick(live);
             },
@@ -4948,7 +5860,9 @@ export class TheRisingTurnController {
    * Rebuild the player discard-zone hit zone (RISE-0MVLJDY46000S9I7 AC2/AC3).
    *
    * Positioned from the layout document's `discard` anchor (never hard-coded
-   * pixels): clicking the zone discards the selected hand card, and a dragged
+   * pixels), which places the pile at the far right of the player row, right
+   * of the hand (RISE-0MX5UZAX4001TQ8K AC1/AC4): clicking the zone discards
+   * the selected hand card, and a dragged
    * hand card dropped onto it discards too (the same legality gate as the
    * click path). The adversary discard pile is presentation-only — no zone.
    */
@@ -5456,9 +6370,9 @@ export class TheRisingTurnController {
       return;
     }
     if (isMomentId(cardId)) {
-      // A moment targets figures already on the board, so its highlights are
-      // the slots that hold one of its participants (RISE-0MWR1A414003RSF3
-      // AC4).
+      // A moment targets a slot under the shared placement gate, so its
+      // highlights are the slots it may legally be played to
+      // ({@link momentTargetSlots}).
       this.renderer.setBoardSlotHighlights(this.momentTargetSlots(cardId));
       return;
     }
@@ -5484,9 +6398,9 @@ export class TheRisingTurnController {
     const pressed = this.selection[this.selection.length - 1]!;
     const spiritId = this.getState().hand[pressed];
     if (!spiritId) return false;
-    // A moment is not placed into a slot, so the "no legal slot" explanation
-    // never applies to it: it explains its own rejection when a target is
-    // clicked (RISE-0MWR1A414003RSF3 AC4).
+    // A moment's rejection is explained when a target slot is clicked
+    // (commitMomentPlayOnSlot), so the generic "no legal slot" explanation
+    // never applies to it (RISE-0MWR1A414003RSF3 AC4).
     if (isMomentId(spiritId)) return false;
     const slots = this.getValidDropSlots({ kind: 'hand', handIndex: pressed, spiritId });
     if (slots.length > 0) return false;
@@ -5766,7 +6680,16 @@ export class TheRisingTurnController {
     return this.rosterById.get(cardId) ?? findMomentById(cardId);
   }
 
-  /** Resolve hand positions to discardable cards, skipping anything gone. */
+  /**
+   * Resolve hand positions to discardable cards, skipping anything gone.
+   *
+   * A stale selection left over from an earlier discard can only resolve to
+   * fewer cards than were selected. Both discard paths compare the resolved
+   * count against the selection and refuse the whole batch, so a card that has
+   * already left the hand is never silently dropped — the stale-selection
+   * safety that makes a second discard in the same turn safe
+   * (RISE-0MX0HTUAO0023VIJ).
+   */
   private discardablesAt(handIndexes: readonly number[]): (Spirit | MomentCard)[] {
     const state = this.getState();
     const cards: (Spirit | MomentCard)[] = [];
@@ -5798,130 +6721,63 @@ export class TheRisingTurnController {
   }
 
   /**
-   * The board slots holding a targetable participant of a moment.
-   *
-   * A target is a figure already on either side of the board that the moment
-   * names and that does not already carry a moment (the one-moment-per-figure
-   * cap). A slot holding no such figure is not a target, so the highlight set
-   * and the click path share one source.
+   * The board slots a moment in hand may legally be played to, through the
+   * shared placement gate: an empty slot in timeline order or the player's own
+   * slot; never an enemy-held slot.
    */
   private momentTargetSlots(momentId: string): number[] {
-    const moment = findMomentById(momentId);
-    if (!moment) return [];
     const state = this.getState();
     const slots: number[] = [];
     for (let slot = 0; slot < state.board.length; slot += 1) {
-      if (this.momentParticipantAtSlot(moment, slot) !== null) slots.push(slot);
+      if (canPlaceFromHand(state, momentId, slot).legal) slots.push(slot);
     }
     return slots;
   }
 
   /**
-   * The first targetable participant of `moment` sitting at `slot`, or `null`.
-   *
-   * Player-side members are considered before adversary-side ones, so a slot
-   * that happens to hold both participants (a contested slot) resolves the
-   * spirit participant deterministically on a bare slot click; the precise
-   * polarity choice is made by clicking the participant **figure** (the card
-   * click path passes its id straight through).
-   */
-  private momentParticipantAtSlot(
-    moment: MomentCard,
-    slot: number,
-    ignoreCap = false,
-  ): string | null {
-    const state = this.getState();
-    const eligible = (alreadyCarriesMoment: boolean): boolean =>
-      ignoreCap || !alreadyCarriesMoment;
-    for (const member of stackMembers(state.board, slot, 'player')) {
-      if (
-        moment.figures.includes(member.spiritId) &&
-        eligible(member.momentId !== undefined)
-      ) {
-        return member.spiritId;
-      }
-    }
-    for (const member of stackMembers(state.board, slot, 'adversary')) {
-      if (
-        moment.figures.includes(member.adversaryId) &&
-        eligible(member.momentId !== undefined)
-      ) {
-        return member.adversaryId;
-      }
-    }
-    return null;
-  }
-
-  /**
-   * Play the selected moment onto a participant at a clicked slot.
-   *
-   * The slot resolves to the moment's participant sitting there; a slot with no
-   * target is refused with the rules layer's reason (so the feed and toast
-   * explain why), exactly like an illegal placement.
+   * Play the selected moment onto a clicked slot as the turn's single action.
    */
   private commitMomentPlayOnSlot(momentId: string, slotIndex: number): LegalityResult {
-    const moment = findMomentById(momentId);
-    if (!moment) {
-      return illegalAction(`Moment "${momentId}" is not a known moment card.`);
-    }
-    // Resolve the participant even when it already carries a moment, so the
-    // rules layer's "already carries a moment" cap reason (not a generic
-    // "no participant" message) is what the player sees.
-    const targetFigureId = this.momentParticipantAtSlot(moment, slotIndex, true);
-    if (targetFigureId === null) {
-      const reason = `Moment "${momentId}" has no participant in slot ${slotIndex}.`;
-      this.animator.rejectPlacement(null, reason);
-      return illegalAction(reason);
-    }
-    return this.commitMomentPlay(momentId, targetFigureId);
+    return this.commitMomentPlay(momentId, slotIndex);
   }
 
   /**
-   * Play a moment from the player's hand onto a board figure as the turn's
-   * single action (RISE-0MWR1A414003RSF3 AC4).
+   * Play a moment from the player's hand onto a board slot as the turn's single
+   * action (schema v9).
    *
-   * The rules layer owns the arithmetic — find the target on either side,
-   * enforce the one-moment-per-figure cap, fold the signed value in and drop a
-   * figure reduced to zero — so this path is a thin seam around the
-   * `play-moment` transition: a rejection is explained verbatim, a legal play is
-   * committed as **one** {@link PlayMomentCommand} undo step, recorded in the
-   * transcript/live feed, and settled (with its end check) like a placement.
+   * The rules layer owns placement (the character gate on the moment's
+   * single-year window, the owner/enemy rule and the one-per-slot cap) and the
+   * slot aura; this path is a thin seam around the `play-moment` transition: a
+   * rejection is explained verbatim, a legal play is committed as **one**
+   * {@link PlayMomentCommand} undo step, recorded in the transcript/live feed,
+   * and settled (with its end check) like a placement.
    */
-  commitMomentPlay(momentId: string, targetFigureId: string): LegalityResult {
+  commitMomentPlay(momentId: string, slotIndex: number): LegalityResult {
     const state = this.getState();
     const moment = findMomentById(momentId);
     if (!moment) {
       return illegalAction(`Moment "${momentId}" is not a known moment card.`);
     }
-    const played = transition(state, { type: 'play-moment', momentId, targetFigureId });
+    const played = transition(state, { type: 'play-moment', momentId, slotIndex });
     if (!played.result.legal) {
       this.animator.rejectPlacement(null, played.result.reason);
       return played.result;
     }
     this.clearSelection();
     this.uiPhase = 'idle';
-    // Read the target's side and slot from the **before** state: a reduction to
-    // zero removes the figure, so the after-state can no longer resolve it.
-    const targetSide = figureSideById(targetFigureId);
-    const targetSlot = this.momentSlotForFigure(state, targetFigureId);
-    const signedValue =
-      targetSide === null ? moment.value : momentSignedValueForCard(moment, targetSide);
-    if (targetSide !== null && targetSlot !== null) {
-      this.eventLog.momentPlayed(
-        state.turn,
-        'player',
-        momentId,
-        moment.title,
-        targetFigureId,
-        targetSlot,
-        signedValue,
-      );
-    }
+    this.eventLog.momentPlayed(
+      state.turn,
+      'player',
+      momentId,
+      moment.title,
+      slotIndex,
+      moment.value,
+    );
     // Settle the round (with its end check) before committing, so the one undo
     // step carries the settled state a redo must restore — never stranding the
     // game in the transient `place` phase.
     const checked = this.applyProgressiveEndCheck(played.state);
-    const command = new PlayMomentCommand(this, state, checked.state, momentId, targetFigureId);
+    const command = new PlayMomentCommand(this, state, checked.state, momentId, slotIndex);
     this.undoRedo.execute(command);
     if (checked.over) {
       this.finishProgressiveGame(checked.state);
@@ -5929,20 +6785,6 @@ export class TheRisingTurnController {
       this.notifyTurnSettled(checked.state, checked.state.phase);
     }
     return legalAction();
-  }
-
-  /** The board slot a figure currently occupies, or `null` when it is not on the board. */
-  private momentSlotForFigure(state: RisingState, figureId: string): number | null {
-    for (let slot = 0; slot < state.board.length; slot += 1) {
-      const onPlayer = stackMembers(state.board, slot, 'player').some(
-        (member) => member.spiritId === figureId,
-      );
-      const onAdversary = stackMembers(state.board, slot, 'adversary').some(
-        (member) => member.adversaryId === figureId,
-      );
-      if (onPlayer || onAdversary) return slot;
-    }
-    return null;
   }
 
   /** Each pending-selection card's resting hand position, keyed by card id. */

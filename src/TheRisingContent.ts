@@ -267,24 +267,26 @@ export const MAX_MOMENT_VALUE = 2;
 
 /**
  * Fewest moment cards a side's moments deck may ship. Moments stay scarcer
- * than the 67 figures per side (producer decision Q1 for the key-moments
+ * than the 68 figures per side (producer decision Q1 for the key-moments
  * content item, RISE-0MWJ74D7Z001TDJ3).
  */
 export const MIN_MOMENT_CARDS_PER_SIDE = 10;
 
 /**
  * Most moment cards a side's moments deck may ship. Moments stay scarcer
- * than the 67 figures per side (producer decision Q1 for the key-moments
+ * than the 68 figures per side (producer decision Q1 for the key-moments
  * content item, RISE-0MWJ74D7Z001TDJ3).
  */
 export const MAX_MOMENT_CARDS_PER_SIDE = 15;
 
 /**
- * A key-moments card: a sourced historical moment played onto a figure
- * already on the board, adding to its base strength (see
- * `docs/key-moments-design.md`). Played as the turn's single action; a
- * single-person moment is positive-only, a two-person moment is played on
- * either participant with the polarity as written on the card.
+ * A key-moments card: a sourced historical moment placed onto a timeline slot
+ * (`docs/key-moments-design.md`). Bound to a slot, it lifts every allied
+ * character there by its authored `value`, doubles the printed strength of its
+ * own-side key figure in place of that bonus, and shaves the value from a
+ * two-person moment's named enemy on the opposing side. Played as the turn's
+ * single action under the single-year placement window; a single-person moment
+ * is positive-only.
  */
 export interface MomentCard {
   /** Stable identifier (unique across the deck). */
@@ -294,6 +296,12 @@ export interface MomentCard {
   /** The historical moment text. */
   readonly text: string;
   /**
+   * The historical year of the moment: the single year the timeline gate
+   * reads for a slot placement (`[year, year]`, with no adult offset). A
+   * positive whole year (the start year of a range such as "1171–1172").
+   */
+  readonly year: number;
+  /**
    * The figure(s) involved, resolved against the shared spirit/adversary id
    * namespace: exactly one for a {@link MomentPolarity.single} moment, two —
    * one spirit and one adversary — for a {@link MomentPolarity.two-person}
@@ -302,9 +310,10 @@ export interface MomentCard {
    */
   readonly figures: readonly string[];
   /**
-   * The strength magnitude (1–2): a single-person moment adds `+value`; a
-   * two-person moment reads `+value` on the spirit participant and `−value`
-   * on the adversary participant.
+   * The authored strength magnitude (1–2) of the slot aura: every allied
+   * character on the moment's slot gains `+value`, the key figure doubles its
+   * own printed strength in place of that bonus, and a two-person moment's
+   * named enemy loses `value` when it stands on the slot's opposing side.
    */
   readonly value: MomentValue;
   /** Single-person (positive-only) or two-person (`+N` spirit / `−N` adversary). */
@@ -474,10 +483,11 @@ export function findMomentById(
 /**
  * Which deck a figure id belongs to, for moment polarity and portrait lookup.
  *
- * A two-person moment attaches `+N` to its **spirit** participant and `−N` to
- * its **adversary** participant, so the face must know each participant's side
- * from the id alone. An unknown id returns `null` (never throws), letting the
- * face fall back to a placeholder rather than crash.
+ * A two-person moment names a **spirit** participant and an **adversary**
+ * participant, so the face must know each participant's side from the id alone
+ * to label the own-side key figure and the opposing named enemy correctly. An
+ * unknown id returns `null` (never throws), letting the face fall back to a
+ * placeholder rather than crash.
  *
  * @param figureId The spirit or adversary id.
  * @param roster   The roster to search (defaults to {@link ROSTER}).
@@ -494,20 +504,107 @@ export function figureSideById(
 }
 
 /**
- * The signed base-strength change a moment applies when played onto a figure
- * on the given side (see `docs/key-moments-design.md`).
+ * The two participant roles a moment card names, resolved from its
+ * {@link MomentCard.figures} and {@link MomentCard.side}.
  *
- * A **single-person** moment is positive-only: it always adds `+value`, never
- * reduces. A **two-person** moment is played on either participant with the
- * polarity as written on the card — `+value` on the spirit participant,
- * `−value` on the adversary participant — so the sign is fixed by the target's
- * side, not the player's choice.
+ * A moment's **key figure** is the participant on the card's own (placing)
+ * side: the single figure of a single-person moment, or the spirit participant
+ * of a `side: 'spirit'` two-person moment and the adversary participant of a
+ * `side: 'adversary'` one. Its own printed base strength is **doubled** in
+ * place of the `+value` slot aura. A two-person moment's **named enemy** is its
+ * other participant (the opposing side), which loses the authored `value` when
+ * it stands on the slot's opposing side; a single-person moment names no enemy.
  *
- * @param moment     The moment card being played.
- * @param targetSide Which side the target figure sits on (`spirit` for the
- *   player's side, `adversary` for the adversary's).
- * @returns `+moment.value` for a single-person moment or a spirit-side target,
- *   `−moment.value` for an adversary-side target of a two-person moment.
+ * This is the one helper the rules layer, the tooltip and the adversary policy
+ * share to turn a card's declared figures into those two roles, so no consumer
+ * re-derives a role from the figure list order or a hard-coded side.
+ *
+ * @param moment The moment card whose participants are resolved.
+ * @param roster The roster to search (defaults to {@link ROSTER}).
+ * @param deck   The adversary deck to search (defaults to {@link ADVERSARIES}).
+ * @returns The key-figure and named-enemy ids, or `null` when a role is absent.
+ */
+export interface MomentParticipants {
+  /** The participant on the card's own side whose printed strength doubles. */
+  readonly keyFigure: string | null;
+  /** The opposing participant of a two-person moment that loses `value`. */
+  readonly namedEnemy: string | null;
+}
+
+export function momentParticipants(
+  moment: MomentCard,
+  roster: Roster = ROSTER,
+  deck: AdversaryDeck = ADVERSARIES,
+): MomentParticipants {
+  let keyFigure: string | null = null;
+  let namedEnemy: string | null = null;
+  for (const figureId of moment.figures) {
+    const side = figureSideById(figureId, roster, deck);
+    if (side === null) continue;
+    if (side === moment.side) {
+      if (keyFigure === null) keyFigure = figureId;
+    } else if (moment.polarity === 'two-person' && namedEnemy === null) {
+      namedEnemy = figureId;
+    }
+  }
+  return { keyFigure, namedEnemy };
+}
+
+/**
+ * The base-strength adjustment a slot-bound moment applies to one figure.
+ *
+ * This is the single-sourced strength read the rules layer, the state
+ * layer's stack total and the resolve-slot ceiling all consume:
+ *
+ * - an **allied** figure on the moment's side gains the authored `value`,
+ *   except the moment's **key figure**, which doubles its own printed
+ *   `authoredStrength` in place of that bonus;
+ * - an **opposing** figure receives `-value` only when it is the two-person
+ *   moment's **named enemy**, and `0` otherwise;
+ * - a single-person moment names no enemy, so no opposing figure is adjusted.
+ *
+ * The result is the delta applied **before** any persisted reduction, so the
+ * effective strength stays `max(0, authoredStrength + adjustment - reduction)`.
+ *
+ * @param moment          The slot-bound moment card.
+ * @param figureId        The figure's id.
+ * @param figureSide      Which side the figure sits on.
+ * @param authoredStrength The figure's printed base strength.
+ * @param roster          The roster to search (defaults to {@link ROSTER}).
+ * @param deck            The adversary deck to search (defaults to {@link ADVERSARIES}).
+ */
+export function momentSlotAdjustment(
+  moment: MomentCard,
+  figureId: string,
+  figureSide: MomentSide,
+  authoredStrength: number,
+  roster: Roster = ROSTER,
+  deck: AdversaryDeck = ADVERSARIES,
+): number {
+  const { keyFigure, namedEnemy } = momentParticipants(moment, roster, deck);
+  if (figureSide === moment.side) {
+    return figureId === keyFigure ? authoredStrength : moment.value;
+  }
+  return figureId === namedEnemy ? -moment.value : 0;
+}
+
+/**
+ * The signed base-strength change a moment reads against a participant on the
+ * given side (see `docs/key-moments-design.md`).
+ *
+ * A **single-person** moment is positive-only: it always reads `+value`, never
+ * reduces. A **two-person** moment reads the polarity as written on the card —
+ * `+value` on the spirit participant, `−value` on the adversary participant —
+ * so the sign is fixed by the participant's side, not the player's choice. A
+ * slot-bound moment is applied to each figure through
+ * {@link momentSlotAdjustment}.
+ *
+ * @param moment     The moment card.
+ * @param targetSide The side of the participant the reading is taken against
+ *   (`spirit` for the player's side, `adversary` for the adversary's).
+ * @returns `+moment.value` for a single-person moment or a spirit-side
+ *   participant, `−moment.value` for an adversary-side participant of a
+ *   two-person moment.
  */
 export function momentSignedValue(moment: MomentCard, targetSide: MomentSide): number {
   if (moment.polarity === 'single') {
@@ -517,8 +614,8 @@ export function momentSignedValue(moment: MomentCard, targetSide: MomentSide): n
 }
 
 /**
- * The base-strength change a moment applies to a target figure, read **from the
- * card's own side** (its {@link MomentCard.side} tag).
+ * The signed value a moment reads for a participant, read **from the card's
+ * own side** (its {@link MomentCard.side} tag).
  *
  * A moment's polarity is written as the **spirit-facing** reading
  * ({@link momentSignedValue}): `+value` on the spirit participant, `−value` on
@@ -527,21 +624,48 @@ export function momentSignedValue(moment: MomentCard, targetSide: MomentSide): n
  * two-person moment reads `+value` on the **adversary** participant and
  * `−value` on the spirit participant, while a single-person moment stays
  * positive-only on either side. This helper collapses both readings into one
- * by honouring the card's own side, so the rules layer and both sides'
- * play-moment transitions fold one consistent value.
+ * by honouring the card's own side, so the card face and the moment bubble
+ * fold one consistent polarity copy; the slot-bound strength effect is applied
+ * by {@link momentSlotAdjustment}.
  *
- * @param moment     The moment card being played.
- * @param targetSide Which side the target figure sits on (`spirit` for the
+ * @param moment     The moment card.
+ * @param targetSide Which side the participant sits on (`spirit` for the
  *   player's side, `adversary` for the adversary's).
- * @returns `+moment.value` for a single-person moment or when the target sits
- *   on the card's own side; `−moment.value` for a two-person moment played on
- *   the card's opposing side.
+ * @returns `+moment.value` for a single-person moment or when the participant
+ *   sits on the card's own side; `−moment.value` for a two-person moment read
+ *   against the card's opposing side.
  */
 export function momentSignedValueForCard(moment: MomentCard, targetSide: MomentSide): number {
   if (moment.polarity === 'single') {
     return moment.value;
   }
   return moment.side === targetSide ? moment.value : -moment.value;
+}
+
+/**
+ * Present a moment card to the single placement gate as a dated gate figure.
+ *
+ * A moment occupies a **single-year window** `[year, year]`: its year counts as
+ * both birth and death year, with no 20-year adult offset. The gate computes an
+ * adult window as `[dateRange.from + ADULT_AGE_MIN, dateRange.to]`, so passing
+ * `from = year - ADULT_AGE_MIN` and `to = year` makes the moment's adult window
+ * exactly `{ from: year, to: year }` while the timeline death year remains the
+ * moment's year. This keeps `evaluatePlacementGate` the only year comparison —
+ * the moment gate never carries a second inline year rule.
+ *
+ * @param moment The moment card to present.
+ * @returns A gate figure carrying the moment's title and single-year window.
+ */
+export function momentGateFigure(moment: MomentCard): {
+  readonly name: string;
+  readonly dateRange: DateRange;
+  readonly isMoment: true;
+} {
+  return {
+    name: moment.title,
+    dateRange: { from: moment.year - ADULT_AGE_MIN, to: moment.year, label: `${moment.year}` },
+    isMoment: true,
+  };
 }
 
 /**
@@ -826,6 +950,7 @@ export const ERAS: readonly Era[] = [
       'michael-davitt',
       'fanny-parnell',
       'anna-parnell',
+      'pat-nally',
       'maud-gonne',
     ],
   },
@@ -2443,6 +2568,37 @@ const SPIRIT_PROFILES: readonly Omit<Spirit, 'strength'>[] = [
     ],
   },
 
+  {
+    id: 'pat-nally',
+    name: 'Patrick William Nally',
+    commonName: 'Pat Nally',
+    eraId: 'fenians-land-war-home-rule',
+    dateRange: { from: 1857, to: 1891, label: 'c. 1857–1891', birthEstimated: true },
+    summary:
+      'Balla athlete and IRB organiser whose open sports meetings helped inspire the GAA; died in Mountjoy rather than inform on Parnell.',
+    primaryReference: { id: 'dib' },
+    testimonies: [
+      {
+        question: 'Why did your sports meetings matter?',
+        answer:
+          'On 11 September 1879 I held a mass athletics meeting on my father\'s farm at Balla that was open to all comers, not only to the gentry, and Charles Stewart Parnell sponsored it. The meeting became an annual fixture, and Michael Cusack took from it the case for athletics organised for the whole people, which led to the Gaelic Athletic Association in 1884.',
+        source: { id: 'dib' },
+      },
+      {
+        question: 'What was your part in the Land War?',
+        answer:
+          'I marched the men of Claremorris into the Irishtown meeting of 1879 and became a joint secretary of the Land League of Mayo. By 1880 I sat on the Supreme Council of the Irish Republican Brotherhood and led it in Connacht, arguing that no tenant should pay above Griffith\'s Valuation. In 1884 a Cork court sentenced me to ten years over the supposed Crossmolina conspiracy.',
+        source: { id: 'dib' },
+      },
+      {
+        question: 'What did you tell them when they offered you your freedom?',
+        answer:
+          'At the Special Commission in Dublin Castle they offered me my release if I would give evidence against Parnell. I answered: "Go back and tell those whom you represent that Pat Nally would not be a traitor to his country for all the gold that ever passed through the Mint of England, or for the highest honours which England can bestow." I was to be freed in November 1891, but I died in Mountjoy before that day; the inquest found that the excessive labour and punishment inflicted on me for refusing had made me susceptible to disease.',
+        source: { id: 'dib' },
+      },
+    ],
+  },
+
   // ── Era 7: The Road to the Rising ─────────────────────────────────────
   {
     id: 'tom-clarke',
@@ -2718,7 +2874,7 @@ export const ADVERSARIES: AdversaryDeck = adversariesJson as unknown as Adversar
  * The shipped moment cards (mirrored from `src/data/moments.json`).
  *
  * A curated 10–15 cards per side across all seven era chapters — deliberately
- * scarcer than the 67 figures per side. Each card is tagged by
+ * scarcer than the 68 figures per side. Each card is tagged by
  * {@link MomentCard.side}; the deck plumbing deals each side the cards with
  * its side tag (a draw from a deck may yield either a figure or a moment).
  */
@@ -3259,6 +3415,8 @@ export type MomentErrorCode =
   | 'unknown-figure'
   | 'duplicate-figure'
   | 'invalid-value'
+  | 'missing-year'
+  | 'invalid-year'
   | 'invalid-polarity'
   | 'unknown-side'
   | 'side-count-out-of-range'
@@ -3304,7 +3462,7 @@ function pushMomentError(
  * {@link MIN_MOMENT_VALUE}–{@link MAX_MOMENT_VALUE}; a known polarity and
  * side; a resolvable primary reference into `sources`; and
  * {@link MIN_MOMENT_CARDS_PER_SIDE}–{@link MAX_MOMENT_CARDS_PER_SIDE} cards
- * in each side's deck (moments stay scarcer than the 67 figures per side).
+ * in each side's deck (moments stay scarcer than the 68 figures per side).
  *
  * @param cards       The moment deck to validate (defaults to
  *                    {@link MOMENT_CARDS}).
@@ -3371,6 +3529,24 @@ export function validateMomentCards(
       pushMomentError(errors, 'empty-text', `Moment "${card.id}" has empty moment text.`, {
         momentId: card.id,
       });
+    }
+
+    const rawYear = (card as unknown as { readonly year?: unknown }).year;
+    if (rawYear === undefined) {
+      pushMomentError(errors, 'missing-year', `Moment "${card.id}" is missing its year.`, {
+        momentId: card.id,
+      });
+    } else if (
+      typeof rawYear !== 'number' ||
+      !Number.isInteger(rawYear) ||
+      rawYear <= 0
+    ) {
+      pushMomentError(
+        errors,
+        'invalid-year',
+        `Moment "${card.id}" has invalid year ${String(rawYear)}; expected a positive integer.`,
+        { momentId: card.id },
+      );
     }
 
     const validPolarity = card.polarity === 'single' || card.polarity === 'two-person';

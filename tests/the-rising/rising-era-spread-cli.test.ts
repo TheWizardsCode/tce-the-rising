@@ -14,7 +14,6 @@
  * hand-checkable fixtures to prove both exit-code branches deterministically.
  */
 
-import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +30,7 @@ import {
   renderSpreadReport,
   spreadExitCode,
 } from '../../scripts/rising-era-spread';
+import { spawnCli } from './cliSpawn';
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const SCRIPT = join(REPOSITORY_ROOT, 'scripts/rising-era-spread.ts');
@@ -42,20 +42,12 @@ interface CliRun {
   readonly stderr: string;
 }
 
+/** Bounded via the shared CLI spawn helper (`tests/the-rising/cliSpawn.ts`). */
 function runCli(args: readonly string[]): CliRun {
-  const result = spawnSync(TSX, [SCRIPT, ...args], {
+  return spawnCli(TSX, [SCRIPT, ...args], {
     cwd: REPOSITORY_ROOT,
-    encoding: 'utf8',
     env: { ...process.env, GAMES_CONFIG: 'game' },
   });
-  if (result.error) {
-    throw result.error;
-  }
-  return {
-    status: result.status ?? -1,
-    stdout: result.stdout ?? '',
-    stderr: result.stderr ?? '',
-  };
 }
 
 /** A synthetic in-tolerance report: 8 cards over 2 eras, mean 4, deviations ±1. */
@@ -66,8 +58,8 @@ function inToleranceReport(): SpreadReport {
     mean: 4,
     tolerance: SPREAD_TOLERANCE,
     chapters: [
-      { eraId: 'a', count: 5, deviation: 1, pass: true },
-      { eraId: 'b', count: 3, deviation: -1, pass: true },
+      { eraId: 'a', count: 5, deviation: 1, allowance: 0, pass: true },
+      { eraId: 'b', count: 3, deviation: -1, allowance: 0, pass: true },
     ],
     pass: true,
   };
@@ -82,8 +74,8 @@ function outOfToleranceReport(): SpreadReport {
     mean: 4,
     tolerance: SPREAD_TOLERANCE,
     chapters: [
-      { eraId: 'a', count: 5, deviation: 1, pass: true },
-      { eraId: 'b', count: 3, deviation: -1, pass: true },
+      { eraId: 'a', count: 5, deviation: 1, allowance: 0, pass: true },
+      { eraId: 'b', count: 3, deviation: -1, allowance: 0, pass: true },
     ],
     pass: true,
   };
@@ -92,8 +84,8 @@ function outOfToleranceReport(): SpreadReport {
     adversaries: {
       ...balanced,
       chapters: [
-        { eraId: 'a', count: 6, deviation: 2, pass: false },
-        { eraId: 'b', count: 2, deviation: -2, pass: false },
+        { eraId: 'a', count: 6, deviation: 2, allowance: 0, pass: false },
+        { eraId: 'b', count: 2, deviation: -2, allowance: 0, pass: false },
       ],
       pass: false,
     },
@@ -180,8 +172,25 @@ describe('rising-era-spread CLI — exported helpers (in-process)', () => {
     expect(text).toContain('Overall: FAIL (2 of 2 chapters out of tolerance)');
     expect(text).toContain('Combined verdict: FAIL — the spread is out of tolerance');
     expect(renderSpreadReport(inToleranceReport())).toContain(
-      `Combined verdict: PASS — every chapter of every deck is within ±${SPREAD_TOLERANCE} of its deck's mean`,
+      `Combined verdict: PASS — every chapter of every deck is within its tolerance (base ±${SPREAD_TOLERANCE} plus any authored chapter allowance)`,
     );
+  });
+
+  it('marks a chapter that uses an authored allowance in the rendered rows', () => {
+    const report = inToleranceReport();
+    const withAllowance: SpreadReport = {
+      ...report,
+      spirits: {
+        ...report.spirits,
+        chapters: [
+          { eraId: 'a', count: 5, deviation: 1, allowance: 1, pass: true },
+          { eraId: 'b', count: 3, deviation: -1, allowance: 0, pass: true },
+        ],
+      },
+    };
+    const text = renderSpreadReport(withAllowance);
+    expect(text).toContain('(+1 allowance)');
+    expect(text).not.toContain('(+0 allowance)');
   });
 });
 

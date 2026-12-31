@@ -40,16 +40,17 @@ import { resolveZoneBounds } from '../../src/scenes/TheRisingLayoutAdapter';
 import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
 import { portraitTextureKey } from '../../src/TheRisingPortraits';
 import { ensurePortraitTextureFallbacks } from '../../src/scenes/TheRisingPortraitAssets';
-import { waitForScene } from '@core-tests/helpers/waitForScene';
+import { waitForSceneBounded } from '../helpers/sceneBoot';
+import { destroyPhaserGame } from '@core-tests/helpers/phaserCanvasPool';
 
 /**
  * Ceiling for the arena-backdrop fade to report completion.
  *
  * The fade's nominal duration is 500 ms; this is 40x that, so a host whose
  * render loop is starved by several concurrent suites still passes, while a
- * genuinely stuck tween fails here, below the browser project's 60 s
- * `testTimeout` (`vite.config.ts`), so it surfaces as this diagnostic rather
- * than an opaque timeout (RISE-0MX61YAUI0054N7M).
+ * genuinely stuck tween fails here, below the browser project's configured
+ * `testTimeout` (240 s, `vite.config.ts`), so it surfaces as this diagnostic
+ * rather than an opaque timeout (RISE-0MX61YAUI0054N7M).
  */
 const REVEAL_COMPLETION_DEADLINE_MS = 20_000;
 
@@ -57,7 +58,7 @@ describe('TheRisingScene smoke', () => {
   let game: Phaser.Game | null = null;
 
   afterEach(() => {
-    if (game) game.destroy(true, false);
+    destroyPhaserGame(game);
     game = null;
     const container = document.getElementById('game-container');
     if (container) container.remove();
@@ -79,7 +80,7 @@ describe('TheRisingScene smoke', () => {
 
     // The scene preloads the shared deck plus all 132 portrait assets, so
     // allow generous headroom under headless CI load.
-    await waitForScene(game, THERISING_SCENE_KEY, 90_000);
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
     const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
     expect(scene).toBeTruthy();
     expect(scene.sys.isActive()).toBe(true);
@@ -155,8 +156,9 @@ describe('TheRisingScene smoke', () => {
     const scene = await bootScene();
 
     // The Spirit Row market is retired: the draw deck is a pile and the hand
-    // holds the starting hand of three.
-    expect(scene.risingState.hand).toHaveLength(3);
+    // holds the starting hand of three plus the session-boundary auto-draw's
+    // card (RISE-0MXN5P9N400284LC).
+    expect(scene.risingState.hand).toHaveLength(4);
     const handSprites = scene.boardRenderer.handView.getSprites();
     expect(handSprites.length).toBeGreaterThan(0);
     expect(scene.boardRenderer.drawDeckPile).toBeTruthy();

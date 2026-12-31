@@ -44,6 +44,7 @@ vi.mock('@core-engine', () => ({
 import {
   RISING_ANIM_DURATION,
   RISING_ATTACK_BEAT_DURATION,
+  RISING_ATTACK_LUNGE_FRACTION,
   RISING_ATTACK_LUNGE_DURATION,
   RISING_ATTACK_RETURN_DURATION,
   RISING_ATTACK_SLASH_DURATION,
@@ -56,6 +57,9 @@ import {
   RISING_END_ROUND_SLOT_REVEAL_INTERVAL,
   RISING_FLIP_DURATION,
   RISING_DEAL_FLIP_MS,
+  RISING_DRAW_DEAL_DURATION,
+  RISING_DRAW_FLIP_DURATION,
+  RISING_DRAW_SPEED_FACTOR,
   RISING_PLACE_REVEAL_MS,
   TheRisingAnimator,
   RISING_CASCADE_HOLD,
@@ -72,11 +76,18 @@ import {
   RISING_EXCHANGE_DURATION_MIN,
   RISING_EXCHANGE_PAUSE,
   RISING_CRUMBLE_DURATION,
+  RISING_THROW_DURATION,
+  RISING_DEFEAT_EXIT_MS,
+  RISING_THROW_DISTANCE,
   RISING_FACEOFF_STEP_BUDGET,
+  RISING_TIE_CLASH_DURATION,
+  arenaSequenceFitsBudget,
+  RISING_DRAG_FAN_DEPTH,
   duelExchangeDuration,
   duelStepTotal,
   duelStepFitsBudget,
   duelExchangePlan,
+  throwOffsetForSide,
   composeArenaRows,
   arenaDuelSequence,
   arenaRowFinalStrength,
@@ -85,6 +96,7 @@ import type {
   ArenaDuelPairsOptions,
   ArenaDuelSequence,
   ArenaDuelStraggler,
+  CardExitTarget,
   RisingCardTarget,
 } from '../../src/scenes/TheRisingAnimator';
 // Namespace import so the Slice-1 discard tests can reach the timing constants
@@ -98,7 +110,12 @@ import {
 // Namespace import so AC4 can pin the animator's no-op branch by injecting a
 // non-immediate mechanic at the single read point the gate actually consumes.
 import * as progressionModule from '../../src/TheRisingProgression';
-import { RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_HAND_TURN_DEPTH, THERISING_AUDIO_NAMESPACE, THERISING_SFX_KEYS, THERISING_AUDIO_FILES } from '../../src/scenes/TheRisingConstants';
+import { RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_FACE_OFF_RESULT_DEPTH, RISING_HAND_TURN_DEPTH, THERISING_AUDIO_NAMESPACE, THERISING_SFX_KEYS, THERISING_AUDIO_FILES } from '../../src/scenes/TheRisingConstants';
+import {
+  captureFaceOffPresentation,
+  countPaintedAt,
+  faceOffMarkerDepths,
+} from './faceOffPresentationCapture';
 import { preloadRisingSfx, risingSfxAssetKey } from '../../src/scenes/TheRisingSfx';
 import {
   RISING_ARENA_BACKDROP_DEPTH,
@@ -113,6 +130,15 @@ import {
   RISING_ARENA_STAGE_REVEAL_MS,
   stageClearFitsBudget,
   stageRevealFitsBudget,
+  // ── All-participant attack choreography (RISE-0MXUB0V7M0068KB9) ──
+  RISING_ARENA_ADVERSARY_ROW_Y,
+  RISING_ARENA_PLAYER_ROW_Y,
+  RISING_SUPPORT_ATTACK_LUNGE_DURATION,
+  RISING_SUPPORT_ATTACK_HOLD_DURATION,
+  RISING_SUPPORT_ATTACK_SLASH_DURATION,
+  RISING_SUPPORT_ATTACK_RETURN_DURATION,
+  RISING_MAX_ARENA_PARTICIPANTS,
+  supportAttackBeatsFitBudget,
 } from '../../src/scenes/TheRisingConstants';
 import { SoundManager } from '@core-engine/SoundManager';
 import {
@@ -642,7 +668,10 @@ describe('attack beat (AC2)', () => {
     // running corner to corner over the shared card geometry.
     expect(scene.add.graphics).toHaveBeenCalledTimes(1);
     const stroke = scene.add.graphics.mock.results[0].value;
-    expect(stroke.setDepth).toHaveBeenCalledWith(RISING_FACE_OFF_DEPTH);
+    // Above the arena backdrop (30) and row cards (40) so a strike stays
+    // visible on the stage (RISE-0MX0HVOMS0079JFA AC2).
+    expect(RISING_FACE_OFF_RESULT_DEPTH).toBeGreaterThan(RISING_ARENA_ROW_DEPTH);
+    expect(stroke.setDepth).toHaveBeenCalledWith(RISING_FACE_OFF_RESULT_DEPTH);
     expect(stroke.moveTo).toHaveBeenCalledWith(
       loserCentre.x - RISING_CARD_W / 2,
       loserCentre.y + RISING_CARD_H / 2,
@@ -735,7 +764,25 @@ describe('draw animation (RISE-0MVCFRD8I007Z1W3)', () => {
     // hardcoded millisecond window, and the total is derived, so re-pacing is
     // a one-constant change.
     expect(RISING_FLIP_DURATION).toBeGreaterThan(0);
-    expect(RISING_DEAL_FLIP_MS).toBe(RISING_ANIM_DURATION + RISING_FLIP_DURATION);
+    expect(RISING_DEAL_FLIP_MS).toBe(
+      RISING_DRAW_DEAL_DURATION + RISING_DRAW_FLIP_DURATION,
+    );
+  });
+
+  it('runs the player draw animation at 0.5x the previous speed (producer review 2026-12-19)', () => {
+    // 0.5x speed is half speed: every player-draw phase takes twice as long,
+    // while the shared placement/discard/adversary durations stay put.
+    expect(RISING_DRAW_SPEED_FACTOR).toBe(0.5);
+    expect(RISING_DRAW_DEAL_DURATION).toBe(RISING_ANIM_DURATION / 0.5);
+    expect(RISING_DRAW_FLIP_DURATION).toBe(RISING_FLIP_DURATION / 0.5);
+    expect(RISING_DEAL_FLIP_MS).toBe(1280);
+    // The previous draw total was 380 + 260 = 640 ms; half speed doubles it.
+    expect(RISING_DEAL_FLIP_MS).toBe(
+      (RISING_ANIM_DURATION + RISING_FLIP_DURATION) * 2,
+    );
+    // Shared pacing is untouched (placements, discards, adversary draws).
+    expect(RISING_ANIM_DURATION).toBe(380);
+    expect(RISING_FLIP_DURATION).toBe(260);
   });
 
   it('flips a container card with a scaleX close/open tween, swapping the face at the midpoint (AC2)', () => {
@@ -791,11 +838,14 @@ describe('draw animation (RISE-0MVCFRD8I007Z1W3)', () => {
     // The reveal sound is moved off dealCard's `end` (the flip plays it once).
     expect((opts.sfx as Record<string, string>).start).toBe(THERISING_SFX_KEYS.SPIRIT_DEAL);
     expect((opts.sfx as Record<string, string>).end).toBeUndefined();
+    // The player draw animation flies at the half-speed draw duration
+    // (producer review 2026-12-19), never the shared placement lead-in.
+    expect(opts.duration).toBe(RISING_DRAW_DEAL_DURATION);
 
-    // No flip tween is created until the deal duration has elapsed.
+    // No flip tween is created until the draw deal duration has elapsed.
     expect(scene.tweens.add).not.toHaveBeenCalled();
     expect(scene.time.delayedCall).toHaveBeenCalledWith(
-      RISING_ANIM_DURATION,
+      RISING_DRAW_DEAL_DURATION,
       expect.any(Function),
     );
     const startFlip = scene.time.delayedCall.mock.calls[0][1] as () => void;
@@ -803,10 +853,41 @@ describe('draw animation (RISE-0MVCFRD8I007Z1W3)', () => {
 
     // The reveal beat plays once, at the flip's start (not doubled).
     expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.SPIRIT_REVEAL);
-    // The flip's close tween then runs; its midpoint swaps the face.
-    const close = scene.tweens.add.mock.calls[0][0] as { onComplete?: () => void };
+    // The flip's close tween runs at the half-speed flip duration; its
+    // midpoint swaps the face.
+    const close = scene.tweens.add.mock.calls[0][0] as {
+      duration?: number;
+      onComplete?: () => void;
+    };
+    expect(close.duration).toBe(RISING_DRAW_FLIP_DURATION / 2);
     close.onComplete?.();
     expect(onReveal).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the non-reveal and adversary deal duration on the shared pacing (AC6)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+
+    animator.dealFromMarket({
+      target: { x: 0, y: 0 } as never,
+      source: { x: 0, y: 0 },
+      destination: { x: 100, y: 200 },
+      onComplete,
+    });
+    expect(mocks.dealCard.mock.calls[0][0].duration).toBe(RISING_ANIM_DURATION);
+    expect(scene.time.delayedCall).toHaveBeenCalledWith(
+      RISING_ANIM_DURATION,
+      onComplete,
+    );
+
+    scene.time.delayedCall.mockClear();
+    animator.dealAdversaryCard({
+      target: { x: 0, y: 0 } as never,
+      source: { x: 0, y: 0 },
+      destination: { x: 100, y: 200 },
+    });
+    expect(mocks.dealCard.mock.calls[1][0].duration).toBe(RISING_ANIM_DURATION);
   });
 
   it('snaps the reveal instantly under reduced motion but still plays deal + reveal SFX in order (AC5)', () => {
@@ -1349,12 +1430,41 @@ describe('face-off duel cadence constants (AC4)', () => {
     expect(RISING_EXCHANGE_PAUSE).toBe(150);
   });
 
-  it('exports RISING_CRUMBLE_DURATION (AC5)', () => {
-    expect(RISING_CRUMBLE_DURATION).toBe(500);
+  it('exports RISING_CRUMBLE_DURATION as the 1.5-second crumple phase (AC5)', () => {
+    expect(RISING_CRUMBLE_DURATION).toBe(1500);
   });
 
-  it('exports RISING_FACEOFF_STEP_BUDGET as the contested-step budget (AC6)', () => {
-    expect(RISING_FACEOFF_STEP_BUDGET).toBe(3500);
+  it('exports RISING_THROW_DURATION as the 1-second throw phase (AC1)', () => {
+    expect(RISING_THROW_DURATION).toBe(1000);
+  });
+
+  it('derives RISING_DEFEAT_EXIT_MS as the two-phase defeat exit total (AC1)', () => {
+    expect(RISING_DEFEAT_EXIT_MS).toBe(
+      RISING_CRUMBLE_DURATION + RISING_THROW_DURATION,
+    );
+    expect(RISING_DEFEAT_EXIT_MS).toBe(2500);
+  });
+
+  it('derives RISING_THROW_DISTANCE from named values so it always clears the viewport (AC2)', () => {
+    // Derived from the canonical viewport height plus one card height — no
+    // magic pixel count.
+    expect(RISING_THROW_DISTANCE).toBe(THE_RISING_VIEWPORT.height + RISING_CARD_H);
+    // The farthest a seated card can be from the edge it is thrown towards is a
+    // row anchored at 0.7 × viewport height plus its own half-height, so the
+    // throw clears the viewport from every row on both sides.
+    const worstCaseTravel = 0.7 * THE_RISING_VIEWPORT.height + RISING_CARD_H / 2;
+    expect(RISING_THROW_DISTANCE).toBeGreaterThan(worstCaseTravel);
+  });
+
+  it('throws each card away from its own row — player down, adversary up (AC4)', () => {
+    // The direction is a pure function of the card's side, so no caller can
+    // invent a throw through the board.
+    expect(throwOffsetForSide('player')).toBe(RISING_THROW_DISTANCE);
+    expect(throwOffsetForSide('adversary')).toBe(-RISING_THROW_DISTANCE);
+  });
+
+  it('exports RISING_FACEOFF_STEP_BUDGET as the re-recorded contested-step budget (AC6)', () => {
+    expect(RISING_FACEOFF_STEP_BUDGET).toBe(7000);
   });
 
   describe('duelExchangeDuration', () => {
@@ -1398,26 +1508,32 @@ describe('face-off duel cadence constants (AC4)', () => {
   });
 
   describe('duelStepTotal', () => {
-    it('sums exchanges + pauses + crumble', () => {
+    it('sums exchanges + pauses + the full defeat exit per removed card', () => {
       // 2 exchanges: 600 + 420 = 1020
       // 1 pause: 150
-      // 1 crumble: 500
+      // 1 defeat exit: 2,500 (1,500 crumple + 1,000 throw)
       const total = duelStepTotal(2, 1);
-      expect(total).toBe(600 + 420 + 150 + 500);
+      expect(total).toBe(600 + 420 + 150 + RISING_DEFEAT_EXIT_MS);
+      expect(total).toBe(600 + 420 + 150 + 2500);
     });
 
-    it('single exchange with no crumble', () => {
+    it('single exchange with no defeat exit', () => {
       expect(duelStepTotal(1, 0)).toBe(600);
     });
 
-    it('single exchange with crumble', () => {
-      expect(duelStepTotal(1, 1)).toBe(600 + 500);
+    it('single exchange with one defeat exit', () => {
+      expect(duelStepTotal(1, 1)).toBe(600 + RISING_DEFEAT_EXIT_MS);
     });
 
-    it('three exchanges: 600 + 420 + 294 + 2×150 + 500', () => {
+    it('charges the full defeat exit for each removed card', () => {
+      expect(duelStepTotal(1, 2)).toBe(600 + 2 * RISING_DEFEAT_EXIT_MS);
+      expect(duelStepTotal(1, 2) - duelStepTotal(1, 1)).toBe(RISING_DEFEAT_EXIT_MS);
+    });
+
+    it('three exchanges: 600 + 420 + 294 + 2×150 + 2,500', () => {
       const total = duelStepTotal(3, 1);
-      // 600 + (600×0.7) + (600×0.49) + 300 + 500
-      expect(total).toBe(600 + 420 + 294 + 300 + 500);
+      // 600 + (600×0.7) + (600×0.49) + 300 + 2,500
+      expect(total).toBe(600 + 420 + 294 + 300 + 2500);
     });
 
     it('four exchanges: none hit the floor yet', () => {
@@ -1433,41 +1549,63 @@ describe('face-off duel cadence constants (AC4)', () => {
   });
 
   describe('duelStepFitsBudget (AC7)', () => {
-    it('accepts a 2-exchange duel with crumble', () => {
-      // 600 + 420 + 150 + 500 = 1670 ≤ 3500
+    it('accepts a 2-exchange duel with one defeat exit', () => {
+      // 600 + 420 + 150 + 2,500 = 3,670 ≤ 7,000
       expect(duelStepFitsBudget(2, 1)).toBe(true);
     });
 
-    it('accepts a 3-exchange duel with crumble', () => {
-      // 600 + 420 + 294 + 300 + 500 = 2114 ≤ 3500
+    it('accepts a 3-exchange duel with one defeat exit', () => {
+      // 600 + 420 + 294 + 300 + 2,500 = 4,114 ≤ 7,000
       expect(duelStepFitsBudget(3, 1)).toBe(true);
     });
 
-    it('accepts a 4-exchange duel with crumble', () => {
-      // 600 + 420 + 294 + 200 + 450 + 500 = 2464 ≤ 3500
+    it('accepts a 4-exchange duel with one defeat exit', () => {
+      // 600 + 420 + 294 + 205.8 + 450 + 2,500 = 4,469.8 ≤ 7,000
       expect(duelStepFitsBudget(4, 1)).toBe(true);
+    });
+
+    it('accepts the representative 1-exchange + 1-exit shape', () => {
+      // 600 + 2,500 = 3,100 ≤ 7,000
+      expect(duelStepTotal(1, 1)).toBe(600 + 2500);
+      expect(duelStepFitsBudget(1, 1)).toBe(true);
+    });
+
+    it('accepts the longest shrinking schedule with two defeat exits', () => {
+      // The shrinking segment of the cadence is four exchanges (600, 420, 294,
+      // 205.8); from the fifth every exchange sits at the 200 ms floor. Four
+      // exchanges + three pauses + two 2,500 ms exits = 6,969.8 ≤ 7,000.
+      expect(duelStepTotal(4, 2)).toBeCloseTo(6969.8);
+      expect(duelStepFitsBudget(4, 2)).toBe(true);
     });
 
     it('throws when the total exceeds the budget', () => {
       // A very large exchange count will exceed the budget.
       expect(() => duelStepFitsBudget(20, 5)).toThrow(
-        /Duel step exceeds budget: \d+(\.\d+)?ms > 3500ms/,
+        /Duel step exceeds budget: \d+(\.\d+)?ms > 7000ms/,
+      );
+    });
+
+    it('throws for an over-budget shape — one exchange past the shrinking segment with two exits', () => {
+      // Five exchanges + four pauses + two 2,500 ms exits = 7,319.8 > 7,000.
+      expect(duelStepTotal(5, 2)).toBeCloseTo(7319.8);
+      expect(() => duelStepFitsBudget(5, 2)).toThrow(
+        /Duel step exceeds budget: 7319\.\d+ms > 7000ms/,
       );
     });
 
     it('includes constant names in the error message', () => {
       expect(() => duelStepFitsBudget(20, 5)).toThrow(
-        /exchanges=20.*crumbleCount=5.*first=600.*shrink=0\.7.*min=200.*pause=150.*crumble=500/,
+        /exchanges=20.*crumbleCount=5.*first=600.*shrink=0\.7.*min=200.*pause=150.*crumble=1500.*throw=1000.*exit=2500/,
       );
     });
 
-    it('does not throw for a 5-exchange duel', () => {
-      // 600 + 420 + 294 + 205.8 + 200 + 4×150 + 500 = ~2249.8 ≤ 3500
+    it('does not throw for a 5-exchange duel with one exit', () => {
+      // 600 + 420 + 294 + 205.8 + 200 + 4×150 + 2,500 = ~4,819.8 ≤ 7,000
       expect(duelStepFitsBudget(5, 1)).toBe(true);
     });
 
-    it('does not throw for a 6-exchange duel', () => {
-      // All after index 3 are floored at 200: 600 + 420 + 294 + 205.8 + 200 + 200 + 5×150 + 500 = ~2599.8
+    it('does not throw for a 6-exchange duel with one exit', () => {
+      // All after index 3 are floored at 200: 600 + 420 + 294 + 205.8 + 200 + 200 + 5×150 + 2,500 = ~5,019.8
       expect(duelStepFitsBudget(6, 1)).toBe(true);
     });
 
@@ -1481,15 +1619,15 @@ describe('face-off duel cadence constants (AC4)', () => {
       expect(() => duelStepFitsBudget(20, 5)).toThrow();
     });
 
-    it('keeps the reused crumble duration inside the step budget (AC6)', () => {
-      // The removed-card exit beat reuses RISING_CRUMBLE_DURATION (500 ms)
-      // instead of adding a second named beat, so the whole crumble is a
-      // fraction of the single-step budget and a one-crumble step still fits.
-      expect(RISING_CRUMBLE_DURATION).toBeLessThan(RISING_FACEOFF_STEP_BUDGET);
+    it('charges the full two-phase defeat exit per removed card inside the step budget (AC3)', () => {
+      // The removed-card exit beat is the named two-phase defeat exit
+      // (1,500 ms crumple + 1,000 ms throw), charged in full per removed card.
+      expect(RISING_DEFEAT_EXIT_MS).toBeLessThan(RISING_FACEOFF_STEP_BUDGET);
       expect(duelStepTotal(1, 1)).toBeLessThanOrEqual(RISING_FACEOFF_STEP_BUDGET);
       expect(duelStepFitsBudget(1, 1)).toBe(true);
       // Even when both contestants crumble in the same step, the budget holds
-      // (600 + 420 + 294 + 2×150 + 2×500 = 2,614 ms).
+      // (600 + 420 + 294 + 2×150 + 2×2,500 = 6,614 ms).
+      expect(duelStepTotal(3, 2)).toBe(600 + 420 + 294 + 300 + 2 * 2500);
       expect(duelStepTotal(3, 2)).toBeLessThanOrEqual(RISING_FACEOFF_STEP_BUDGET);
       expect(duelStepFitsBudget(3, 2)).toBe(true);
     });
@@ -1546,6 +1684,17 @@ describe('duelExchangePlan (AC4/AC5)', () => {
     const last = plan[plan.length - 1]!;
     expect(last.attackerStrength).toBe(1);
     expect(last.defenderStrength).toBe(0);
+  });
+
+  it('never lands a combatant on its final strength before the last exchange (RISE-0MX4X34EN009SCCL)', () => {
+    // A mutual wipe's pair (the winner's strength-1 champion wiped by a
+    // strength-3 blow) ends both cards on zero. The attacker's attrition must
+    // reach zero on the last exchange, so the last clash lands both cards on
+    // their recorded final together — never finishing the beat early with the
+    // defender still standing at 1.
+    const plan = duelExchangePlan(1, 0, 3, 0);
+    expect(plan.map((step) => step.defenderStrength)).toEqual([2, 1, 0]);
+    expect(plan.map((step) => step.attackerStrength)).toEqual([1, 1, 0]);
   });
 
   it('stays within the recorded step budget for a decided step', () => {
@@ -1661,8 +1810,30 @@ describe('duelExchange (AC3/AC5/AC6)', () => {
       .filter((call) => call[0] === 'winner')
       .map((call) => call[3]);
     expect(attackerStrengths.every((value) => value === 3)).toBe(true);
-    // The defender crumbled (scale collapsed to zero).
+    // The defender (an adversary card) crumpled, then was thrown **up** clear
+    // of the viewport — never through the board — and only then did the beat
+    // settle (the completion mock was waited on above).
     expect(defender.sprite.setScale).toHaveBeenCalledWith(0);
+    const exitConfigs = scene.tweens.add.mock.calls.map(
+      (call) => call[0] as Record<string, unknown>,
+    );
+    const crumple = exitConfigs.find(
+      (config) => config.targets === defender.sprite
+        && config.scale === 0
+        && config.alpha === 0,
+    );
+    expect(crumple).toMatchObject({
+      duration: RISING_CRUMBLE_DURATION,
+      ease: 'Sine.in',
+    });
+    const throwPhase = exitConfigs.find(
+      (config) => config.targets === defender.sprite
+        && config.duration === RISING_THROW_DURATION,
+    );
+    expect(throwPhase).toMatchObject({
+      y: defender.sprite.y - RISING_THROW_DISTANCE,
+      ease: 'Sine.in',
+    });
   });
 
   it('crumbles both combatants when the exchange destroys them both (a draw)', () => {
@@ -1723,11 +1894,82 @@ describe('duelExchange (AC3/AC5/AC6)', () => {
     // defender the decided beat would crumble.
     expect(defender.sprite.setScale).toHaveBeenCalledWith(0);
     expect(attacker.sprite.setScale).toHaveBeenCalledWith(0);
+    // Each card is thrown away from its **own** row: the player card down, the
+    // adversary card up. Directions differ per side even in one clash.
+    const throwTweens = scene.tweens.add.mock.calls
+      .map((call) => call[0] as Record<string, unknown>)
+      .filter((config) => config.duration === RISING_THROW_DURATION);
+    const throwFor = (sprite: object): Record<string, unknown> | undefined =>
+      throwTweens.find((config) => config.targets === sprite);
+    expect(throwFor(attacker.sprite)).toMatchObject({
+      y: attacker.sprite.y + RISING_THROW_DISTANCE,
+    });
+    expect(throwFor(defender.sprite)).toMatchObject({
+      y: defender.sprite.y - RISING_THROW_DISTANCE,
+    });
+    expect(throwTweens).toHaveLength(2);
     // Both badges repaint to their truthful final zero.
     expect(onStrengthChange).toHaveBeenCalledWith('tied-player', 'player', 2, 0);
     expect(onStrengthChange).toHaveBeenCalledWith('tied-adversary', 'adversary', 2, 0);
     // The attack still sounds: a draw is a clash, not a silent fade.
     expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.ATTACK_SLASH);
+  });
+
+  it('paces a draw\'s mutual clash with a decided first exchange and paints it above the stage', () => {
+    // AC1/AC3: the tie's one clash is the same length as the first decided
+    // exchange, so a draw reads with the same weight rather than as a
+    // sub-second flicker.
+    expect(RISING_TIE_CLASH_DURATION).toBe(RISING_EXCHANGE_DURATION_FIRST);
+
+    const scene = makeScene();
+    // AC2: the shared capture helper measures every staged depth and every
+    // tween the step schedules (RISE-0MX0HVOMS0079JFA child RISE-0MX0ONWEH002F399).
+    const facts = captureFaceOffPresentation(scene as never);
+    const animator = new TheRisingAnimator(scene as never, makeSoundManager());
+    const onComplete = vi.fn();
+    animator.duelExchange({
+      attacker: combatant('tied-player', 'player', 200, 360, 3) as never,
+      defender: combatant('tied-adversary', 'adversary', 200, 230, 3) as never,
+      attackerFinalStrength: 0,
+      defenderFinalStrength: 0,
+      mutualDestruction: true,
+      onComplete,
+    });
+
+    // Drive the mutual clash so the slash strokes (drawn after the lunge) paint.
+    let guard = 0;
+    while (!onComplete.mock.calls.length && guard < 200) {
+      guard += 1;
+      const calls = facts.tweens;
+      let fired = false;
+      for (let i = calls.length - 1; i >= 0; i -= 1) {
+        const candidate = calls[i]?.config as
+          | { onComplete?: () => void; _fired?: boolean }
+          | undefined;
+        if (candidate && typeof candidate.onComplete === 'function' && !candidate._fired) {
+          candidate._fired = true;
+          candidate.onComplete();
+          fired = true;
+          break;
+        }
+      }
+      if (!fired) break;
+    }
+    facts.restore();
+
+    // A draw strikes with two visible strokes (the attacker's blow and the
+    // defender's counter), each drawn above the arena backdrop and the row
+    // cards so the clash is never hidden behind the opaque stage (AC2).
+    expect(countPaintedAt(facts, RISING_FACE_OFF_RESULT_DEPTH)).toBeGreaterThanOrEqual(2);
+    expect(faceOffMarkerDepths().slash).toBeGreaterThan(faceOffMarkerDepths().backdrop);
+    expect(faceOffMarkerDepths().slash).toBeGreaterThan(faceOffMarkerDepths().row);
+
+    // The clash is a real motion beat, not a bare alpha fade: lunge, slash,
+    // return and the two card exits are all scheduled inside the beat (AC1).
+    expect(facts.tweens.length).toBeGreaterThanOrEqual(5);
+    const clashSegment = Math.round(RISING_TIE_CLASH_DURATION * 0.35);
+    expect(facts.tweenDurations).toContain(clashSegment);
+    expect(facts.tweens.some((tween) => tween.duration === null)).toBe(false);
   });
 
   it('keeps a strong draw inside the step budget — one mutual clash, not a series', () => {
@@ -1795,8 +2037,11 @@ describe('duelExchange (AC3/AC5/AC6)', () => {
    *
    * Tweens are fired newest-first (each exchange's return tween completes
    * before its predecessor's), and an inter-exchange pause is drained as the
-   * `pause` event. The crumble is identified by its unique {@link RISING_CRUMBLE_DURATION}
-   * tween; the caller's completion mock swings when the beat settles.
+   * `pause` event. The two-phase defeat exit is identified by its own named
+   * durations: `RISING_CRUMBLE_DURATION` records `crumble`, and
+   * `RISING_THROW_DURATION` records `throw`; the caller's completion mock
+   * swings only after the throw lands. The throw tween is scheduled when the
+   * crumple completes, so the driver picks it up on the next pass.
    */
   function driveDuel(
     scene: FakeScene,
@@ -1821,6 +2066,7 @@ describe('duelExchange (AC3/AC5/AC6)', () => {
         if (candidate && typeof candidate.onComplete === 'function' && !candidate._fired) {
           candidate._fired = true;
           if (candidate.duration === RISING_CRUMBLE_DURATION) trace.push('crumble');
+          if (candidate.duration === RISING_THROW_DURATION) trace.push('throw');
           candidate.onComplete();
           fired = true;
           break;
@@ -1866,20 +2112,22 @@ describe('duelExchange (AC3/AC5/AC6)', () => {
 
     // The defender (3 → 0) trades three exchanges: each repaints both badges
     // truthfully (attacker steady at 3, defender 2 → 1 → 0), a readable pause
-    // leads into the next exchange, the zero exchange crumbles the defender
-    // out, and only then does the beat settle.
+    // leads into the next exchange, the zero exchange crumples the defender out
+    // and then throws it clear of the viewport, and only then does the beat
+    // settle.
     expect(trace).toEqual([
       'repaint:winner:3', 'repaint:loser:2', 'pause',
       'repaint:winner:3', 'repaint:loser:1', 'pause',
       'repaint:winner:3', 'repaint:loser:0',
       'crumble',
+      'throw',
       'settle',
     ]);
 
     // The choreography derives each exchange's motion from the shrinking
     // cadence: the first lunge is 35% of the longest exchange duration, the
-    // inter-exchange pauses use the named pause constant, and the crumble
-    // uses the named crumble duration.
+    // inter-exchange pauses use the named pause constant, and the two-phase
+    // exit uses the named crumple and throw durations.
     const tweenConfigs = scene.tweens.add.mock.calls.map(
       (call) => call[0] as Record<string, unknown>,
     );
@@ -1891,6 +2139,14 @@ describe('duelExchange (AC3/AC5/AC6)', () => {
     ]);
     const crumble = tweenConfigs.find((config) => config.duration === RISING_CRUMBLE_DURATION);
     expect(crumble).toBeTruthy();
+    const throwPhase = tweenConfigs.find((config) => config.duration === RISING_THROW_DURATION);
+    expect(throwPhase).toBeTruthy();
+    // The defeated defender is an adversary card: it is thrown up, clear of the
+    // viewport, from the seat it fought on.
+    expect(throwPhase).toMatchObject({
+      targets: defender.sprite,
+      y: defender.sprite.y - RISING_THROW_DISTANCE,
+    });
   });
 
   it('runs a single exchange straight to crumble and settle with no pause (AC1/AC4)', () => {
@@ -1911,11 +2167,13 @@ describe('duelExchange (AC3/AC5/AC6)', () => {
     });
 
     const trace = driveDuel(scene, onSettle, onStrengthChange);
-    // One exchange: the truthful repaints, then the defender at zero crumbles
-    // and the beat settles — no pause (there is no next exchange to separate).
+    // One exchange: the truthful repaints, then the defender at zero crumples,
+    // is thrown clear, and only then does the beat settle — no pause (there is
+    // no next exchange to separate).
     expect(trace).toEqual([
       'repaint:winner:1', 'repaint:loser:0',
       'crumble',
+      'throw',
       'settle',
     ]);
     expect(scene.time.delayedCall).not.toHaveBeenCalled();
@@ -1985,6 +2243,9 @@ describe('progressiveFaceOff cascade presentation (AC2)', () => {
       onComplete?: () => void;
     };
     expect(move).toMatchObject({ x: 100, y: 300, duration: RISING_TIMELINE_SHIFT_DURATION });
+    // A slot-0 shift carries no fan rotation, so the tween leaves the card's
+    // rotation alone (the staging preview's rotation support is opt-in).
+    expect(move).not.toHaveProperty('rotation');
     // The completion fires once every card has landed.
     [...scene.tweens.add.mock.calls].forEach(([options]) => {
       (options as { onComplete?: () => void }).onComplete?.();
@@ -2099,6 +2360,280 @@ describe('progressiveFaceOff cascade presentation (AC2)', () => {
   });
 });
 
+// ── Reduced-motion support staging preview (RISE-0MXUB0VTY000H4T8) ──
+//
+// The confirmation gate stages every contributing supporter at the contested
+// slot through `stageSupportPreview` / `returnSupportPreview`. Under reduced
+// motion the shared `slideTimelineCards` helper snaps the same participant set
+// to the same seats with no tween, and the return path snaps every card back to
+// its captured home layout — so no staging or cancellation information depends
+// on motion.
+describe('reduced-motion support staging preview (RISE-0MXUB0VTY000H4T8)', () => {
+  const PARTICIPANTS: ReadonlyArray<{ key: string; x: number; y: number }> = [
+    { key: 'player:diarmait-mac-murchada', x: 110, y: 430 },
+    { key: 'player:aoife-mac-murrough', x: 130, y: 430 },
+    { key: 'player:richard-de-clare-strongbow', x: 310, y: 430 },
+    { key: 'player:ruaidri-ua-conchobair', x: 330, y: 430 },
+    { key: 'adversary:henry-ii', x: 110, y: 250 },
+    { key: 'adversary:william-marshal', x: 130, y: 250 },
+    { key: 'adversary:william-de-burgh', x: 310, y: 250 },
+  ];
+  const DESTINATIONS = PARTICIPANTS.map((_participant, index) => ({
+    x: 500 + (index - (PARTICIPANTS.length - 1) / 2) * 18,
+    y: index < 4 ? 470 : 210,
+  }));
+
+  it('AC2 — snaps the same staged participant set as the animated path and returns every card to its home layout', () => {
+    // The animated path schedules one slide per supporting participant to its
+    // contested-slot fan seat.
+    const animatedScene = makeScene();
+    const animated = new TheRisingAnimator(animatedScene as never, null);
+    const animatedTargets = PARTICIPANTS.map((participant) => ({
+      x: participant.x,
+      y: participant.y,
+    }));
+    const animatedMoves = PARTICIPANTS.map((participant, index) => ({
+      target: animatedTargets[index] as never,
+      from: { x: participant.x, y: participant.y },
+      to: DESTINATIONS[index]!,
+    }));
+    animated.stageSupportPreview(animatedMoves);
+
+    expect(animatedScene.tweens.add).toHaveBeenCalledTimes(PARTICIPANTS.length);
+    const animatedDestinations = new Map<string, { x: number; y: number }>();
+    for (const [options] of animatedScene.tweens.add.mock.calls) {
+      const config = options as { targets?: unknown; x?: number; y?: number };
+      const index = animatedTargets.indexOf(
+        config.targets as { x: number; y: number },
+      );
+      expect(index).toBeGreaterThanOrEqual(0);
+      animatedDestinations.set(PARTICIPANTS[index]!.key, {
+        x: config.x!,
+        y: config.y!,
+      });
+    }
+    expect([...animatedDestinations.keys()].sort()).toEqual(
+      PARTICIPANTS.map((participant) => participant.key).sort(),
+    );
+    PARTICIPANTS.forEach((participant, index) => {
+      expect(animatedDestinations.get(participant.key)).toEqual(DESTINATIONS[index]!);
+    });
+
+    // Under reduced motion the same participant set snaps to those same seats
+    // with no tween and no timer.
+    const reducedScene = makeScene();
+    const reduced = new TheRisingAnimator(reducedScene as never, null);
+    reduced.reducedMotion = true;
+    const reducedTargets = PARTICIPANTS.map((participant) => ({
+      x: participant.x,
+      y: participant.y,
+    }));
+    const reducedMoves = PARTICIPANTS.map((participant, index) => ({
+      target: reducedTargets[index] as never,
+      from: { x: participant.x, y: participant.y },
+      to: DESTINATIONS[index]!,
+    }));
+    reduced.stageSupportPreview(reducedMoves);
+
+    expect(reducedScene.tweens.add).not.toHaveBeenCalled();
+    expect(reducedScene.time.delayedCall).not.toHaveBeenCalled();
+    const reducedStaged = new Map<string, { x: number; y: number }>();
+    PARTICIPANTS.forEach((participant, index) => {
+      const target = reducedTargets[index]!;
+      reducedStaged.set(participant.key, { x: target.x, y: target.y });
+      expect(target).toMatchObject(DESTINATIONS[index]!);
+    });
+    expect(reducedStaged).toEqual(animatedDestinations);
+
+    // The return path (the controller passes the reverse moves) restores the
+    // exact home layout synchronously, with no tween.
+    const returnMoves = reducedMoves.map((move) => ({
+      target: move.target,
+      from: move.to,
+      to: move.from,
+    }));
+    const onComplete = vi.fn();
+    reduced.returnSupportPreview(returnMoves, onComplete);
+
+    expect(reducedScene.tweens.add).not.toHaveBeenCalled();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    PARTICIPANTS.forEach((participant, index) => {
+      expect(reducedTargets[index]!).toMatchObject({
+        x: participant.x,
+        y: participant.y,
+      });
+    });
+
+    // The animated return targets the same home layout, so neither path loses
+    // a participant or returns one to a different seat.
+    const animatedReturnScene = makeScene();
+    const animatedReturn = new TheRisingAnimator(animatedReturnScene as never, null);
+    const animatedReturnTargets = DESTINATIONS.map((destination) => ({
+      x: destination.x,
+      y: destination.y,
+    }));
+    const animatedReturnMoves = PARTICIPANTS.map((participant, index) => ({
+      target: animatedReturnTargets[index] as never,
+      from: DESTINATIONS[index]!,
+      to: { x: participant.x, y: participant.y },
+    }));
+    animatedReturn.returnSupportPreview(animatedReturnMoves);
+    expect(animatedReturnScene.tweens.add).toHaveBeenCalledTimes(PARTICIPANTS.length);
+    for (const [options] of animatedReturnScene.tweens.add.mock.calls) {
+      const config = options as { targets?: unknown; x?: number; y?: number };
+      const index = animatedReturnTargets.indexOf(
+        config.targets as { x: number; y: number },
+      );
+      expect(index).toBeGreaterThanOrEqual(0);
+      expect({ x: config.x, y: config.y }).toEqual({
+        x: PARTICIPANTS[index]!.x,
+        y: PARTICIPANTS[index]!.y,
+      });
+    }
+  });
+
+  it('AC3 — returnSupportPreview with no staged cards still completes in full motion, releasing the gate', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const onComplete = vi.fn();
+    animator.returnSupportPreview([], onComplete);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+  });
+
+  it('AC4 — stageSupportPreview reports completion once every staged card has landed (RISE-0MY6R2TXW000ALCD)', () => {
+    // Animated path: completion waits until every slide tween has completed.
+    const animatedScene = makeScene();
+    const animated = new TheRisingAnimator(animatedScene as never, null);
+    const animatedTargets = PARTICIPANTS.map((participant) => ({
+      x: participant.x,
+      y: participant.y,
+    }));
+    const animatedMoves = PARTICIPANTS.map((participant, index) => ({
+      target: animatedTargets[index] as never,
+      from: { x: participant.x, y: participant.y },
+      to: DESTINATIONS[index]!,
+    }));
+    const animatedComplete = vi.fn();
+    animated.stageSupportPreview(animatedMoves, animatedComplete);
+
+    expect(animatedComplete).not.toHaveBeenCalled();
+    const tweenConfigs = animatedScene.tweens.add.mock.calls.map(
+      ([options]) => options as { onComplete?: () => void },
+    );
+    expect(tweenConfigs).toHaveLength(PARTICIPANTS.length);
+    tweenConfigs.forEach((config) => config.onComplete?.());
+    expect(animatedComplete).toHaveBeenCalledTimes(1);
+
+    // Reduced motion: the snap is synchronous, so completion fires at once.
+    const reducedScene = makeScene();
+    const reduced = new TheRisingAnimator(reducedScene as never, null);
+    reduced.reducedMotion = true;
+    const reducedTargets = PARTICIPANTS.map((participant) => ({
+      x: participant.x,
+      y: participant.y,
+    }));
+    const reducedMoves = PARTICIPANTS.map((participant, index) => ({
+      target: reducedTargets[index] as never,
+      from: { x: participant.x, y: participant.y },
+      to: DESTINATIONS[index]!,
+    }));
+    const reducedComplete = vi.fn();
+    reduced.stageSupportPreview(reducedMoves, reducedComplete);
+    expect(reducedScene.tweens.add).not.toHaveBeenCalled();
+    expect(reducedComplete).toHaveBeenCalledTimes(1);
+
+    // Empty move list: completes immediately so the gate can never hang.
+    const emptyComplete = vi.fn();
+    reduced.stageSupportPreview([], emptyComplete);
+    expect(emptyComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC1 — a staged card carries the fan rotation and raised depth, and the return restores the resting pose', () => {
+    type StagedTarget = {
+      x: number;
+      y: number;
+      rotation: number;
+      depth: number;
+      setDepth: (value: number) => void;
+    };
+    const makeTarget = (x: number, y: number, rotation: number): StagedTarget => ({
+      x,
+      y,
+      rotation,
+      depth: 0,
+      setDepth(value: number) {
+        this.depth = value;
+      },
+    });
+
+    // Animated staging: the card is raised above the board (depth applied at
+    // the start) and its rotation tweens to the fan's tilt.
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const target = makeTarget(110, 430, 0.3);
+    animator.stageSupportPreview([
+      {
+        target: target as never,
+        from: { x: 110, y: 430 },
+        to: { x: 600, y: 465 },
+        fromRotation: 0.3,
+        toRotation: 0.12,
+        fromDepth: 0,
+        toDepth: 2.02,
+      },
+    ]);
+    expect(target.depth).toBe(2.02);
+    const [options] = scene.tweens.add.mock.calls[0]!;
+    expect(options).toMatchObject({ x: 600, y: 465, rotation: 0.12 });
+
+    // Reduced motion: the same staged pose snaps on the same tick with no tween.
+    const reducedScene = makeScene();
+    const reduced = new TheRisingAnimator(reducedScene as never, null);
+    reduced.reducedMotion = true;
+    const snapped = makeTarget(110, 430, 0.3);
+    reduced.stageSupportPreview([
+      {
+        target: snapped as never,
+        from: { x: 110, y: 430 },
+        to: { x: 600, y: 465 },
+        fromRotation: 0.3,
+        toRotation: 0.12,
+        fromDepth: 0,
+        toDepth: 2.02,
+      },
+    ]);
+    expect(reducedScene.tweens.add).not.toHaveBeenCalled();
+    expect(snapped).toMatchObject({
+      x: 600,
+      y: 465,
+      rotation: 0.12,
+      depth: 2.02,
+    });
+
+    // The return move swaps the ends, so the resting rotation and depth return
+    // exactly and the tween retraces them.
+    const returnScene = makeScene();
+    const returning = new TheRisingAnimator(returnScene as never, null);
+    const home = makeTarget(110, 430, 0.3);
+    home.depth = 2.02;
+    returning.returnSupportPreview([
+      {
+        target: home as never,
+        from: { x: 600, y: 465 },
+        to: { x: 110, y: 430 },
+        fromRotation: 0.12,
+        toRotation: 0.3,
+        fromDepth: 2.02,
+        toDepth: 0,
+      },
+    ]);
+    expect(home.depth).toBe(0);
+    const [returnOptions] = returnScene.tweens.add.mock.calls[0]!;
+    expect(returnOptions).toMatchObject({ x: 110, y: 430, rotation: 0.3 });
+  });
+});
+
 // ── Non-immediate mechanic gates (RISE-0MVS96P6U005WXSM AC4) ──
 //
 // The clock mechanic is retired (RISE-0MVPY83CA00335W3), so no shipped value
@@ -2205,6 +2740,76 @@ describe('multi-card drag fan (RISE-0MVSRUFHX004YPO6, parent AC5)', () => {
     expect(card).toMatchObject({ x: 100, y: 620 });
     // Position-only presentation: no tweens are scheduled for the fan.
     expect(scene.tweens.add).not.toHaveBeenCalled();
+  });
+});
+
+// ── No-battle moment sweep beat (RISE-0MX0J5U5Y001ZI8G AC2) ──
+//
+// The sweep presents a moment leaving its slot for its owner's discard pile.
+// It reuses the discard flight idiom (face-up, no reveal flip) through the
+// animator's own sweep entry point, snapping under reduced motion.
+
+interface SweepMomentOptions {
+  readonly target: object;
+  readonly source: { x: number; y: number };
+  readonly destination: { x: number; y: number };
+  readonly depth: number;
+  readonly destroyAfter?: boolean;
+  readonly onComplete?: () => void;
+}
+
+interface SweepMomentAnimatorApi {
+  sweepMomentFromSlot(options: SweepMomentOptions): unknown;
+}
+
+describe('sweepMomentFromSlot (no-battle moment sweep RISE-0MX0J5U5Y001ZI8G AC2)', () => {
+  beforeEach(() => {
+    mocks.discardCard.mockClear();
+    mocks.safePlaySound.mockClear();
+  });
+
+  it('flies the swept moment face-up to its owner’s discard pile with no reveal flip', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+    const onComplete = vi.fn();
+
+    (animator as unknown as SweepMomentAnimatorApi).sweepMomentFromSlot({
+      target: {} as never,
+      source: { x: 10, y: 20 },
+      destination: { x: 100, y: 200 },
+      depth: 60,
+      onComplete,
+    });
+
+    expect(mocks.discardCard).toHaveBeenCalledTimes(1);
+    const options = mocks.discardCard.mock.calls[0][0] as Record<string, unknown>;
+    expect(options.destX).toBe(100);
+    expect(options.destY).toBe(200);
+    expect(options.destroyAfter).toBe(true);
+    expect(options.reveal).toBeUndefined();
+    expect(scene.time.delayedCall).toHaveBeenCalledWith(
+      DISCARD_CONSTANTS.RISING_DISCARD_FLIGHT_DURATION,
+      onComplete,
+    );
+  });
+
+  it('snaps the sweep under reduced motion and still settles', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const onComplete = vi.fn();
+
+    (animator as unknown as SweepMomentAnimatorApi).sweepMomentFromSlot({
+      target: {} as never,
+      source: { x: 10, y: 20 },
+      destination: { x: 100, y: 200 },
+      depth: 60,
+      onComplete,
+    });
+
+    expect(mocks.discardCard.mock.calls[0][0].reducedMotion).toBe(true);
+    expect(scene.time.delayedCall).toHaveBeenCalledWith(50, onComplete);
   });
 });
 
@@ -2578,19 +3183,25 @@ describe('discardToPile (parent AC1–AC4, test slice RISE-0MW3MFGSF004KXK5)', (
 // the public sequence — the backdrop hook is fired, the lifts are tweened to
 // their row targets at the row depth, reduced motion snaps with no travel, and
 // the completion fires on every path (parent AC1, parent AC5).
+//
+// A card lifted out of a fanned board stack carries the stack's tilt, so the
+// lift also seats it upright (rotation 0) — tweened in full motion, snapped
+// under reduced motion (RISE-0MX0I0IIQ001I4Z7 AC1).
 
 describe('stage reveal (parent AC1, RISE-0MWGQKRP9001R7PW)', () => {
   /** A contesting board card that can be lifted. */
-  function makeArenaCard(x: number, y: number): {
+  function makeArenaCard(x: number, y: number, rotation = 0): {
     x: number;
     y: number;
     depth: number;
+    rotation: number;
     setDepth: ReturnType<typeof vi.fn>;
   } {
     const card = {
       x,
       y,
       depth: 0,
+      rotation,
       setDepth: vi.fn((value: number) => {
         card.depth = value;
         return card;
@@ -2682,6 +3293,58 @@ describe('stage reveal (parent AC1, RISE-0MWGQKRP9001R7PW)', () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
+  it('AC1 — the full-motion lift tweens every card\u2019s rotation to 0, straightening a fanned stack member as it rises', () => {
+    // A board card carries its stack fan's tilt (up to 19\u00b0 at the ends of a
+    // fan), so staging it into the row must zero the rotation on the same tween
+    // that moves it: the face-off reads as two straight ranks, not a lean
+    // (RISE-0MX0I0IIQ001I4Z7 AC1).
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const tilt = (19 * Math.PI) / 180;
+    const playerCard = makeArenaCard(100, 360, tilt);
+    const adversaryCard = makeArenaCard(240, 360, -tilt);
+
+    animator.stageReveal({
+      revealBackdrop: () => undefined,
+      lifts: [
+        { target: playerCard as never, from: { x: 100, y: 360 }, to: { x: 300, y: 504 } },
+        { target: adversaryCard as never, from: { x: 240, y: 360 }, to: { x: 300, y: 216 } },
+      ],
+    });
+
+    const tweened = scene.tweens.add.mock.calls.map(
+      ([options]) => options as Record<string, unknown>,
+    );
+    expect(tweened).toHaveLength(2);
+    for (const config of tweened) {
+      expect(config.rotation).toBe(0);
+      expect(config.duration).toBe(RISING_ARENA_CARD_LIFT_DURATION);
+    }
+  });
+
+  it('AC1 — the reduced-motion snap seats every card upright with no tween (parent AC5)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const tilt = (19 * Math.PI) / 180;
+    const playerCard = makeArenaCard(100, 360, tilt);
+    const adversaryCard = makeArenaCard(240, 360, -tilt);
+
+    animator.stageReveal({
+      revealBackdrop: () => undefined,
+      lifts: [
+        { target: playerCard as never, from: { x: 100, y: 360 }, to: { x: 300, y: 504 } },
+        { target: adversaryCard as never, from: { x: 240, y: 360 }, to: { x: 300, y: 216 } },
+      ],
+    });
+
+    // No travel is no excuse for a lean: the static stage presents upright cards
+    // too (RISE-0MX0I0IIQ001I4Z7 AC1/AC2).
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(playerCard.rotation).toBe(0);
+    expect(adversaryCard.rotation).toBe(0);
+  });
+
   it('snaps every card to its row target and settles immediately under reduced motion (parent AC5)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
@@ -2701,13 +3364,15 @@ describe('stage reveal (parent AC1, RISE-0MWGQKRP9001R7PW)', () => {
     });
 
     // No travel: no tweens are created, the cards snap to their row targets
-    // at the row depth, the backdrop hook still fires (its reduced-motion
-    // branch shows the stage statically), and the beat settles on the same
-    // tick.
+    // at the row depth (upright, RISE-0MX0I0IIQ001I4Z7 AC1), the backdrop hook
+    // still fires (its reduced-motion branch shows the stage statically), and
+    // the beat settles on the same tick.
     expect(scene.tweens.add).not.toHaveBeenCalled();
     expect(revealBackdrop).toHaveBeenCalledTimes(1);
     expect(playerCard).toMatchObject({ x: 300, y: 504, depth: RISING_ARENA_ROW_DEPTH });
     expect(adversaryCard).toMatchObject({ x: 300, y: 216, depth: RISING_ARENA_ROW_DEPTH });
+    expect(playerCard.rotation).toBe(0);
+    expect(adversaryCard.rotation).toBe(0);
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
@@ -2746,21 +3411,32 @@ describe('stage reveal (parent AC1, RISE-0MWGQKRP9001R7PW)', () => {
     // And the backdrop sits below the rows so the tableau obeys the depth
     // contract while the cards ride above (AC3).
     expect(RISING_ARENA_BACKDROP_DEPTH).toBeLessThan(RISING_ARENA_ROW_DEPTH);
+    // The face-off result markers (slash stroke + indication panel) sit above
+    // both the opaque backdrop and the row cards, so a drawn clash and its
+    // `DRAWN` read-out stay visible while the stage is up — and still below the
+    // drag fan and the game-over modal so the stage never covers an overlay it
+    // must not (RISE-0MX0HVOMS0079JFA AC2).
+    expect(RISING_FACE_OFF_RESULT_DEPTH).toBeGreaterThan(RISING_ARENA_BACKDROP_DEPTH);
+    expect(RISING_FACE_OFF_RESULT_DEPTH).toBeGreaterThan(RISING_ARENA_ROW_DEPTH);
+    expect(RISING_FACE_OFF_RESULT_DEPTH).toBeLessThan(RISING_DRAG_FAN_DEPTH);
+    expect(RISING_FACE_OFF_RESULT_DEPTH).toBeLessThan(2000);
   });
 });
 
 describe('stage clear (parent AC4, RISE-0MWGQM4OP00977W7)', () => {
   /** A surviving board card that can fly home. */
-  function makeReturningCard(x: number, y: number): {
+  function makeReturningCard(x: number, y: number, rotation = 0): {
     x: number;
     y: number;
     depth: number;
+    rotation: number;
     setDepth: ReturnType<typeof vi.fn>;
   } {
     const card = {
       x,
       y,
       depth: RISING_ARENA_ROW_DEPTH,
+      rotation,
       setDepth: vi.fn((value: number) => {
         card.depth = value;
         return card;
@@ -2768,6 +3444,118 @@ describe('stage clear (parent AC4, RISE-0MWGQM4OP00977W7)', () => {
     };
     return card;
   }
+
+  it('AC3 — the flight home restores the rotation the card held before the lift, never the arena\u2019s upright pose', () => {
+    // The settled repaint runs before the arena beats and nothing repaints after
+    // the clear, so an unrestored 0 would leave a stacked card upright in its
+    // fan until the next repaint. The clear must tween the **captured** pre-lift
+    // rotation back (RISE-0MX0I0IIQ001I4Z7 AC3).
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const tilt = (19 * Math.PI) / 180;
+    const survivor = makeReturningCard(300, 216, -tilt);
+
+    animator.stageReveal({
+      revealBackdrop: () => undefined,
+      lifts: [{ target: survivor as never, from: { x: 300, y: 216 }, to: { x: 640, y: 216 } }],
+    });
+    animator.stageClear({
+      hideBackdrop: () => undefined,
+      returns: [
+        { target: survivor as never, from: { x: 640, y: 216 }, to: { x: 300, y: 216 }, depth: 0 },
+      ],
+    });
+
+    const clearTween = scene.tweens.add.mock.calls[1]![0] as Record<string, unknown>;
+    // The tween's rotation target is the card's resting fan tilt — a regression
+    // that left it at 0 (the arena pose) fails here.
+    expect(clearTween.rotation).toBeCloseTo(-tilt, 10);
+    expect(clearTween.duration).toBe(RISING_ARENA_CARD_RETURN_DURATION);
+  });
+
+  it('AC3 — the reduced-motion clear snaps each survivor back to its resting rotation with no tween', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const tilt = (19 * Math.PI) / 180;
+    const survivor = makeReturningCard(300, 216, tilt);
+
+    animator.stageReveal({
+      revealBackdrop: () => undefined,
+      lifts: [{ target: survivor as never, from: { x: 300, y: 216 }, to: { x: 640, y: 216 } }],
+    });
+    // The static reveal already seated it upright.
+    expect(survivor.rotation).toBe(0);
+
+    animator.stageClear({
+      hideBackdrop: () => undefined,
+      returns: [
+        { target: survivor as never, from: { x: 640, y: 216 }, to: { x: 300, y: 216 }, depth: 0 },
+      ],
+    });
+
+    // A lean is not an excuse either: the snapped clear restores the pose.
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    expect(survivor.rotation).toBeCloseTo(tilt, 10);
+  });
+
+  it('AC3 — the capture is cleared on return, so a second stage re-captures the current pose', () => {
+    // The animator remembers one pre-lift rotation per target only until that
+    // card flies home; a later face-off must capture the pose the card holds
+    // then, never a stale tilt from the earlier stage.
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const first = (19 * Math.PI) / 180;
+    const second = (-7 * Math.PI) / 180;
+    const card = makeReturningCard(300, 216, first);
+
+    animator.stageReveal({
+      revealBackdrop: () => undefined,
+      lifts: [{ target: card as never, from: { x: 300, y: 216 }, to: { x: 640, y: 216 } }],
+    });
+    animator.stageClear({
+      hideBackdrop: () => undefined,
+      returns: [
+        { target: card as never, from: { x: 640, y: 216 }, to: { x: 300, y: 216 }, depth: 0 },
+      ],
+    });
+    expect(card.rotation).toBeCloseTo(first, 10);
+
+    // The next settled repaint leaves the card at a different fan tilt; the
+    // second stage must restore **that** pose.
+    card.rotation = second;
+    animator.stageReveal({
+      revealBackdrop: () => undefined,
+      lifts: [{ target: card as never, from: { x: 300, y: 216 }, to: { x: 640, y: 216 } }],
+    });
+    animator.stageClear({
+      hideBackdrop: () => undefined,
+      returns: [
+        { target: card as never, from: { x: 640, y: 216 }, to: { x: 300, y: 216 }, depth: 0 },
+      ],
+    });
+    expect(card.rotation).toBeCloseTo(second, 10);
+  });
+
+  it('AC3 — a return for a card that was never lifted leaves its rotation untouched', () => {
+    // Defensive: a caller that supplies a return without a matching lift must
+    // not have its card snapped to some invented pose.
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const tilt = (-11 * Math.PI) / 180;
+    const card = makeReturningCard(300, 216, tilt);
+
+    animator.stageClear({
+      hideBackdrop: () => undefined,
+      returns: [
+        { target: card as never, from: { x: 300, y: 216 }, to: { x: 120, y: 400 }, depth: 0 },
+      ],
+    });
+
+    const clearTween = scene.tweens.add.mock.calls[0]![0] as Record<string, unknown>;
+    expect(clearTween.rotation).toBeCloseTo(tilt, 10);
+  });
 
   it('fades the backdrop out and flies every survivor home, settling once both land (AC1/AC2)', () => {
     const scene = makeScene();
@@ -2863,6 +3651,7 @@ describe('stage clear (parent AC4, RISE-0MWGQM4OP00977W7)', () => {
     // The stage still clears (the hook fires) and the survivor is already home.
     expect(hideBackdrop).toHaveBeenCalledTimes(1);
     expect(survivor).toMatchObject({ x: 120, y: 400, depth: 0 });
+    expect(survivor.rotation).toBe(0);
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
@@ -2908,13 +3697,14 @@ describe('stage clear (parent AC4, RISE-0MWGQM4OP00977W7)', () => {
 
 // ── Arena row composition (parent AC2, RISE-0MWGQLV5R009KMA3) ──
 //
-// The two arena rows hold each side's entire contesting stack plus the supporting
-// cards that contributed, ordered weakest → strongest with the weakest at the
-// left. Composition is derived from the resolution record (the
-// `ImmediateFaceOffStep`), never from visual state: a supporter the contest
-// removed is not staged, a contesting member the record removes is flagged so the
-// survivor return leaves it behind, and unequal-width rows still centre on the
-// row band. These are pure assertions on `composeArenaRows` — no Phaser scene.
+// The two arena rows hold each side's entire contesting stack plus every member
+// of each contributing support stack, ordered weakest → strongest with the
+// weakest at the left. Composition is derived from the resolution record (the
+// `ImmediateFaceOffStep`), never from visual state: a card the contest removes —
+// contesting member or supporter — is staged and flagged so the survivor return
+// leaves it behind (RISE-0MXUB0ULW007RC7A), and unequal-width rows still centre
+// on the row band. These are pure assertions on `composeArenaRows` — no Phaser
+// scene.
 
 describe('arena row composition (parent AC2, RISE-0MWGQLV5R009KMA3)', () => {
   const layout = createTheRisingLayout(THE_RISING_LAYOUT, THE_RISING_VIEWPORT);
@@ -3066,7 +3856,7 @@ describe('arena row composition (parent AC2, RISE-0MWGQLV5R009KMA3)', () => {
     expect(again.player.map((card) => card.cardId)).toEqual(rows.player.map((card) => card.cardId));
   });
 
-  it('AC4 — a supporter the contest removed is not staged, a removed member is flagged', () => {
+  it('AC4 — a supporter the contest removed is staged too and flagged removed (RISE-0MXUB0ULW007RC7A)', () => {
     const rows = composeArenaRows(
       step({
         playerMembers: [member('winner', 3, 0), member('fallen', 1, 1)],
@@ -3081,9 +3871,17 @@ describe('arena row composition (parent AC2, RISE-0MWGQLV5R009KMA3)', () => {
       bands,
     );
 
-    // The swept supporter does not appear in the row at all.
-    expect(rows.player.map((card) => card.cardId)).not.toContain('swept-helper');
+    // Every participant is staged — the swept supporter included — so the
+    // arena shows the card that took part and its removal still plays through
+    // the removed flag's exit path (parent AC4).
+    expect(rows.player.map((card) => card.cardId)).toContain('swept-helper');
     expect(rows.player.map((card) => card.cardId)).toContain('kept-helper');
+    expect(rows.player.find((card) => card.cardId === 'swept-helper')).toMatchObject({
+      role: 'supporter',
+      slotIndex: 3,
+      removed: true,
+    });
+    expect(rows.player.find((card) => card.cardId === 'kept-helper')?.removed).toBe(false);
     // A removed **contesting** member still fights in the row but is flagged so
     // the survivor return leaves it behind (AC4).
     expect(rows.player.find((card) => card.cardId === 'fallen')?.removed).toBe(true);
@@ -3451,6 +4249,736 @@ describe('weakest-first arena duel sequencing (parent AC3, RISE-0MWGQM0BY0029RK1
   });
 });
 
+// ── All-participant arena rows and attacks (parent AC4/AC5/AC6, RISE-0MXUB0U000093BZY) ──
+//
+// Test-first slice authored **before** the full-participant arena lands
+// (RISE-0MXUB0ULW007RC7A row composition, RISE-0MXUB0V7M0068KB9 attack
+// choreography). Specs that fail on today's build are red-marked `it.fails` —
+// the repo's test-first convention (RISE-0MV5QQZDD00112QN) — and the
+// implementation children flip them to `it` once the contract holds.
+//
+// The contract pinned here (parent AC4/AC5/AC6):
+//
+// - `composeArenaRows` stages every member of both contested stacks and every
+//   member of each contributing support stack on both sides, including cards
+//   the resolution removes and cards that absorb no damage. A multi-member
+//   support stack is expanded from the rules record (its `memberStrengths` and
+//   the member ids the exchange names), never collapsed to one representative.
+// - The composed row is deterministic: weakest → strongest with record order
+//   breaking ties, and a deep stack on both sides still seats every member
+//   readably inside the existing layout anchors.
+// - `arenaDuelSequence` gives every staged participant an attacker beat at
+//   least once — after the record-driven absorption pairs and without
+//   disturbing them — while every displayed strength and removal still comes
+//   from the resolution record.
+// - Under reduced motion the same information is presented statically: every
+//   staged participant still attacks in the sequence and settles at its
+//   recorded final value (or is removed), with no travel.
+
+describe('all-participant arena rows and attacks (parent AC4/AC5/AC6, RISE-0MXUB0U000093BZY)', () => {
+  const layout = createTheRisingLayout(THE_RISING_LAYOUT, THE_RISING_VIEWPORT);
+  const bands = {
+    adversaryRow: layout.arena.adversaryRow,
+    playerRow: layout.arena.playerRow,
+  };
+
+  /** A resolution-record member, bottom → top within its stack. */
+  function member(cardId: string, strength: number, stackIndex: number): FaceOffStackMember {
+    return { cardId, strength, deathYear: 1000 + stackIndex, stackIndex };
+  }
+
+  interface SupportFixture {
+    readonly cardId: string;
+    readonly slotIndex: number;
+    readonly memberStrengths: readonly number[];
+  }
+
+  /** A support read-out whose helpers are multi-member stacks (memberStrengths). */
+  function support(helpers: readonly SupportFixture[]): SupportBonus {
+    const totalStrength = helpers.reduce(
+      (total, helper) =>
+        total + helper.memberStrengths.reduce((sum, strength) => sum + strength, 0),
+      0,
+    );
+    return {
+      helpers: helpers.map((helper) => ({
+        cardId: helper.cardId,
+        slotIndex: helper.slotIndex,
+        strength: helper.memberStrengths.reduce((sum, strength) => sum + strength, 0),
+        memberStrengths: [...helper.memberStrengths],
+      })),
+      helperIds: helpers.map((helper) => helper.cardId),
+      totalStrength,
+      bonus: totalStrength,
+    };
+  }
+
+  const emptySupport = support([]);
+
+  /** A minimal resolution step; every composed field comes from the overrides. */
+  function step(overrides: Partial<ImmediateFaceOffStep> = {}): ImmediateFaceOffStep {
+    return {
+      slotIndex: 2,
+      playerId: 'player-top',
+      adversaryId: 'adversary-top',
+      playerStrength: 2,
+      adversaryStrength: 2,
+      playerMembers: [],
+      adversaryMembers: [],
+      playerBaseStrength: 2,
+      adversaryBaseStrength: 2,
+      playerSupport: emptySupport,
+      adversarySupport: emptySupport,
+      playerTotal: 2,
+      adversaryTotal: 2,
+      tie: false,
+      outcome: 'player',
+      winner: 'player',
+      loser: 'adversary',
+      loserCardId: null,
+      playerVp: 0,
+      adversaryVp: 0,
+      bothCardVp: false,
+      ownStrengthVp: 0,
+      removedCardIds: [],
+      disposals: [],
+      exchange: {
+        player: { dealt: 0, absorbed: [], discarded: 0 },
+        adversary: { dealt: 0, absorbed: [], discarded: 0 },
+      },
+      shifted: false,
+      ...overrides,
+    };
+  }
+
+  interface RowCardFixture {
+    readonly cardId: string;
+    readonly side: 'player' | 'adversary';
+    readonly strength: number;
+    readonly role: 'contesting' | 'supporter';
+    readonly slotIndex: number;
+    readonly removed: boolean;
+    readonly seat: { readonly x: number; readonly y: number };
+  }
+
+  /**
+   * A decided player win at slot 2 with participants on both sides:
+   *
+   * - player contested `p-weak` (1) + `p-champ` (3); supporters `p-ally`
+   *   (1, slot 1) and a two-member `p-band` stack [1, 3] (slot 3);
+   * - adversary contested `a-weak` (1) + `a-champ` (2); a two-member `a-band`
+   *   stack [1, 2] (slot 1).
+   *
+   * The adversary's 6 damage wipes the player's contested stack and spills to
+   * `p-ally` (removed) and `p-band`'s weakest member (removed); `p-band`'s
+   * 3-strength top card absorbs nothing and survives — the zero-damage
+   * supporter. The player's 9 damage removes every adversary participant. No
+   * `strengthReductions` remainder is needed: every survivor is untouched.
+   */
+  function allParticipantStep(): ImmediateFaceOffStep {
+    return step({
+      slotIndex: 2,
+      playerId: 'p-champ',
+      adversaryId: 'a-champ',
+      playerStrength: 4,
+      adversaryStrength: 3,
+      playerMembers: [member('p-weak', 1, 0), member('p-champ', 3, 1)],
+      adversaryMembers: [member('a-weak', 1, 0), member('a-champ', 2, 1)],
+      playerBaseStrength: 4,
+      adversaryBaseStrength: 3,
+      playerSupport: support([
+        { cardId: 'p-ally', slotIndex: 1, memberStrengths: [1] },
+        { cardId: 'p-band-top', slotIndex: 3, memberStrengths: [1, 3] },
+      ]),
+      adversarySupport: support([
+        { cardId: 'a-band-top', slotIndex: 1, memberStrengths: [1, 2] },
+      ]),
+      playerTotal: 9,
+      adversaryTotal: 6,
+      outcome: 'player',
+      winner: 'player',
+      loser: 'adversary',
+      loserCardId: 'a-champ',
+      playerVp: 0,
+      adversaryVp: 0,
+      // Every member both sides lose: all of the adversary's cards and the
+      // player's contested pair, removed ally and weakest band member. The
+      // surviving zero-damage supporter `p-band-top` is deliberately absent.
+      removedCardIds: [
+        'p-weak',
+        'p-champ',
+        'p-ally',
+        'p-band-low',
+        'a-weak',
+        'a-champ',
+        'a-band-low',
+        'a-band-top',
+      ],
+      exchange: {
+        player: {
+          dealt: 9,
+          absorbed: [
+            {
+              cardId: 'p-weak',
+              side: 'player',
+              slotIndex: 2,
+              stackIndex: 0,
+              strengthBefore: 1,
+              strengthAfter: 0,
+              removed: true,
+            },
+            {
+              cardId: 'p-champ',
+              side: 'player',
+              slotIndex: 2,
+              stackIndex: 1,
+              strengthBefore: 3,
+              strengthAfter: 0,
+              removed: true,
+            },
+            {
+              cardId: 'p-ally',
+              side: 'player',
+              slotIndex: 1,
+              stackIndex: 0,
+              strengthBefore: 1,
+              strengthAfter: 0,
+              removed: true,
+            },
+            {
+              cardId: 'p-band-low',
+              side: 'player',
+              slotIndex: 3,
+              stackIndex: 0,
+              strengthBefore: 1,
+              strengthAfter: 0,
+              removed: true,
+            },
+          ],
+          discarded: 0,
+        },
+        adversary: {
+          dealt: 6,
+          absorbed: [
+            {
+              cardId: 'a-weak',
+              side: 'adversary',
+              slotIndex: 2,
+              stackIndex: 0,
+              strengthBefore: 1,
+              strengthAfter: 0,
+              removed: true,
+            },
+            {
+              cardId: 'a-champ',
+              side: 'adversary',
+              slotIndex: 2,
+              stackIndex: 1,
+              strengthBefore: 2,
+              strengthAfter: 0,
+              removed: true,
+            },
+            {
+              cardId: 'a-band-low',
+              side: 'adversary',
+              slotIndex: 1,
+              stackIndex: 0,
+              strengthBefore: 1,
+              strengthAfter: 0,
+              removed: true,
+            },
+            {
+              cardId: 'a-band-top',
+              side: 'adversary',
+              slotIndex: 1,
+              stackIndex: 1,
+              strengthBefore: 2,
+              strengthAfter: 0,
+              removed: true,
+            },
+          ],
+          discarded: 3,
+        },
+      },
+    });
+  }
+
+  /**
+   * A deep stack on **both** sides: four contested members and two two-member
+   * support stacks each (8 row cards per row), so the row must stay readable
+   * (every seat inside the band, centred, distinct) where an even pitch would
+   * be tight.
+   */
+  function deepStackStep(): ImmediateFaceOffStep {
+    return step({
+      slotIndex: 2,
+      playerId: 'p-4',
+      adversaryId: 'a-4',
+      playerStrength: 8,
+      adversaryStrength: 8,
+      playerMembers: [
+        member('p-1', 2, 0),
+        member('p-2', 1, 1),
+        member('p-3', 2, 2),
+        member('p-4', 3, 3),
+      ],
+      adversaryMembers: [
+        member('a-1', 1, 0),
+        member('a-2', 2, 1),
+        member('a-3', 2, 2),
+        member('a-4', 3, 3),
+      ],
+      playerBaseStrength: 8,
+      adversaryBaseStrength: 8,
+      playerSupport: support([
+        { cardId: 'p-left-top', slotIndex: 1, memberStrengths: [1, 2] },
+        { cardId: 'p-right-top', slotIndex: 3, memberStrengths: [2, 3] },
+      ]),
+      adversarySupport: support([
+        { cardId: 'a-left-top', slotIndex: 1, memberStrengths: [1, 1] },
+        { cardId: 'a-right-top', slotIndex: 3, memberStrengths: [2, 3] },
+      ]),
+      playerTotal: 16,
+      adversaryTotal: 15,
+      outcome: 'player',
+      winner: 'player',
+      loser: 'adversary',
+      loserCardId: 'a-4',
+    });
+  }
+
+  /** The strength the resolution record leaves a staged card at. */
+  function recordedFinal(
+    record: ImmediateFaceOffStep,
+    card: { readonly cardId: string; readonly side: 'player' | 'adversary'; readonly strength: number },
+  ): number {
+    if (record.removedCardIds.includes(card.cardId)) return 0;
+    const reduction = record.strengthReductions?.find(
+      (entry) => entry.cardId === card.cardId && entry.side === card.side,
+    );
+    return reduction ? reduction.strengthAfter : card.strength;
+  }
+
+  it('stages every contested and support member on both sides, removed cards included (parent AC4)', () => {
+    const record = allParticipantStep();
+    const rows = composeArenaRows(record, bands);
+    const player = rows.player as readonly RowCardFixture[];
+    const adversary = rows.adversary as readonly RowCardFixture[];
+
+    // Player row: 2 contested + p-ally + the two p-band members = 5 seats.
+    expect(player).toHaveLength(5);
+    // Adversary row: 2 contested + the two a-band members = 4 seats.
+    expect(adversary).toHaveLength(4);
+
+    // Every contested member is seated, removed members flagged for the exit.
+    for (const id of ['p-weak', 'p-champ']) {
+      const card = player.find((entry) => entry.cardId === id);
+      expect(card, `player contested ${id}`).toBeDefined();
+      expect(card!.role).toBe('contesting');
+      expect(card!.slotIndex).toBe(record.slotIndex);
+      expect(card!.removed).toBe(true);
+    }
+    for (const id of ['a-weak', 'a-champ']) {
+      const card = adversary.find((entry) => entry.cardId === id);
+      expect(card, `adversary contested ${id}`).toBeDefined();
+      expect(card!.role).toBe('contesting');
+      expect(card!.slotIndex).toBe(record.slotIndex);
+      expect(card!.removed).toBe(true);
+    }
+
+    // The single-member removed supporter is staged too, at its own slot.
+    const ally = player.find((entry) => entry.cardId === 'p-ally');
+    expect(ally, 'the removed p-ally supporter is staged').toBeDefined();
+    expect(ally).toMatchObject({
+      role: 'supporter',
+      slotIndex: 1,
+      strength: 1,
+      removed: true,
+    });
+
+    // Both sides expand a multi-member supporting stack into every member, not
+    // one representative: 2 cards per band helper with the record's strengths.
+    for (const [row, slotIndex, expectedStrengths] of [
+      [player, 3, [1, 3]] as const,
+      [adversary, 1, [1, 2]] as const,
+    ]) {
+      const band = row.filter(
+        (entry) => entry.role === 'supporter' && entry.slotIndex === slotIndex,
+      );
+      expect(band, `support stack at slot ${slotIndex} expands to both members`).toHaveLength(2);
+      expect(band.map((entry) => entry.strength).sort((a, b) => a - b)).toEqual([...expectedStrengths]);
+      expect(new Set(band.map((entry) => entry.cardId)).size).toBe(2);
+    }
+
+    // The representative and every member id the exchange names are staged.
+    const playerIds = player.map((entry) => entry.cardId);
+    const adversaryIds = adversary.map((entry) => entry.cardId);
+    for (const id of ['p-band-top', 'p-band-low']) {
+      expect(playerIds, `player band member ${id} is staged`).toContain(id);
+    }
+    for (const id of ['a-band-top', 'a-band-low']) {
+      expect(adversaryIds, `adversary band member ${id} is staged`).toContain(id);
+    }
+
+    // Removing the record removes each card's flag: p-band-top is the
+    // zero-damage supporter that survives, so it is staged and not removed.
+    const survivor = player.find((entry) => entry.cardId === 'p-band-top');
+    expect(survivor, 'the zero-damage supporter is staged').toBeDefined();
+    expect(survivor).toMatchObject({ role: 'supporter', slotIndex: 3, strength: 3, removed: false });
+    for (const removedId of ['p-band-low']) {
+      expect(player.find((entry) => entry.cardId === removedId)?.removed).toBe(true);
+    }
+    for (const removedId of ['a-band-low', 'a-band-top']) {
+      expect(adversary.find((entry) => entry.cardId === removedId)?.removed).toBe(true);
+    }
+  });
+
+  it('orders every participant weakest-first with a deterministic record-order tie-break (parent AC4)', () => {
+    const record = allParticipantStep();
+    const rows = composeArenaRows(record, bands);
+    const player = rows.player as readonly RowCardFixture[];
+    const adversary = rows.adversary as readonly RowCardFixture[];
+
+    // Weakest → strongest across the whole row, weakest at the left.
+    expect(player.map((card) => card.strength)).toEqual([1, 1, 1, 3, 3]);
+    expect(adversary.map((card) => card.strength)).toEqual([1, 1, 2, 2]);
+    for (const row of [player, adversary]) {
+      for (let index = 1; index < row.length; index += 1) {
+        expect(row[index]!.seat.x).toBeGreaterThan(row[index - 1]!.seat.x);
+      }
+    }
+
+    // Equal strengths keep the record's order: contested stack bottom → top
+    // before supporters left → right, and within a support stack bottom → top.
+    expect(player.map((card) => card.cardId).slice(0, 2)).toEqual(['p-weak', 'p-ally']);
+    // p-champ (contested) precedes p-band-top (supporter) at equal strength 3.
+    expect(player[3]).toMatchObject({ cardId: 'p-champ', strength: 3, role: 'contesting' });
+    expect(player[4]).toMatchObject({ cardId: 'p-band-top', strength: 3, role: 'supporter' });
+    // a-champ (contested, 2) precedes a-band-top (supporter, 2).
+    expect(adversary[2]).toMatchObject({ cardId: 'a-champ', strength: 2, role: 'contesting' });
+    expect(adversary[3]).toMatchObject({ cardId: 'a-band-top', strength: 2, role: 'supporter' });
+
+    // Composing the same record twice yields the identical row.
+    expect(composeArenaRows(record, bands)).toEqual(rows);
+  });
+
+  it('seats real lower support member ids from the exchange record and board context, never synthetic -low ids (parent AC4)', () => {
+    // Gate fixture shape: the helper's representative is `aoife-mac-murrough`
+    // (top, strength 1), while its bottom member is the real card
+    // `diarmait-mac-murchada` (strength 2). The exchange names the real id; a
+    // record without it can supply the id through the board context.
+    const record = step({
+      slotIndex: 2,
+      playerId: 'p-champ',
+      adversaryId: 'a-champ',
+      playerStrength: 3,
+      adversaryStrength: 2,
+      playerMembers: [member('p-champ', 3, 0)],
+      adversaryMembers: [member('a-champ', 2, 0)],
+      playerSupport: support([
+        { cardId: 'aoife-mac-murrough', slotIndex: 1, memberStrengths: [2, 1] },
+      ]),
+      adversarySupport: support([
+        { cardId: 'henry-ii', slotIndex: 1, memberStrengths: [1, 1] },
+      ]),
+      removedCardIds: ['diarmait-mac-murchada', 'henry-ii'],
+      exchange: {
+        player: {
+          dealt: 3,
+          absorbed: [
+            {
+              cardId: 'diarmait-mac-murchada',
+              side: 'player',
+              slotIndex: 1,
+              stackIndex: 0,
+              strengthBefore: 2,
+              strengthAfter: 0,
+              removed: true,
+            },
+          ],
+          discarded: 0,
+        },
+        adversary: {
+          dealt: 2,
+          absorbed: [],
+          discarded: 0,
+        },
+      },
+    });
+    const fromExchange = composeArenaRows(record, bands);
+    expect(fromExchange.player.map((card) => card.cardId).sort()).toEqual([
+      'aoife-mac-murrough',
+      'diarmait-mac-murchada',
+      'p-champ',
+    ].sort());
+    expect(
+      fromExchange.player.find((card) => card.cardId === 'diarmait-mac-murchada')?.removed,
+    ).toBe(true);
+
+    // An undamaged lower member is absent from the exchange, so the caller's
+    // mechanics-state context resolves it — the same real id, still flagged
+    // from the removal set and never a derived `-low` handle.
+    const survivor = step({
+      slotIndex: 2,
+      playerId: 'p-champ',
+      adversaryId: 'a-champ',
+      playerStrength: 6,
+      adversaryStrength: 2,
+      playerMembers: [member('p-champ', 3, 0)],
+      adversaryMembers: [member('a-champ', 2, 0)],
+      playerSupport: support([
+        { cardId: 'aoife-mac-murrough', slotIndex: 1, memberStrengths: [2, 1] },
+      ]),
+      adversarySupport: support([
+        { cardId: 'henry-ii', slotIndex: 1, memberStrengths: [1, 1] },
+      ]),
+      removedCardIds: ['henry-ii'],
+    });
+    const fromContext = composeArenaRows(survivor, bands, {
+      supporterCardId: (side, slotIndex, stackIndex) => {
+        if (slotIndex !== 1) return undefined;
+        if (side === 'player') {
+          return ['diarmait-mac-murchada', 'aoife-mac-murrough'][stackIndex];
+        }
+        return ['henry-ii', 'william-marshal'][stackIndex];
+      },
+    });
+    const playerIds = fromContext.player.map((card) => card.cardId);
+    const adversaryIds = fromContext.adversary.map((card) => card.cardId);
+    expect(playerIds).toContain('diarmait-mac-murchada');
+    expect(playerIds).toContain('aoife-mac-murrough');
+    expect(adversaryIds).toContain('henry-ii');
+    expect(adversaryIds).toContain('william-marshal');
+    expect([...playerIds, ...adversaryIds].some((id) => id.includes('-low'))).toBe(false);
+    expect(
+      fromContext.adversary.find((card) => card.cardId === 'henry-ii')?.removed,
+    ).toBe(true);
+    expect(
+      fromContext.player.find((card) => card.cardId === 'diarmait-mac-murchada')?.removed,
+    ).toBe(false);
+  });
+
+  it('seats a deep stack on both sides readably within the row bands (parent AC4)', () => {
+    const record = deepStackStep();
+    const rows = composeArenaRows(record, bands);
+    const player = rows.player as readonly RowCardFixture[];
+    const adversary = rows.adversary as readonly RowCardFixture[];
+
+    expect(player).toHaveLength(8);
+    expect(adversary).toHaveLength(8);
+    // Every deep participant is seated: the full strength multiset per row.
+    expect(player.map((card) => card.strength).sort((a, b) => a - b)).toEqual(
+      [1, 1, 2, 2, 2, 2, 3, 3],
+    );
+    expect(adversary.map((card) => card.strength).sort((a, b) => a - b)).toEqual(
+      [1, 1, 1, 2, 2, 2, 3, 3],
+    );
+    for (const id of ['p-1', 'p-2', 'p-3', 'p-4']) {
+      expect(player.map((card) => card.cardId)).toContain(id);
+    }
+    for (const id of ['a-1', 'a-2', 'a-3', 'a-4']) {
+      expect(adversary.map((card) => card.cardId)).toContain(id);
+    }
+
+    for (const [row, band] of [
+      [player, bands.playerRow] as const,
+      [adversary, bands.adversaryRow] as const,
+    ]) {
+      // Seated inside the band's existing layout anchors, on finite coords.
+      for (const card of row) {
+        expect(Number.isFinite(card.seat.x)).toBe(true);
+        expect(Number.isFinite(card.seat.y)).toBe(true);
+        expect(card.seat.x).toBeGreaterThanOrEqual(band.bounds.x);
+        expect(card.seat.x).toBeLessThanOrEqual(band.bounds.x + (band.bounds.width ?? 0));
+        expect(card.seat.y).toBeGreaterThanOrEqual(band.bounds.y);
+        expect(card.seat.y).toBeLessThanOrEqual(band.bounds.y + (band.bounds.height ?? 0));
+      }
+      // Every seat is distinct (no two participants share a position) and the
+      // row stays within the band's usable width, centred on it.
+      expect(new Set(row.map((card) => `${card.seat.x}:${card.seat.y}`)).size).toBe(row.length);
+      const xs = row.map((card) => card.seat.x);
+      expect(Math.max(...xs) - Math.min(...xs)).toBeLessThanOrEqual(band.maxWidth + 1e-6);
+      expect((Math.min(...xs) + Math.max(...xs)) / 2).toBeCloseTo(band.center.x, 5);
+      // Weakest-first ordering holds all the way across the deep row.
+      const strengths = row.map((card) => card.strength);
+      expect(strengths).toEqual([...strengths].sort((a, b) => a - b));
+    }
+
+    // The two rows stay in their own bands: adversary above, player below.
+    expect(Math.max(...adversary.map((card) => card.seat.y)))
+      .toBeLessThan(Math.min(...player.map((card) => card.seat.y)));
+    // Deterministic for the same record.
+    expect(composeArenaRows(record, bands)).toEqual(rows);
+  });
+
+  it('gives every staged participant an attack beat without disturbing the record pairs (parent AC5)', () => {
+    const record = allParticipantStep();
+    const rows = composeArenaRows(record, bands);
+    const player = rows.player as readonly RowCardFixture[];
+    const adversary = rows.adversary as readonly RowCardFixture[];
+    const sequence = arenaDuelSequence(rows, record);
+
+    // The record's absorption exchange is the unchanged sequence: one pair per
+    // absorbed damage point, in absorption order on both sides.
+    expect(
+      sequence.pairs.map((pair) => [pair.attackerCardId, pair.defenderCardId]),
+    ).toEqual([
+      ['p-weak', 'a-weak'],
+      ['p-champ', 'a-champ'],
+      ['p-champ', 'a-champ'],
+      ['p-champ', 'a-band-low'],
+      ['p-ally', 'a-band-top'],
+      ['p-band-low', 'a-band-top'],
+    ]);
+
+    // Every staged participant — supporting cards and undamaged cards included
+    // — attacks at least once: a paired attacker slashes, a paired defender
+    // counter-strikes, and every unpaired straggler plays its support attack
+    // beat (RISE-0MXUB0V7M0068KB9).
+    const attackers = new Set(
+      sequence.pairs.map((pair) => `${pair.attackerSide}:${pair.attackerCardId}`),
+    );
+    const combatants = new Set(
+      sequence.pairs.flatMap((pair) => [
+        `${pair.attackerSide}:${pair.attackerCardId}`,
+        `${pair.defenderSide}:${pair.defenderCardId}`,
+      ]),
+    );
+    const supportAttackers = new Set(
+      sequence.stragglers.map((straggler) => `${straggler.side}:${straggler.cardId}`),
+    );
+    const attackCoverage = new Set([...combatants, ...supportAttackers]);
+    for (const card of [...player, ...adversary]) {
+      expect(
+        attackCoverage.has(`${card.side}:${card.cardId}`),
+        `${card.side}:${card.cardId} attacks at least once`,
+      ).toBe(true);
+    }
+    // Named explicitly: the zero-damage surviving supporter plays a support
+    // attack beat, the removed ally is a paired attacker, and the adversary
+    // supporter counter-strikes as a paired defender.
+    expect(supportAttackers.has('player:p-band-top')).toBe(true);
+    expect(attackers.has('player:p-ally')).toBe(true);
+    expect(combatants.has('adversary:a-band-top')).toBe(true);
+
+    // Every value still comes from the resolution record: both combatants are
+    // staged on their own side, from opposite sides, each exchange lands on a
+    // recorded strength no higher than the card's composed value, and the last
+    // exchange a card fights ends on its recorded final strength (0 when
+    // removed); an unpaired survivor keeps its composed recorded strength.
+    const staged = new Map(
+      [...player, ...adversary].map((card) => [`${card.side}:${card.cardId}`, card] as const),
+    );
+    const lastPairStrength = new Map<string, number>();
+    for (const pair of sequence.pairs) {
+      const attacker = staged.get(`${pair.attackerSide}:${pair.attackerCardId}`);
+      const defender = staged.get(`${pair.defenderSide}:${pair.defenderCardId}`);
+      expect(attacker, `attacker ${pair.attackerCardId} is staged`).toBeDefined();
+      expect(defender, `defender ${pair.defenderCardId} is staged`).toBeDefined();
+      expect(pair.attackerSide).not.toBe(pair.defenderSide);
+      expect(pair.attackerFinalStrength).toBeLessThanOrEqual(attacker!.strength);
+      expect(pair.defenderFinalStrength).toBeLessThanOrEqual(defender!.strength);
+      lastPairStrength.set(
+        `${pair.attackerSide}:${pair.attackerCardId}`,
+        pair.attackerFinalStrength,
+      );
+      lastPairStrength.set(
+        `${pair.defenderSide}:${pair.defenderCardId}`,
+        pair.defenderFinalStrength,
+      );
+    }
+    for (const card of [...player, ...adversary]) {
+      const key = `${card.side}:${card.cardId}`;
+      const finalStrength = recordedFinal(record, card);
+      if (lastPairStrength.has(key)) {
+        expect(lastPairStrength.get(key), `${key} ends on its recorded final strength`)
+          .toBe(finalStrength);
+      } else {
+        expect(card.strength, `${key} unpaired survivor keeps its recorded strength`)
+          .toBe(finalStrength);
+      }
+    }
+
+    // Deterministic from the same rows and record.
+    expect(arenaDuelSequence(rows, record)).toEqual(sequence);
+  });
+
+  it('presents every participant statically and resolves every attack beat under reduced motion (parent AC6)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const record = allParticipantStep();
+    const rows = composeArenaRows(record, bands);
+    const player = rows.player as readonly RowCardFixture[];
+    const adversary = rows.adversary as readonly RowCardFixture[];
+    const sequence = arenaDuelSequence(rows, record);
+    const duelSpy = vi.spyOn(animator, 'duelExchange');
+    const onStrengthChange = vi.fn();
+    const onRemove = vi.fn();
+    const onComplete = vi.fn();
+
+    animator.duelPairs({
+      sequence,
+      resolvePair: () => {
+        throw new Error('the static path must not stage a fight');
+      },
+      onStrengthChange,
+      onRemove,
+      onComplete,
+    });
+
+    // No duel beat, no tween: nothing travels under reduced motion.
+    expect(duelSpy).not.toHaveBeenCalled();
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+
+    // The rows still seat every participant and each one still attacks in the
+    // sequence the static path consumes: a paired attacker or counter-striking
+    // defender, or an unpaired straggler's support attack beat.
+    expect(player).toHaveLength(5);
+    expect(adversary).toHaveLength(4);
+    const staticCoverage = new Set([
+      ...sequence.pairs.flatMap((pair) => [
+        `${pair.attackerSide}:${pair.attackerCardId}`,
+        `${pair.defenderSide}:${pair.defenderCardId}`,
+      ]),
+      ...sequence.stragglers.map((straggler) => `${straggler.side}:${straggler.cardId}`),
+    ]);
+    for (const card of [...player, ...adversary]) {
+      expect(
+        staticCoverage.has(`${card.side}:${card.cardId}`),
+        `${card.side}:${card.cardId} still attacks statically`,
+      ).toBe(true);
+    }
+
+    // The same information is painted without motion: every staged participant
+    // is either removed or repainted once at its recorded final strength.
+    const painted = new Map<string, { strength: number; slotIndex: number }>();
+    for (const call of onStrengthChange.mock.calls) {
+      painted.set(`${String(call[1])}:${String(call[0])}`, {
+        strength: Number(call[3]),
+        slotIndex: Number(call[2]),
+      });
+    }
+    const removed = new Map<string, number>();
+    for (const call of onRemove.mock.calls) {
+      removed.set(`${String(call[1])}:${String(call[0])}`, Number(call[2]));
+    }
+    for (const card of [...player, ...adversary]) {
+      const key = `${card.side}:${card.cardId}`;
+      const finalStrength = recordedFinal(record, card);
+      if (finalStrength === 0) {
+        expect(removed.get(key), `${key} is removed on the static path`).toBe(card.slotIndex);
+      } else {
+        expect(painted.get(key), `${key} is painted at its recorded value`).toEqual({
+          strength: finalStrength,
+          slotIndex: card.slotIndex,
+        });
+      }
+    }
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+});
+
 // ── Arena straggler exit beat (parent AC1/AC2, test slice RISE-0MWOW2JCL009K0WD) ──
 //
 // Test slice RISE-0MWOW2JCL009K0WD pinned this contract **before** the
@@ -3462,13 +4990,12 @@ describe('weakest-first arena duel sequencing (parent AC3, RISE-0MWGQM0BY0029RK1
 //
 // The contract pinned here, from the parent ACs:
 //
-// - every straggler the record **removes** crumbles out where it stands with
-//   the shipped `crumbleCard` beat (scale + alpha to zero over
-//   `RISING_CRUMBLE_DURATION`) — the same visible exit a paired duel defender
-//   already plays (AC1/AC2);
+// - every straggler the record **removes** leaves where it stands with the
+//   two-phase crumple-and-throw exit (parent AC1/AC2) — the same visible exit a
+//   paired duel defender already plays;
 // - a straggler the record **keeps** is never faded or dropped (AC4);
 // - under reduced motion nothing travels: the straggler is hidden on the
-//   commit tick through `onRemove`, with no crumble/fade tween (AC3);
+//   commit tick through `onRemove`, with no crumple/throw tween (AC3);
 // - a straggler whose sprite is missing is skipped gracefully — no tween, no
 //   error, and the sequence still settles (AC5).
 
@@ -3501,8 +5028,9 @@ interface ArenaRowSprite {
 }
 
 /**
- * Every tween scheduled against `target` that paints the shared crumble exit
- * (scale and alpha to zero) — the visible beat a paired defender already plays.
+ * Every tween scheduled against `target` that paints the crumple phase
+ * (scale and alpha to zero) — the first half of the shared exit beat a paired
+ * defender already plays.
  */
 function crumbleTweensFor(
   scene: FakeScene,
@@ -3516,6 +5044,23 @@ function crumbleTweensFor(
         && options.scale === 0
         && options.alpha === 0,
     );
+}
+
+/**
+ * Stub the private support-attack beat so the straggler-exit specs keep
+ * pinning the exit contract alone (RISE-0MXUB0V7M0068KB9 inserts one support
+ * beat per unpaired participant between the exchanges and the exit beats; the
+ * beat's own choreography is pinned by the support-beat specs below).
+ */
+function stubSupportBeats(animator: TheRisingAnimator): void {
+  vi.spyOn(
+    animator as unknown as {
+      playSupportAttackBeat(attacker: unknown, target: unknown, onComplete?: () => void): void;
+    },
+    'playSupportAttackBeat',
+  ).mockImplementation((_attacker, _target, onComplete) => {
+    onComplete?.();
+  });
 }
 
 describe('arena straggler exit beat (parent AC1/AC2, test slice RISE-0MWOW2JCL009K0WD)', () => {
@@ -3608,6 +5153,7 @@ describe('arena straggler exit beat (parent AC1/AC2, test slice RISE-0MWOW2JCL00
   it('crumbles every removed straggler where it stands, after the pairs resolve (AC1/AC2)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
+    stubSupportBeats(animator);
     const sequence = arenaDuelSequence(composeArenaRows(lopsidedLoss, bands), lopsidedLoss);
     // Fixture guard: the record removes both unpaired losers, not the winner.
     expect(sequence.stragglers.map((card) => [card.cardId, card.removed])).toEqual([
@@ -3637,7 +5183,7 @@ describe('arena straggler exit beat (parent AC1/AC2, test slice RISE-0MWOW2JCL00
     (played[0]!.onComplete as () => void)();
 
     // Each removed straggler plays the paired defender's exit beat where it
-    // stands: the shared crumble, over the shipped duration and ease.
+    // stands: the crumple, over the named duration and ease.
     for (const cardId of ['p2', 'p3']) {
       const crumbles = crumbleTweensFor(scene, sprites.get(cardId)!);
       expect(crumbles).toHaveLength(1);
@@ -3649,9 +5195,17 @@ describe('arena straggler exit beat (parent AC1/AC2, test slice RISE-0MWOW2JCL00
     // A card the record keeps never gets an exit beat.
     expect(crumbleTweensFor(scene, sprites.get('a1')!)).toHaveLength(0);
 
-    // The sequence still settles once the exit beats land.
+    // The sequence still settles once the exit beats land; the stragglers are
+    // player-side cards, so each is thrown **down** away from the board.
     for (const [options] of scene.tweens.add.mock.calls) {
       (options as { onComplete?: () => void }).onComplete?.();
+    }
+    const stragglerThrows = scene.tweens.add.mock.calls
+      .map(([options]) => options as Record<string, unknown>)
+      .filter((options) => options.duration === RISING_THROW_DURATION);
+    expect(stragglerThrows).toHaveLength(2);
+    for (const options of stragglerThrows) {
+      expect(options.y).toBe(RISING_THROW_DISTANCE);
     }
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
@@ -3659,6 +5213,7 @@ describe('arena straggler exit beat (parent AC1/AC2, test slice RISE-0MWOW2JCL00
   it('never fades a straggler the record keeps (AC4)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
+    stubSupportBeats(animator);
     // One decided record can only unbalance one row, so this spec pins the
     // discriminating rule at the `duelPairs` seam: a removed straggler and a
     // kept one stand side by side, and only the removed one may fade.
@@ -3746,6 +5301,7 @@ describe('arena straggler exit beat (parent AC1/AC2, test slice RISE-0MWOW2JCL00
   it('skips a removed straggler whose sprite is gone, without stalling (AC5)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
+    stubSupportBeats(animator);
     const sequence = arenaDuelSequence(composeArenaRows(lopsidedLoss, bands), lopsidedLoss);
     // p2 is still staged; p3's sprite has already left the board.
     const sprites = makeArenaSprites(['p1', 'p2', 'a1']);
@@ -3776,6 +5332,310 @@ describe('arena straggler exit beat (parent AC1/AC2, test slice RISE-0MWOW2JCL00
     for (const [options] of scene.tweens.add.mock.calls) {
       (options as { onComplete?: () => void }).onComplete?.();
     }
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ── All-participant support attack beats (RISE-0MXUB0V7M0068KB9, AC1–AC5) ──
+//
+// Every staged participant performs at least one visible attack beat per
+// face-off: the absorption record pairs fight the recorded exchanges, and
+// every unpaired participant — a supporting card, a card the record absorbs
+// no damage on — plays one **support attack beat**, ordered after the
+// recorded exchanges and before the removed stragglers' exit beats. These
+// specs pin the beat's ordering, its target resolution and fallback anchor,
+// the derived fail-loud budget and the reduced-motion snap. The beat's
+// sub-stage timing lives in the named constants in TheRisingConstants — the
+// single source for the choreography and its derived budget.
+describe('all-participant support attack beats (RISE-0MXUB0V7M0068KB9)', () => {
+  /** A one-pair sequence with one kept and one removed straggler per side. */
+  const mixedSequence: ArenaDuelSequence = {
+    tie: false,
+    pairs: [
+      {
+        attackerCardId: 'a1',
+        defenderCardId: 'p1',
+        attackerSide: 'adversary',
+        defenderSide: 'player',
+        attackerFinalStrength: 5,
+        defenderFinalStrength: 0,
+        attackerSlotIndex: 2,
+        defenderSlotIndex: 2,
+      },
+    ],
+    stragglers: [
+      { cardId: 'p2', side: 'player', finalStrength: 2, removed: false },
+      { cardId: 'a2', side: 'adversary', finalStrength: 1, removed: true },
+    ],
+  };
+
+  /** A sequence whose pair keeps both cards and whose only straggler survives. */
+  const keeperSequence: ArenaDuelSequence = {
+    tie: false,
+    pairs: [
+      {
+        attackerCardId: 'a1',
+        defenderCardId: 'p1',
+        attackerSide: 'adversary',
+        defenderSide: 'player',
+        attackerFinalStrength: 5,
+        defenderFinalStrength: 1,
+        attackerSlotIndex: 2,
+        defenderSlotIndex: 2,
+      },
+    ],
+    stragglers: [{ cardId: 'p2', side: 'player', finalStrength: 2, removed: false }],
+  };
+
+  function spritesFor(cardIds: readonly string[]): Map<string, ArenaRowSprite> {
+    return new Map(
+      cardIds.map((cardId) => [
+        cardId,
+        { x: 0, y: 0, setScale: vi.fn() } satisfies ArenaRowSprite,
+      ]),
+    );
+  }
+
+  function combatantFor(
+    cardId: string,
+    side: 'player' | 'adversary',
+    sprites: Map<string, ArenaRowSprite>,
+  ): never {
+    return {
+      cardId,
+      side,
+      slotIndex: 2,
+      sprite: sprites.get(cardId) as never,
+      displayedStrength: 1,
+    } as never;
+  }
+
+  it('plays one support beat per unpaired participant, after the exchanges and before the exit beats, on both sides (AC1/AC5)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const beats: Array<{ attacker: RisingCardTarget; target: unknown }> = [];
+    vi.spyOn(
+      animator as unknown as {
+        playSupportAttackBeat(
+          attacker: RisingCardTarget,
+          target: unknown,
+          onComplete?: () => void,
+        ): void;
+      },
+      'playSupportAttackBeat',
+    ).mockImplementation((attacker, target, onComplete) => {
+      beats.push({ attacker, target });
+      onComplete?.();
+    });
+    const sprites = spritesFor(['p1', 'p2', 'a1', 'a2']);
+    const played: Array<Record<string, unknown>> = [];
+    vi.spyOn(animator, 'duelExchange').mockImplementation((options) => {
+      played.push(options as unknown as Record<string, unknown>);
+    });
+    const supportPoint = { x: 123, y: 456 };
+    const onComplete = vi.fn();
+
+    asStragglerExitAnimator(animator).duelPairs({
+      sequence: mixedSequence,
+      resolvePair: (pair) => ({
+        attacker: combatantFor(pair.attackerCardId, pair.attackerSide, sprites),
+        defender: combatantFor(pair.defenderCardId, pair.defenderSide, sprites),
+      }),
+      resolveStraggler: (straggler) => sprites.get(straggler.cardId) as never,
+      resolveSupportTarget: () => supportPoint,
+      onComplete,
+    });
+
+    // No beat before the recorded exchanges resolve.
+    expect(beats).toHaveLength(0);
+    (played[0]!.onComplete as () => void)();
+
+    // One beat per straggler, in sequence order, striking the resolved point —
+    // the player-side keeper and the adversary-side removed card alike, so the
+    // choreography is side-symmetric (AC5: one seam serves both initiators).
+    expect(beats.map((beat) => beat.attacker)).toEqual([
+      sprites.get('p2'),
+      sprites.get('a2'),
+    ]);
+    expect(beats.every((beat) => beat.target === supportPoint)).toBe(true);
+
+    // The removed straggler's exit beat lands only after every support beat.
+    for (const [options] of scene.tweens.add.mock.calls) {
+      (options as { onComplete?: () => void }).onComplete?.();
+    }
+    expect(crumbleTweensFor(scene, sprites.get('a2')!)).toHaveLength(1);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to the opposite row anchor when no standing foe resolves (AC1)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const beats: Array<{ attacker: RisingCardTarget; target: { x: number; y: number } }> = [];
+    vi.spyOn(
+      animator as unknown as {
+        playSupportAttackBeat(
+          attacker: RisingCardTarget,
+          target: { x: number; y: number },
+          onComplete?: () => void,
+        ): void;
+      },
+      'playSupportAttackBeat',
+    ).mockImplementation((attacker, target, onComplete) => {
+      beats.push({ attacker, target });
+      onComplete?.();
+    });
+    const sprites = spritesFor(['p1', 'p2', 'a1', 'a2']);
+    const played: Array<Record<string, unknown>> = [];
+    vi.spyOn(animator, 'duelExchange').mockImplementation((options) => {
+      played.push(options as unknown as Record<string, unknown>);
+    });
+    const onComplete = vi.fn();
+
+    asStragglerExitAnimator(animator).duelPairs({
+      sequence: mixedSequence,
+      resolvePair: (pair) => ({
+        attacker: combatantFor(pair.attackerCardId, pair.attackerSide, sprites),
+        defender: combatantFor(pair.defenderCardId, pair.defenderSide, sprites),
+      }),
+      resolveStraggler: (straggler) => sprites.get(straggler.cardId) as never,
+      // No resolveSupportTarget: the beat must still play, towards the
+      // opposite row's anchor.
+      onComplete,
+    });
+    (played[0]!.onComplete as () => void)();
+
+    expect(beats).toHaveLength(2);
+    // The player-side straggler lunges towards the adversary row's anchor…
+    expect(beats[0]!.target).toEqual({
+      x: beats[0]!.attacker.x,
+      y: RISING_ARENA_ADVERSARY_ROW_Y * THE_RISING_VIEWPORT.height,
+    });
+    // …and the adversary-side straggler towards the player row's.
+    expect(beats[1]!.target).toEqual({
+      x: beats[1]!.attacker.x,
+      y: RISING_ARENA_PLAYER_ROW_Y * THE_RISING_VIEWPORT.height,
+    });
+  });
+
+  it('drives the beat as lunge → hold → slash → return on the named durations (AC1/AC2)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const sprites = spritesFor(['p1', 'p2', 'a1']);
+    const played: Array<Record<string, unknown>> = [];
+    vi.spyOn(animator, 'duelExchange').mockImplementation((options) => {
+      played.push(options as unknown as Record<string, unknown>);
+    });
+    const onComplete = vi.fn();
+
+    asStragglerExitAnimator(animator).duelPairs({
+      sequence: keeperSequence,
+      resolvePair: (pair) => ({
+        attacker: combatantFor(pair.attackerCardId, pair.attackerSide, sprites),
+        defender: combatantFor(pair.defenderCardId, pair.defenderSide, sprites),
+      }),
+      resolveStraggler: (straggler) => sprites.get(straggler.cardId) as never,
+      resolveSupportTarget: () => ({ x: 50, y: 60 }),
+      onComplete,
+    });
+    (played[0]!.onComplete as () => void)();
+
+    const tweensOf = (duration: number): Array<Record<string, unknown>> =>
+      scene.tweens.add.mock.calls
+        .map(([options]) => options as Record<string, unknown>)
+        .filter((options) => options.duration === duration);
+
+    // The lunge lands on the named duration…
+    const lunge = tweensOf(RISING_SUPPORT_ATTACK_LUNGE_DURATION);
+    expect(lunge).toHaveLength(1);
+    expect(lunge[0]).toMatchObject({ ease: 'Sine.in' });
+    (lunge[0]!.onComplete as () => void)();
+    // …and the beat holds for its readable stage before the slash.
+    const hold = scene.time.delayedCall.mock.calls
+      .map((call) => call as unknown[])
+      .find((args) => args[0] === RISING_SUPPORT_ATTACK_HOLD_DURATION);
+    expect(hold).toBeDefined();
+    (hold![1] as () => void)();
+
+    // The slash stroke and the withdraw run on the named durations.
+    expect(tweensOf(RISING_SUPPORT_ATTACK_SLASH_DURATION)).toHaveLength(1);
+    const returns = tweensOf(RISING_SUPPORT_ATTACK_RETURN_DURATION).filter(
+      (options) => options.delay === RISING_SUPPORT_ATTACK_SLASH_DURATION,
+    );
+    expect(returns).toHaveLength(1);
+    // The beat settles once the card is back at rest.
+    (returns[0]!.onComplete as () => void)();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('asserts the derived support budget fail-loud and keeps an in-budget sequence (AC2)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    // The derived budget covers the worst-case participant count, and one beat
+    // beyond it fails loudly, naming the constants.
+    expect(supportAttackBeatsFitBudget(RISING_MAX_ARENA_PARTICIPANTS)).toBe(true);
+    expect(() => supportAttackBeatsFitBudget(RISING_MAX_ARENA_PARTICIPANTS + 1)).toThrow(
+      /Support attack beats exceed budget/,
+    );
+    // A legitimate mixed sequence fits its derived budget.
+    expect(arenaSequenceFitsBudget(mixedSequence)).toBe(true);
+
+    // Over-budget straggler count fails before a single tween runs.
+    const overBudget: ArenaDuelSequence = {
+      tie: false,
+      pairs: [],
+      stragglers: Array.from({ length: RISING_MAX_ARENA_PARTICIPANTS + 1 }, (_, index) => ({
+        cardId: `s${index}`,
+        side: 'player' as const,
+        finalStrength: 1,
+        removed: false,
+      })),
+    };
+    expect(() =>
+      asStragglerExitAnimator(animator).duelPairs({
+        sequence: overBudget,
+        resolvePair: () => {
+          throw new Error('no pair may stage before the budget check');
+        },
+        resolveStraggler: () => undefined,
+        onComplete: vi.fn(),
+      }),
+    ).toThrow(/exceed budget/);
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+  });
+
+  it('snaps the beats under reduced motion — no travel, nothing repainted (AC4)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = true;
+    const beats: unknown[] = [];
+    vi.spyOn(
+      animator as unknown as {
+        playSupportAttackBeat(attacker: unknown, target: unknown, onComplete?: () => void): void;
+      },
+      'playSupportAttackBeat',
+    ).mockImplementation((_attacker, _target, onComplete) => {
+      beats.push(_attacker);
+      onComplete?.();
+    });
+    const onRemove = vi.fn();
+    const onComplete = vi.fn();
+
+    asStragglerExitAnimator(animator).duelPairs({
+      sequence: mixedSequence,
+      resolvePair: () => {
+        throw new Error('the static path must not stage a fight');
+      },
+      resolveStraggler: () => ({ x: 0, y: 0, setScale: vi.fn() }) as never,
+      onRemove,
+      onComplete,
+    });
+
+    // Nothing travels: the settled paint already carries the same information,
+    // so no beat lunges and no tween is scheduled.
+    expect(beats).toHaveLength(0);
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    // The paired defender and the removed straggler are hidden on the commit tick.
+    expect(onRemove.mock.calls.map(([cardId]) => cardId)).toEqual(['p1', 'a2']);
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 });
@@ -4236,27 +6096,31 @@ describe('face-off SFX key parity matrix (RISE-0MWMRBTHI007MRUS, parent AC3)', (
 // cascade path), so every spec below started as `it.fails` — the repo's
 // test-first convention (RISE-0MV5QQZDD00112QN), exactly as the arena
 // straggler slice (RISE-0MWOW2JCL009K0WD) did. RISE-0MWOW79BQ009FSCQ landed the
-// beat, so the specs are plain `it` again.
+// beat, so the specs are plain `it` again. RISE-0MX0NRL240020YQF then extended
+// the same entry point into the two-phase crumple-and-throw exit.
 //
 // The contract pinned here, from the parent ACs:
 //
-// - `crumbleCards` plays the **shipped** crumble once per card — the same
-//   visible exit a paired duel defender already plays (scale + alpha to zero
-//   over `RISING_CRUMBLE_DURATION`, `Sine.in`) — and settles once the last
-//   card has landed, so the in-place path can never invent a second style;
+// - `crumbleCards` plays the two-phase defeat exit once per card — the same
+//   visible exit a paired duel defender plays — and settles once the last
+//   card's throw lands, so the in-place path can never invent a second style;
+// - each card's entry carries its own side, so a batch spanning both rows
+//   throws its cards in opposite directions;
 // - under reduced motion nothing travels: each card is hidden on the commit
 //   tick and no tween is created (the settled repaint already paints removal);
 // - an empty set settles without scheduling anything, so a missing sprite can
 //   never stall the cascade.
 
 /**
- * `crumbleCards` as RISE-0MWOW79BQ009FSCQ added it: the batch exit beat the
- * in-place path calls for every removed card that has no disposal flight. The
- * cards are the live sprites/ghosts the caller resolved; the animator owns
- * only the beat.
+ * `crumbleCards`/`crumbleAndThrowCard` as RISE-0MX0NRL240020YQF left them: the
+ * one exit entry point for every removed card, which the in-place path calls
+ * for each card that has no disposal flight. The cards are the live
+ * sprites/ghosts the caller resolved, each paired with its own side; the
+ * animator owns only the beat.
  */
 interface CardExitAnimatorApi {
-  crumbleCards(cards: readonly RisingCardTarget[], onComplete?: () => void): void;
+  crumbleCards(cards: readonly CardExitTarget[], onComplete?: () => void): void;
+  crumbleAndThrowCard(exit: CardExitTarget, onComplete?: () => void): void;
 }
 
 /** The animator as the exit-beat-bearing type. */
@@ -4265,32 +6129,43 @@ function asCardExitAnimator(animator: TheRisingAnimator): CardExitAnimatorApi {
 }
 
 /** A minimal card target recording the pose writes the exit beat makes. */
-function makeExitCard(): {
+function makeExitCard(x = 100, y = 200): {
+  x: number;
+  y: number;
   alpha: number;
   setScale: ReturnType<typeof vi.fn>;
   setVisible: ReturnType<typeof vi.fn>;
 } {
-  return { alpha: 1, setScale: vi.fn(), setVisible: vi.fn() };
+  return { x, y, alpha: 1, setScale: vi.fn(), setVisible: vi.fn() };
+}
+
+/** The tween configs a fake scene recorded, in scheduling order. */
+function exitTweenConfigs(scene: FakeScene): Array<Record<string, unknown>> {
+  return scene.tweens.add.mock.calls.map(([entry]) => entry as Record<string, unknown>);
 }
 
 describe('removed-card exit beat (parent AC1/AC2, test slice RISE-0MWOW4QR5005JGXL)', () => {
-  it('crumbles every card with the shipped beat and settles after the last one (AC1)', () => {
+  it('crumples then throws every card and settles after the last throw (AC1)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
-    const first = makeExitCard();
-    const second = makeExitCard();
+    const playerCard = makeExitCard(100, 500);
+    const adversaryCard = makeExitCard(100, 200);
     const onComplete = vi.fn();
 
-    asCardExitAnimator(animator).crumbleCards([first, second] as never, onComplete);
-
-    // One tween per card, each the paired defender's crumble — the same
-    // duration and ease, so no removed card exits differently from another.
-    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
-    const options = scene.tweens.add.mock.calls.map(
-      ([entry]) => entry as Record<string, unknown>,
+    asCardExitAnimator(animator).crumbleCards(
+      [
+        { target: playerCard as never, side: 'player' },
+        { target: adversaryCard as never, side: 'adversary' },
+      ],
+      onComplete,
     );
-    expect(options.map((entry) => entry.targets)).toEqual([first, second]);
-    for (const entry of options) {
+
+    // Phase 1 for every card: the paired defender's crumple — same duration and
+    // ease — so no removed card exits differently from another.
+    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
+    const crumples = exitTweenConfigs(scene);
+    expect(crumples.map((entry) => entry.targets)).toEqual([playerCard, adversaryCard]);
+    for (const entry of crumples) {
       expect(entry).toMatchObject({
         scale: 0,
         alpha: 0,
@@ -4300,31 +6175,112 @@ describe('removed-card exit beat (parent AC1/AC2, test slice RISE-0MWOW4QR5005JG
     }
     expect(onComplete).not.toHaveBeenCalled();
 
-    // The beat settles only once every card has landed, and each card is
-    // pinned at zero scale so a re-render cannot flicker it back.
-    (options[0]!.onComplete as () => void)();
-    expect(first.setScale).toHaveBeenCalledWith(0);
+    // Phase 2 is scheduled only as each crumple lands: still nothing settled.
+    (crumples[0]!.onComplete as () => void)();
+    expect(playerCard.setScale).toHaveBeenCalledWith(0);
+    expect(scene.tweens.add).toHaveBeenCalledTimes(3);
     expect(onComplete).not.toHaveBeenCalled();
-    (options[1]!.onComplete as () => void)();
-    expect(second.setScale).toHaveBeenCalledWith(0);
+    (crumples[1]!.onComplete as () => void)();
+    expect(adversaryCard.setScale).toHaveBeenCalledWith(0);
+    expect(scene.tweens.add).toHaveBeenCalledTimes(4);
+    expect(onComplete).not.toHaveBeenCalled();
+
+    // Each throw clears the viewport in its own card's direction — player down,
+    // adversary up — never a hardcoded offset.
+    const throws = exitTweenConfigs(scene).filter(
+      (entry) => entry.duration === RISING_THROW_DURATION,
+    );
+    expect(throws).toEqual([
+      expect.objectContaining({
+        targets: playerCard,
+        y: playerCard.y + RISING_THROW_DISTANCE,
+        ease: 'Sine.in',
+      }),
+      expect.objectContaining({
+        targets: adversaryCard,
+        y: adversaryCard.y - RISING_THROW_DISTANCE,
+      }),
+    ]);
+    // Derived, never a magic pixel count: the travel alone clears the viewport.
+    expect(RISING_THROW_DISTANCE).toBeGreaterThan(THE_RISING_VIEWPORT.height);
+
+    // The beat settles only once **every** throw has landed, exactly once.
+    (throws[0]!.onComplete as () => void)();
+    expect(onComplete).not.toHaveBeenCalled();
+    (throws[1]!.onComplete as () => void)();
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it('hides every card on the commit tick under reduced motion, with no tween (AC3)', () => {
+  it('plays one card\'s two phases in order and settles after the throw (AC3)', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const card = makeExitCard(300, 600);
+    const onComplete = vi.fn();
+
+    asCardExitAnimator(animator).crumbleAndThrowCard(
+      { target: card as never, side: 'player' },
+      onComplete,
+    );
+
+    // Nothing but the crumple is scheduled: the throw waits for it to land.
+    expect(exitTweenConfigs(scene)).toEqual([
+      expect.objectContaining({
+        targets: card,
+        scale: 0,
+        alpha: 0,
+        duration: RISING_CRUMBLE_DURATION,
+      }),
+    ]);
+    expect(onComplete).not.toHaveBeenCalled();
+
+    (exitTweenConfigs(scene)[0]!.onComplete as () => void)();
+    expect(card.setScale).toHaveBeenCalledWith(0);
+    expect(onComplete).not.toHaveBeenCalled();
+
+    const throwPhase = exitTweenConfigs(scene)[1]!;
+    expect(throwPhase).toMatchObject({
+      targets: card,
+      y: card.y + RISING_THROW_DISTANCE,
+      duration: RISING_THROW_DURATION,
+    });
+    // No scale/alpha on the throw: the card is already crumpled.
+    expect(throwPhase.scale).toBeUndefined();
+    expect(throwPhase.alpha).toBeUndefined();
+
+    // Exactly once, after the throw lands — never at the crumple.
+    (throwPhase.onComplete as () => void)();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides every card on the commit tick under reduced motion, with no tween (AC6)', () => {
     const scene = makeScene();
     const animator = new TheRisingAnimator(scene as never, null);
     animator.reducedMotion = true;
     const card = makeExitCard();
-    const onComplete = vi.fn();
+    const onBatchComplete = vi.fn();
+    const onSingleComplete = vi.fn();
 
-    asCardExitAnimator(animator).crumbleCards([card] as never, onComplete);
+    asCardExitAnimator(animator).crumbleCards(
+      [{ target: card as never, side: 'adversary' }],
+      onBatchComplete,
+    );
+    const second = makeExitCard();
+    asCardExitAnimator(animator).crumbleAndThrowCard(
+      { target: second as never, side: 'player' },
+      onSingleComplete,
+    );
 
-    // Nothing travels and nothing is tweened: the card is simply hidden, which
-    // is what the settled repaint would have painted on this same tick.
+    // Nothing travels and nothing is tweened — no crumple, no throw, no delay:
+    // the cards are simply hidden, which is what the settled repaint would have
+    // painted on this same tick. Both entry points still settle.
     expect(scene.tweens.add).not.toHaveBeenCalled();
-    expect(card.setVisible).toHaveBeenCalledWith(false);
-    expect(card.alpha).toBe(0);
-    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(scene.time.delayedCall).not.toHaveBeenCalled();
+    for (const target of [card, second]) {
+      expect(target.setVisible).toHaveBeenCalledWith(false);
+      expect(target.alpha).toBe(0);
+    }
+    expect(onBatchComplete).toHaveBeenCalledTimes(1);
+    expect(onSingleComplete).toHaveBeenCalledTimes(1);
   });
 
   it('settles an empty set without scheduling a tween (AC5)', () => {
@@ -4338,6 +6294,122 @@ describe('removed-card exit beat (parent AC1/AC2, test slice RISE-0MWOW4QR5005JG
     // is a no-op that still settles the caller rather than stalling it.
     expect(scene.tweens.add).not.toHaveBeenCalled();
     expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ── Defeat SFX (RISE-0MX0NRLXB007DVJJ, parent AC3/AC4) ──
+//
+// A defeated card's crumple is audible: one committed `crumble-defeat.wav`,
+// registered as `CRUMBLE_DEFEAT` and played once at the crumple's start. The
+// sound rides the existing `playSfx` (`SoundManager`/`safePlaySound`) path, so
+// mute/failure handling is unchanged, and it is deliberately **silent** under
+// reduced motion even though the other beats keep their audio (parent AC4).
+
+describe('defeat SFX (RISE-0MX0NRLXB007DVJJ)', () => {
+  it('defines the CRUMBLE_DEFEAT SFX key and its audio file mapping (AC2)', () => {
+    const keys = THERISING_SFX_KEYS as unknown as Readonly<Record<string, string>>;
+    const files = THERISING_AUDIO_FILES as unknown as Readonly<Record<string, string>>;
+    expect(keys.CRUMBLE_DEFEAT).toBe('sfx-crumble-defeat');
+    expect(files.CRUMBLE_DEFEAT).toBe('crumble-defeat.wav');
+  });
+
+  it('commits the crumble-defeat audio file in the game audio directory (AC2/AC5)', () => {
+    const audioDir = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../../public/assets/audio/the-rising',
+    );
+    const files = THERISING_AUDIO_FILES as unknown as Readonly<Record<string, string>>;
+    expect(existsSync(path.join(audioDir, files.CRUMBLE_DEFEAT as string))).toBe(true);
+  });
+
+  it('plays the defeat SFX exactly once at the crumple start, before the throw (AC3)', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+    const card = makeExitCard(300, 600);
+
+    asCardExitAnimator(animator).crumbleAndThrowCard(
+      { target: card as never, side: 'player' },
+      vi.fn(),
+    );
+
+    // One play of the dedicated defeat key, synchronously on the crumple's
+    // start — before the crumple tween is even scheduled.
+    expect(soundManager.play).toHaveBeenCalledTimes(1);
+    expect(soundManager.play).toHaveBeenCalledWith(
+      THERISING_SFX_KEYS.CRUMBLE_DEFEAT,
+    );
+    const playOrder = (
+      soundManager.play as unknown as { mock: { invocationCallOrder: number[] } }
+    ).mock.invocationCallOrder[0];
+    const crumpleOrder = (
+      scene.tweens.add as unknown as { mock: { invocationCallOrder: number[] } }
+    ).mock.invocationCallOrder[0];
+    expect(playOrder).toBeLessThan(crumpleOrder as number);
+
+    // Only the crumple is scheduled so far; the throw landing never replays the
+    // sound, so a defeated card is audible once, at the crumple's start.
+    expect(scene.tweens.add).toHaveBeenCalledTimes(1);
+    (exitTweenConfigs(scene)[0]!.onComplete as () => void)();
+    expect(scene.tweens.add).toHaveBeenCalledTimes(2);
+    expect(soundManager.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('plays the defeat SFX once for every card a batch removal crumples (AC3)', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+
+    asCardExitAnimator(animator).crumbleCards(
+      [
+        { target: makeExitCard() as never, side: 'player' },
+        { target: makeExitCard() as never, side: 'adversary' },
+      ],
+      vi.fn(),
+    );
+
+    // Two defeated cards crumple together, so the exit is audible twice — never
+    // once for the batch and never a third time for a throw.
+    expect(soundManager.play).toHaveBeenCalledTimes(2);
+    for (const call of (
+      soundManager.play as unknown as { mock: { calls: unknown[][] } }
+    ).mock.calls) {
+      expect(call[0]).toBe(THERISING_SFX_KEYS.CRUMBLE_DEFEAT);
+    }
+  });
+
+  it('stays silent for the defeat exit under reduced motion while the slash still plays (AC4)', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+    animator.reducedMotion = true;
+
+    asCardExitAnimator(animator).crumbleCards(
+      [
+        { target: makeExitCard() as never, side: 'player' },
+        { target: makeExitCard() as never, side: 'adversary' },
+      ],
+      vi.fn(),
+    );
+    asCardExitAnimator(animator).crumbleAndThrowCard(
+      { target: makeExitCard() as never, side: 'player' },
+      vi.fn(),
+    );
+
+    // The exit is instantaneous under reduced motion, so its crumple sound is
+    // not played at all — the deliberate exception the README/animator docs
+    // record.
+    expect(soundManager.play).not.toHaveBeenCalledWith(
+      THERISING_SFX_KEYS.CRUMBLE_DEFEAT,
+    );
+
+    // Other beats keep their audio: the attack slash still fires so the outcome
+    // is never lost.
+    animator.attackCard({
+      attacker: { x: 200, y: 360 } as never,
+      target: { x: 200, y: 230 },
+    });
+    expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.ATTACK_SLASH);
   });
 });
 
@@ -5078,12 +7150,13 @@ describe('face-off badge and hit-attribution regressions (RISE-0MX4JCQJO0000ZM6)
     expect([...stagedIds].sort()).toEqual(['a1', 'p1', 'p2']);
   });
 
-  it('keeps a recorded removal settled when the record damages an unstageable supporter (parent AC5)', () => {
+  it('keeps a recorded removal settled when the record damages a removed supporter (parent AC5)', () => {
     // Player champion 1 plus helpers 1 and 3 (total 5) beats an adversary of 2.
     // The adversary's 2 damage removes the champion and the strength-1 helper;
-    // a removed supporter is never lifted into the row, so its absorbed point
-    // cannot be fought. The strength-2 adversary still counts down to zero and
-    // leaves — its recorded removal is never lost to the unstageable point.
+    // under the all-participant rows (RISE-0MXUB0ULW007RC7A) the removed helper
+    // is staged, so its absorbed point is fought on its own card. The strength-2
+    // adversary still counts down to zero and leaves — its recorded removal is
+    // never lost.
     const base = reportedFaceOffStep();
     const step: ImmediateFaceOffStep = {
       ...base,
@@ -5129,8 +7202,8 @@ describe('face-off badge and hit-attribution regressions (RISE-0MX4JCQJO0000ZM6)
 
     const { sequence, repaints } = driveArenaDuels(step, REPORTED_ARENA_BANDS);
 
-    // The unstageable helper is never named; the stageable champion keeps the
-    // beat, and the adversary's two recorded points both land.
+    // Both staged attackers keep their own recorded beats — the champion and
+    // the removed helper — and the adversary's two recorded points both land.
     expect(
       sequence.pairs.map((pair) => [
         pair.attackerCardId,
@@ -5139,7 +7212,7 @@ describe('face-off badge and hit-attribution regressions (RISE-0MX4JCQJO0000ZM6)
       ]),
     ).toEqual([
       ['p1', 'a1', 1],
-      ['p1', 'a1', 0],
+      ['h1', 'a1', 0],
     ]);
     expect(repaints.filter((repaint) => repaint.cardId === 'a1').map((r) => r.strength)).toEqual([
       1,
@@ -5148,8 +7221,803 @@ describe('face-off badge and hit-attribution regressions (RISE-0MX4JCQJO0000ZM6)
     // The last beat lands the adversary on zero, so the live path crumbles it
     // out (a defender at zero is the paired crumble exit).
     expect(sequence.pairs[sequence.pairs.length - 1]!.defenderFinalStrength).toBe(0);
-    // The removed helper is not a row card, so it is neither staged nor listed
-    // as a straggler — the caller's sweep/exit beat removes it where it stood.
+    // The removed helper is a staged row card and takes its own beat, so it is
+    // never also listed as an unpaired straggler.
     expect(sequence.stragglers.some((straggler) => straggler.cardId === 'h1')).toBe(false);
+    // The undamaged surviving helper is staged and settles as a straggler.
+    expect(sequence.stragglers).toEqual([
+      { cardId: 'h3', side: 'player', finalStrength: 3, removed: false, slotIndex: 3 },
+    ]);
+  });
+});
+
+/**
+ * Per-exchange defeated-card attribution (RISE-0MX0NRP72008GKRR).
+ *
+ * The parent's intake note claimed the arena fought with "the same attacker
+ * sprite in every exchange step" and showed a "generic attacker". This slice
+ * verifies that claim against one decided step traced end to end
+ * (`arenaDuelSequence` → `duelPairs` → `duelExchange` → `onStrengthChange`) and
+ * pins the finding: there is no generic or placeholder attacker — every
+ * exchange repaints and slashes the pair's **own** recorded cards, resolved by
+ * card id, and each badge drops on the card the strike lands on.
+ */
+describe('per-exchange defeated-card attribution (RISE-0MX0NRP72008GKRR)', () => {
+  /** One arena sprite, seated where its row stages it. */
+  interface StagedSprite {
+    x: number;
+    y: number;
+    setScale: ReturnType<typeof vi.fn>;
+  }
+
+  /** One `onStrengthChange` repaint joined to the sprite it painted. */
+  interface AttributedRepaint {
+    readonly cardId: string;
+    readonly side: 'player' | 'adversary';
+    readonly slotIndex: number;
+    readonly strength: number;
+    readonly sprite: StagedSprite;
+  }
+
+  /** The centre of one slash stroke, reconstructed from its painted line. */
+  interface StrokeCentre {
+    readonly x: number;
+    readonly y: number;
+  }
+
+  interface AttributionTrace {
+    readonly rows: ReturnType<typeof composeArenaRows>;
+    readonly sequence: ArenaDuelSequence;
+    readonly repaints: AttributedRepaint[];
+    readonly removed: Array<{ readonly cardId: string; readonly side: 'player' | 'adversary' }>;
+    readonly strokes: StrokeCentre[];
+    readonly sprites: Map<string, StagedSprite>;
+    readonly scene: FakeScene;
+  }
+
+  /**
+   * Drive one decided step through the real arena duel chain, attributing every
+   * repaint and every slash stroke to the exact sprite it touched.
+   *
+   * Each row card gets its own sprite at its arena seat, so a stroke's centre or
+   * a repaint's sprite identifies a card unambiguously — a generic or stand-in
+   * attacker would fail the identity assertions. The combatants report the row
+   * card's going-in strength (the value the controller restores before the
+   * reveal) and the record's own `strengthBefore` then drives each exchange.
+   */
+  function driveAttributedDuels(
+    step: ImmediateFaceOffStep,
+    bands: {
+      readonly adversaryRow: ReturnType<typeof createTheRisingLayout>['arena']['adversaryRow'];
+      readonly playerRow: ReturnType<typeof createTheRisingLayout>['arena']['playerRow'];
+    },
+    options: { readonly reducedMotion?: boolean; readonly skipFirstPair?: boolean } = {},
+  ): AttributionTrace {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    animator.reducedMotion = options.reducedMotion ?? false;
+    const rows = composeArenaRows(step, bands);
+    const sequence = arenaDuelSequence(rows, step);
+    const sprites = new Map<string, StagedSprite>();
+    for (const card of [...rows.player, ...rows.adversary]) {
+      sprites.set(`${card.side}:${card.cardId}`, {
+        x: card.seat.x,
+        y: card.seat.y,
+        setScale: vi.fn(),
+      });
+    }
+    const repaints: AttributedRepaint[] = [];
+    const removed: Array<{ cardId: string; side: 'player' | 'adversary' }> = [];
+    const settled = vi.fn();
+    const combatant = (side: 'player' | 'adversary', cardId: string) => {
+      const row = (side === 'player' ? rows.player : rows.adversary).find(
+        (card) => card.cardId === cardId,
+      )!;
+      const sprite = sprites.get(`${side}:${cardId}`)!;
+      return {
+        cardId,
+        side,
+        slotIndex: row.slotIndex,
+        sprite,
+        displayedStrength: row.strength,
+      };
+    };
+    animator.duelPairs({
+      sequence,
+      resolvePair: (pair) => {
+        if (options.skipFirstPair && pair === sequence.pairs[0]) return undefined;
+        if (
+          !sprites.has(`${pair.attackerSide}:${pair.attackerCardId}`)
+          || !sprites.has(`${pair.defenderSide}:${pair.defenderCardId}`)
+        ) {
+          return undefined;
+        }
+        return {
+          attacker: combatant(pair.attackerSide, pair.attackerCardId) as never,
+          defender: combatant(pair.defenderSide, pair.defenderCardId) as never,
+        };
+      },
+      resolveStraggler: (straggler) =>
+        sprites.get(`${straggler.side}:${straggler.cardId}`) as never,
+      onStrengthChange: (cardId, side, slotIndex, strength) => {
+        repaints.push({
+          cardId,
+          side,
+          slotIndex,
+          strength,
+          sprite: sprites.get(`${side}:${cardId}`)!,
+        });
+      },
+      onRemove: (cardId, side) => {
+        removed.push({ cardId, side });
+      },
+      onComplete: settled,
+    });
+    drainArena(scene, settled);
+    expect(settled).toHaveBeenCalledTimes(1);
+
+    // `drawSlashStroke` paints from the centre's lower-left to its upper-right,
+    // so the painted line's midpoint is the centre it was drawn across.
+    const strokes = scene.add.graphics.mock.results.map((result) => {
+      const graphics = result.value as ReturnType<typeof makeGraphics>;
+      const from = graphics.moveTo.mock.calls[0] as [number, number];
+      const to = graphics.lineTo.mock.calls[0] as [number, number];
+      return { x: (from[0] + to[0]) / 2, y: (from[1] + to[1]) / 2 };
+    });
+
+    return { rows, sequence, repaints, removed, strokes, sprites, scene };
+  }
+
+  function expectStrokeCentre(stroke: StrokeCentre, point: { x: number; y: number }): void {
+    expect(stroke.x).toBeCloseTo(point.x, 6);
+    expect(stroke.y).toBeCloseTo(point.y, 6);
+  }
+
+  it('repaints and slashes the pair’s own recorded cards, never a generic attacker (AC0/AC1/AC2)', () => {
+    const step = reportedFaceOffStep();
+    const trace = driveAttributedDuels(step, REPORTED_ARENA_BANDS);
+
+    // The record decides the fight: three absorbed points trade three
+    // exchanges, each pair carrying its own recorded cards.
+    expect(
+      trace.sequence.pairs.map((pair) => [
+        `${pair.attackerSide}:${pair.attackerCardId}`,
+        `${pair.defenderSide}:${pair.defenderCardId}`,
+      ]),
+    ).toEqual([
+      ['player:p1', 'adversary:a3'],
+      ['player:p3', 'adversary:a3'],
+      ['player:p3', 'adversary:a3'],
+    ]);
+
+    // Every repaint names a card, and that card resolves to its own staged
+    // sprite — the stage holds one sprite per row card and no extra stand-in.
+    expect(trace.sprites.size).toBe(trace.rows.player.length + trace.rows.adversary.length);
+    expect(trace.repaints.map((repaint) => `${repaint.side}:${repaint.cardId}:${repaint.strength}`))
+      .toEqual([
+        'player:p1:0', 'adversary:a3:2',
+        'player:p3:2', 'adversary:a3:1',
+        'player:p3:1', 'adversary:a3:0',
+      ]);
+
+    // The record's absorption entries are the only cards any badge or stroke
+    // may name: a role-generic sprite would carry a card the record never
+    // damages, and there is none.
+    const damaged = new Set<string>();
+    for (const side of ['player', 'adversary'] as const) {
+      for (const entry of step.exchange[side].absorbed) damaged.add(entry.cardId);
+    }
+    for (const repaint of trace.repaints) {
+      expect(damaged.has(repaint.cardId), `${repaint.cardId} was repainted`).toBe(true);
+    }
+
+    // One exchange per recorded point: the blow is drawn across the
+    // **defender's** own sprite and the counter-strike across the attacker's
+    // lunge toward it. Each badge drops on the card its stroke landed on.
+    let exchangeIndex = 0;
+    for (const pair of trace.sequence.pairs) {
+      const attackerSprite = trace.sprites.get(`${pair.attackerSide}:${pair.attackerCardId}`)!;
+      const defenderSprite = trace.sprites.get(`${pair.defenderSide}:${pair.defenderCardId}`)!;
+      const attackerLunge = {
+        x: attackerSprite.x
+          + (defenderSprite.x - attackerSprite.x) * RISING_ATTACK_LUNGE_FRACTION,
+        y: attackerSprite.y
+          + (defenderSprite.y - attackerSprite.y) * RISING_ATTACK_LUNGE_FRACTION,
+      };
+      const exchanges = duelExchangePlan(
+        pair.attackerStrengthBefore ?? 0,
+        pair.attackerFinalStrength,
+        pair.defenderStrengthBefore ?? 0,
+        pair.defenderFinalStrength,
+      );
+      for (const exchange of exchanges) {
+        const blow = trace.strokes[exchangeIndex * 2]!;
+        const counter = trace.strokes[exchangeIndex * 2 + 1]!;
+        const attackerRepaint = trace.repaints[exchangeIndex * 2]!;
+        const defenderRepaint = trace.repaints[exchangeIndex * 2 + 1]!;
+
+        // Identity, not equality: each exchange uses the pair's own sprite.
+        expect(attackerRepaint.sprite).toBe(attackerSprite);
+        expect(defenderRepaint.sprite).toBe(defenderSprite);
+        // The blow lands on the defender, whose badge drops with it…
+        expectStrokeCentre(blow, defenderSprite);
+        expect(defenderRepaint.strength).toBe(exchange.defenderStrength);
+        // …and the counter-strike lands on the attacker, whose badge drops too.
+        expectStrokeCentre(counter, attackerLunge);
+        expect(attackerRepaint.strength).toBe(exchange.attackerStrength);
+        exchangeIndex += 1;
+      }
+    }
+    expect(exchangeIndex * 2).toBe(trace.strokes.length);
+    expect(exchangeIndex * 2).toBe(trace.repaints.length);
+  });
+
+  it('keeps the recorded roles: the winner lunges and slashes, the loser counter-strikes (AC4)', () => {
+    const step = reportedFaceOffStep();
+    const trace = driveAttributedDuels(step, REPORTED_ARENA_BANDS);
+    const pair = trace.sequence.pairs[0]!;
+    // The record named the player the winner, so the player's card is the
+    // attacker and the adversary's card the defender — no role swap.
+    expect(pair.attackerSide).toBe(step.outcome);
+    expect(pair.defenderSide).toBe('adversary');
+
+    const attackerSprite = trace.sprites.get(`${pair.attackerSide}:${pair.attackerCardId}`)!;
+    const defenderSprite = trace.sprites.get(`${pair.defenderSide}:${pair.defenderCardId}`)!;
+    const attackerLunge = {
+      x: attackerSprite.x
+        + (defenderSprite.x - attackerSprite.x) * RISING_ATTACK_LUNGE_FRACTION,
+      y: attackerSprite.y
+        + (defenderSprite.y - attackerSprite.y) * RISING_ATTACK_LUNGE_FRACTION,
+    };
+    const defenderLunge = {
+      x: defenderSprite.x
+        + (attackerSprite.x - defenderSprite.x) * RISING_ATTACK_LUNGE_FRACTION,
+      y: defenderSprite.y
+        + (attackerSprite.y - defenderSprite.y) * RISING_ATTACK_LUNGE_FRACTION,
+    };
+    const configs = trace.scene.tweens.add.mock.calls.map(
+      (call) => call[0] as Record<string, unknown>,
+    );
+    const movedTo = (sprite: StagedSprite, point: { x: number; y: number }): boolean =>
+      configs.some(
+        (config) =>
+          config.targets === sprite
+          && Math.abs(Number(config.x) - point.x) < 1e-6
+          && Math.abs(Number(config.y) - point.y) < 1e-6,
+      );
+    // The winner moves first, lunging toward the loser…
+    expect(configs[0]!.targets).toBe(attackerSprite);
+    expect(movedTo(attackerSprite, attackerLunge)).toBe(true);
+    // …and the loser answers with its own counter-strike, never the reverse.
+    expect(movedTo(defenderSprite, defenderLunge)).toBe(true);
+  });
+
+  it('never repaints a card whose sprite the arena could not stage (AC2)', () => {
+    const step = reportedFaceOffStep();
+    const trace = driveAttributedDuels(step, REPORTED_ARENA_BANDS, { skipFirstPair: true });
+
+    // The first pair cannot be staged, so it paints nothing and draws no
+    // strokes: a repaint would name a card that is not on the stage.
+    expect(trace.repaints.map((repaint) => `${repaint.cardId}:${repaint.strength}`)).toEqual([
+      'p3:2', 'a3:1', 'p3:1', 'a3:0',
+    ]);
+    expect(trace.strokes).toHaveLength(4);
+    for (const repaint of trace.repaints) {
+      expect(trace.sprites.get(`${repaint.side}:${repaint.cardId}`)).toBe(repaint.sprite);
+    }
+  });
+
+  it('settles in one static tick under reduced motion with no stroke (AC5)', () => {
+    const step = reportedFaceOffStep();
+    const trace = driveAttributedDuels(step, REPORTED_ARENA_BANDS, { reducedMotion: true });
+
+    // No duel, no slash, no crumble: the stage is painted once at the record's
+    // final values and the removed cards are hidden where they stood.
+    expect(trace.scene.tweens.add).not.toHaveBeenCalled();
+    expect(trace.strokes).toEqual([]);
+    expect(trace.repaints.map((repaint) => `${repaint.side}:${repaint.cardId}:${repaint.strength}`))
+      .toEqual(['player:p3:1']);
+    expect(trace.removed.map((entry) => `${entry.side}:${entry.cardId}`)).toEqual([
+      'player:p1', 'adversary:a3',
+    ]);
+  });
+
+  it('presents the recorded exchange without touching the resolution record (AC5)', () => {
+    const step = reportedFaceOffStep();
+    const before = JSON.stringify(step);
+    driveAttributedDuels(step, REPORTED_ARENA_BANDS);
+    // Presentation only: the staged fight reads the record and never writes it.
+    expect(JSON.stringify(step)).toBe(before);
+  });
+
+  it('AC3 — reduced motion keeps every participant’s attack beat coverage with the record’s strengths, damage and removals', () => {
+    // The reported contest plus one surviving, never-damaged supporter per
+    // side: the supporters are unpaired stragglers, so the face-off has both
+    // recorded pair exchanges and support attack beats.
+    const base = reportedFaceOffStep();
+    const step: ImmediateFaceOffStep = {
+      ...base,
+      playerSupport: {
+        helpers: [{ cardId: 'sup', slotIndex: 1, strength: 2 }],
+        helperIds: ['sup'],
+        totalStrength: 2,
+        bonus: 2,
+      },
+      adversarySupport: {
+        helpers: [{ cardId: 'guard', slotIndex: 3, strength: 1 }],
+        helperIds: ['guard'],
+        totalStrength: 1,
+        bonus: 1,
+      },
+    };
+    const rows = composeArenaRows(step, REPORTED_ARENA_BANDS);
+    const participantKeys = [...rows.player, ...rows.adversary]
+      .map((card) => `${card.side}:${card.cardId}`)
+      .sort();
+    expect(participantKeys).toEqual([
+      'adversary:a3',
+      'adversary:guard',
+      'player:p1',
+      'player:p3',
+      'player:sup',
+    ]);
+
+    const live = driveAttributedDuels(step, REPORTED_ARENA_BANDS);
+    const reduced = driveAttributedDuels(step, REPORTED_ARENA_BANDS, { reducedMotion: true });
+
+    // Both paths plan the same attack coverage: every staged participant is
+    // either a recorded pair combatant or a support-attack straggler.
+    const attackCoverage = (sequence: ArenaDuelSequence): string[] =>
+      [...new Set([
+        ...sequence.pairs.flatMap((pair) => [
+          `${pair.attackerSide}:${pair.attackerCardId}`,
+          `${pair.defenderSide}:${pair.defenderCardId}`,
+        ]),
+        ...sequence.stragglers.map((straggler) => `${straggler.side}:${straggler.cardId}`),
+      ])].sort();
+    expect(attackCoverage(live.sequence)).toEqual(participantKeys);
+    expect(attackCoverage(reduced.sequence)).toEqual(participantKeys);
+    expect(reduced.sequence).toEqual(live.sequence);
+    expect(reduced.rows).toEqual(live.rows);
+    expect(live.sequence.stragglers.length).toBeGreaterThan(0);
+
+    // Animated path: each unpaired participant plays its support attack beat,
+    // and every paired participant fights its recorded exchanges, so every
+    // participant attacks at least once.
+    const supportAttackers = new Set<string>();
+    for (const [options] of live.scene.tweens.add.mock.calls) {
+      const config = options as { targets?: unknown; duration?: number };
+      if (config.duration !== RISING_SUPPORT_ATTACK_LUNGE_DURATION) continue;
+      for (const [key, sprite] of live.sprites) {
+        if (sprite === config.targets) supportAttackers.add(key);
+      }
+    }
+    expect([...supportAttackers].sort()).toEqual(
+      live.sequence.stragglers
+        .map((straggler) => `${straggler.side}:${straggler.cardId}`)
+        .sort(),
+    );
+    const pairedAttackers = new Set(
+      live.sequence.pairs.flatMap((pair) => [
+        `${pair.attackerSide}:${pair.attackerCardId}`,
+        `${pair.defenderSide}:${pair.defenderCardId}`,
+      ]),
+    );
+    expect([...new Set([...pairedAttackers, ...supportAttackers])].sort()).toEqual(
+      participantKeys,
+    );
+
+    // Reduced path: nothing travels and nothing is stroked, but the same
+    // sequence carries every attack beat and settles the record’s final
+    // strengths and removals for every participant.
+    expect(reduced.scene.tweens.add).not.toHaveBeenCalled();
+    expect(reduced.scene.time.delayedCall).not.toHaveBeenCalled();
+    expect(reduced.strokes).toEqual([]);
+
+    const expectedRemoved = [...rows.player, ...rows.adversary]
+      .filter((card) => card.removed)
+      .map((card) => `${card.side}:${card.cardId}`)
+      .sort();
+    expect(expectedRemoved).toEqual(['adversary:a3', 'player:p1']);
+    expect(reduced.removed.map((entry) => `${entry.side}:${entry.cardId}`).sort()).toEqual(
+      expectedRemoved,
+    );
+
+    const reducedById = new Map(
+      (step.strengthReductions ?? []).map((entry) => [entry.cardId, entry.strengthAfter]),
+    );
+    const expectedFinal = new Map<string, number>();
+    for (const card of [...rows.player, ...rows.adversary]) {
+      expectedFinal.set(
+        `${card.side}:${card.cardId}`,
+        card.removed ? 0 : (reducedById.get(card.cardId) ?? card.strength),
+      );
+    }
+    const painted = (trace: typeof live): Map<string, number> => {
+      const badge = new Map<string, number>();
+      for (const card of [...trace.rows.player, ...trace.rows.adversary]) {
+        badge.set(`${card.side}:${card.cardId}`, card.strength);
+      }
+      for (const repaint of trace.repaints) {
+        badge.set(`${repaint.side}:${repaint.cardId}`, repaint.strength);
+      }
+      for (const removal of trace.removed) {
+        badge.set(`${removal.side}:${removal.cardId}`, 0);
+      }
+      return badge;
+    };
+    const livePainted = painted(live);
+    const reducedPainted = painted(reduced);
+    for (const [key, expected] of expectedFinal) {
+      expect({ key, path: 'animated', painted: livePainted.get(key) }).toEqual({
+        key,
+        path: 'animated',
+        painted: expected,
+      });
+      expect({ key, path: 'reduced', painted: reducedPainted.get(key) }).toEqual({
+        key,
+        path: 'reduced',
+        painted: expected,
+      });
+    }
+  });
+});
+
+// ── Mutual-wipe decided face-off exit beat (RISE-0MX4X34EN009SCCL) ───────────
+//
+// A **mutual wipe** is a decided step (one side still wins on totals) whose
+// exchange destroys the winning side's own contested stack as well, so both
+// combatants' cards leave the board. The losing champion already crumbles
+// through the pair's defeat exit; the wiped-out winner must play the same
+// shared crumble exit beat instead of blinking away when the arena stage
+// clears (its card is removed, so the settled repaint leaves it out and the
+// arena tail's `alreadyPresented` skips it).
+describe('mutual-wipe decided face-off exit beat (RISE-0MX4X34EN009SCCL)', () => {
+  const layout = createTheRisingLayout(THE_RISING_LAYOUT, THE_RISING_VIEWPORT);
+  const bands = {
+    adversaryRow: layout.arena.adversaryRow,
+    playerRow: layout.arena.playerRow,
+  };
+
+  const emptySupport: SupportBonus = {
+    helpers: [],
+    helperIds: [],
+    totalStrength: 0,
+    bonus: 0,
+  };
+
+  function member(cardId: string, strength: number, stackIndex: number): FaceOffStackMember {
+    return { cardId, strength, deathYear: 1000 + stackIndex, stackIndex };
+  }
+
+  /**
+   * The rules layer's mutual-wipe record: the player wins on totals (4 vs 3)
+   * while the adversary's strength-3 blow destroys the player's own contested
+   * champion `p1` (1 → 0) and spills onto the strength-3 supporter `sup`
+   * (3 → 1, survives). Both contested champions leave the board; a removed
+   * card carries no `strengthReductions` entry, only its removal.
+   */
+  function mutualWipeStep(): ImmediateFaceOffStep {
+    return {
+      slotIndex: REPORTED_FACE_OFF_SLOT,
+      playerId: 'p1',
+      adversaryId: 'a3',
+      playerStrength: 1,
+      adversaryStrength: 3,
+      playerMembers: [member('p1', 1, 0)],
+      adversaryMembers: [member('a3', 3, 0)],
+      playerBaseStrength: 1,
+      adversaryBaseStrength: 3,
+      playerSupport: {
+        helpers: [{ cardId: 'sup', slotIndex: 1, strength: 3 }],
+        helperIds: ['sup'],
+        totalStrength: 3,
+        bonus: 3,
+      },
+      adversarySupport: emptySupport,
+      playerTotal: 4,
+      adversaryTotal: 3,
+      tie: false,
+      outcome: 'player',
+      winner: 'player',
+      loser: 'adversary',
+      loserCardId: 'a3',
+      // A mutual wipe awards nothing to either side (Q8).
+      playerVp: 0,
+      adversaryVp: 0,
+      bothCardVp: false,
+      ownStrengthVp: 0,
+      removedCardIds: ['p1', 'a3'],
+      disposals: [],
+      exchange: {
+        player: {
+          dealt: 4,
+          absorbed: [
+            {
+              cardId: 'p1',
+              side: 'player',
+              slotIndex: REPORTED_FACE_OFF_SLOT,
+              stackIndex: 0,
+              strengthBefore: 1,
+              strengthAfter: 0,
+              removed: true,
+            },
+            {
+              cardId: 'sup',
+              side: 'player',
+              slotIndex: 1,
+              stackIndex: 0,
+              strengthBefore: 3,
+              strengthAfter: 1,
+              removed: false,
+            },
+          ],
+          discarded: 0,
+        },
+        adversary: {
+          dealt: 3,
+          absorbed: [
+            {
+              cardId: 'a3',
+              side: 'adversary',
+              slotIndex: REPORTED_FACE_OFF_SLOT,
+              stackIndex: 0,
+              strengthBefore: 3,
+              strengthAfter: 0,
+              removed: true,
+            },
+          ],
+          discarded: 1,
+        },
+      },
+      strengthReductions: [
+        {
+          cardId: 'sup',
+          side: 'player',
+          slotIndex: 1,
+          stackIndex: 0,
+          strengthBefore: 3,
+          strengthAfter: 1,
+        },
+      ],
+      shifted: false,
+    };
+  }
+
+  /**
+   * The same record as a pre-record fixture that reports no absorption exchange
+   * (both `absorbed` lists empty), so the sequence falls back to row pairing.
+   */
+  function mutualWipeRowPairedStep(): ImmediateFaceOffStep {
+    return {
+      ...mutualWipeStep(),
+      exchange: {
+        player: { dealt: 0, absorbed: [], discarded: 0 },
+        adversary: { dealt: 0, absorbed: [], discarded: 0 },
+      },
+    };
+  }
+
+  /** A decided step where the winner's own contested stack survives: 2 vs 1. */
+  function winnerSurvivesStep(): ImmediateFaceOffStep {
+    const base = mutualWipeStep();
+    return {
+      ...base,
+      playerStrength: 2,
+      playerBaseStrength: 2,
+      playerMembers: [member('p1', 2, 0)],
+      playerSupport: emptySupport,
+      playerTotal: 2,
+      adversaryStrength: 1,
+      adversaryBaseStrength: 1,
+      adversaryMembers: [member('a3', 1, 0)],
+      adversaryTotal: 1,
+      playerVp: 1,
+      removedCardIds: ['a3'],
+      exchange: {
+        player: {
+          dealt: 2,
+          absorbed: [
+            {
+              cardId: 'p1',
+              side: 'player',
+              slotIndex: REPORTED_FACE_OFF_SLOT,
+              stackIndex: 0,
+              strengthBefore: 2,
+              strengthAfter: 1,
+              removed: false,
+            },
+          ],
+          discarded: 0,
+        },
+        adversary: {
+          dealt: 1,
+          absorbed: [
+            {
+              cardId: 'a3',
+              side: 'adversary',
+              slotIndex: REPORTED_FACE_OFF_SLOT,
+              stackIndex: 0,
+              strengthBefore: 1,
+              strengthAfter: 0,
+              removed: true,
+            },
+          ],
+          discarded: 1,
+        },
+      },
+      strengthReductions: [
+        {
+          cardId: 'p1',
+          side: 'player',
+          slotIndex: REPORTED_FACE_OFF_SLOT,
+          stackIndex: 0,
+          strengthBefore: 2,
+          strengthAfter: 1,
+        },
+      ],
+    };
+  }
+
+  interface DrivenArena {
+    readonly rows: ReturnType<typeof composeArenaRows>;
+    readonly sequence: ArenaDuelSequence;
+    readonly sprites: Map<string, ArenaRowSprite>;
+    readonly repaints: Array<{ cardId: string; side: 'player' | 'adversary'; strength: number }>;
+    readonly scene: FakeScene;
+  }
+
+  /** Drive one step through the real arena duel chain over inert row sprites. */
+  function driveArena(step: ImmediateFaceOffStep): DrivenArena {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const rows = composeArenaRows(step, bands);
+    const sequence = arenaDuelSequence(rows, step);
+    const sprites = new Map<string, ArenaRowSprite>(
+      [...rows.player, ...rows.adversary].map((card) => [
+        `${card.side}:${card.cardId}`,
+        { x: card.seat.x, y: card.seat.y, setScale: vi.fn() },
+      ]),
+    );
+    const repaints: DrivenArena['repaints'] = [];
+    const combatant = (side: 'player' | 'adversary', cardId: string): never => {
+      const row = rows[side].find((card) => card.cardId === cardId)!;
+      return {
+        cardId,
+        side,
+        slotIndex: row.slotIndex,
+        sprite: sprites.get(`${side}:${cardId}`)!,
+        displayedStrength: row.strength,
+      } as never;
+    };
+    const settled = vi.fn();
+    animator.duelPairs({
+      sequence,
+      resolvePair: (pair) => ({
+        attacker: combatant(pair.attackerSide, pair.attackerCardId),
+        defender: combatant(pair.defenderSide, pair.defenderCardId),
+      }),
+      resolveStraggler: (straggler) =>
+        sprites.get(`${straggler.side}:${straggler.cardId}`) as never,
+      onStrengthChange: (cardId, side, _slotIndex, strength) => {
+        repaints.push({ cardId, side, strength });
+      },
+      onComplete: settled,
+    });
+    drainArena(scene, settled);
+    return { rows, sequence, sprites, repaints, scene };
+  }
+
+  it('pins the wiped winner\'s pair final strength to zero on the record-driven path (AC1/AC4)', () => {
+    const step = mutualWipeStep();
+    const sequence = arenaDuelSequence(composeArenaRows(step, bands), step);
+
+    // The wiped-out winner's absorbed point is a pair of its own and lands on
+    // zero — the record removed the card, so it is destroyed like a defender.
+    const wipedWinnerPairs = sequence.pairs.filter((pair) => pair.attackerCardId === 'p1');
+    expect(wipedWinnerPairs).toHaveLength(1);
+    expect(wipedWinnerPairs[0]).toMatchObject({
+      attackerSide: 'player',
+      defenderSide: 'adversary',
+      attackerFinalStrength: 0,
+    });
+    // The losing champion's own final point lands on zero too.
+    expect(sequence.pairs[sequence.pairs.length - 1]!.defenderFinalStrength).toBe(0);
+  });
+
+  it('pins the wiped winner\'s pair final strength to zero on the row-paired fallback (AC4)', () => {
+    const step = mutualWipeRowPairedStep();
+    const sequence = arenaDuelSequence(composeArenaRows(step, bands), step);
+
+    // No absorption exchange record: the decided fallback pairs the rows
+    // weakest-first. The removed winner still reads zero — never its composed
+    // pre-resolution strength.
+    expect(sequence.tie).toBe(false);
+    expect(sequence.pairs).toHaveLength(1);
+    expect(sequence.pairs[0]).toMatchObject({
+      attackerCardId: 'p1',
+      defenderCardId: 'a3',
+      attackerFinalStrength: 0,
+      defenderFinalStrength: 0,
+    });
+    // The surviving supporter is unpaired and reports its recorded truth.
+    expect(sequence.stragglers).toEqual([
+      {
+        cardId: 'sup',
+        side: 'player',
+        finalStrength: 1,
+        removed: false,
+        slotIndex: 1,
+      },
+    ]);
+  });
+
+  it('crumbles both the wiped winner and the loser in the animator (AC1)', () => {
+    // Both the record-driven shape and the row-paired fallback must present
+    // both exit beats; the fallback is the shape that used to crumble only
+    // the defender.
+    for (const [shape, step] of [
+      ['record-driven', mutualWipeStep()],
+      ['row-paired fallback', mutualWipeRowPairedStep()],
+    ] as const) {
+      const { sprites, scene } = driveArena(step);
+      const p1 = sprites.get('player:p1')!;
+      const a3 = sprites.get('adversary:a3')!;
+      expect(
+        { shape, crumbles: crumbleTweensFor(scene, p1).length },
+      ).toEqual({ shape, crumbles: 1 });
+      expect(
+        { shape, crumbles: crumbleTweensFor(scene, a3).length },
+      ).toEqual({ shape, crumbles: 1 });
+      // The surviving supporter never leaves.
+      expect(
+        { shape, crumbles: crumbleTweensFor(scene, sprites.get('player:sup')!).length },
+      ).toEqual({ shape, crumbles: 0 });
+      // Each crumbled card is thrown clear of its own row: the player's card
+      // down and away, the adversary's up and away.
+      const throwFor = (target: ArenaRowSprite) =>
+        scene.tweens.add.mock.calls
+          .map(([options]) => options as Record<string, unknown>)
+          .filter(
+            (options) =>
+              options.targets === target && options.duration === RISING_THROW_DURATION,
+          );
+      expect({ shape, throws: throwFor(p1).map((options) => options.y) }).toEqual({
+        shape,
+        throws: [p1.y + RISING_THROW_DISTANCE],
+      });
+      expect({ shape, throws: throwFor(a3).map((options) => options.y) }).toEqual({
+        shape,
+        throws: [a3.y - RISING_THROW_DISTANCE],
+      });
+    }
+  });
+
+  it('keeps a decided step where the winner survives unchanged: one crumble and the repainted survivor (AC3)', () => {
+    const step = winnerSurvivesStep();
+    const { sequence, sprites, scene, repaints } = driveArena(step);
+
+    expect(sequence.pairs).toEqual([
+      expect.objectContaining({
+        attackerCardId: 'p1',
+        defenderCardId: 'a3',
+        attackerFinalStrength: 1,
+        defenderFinalStrength: 0,
+      }),
+    ]);
+    expect(crumbleTweensFor(scene, sprites.get('player:p1')!)).toHaveLength(0);
+    expect(crumbleTweensFor(scene, sprites.get('adversary:a3')!)).toHaveLength(1);
+    // The surviving winner is repainted to its truthful reduced strength.
+    expect(repaints.filter((repaint) => repaint.cardId === 'p1')).toEqual([
+      { cardId: 'p1', side: 'player', strength: 1 },
+    ]);
+  });
+
+  it('never rewrites the resolution record: presentation only (AC5)', () => {
+    for (const step of [mutualWipeStep(), mutualWipeRowPairedStep()]) {
+      const before = JSON.stringify(step);
+      driveArena(step);
+      expect(JSON.stringify(step)).toBe(before);
+    }
   });
 });

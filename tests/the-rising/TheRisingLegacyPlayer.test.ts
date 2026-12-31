@@ -92,7 +92,7 @@ import {
 } from '../../src/TheRisingAdversary';
 import { drawCard } from '../../src/TheRisingEconomy';
 import { ADVERSARIES, ROSTER, deathYear } from '../../src/TheRisingContent';
-import type { Seed } from '../../src/TheRisingContent';
+import type { Adversary, Seed } from '../../src/TheRisingContent';
 import {
   getProgressionMechanic,
   setProgressionMechanicOverride,
@@ -110,7 +110,7 @@ import {
   HAND_CAP,
   createInitialState,
   stackDepth,
-  topOfStack,
+  stackMembers,
   transition,
   type RisingState,
   type SpiritPlacement,
@@ -263,15 +263,6 @@ function legacySweep(mechanic: ProgressionMechanic): HeadlessSweepSummary {
 
 /** The legacy-conditioned report groups of the committed batch (measured once). */
 
-/**
- * The first test to touch the lazily-cached sweeps pays for **both** committed
- * 250-seed batches (≈ 0.5 s/seed for `progressiveFaceOff`, ≈ 0.25 s/seed for
- * `instantFaceOff` on the shared host), so it carries its own budget instead of
- * the suite-wide 180 s default. Later tests read the cache and stay cheap; the
- * harness's turn cap, not this value, is what bounds a genuine deadlock.
- */
-const BATCH_SWEEP_TIMEOUT = 1_500_000;
-
 // ── 1. Semantics: the constructive player, replayed (AC1) ───
 //
 // The harness exports no per-turn decision seam (`playerDecision`,
@@ -309,17 +300,18 @@ function playerPlacementLegal(
   if (!spirit) {
     return true;
   }
-  const adversaryId = topOfStack(state.board, slotIndex, 'adversary')?.adversaryId;
-  const opposing = adversaryId
-    ? ADVERSARIES.find((candidate) => candidate.id === adversaryId) ?? null
-    : null;
+  // Every resolvable member of the opposing (adversary) stack, bottom → top
+  // (RISE-0MY67343I006PUSX).
+  const opposingMembers = stackMembers(state.board, slotIndex, 'adversary')
+    .map((member) => ADVERSARIES.find((candidate) => candidate.id === member.adversaryId))
+    .filter((member): member is Adversary => member !== undefined);
   return evaluatePlacementGate({
     board,
     slotIndex,
     candidate: spirit,
-    contested: adversaryId !== undefined,
+    contested: stackDepth(state.board, slotIndex, 'adversary') > 0,
     ownOccupied: stackDepth(state.board, slotIndex, 'player') > 0,
-    opposing,
+    opposingMembers,
   }).legal;
 }
 
@@ -650,8 +642,25 @@ describe('the legacy constructive player — placement semantics (AC1)', () => {
     });
   }
 
-  it('never builds a player stack on the whole committed batch (both mechanics)', () => {
-    for (const mechanic of ['progressiveFaceOff', 'instantFaceOff'] as const) {
+  // One test per mechanic (RISE-0MXIX7D8K002QF65): each pays for exactly one
+  // committed 250-seed batch, and the per-mechanic cache means the file's total
+  // cost is unchanged. The earlier shape bundled **both** batches into a single
+  // test, which measured 1 720.8 s in isolation (0.72 of the 2 400 000 ms unit
+  // ceiling) and was therefore the first sweep to bust it under host
+  // contention. Split, each test holds ~860 s against its own budget — the
+  // same headroom the single-batch cadence spec has.
+  //
+  // `SWEEP_BUDGET_MS` is an explicit budget on top of the unit project's
+  // `testTimeout` ceiling (2_400_000 ms in `vite.config.ts`), never an
+  // undercutting override (RISE-0MXHND0V5004I7CN: the stale 1_500_000 ms
+  // override aborted a contended run that needed 2,214,187 ms). It is 4.2x the
+  // measured single-batch cost and two thirds of the suite's 5 400 s command
+  // cap, which is the real backstop at extreme contention. Later tests read the
+  // cache and stay cheap; the harness's turn cap, not this budget, is what
+  // bounds a genuine deadlock.
+  const SWEEP_BUDGET_MS = 3_600_000;
+  for (const mechanic of ['progressiveFaceOff', 'instantFaceOff'] as const) {
+    it(`never builds a player stack on the whole committed batch (${mechanic})`, () => {
       const sweep = legacySweep(mechanic);
       for (const summary of sweep.summaries) {
         const deepest = Math.max(...summary.finalState.board.map((slot) => slot.player.length), 0);
@@ -660,8 +669,8 @@ describe('the legacy constructive player — placement semantics (AC1)', () => {
           `${mechanic} ${summary.seed}: the constructive player never stacks`,
         ).toBeLessThanOrEqual(1);
       }
-    }
-  }, BATCH_SWEEP_TIMEOUT);
+    }, SWEEP_BUDGET_MS);
+  }
 });
 
 // ── 2. Reproduction: the committed batches (AC2) ────────────

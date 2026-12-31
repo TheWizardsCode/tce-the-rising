@@ -67,6 +67,13 @@
  * step is a version stamp rather than a data transform: a v6 save loads
  * unchanged and simply reports as v7.
  *
+ * **v7 → v8: the final-chance grant (RISE-0MX1TBYQ4005NWI3).** A completed
+ * whole-timeline wall grants the opponent exactly one final turn to break it,
+ * and the pending grant is a persisted `RisingState` field. A v7 save was
+ * written before the grant existed, so the v7→v8 step **adds**
+ * `finalChance: null` — a data transform, not a bare re-stamp — and the save
+ * reports as v8.
+ *
  * Migration stays **forward-only** (the core rejects a payload from a newer
  * schema), and it is a **pure function of the payload**: no I/O,
  * no time, no randomness, and no throw when a payload already lacks the
@@ -116,6 +123,11 @@ export type RisingSerializedState = string;
  * optional placement field), so nothing is dropped or rewritten — the payload
  * is simply re-stamped as v7.
  *
+ * **v7 → v8 (RISE-0MX1TBYQ4005NWI3):** the final-chance grant is a new
+ * persisted field, so a v7 payload (which never carries it) gains
+ * `finalChance: null` — a data transform. A payload that already carries the
+ * field is left untouched, so the step is idempotent.
+ *
  * Finally, the payload is stamped with {@link RISING_STATE_VERSION}. The
  * migration is **total** — it never throws on a well-formed payload, whatever
  * it carries.
@@ -153,6 +165,67 @@ export function migrateRisingSerializedState(
   const lastFaceOff = migrated.lastFaceOff;
   if (typeof lastFaceOff === 'object' && lastFaceOff !== null) {
     delete (lastFaceOff as Record<string, unknown>).placementBonus;
+  }
+  // v7 → v8: a pre-grant save has no `finalChance` field; add the explicit
+  // `null` (no pending chance) so it round-trips as a v8 state.
+  if (!('finalChance' in migrated)) {
+    migrated.finalChance = null;
+  }
+  // v8 → v9: a figure-attached moment (`momentId` on a placement) becomes a
+  // slot-bound moment (`playerMomentId` / `adversaryMomentId`), at most one per
+  // slot across both sides. Scan the player stack bottom → top, then the
+  // adversary stack bottom → top: the first moment found stays bound to the
+  // slot on its own side and every surplus moment goes face-up to its owner's
+  // discard pile. `momentId` is stripped from every placement.
+  if (Array.isArray(migrated.board)) {
+    const playerDiscard = Array.isArray(migrated.playerDiscard)
+      ? [...(migrated.playerDiscard as unknown[])]
+      : [];
+    const adversaryDiscard = Array.isArray(migrated.adversaryDiscard)
+      ? [...(migrated.adversaryDiscard as unknown[])]
+      : [];
+    const migratedBoard = (migrated.board as unknown[]).map((rawSlot) => {
+      if (typeof rawSlot !== 'object' || rawSlot === null || Array.isArray(rawSlot)) {
+        return rawSlot;
+      }
+      const slot = { ...(rawSlot as Record<string, unknown>) };
+      const toArray = (value: unknown): unknown[] =>
+        Array.isArray(value) ? [...value] : value === null || value === undefined ? [] : [value];
+      let keptMoment: { readonly side: 'player' | 'adversary'; readonly id: string } | null = null;
+      const convert = (members: unknown[], side: 'player' | 'adversary'): unknown[] =>
+        members.map((rawMember) => {
+          if (typeof rawMember !== 'object' || rawMember === null || Array.isArray(rawMember)) {
+            return rawMember;
+          }
+          const member = { ...(rawMember as Record<string, unknown>) };
+          if (typeof member.momentId !== 'string') {
+            return member;
+          }
+          const id = member.momentId;
+          delete member.momentId;
+          if (keptMoment === null) {
+            keptMoment = { side, id };
+          } else if (side === 'player') {
+            playerDiscard.push(id);
+          } else {
+            adversaryDiscard.push(id);
+          }
+          return member;
+        });
+      const player = convert(toArray(slot.player), 'player');
+      const adversary = convert(toArray(slot.adversary), 'adversary');
+      if (slot.player !== null && slot.player !== undefined) slot.player = player;
+      if (slot.adversary !== null && slot.adversary !== undefined) slot.adversary = adversary;
+      if (keptMoment !== null) {
+        const bound: { readonly side: 'player' | 'adversary'; readonly id: string } = keptMoment;
+        if (bound.side === 'player') slot.playerMomentId = bound.id;
+        else slot.adversaryMomentId = bound.id;
+      }
+      return slot;
+    });
+    migrated.board = migratedBoard;
+    migrated.playerDiscard = playerDiscard;
+    migrated.adversaryDiscard = adversaryDiscard;
   }
   migrated.version = RISING_STATE_VERSION;
   return JSON.stringify(migrated);

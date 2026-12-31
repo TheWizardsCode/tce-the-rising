@@ -1,4 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import {
+  resetDrawAndPlayOverride,
+  setDrawAndPlayOverride,
+} from '../../src/TheRisingDrawAndPlay';
+import {
+  resetTurnDrawOverride,
+  setTurnDrawOverride,
+} from '../../src/TheRisingTurnDraw';
 import type { LegalityResult } from '@rule-engine';
 import type {
   Adversary,
@@ -33,6 +41,7 @@ import {
   canPlaceFromHand,
   canPlaceInOrder,
   canMoveStackOnTimeline,
+  describeVoidedContestReason,
   moveStackOnTimeline,
   enumerateHandPlays,
   evaluateProgressiveEndCondition,
@@ -448,13 +457,32 @@ describe('TheRisingRules — ordered placement in canPlaceFromHand (AC1/AC2)', (
     expect(canPlaceFromHand(idle, A, 0, ROSTER).legal).toBe(true); // idle is place-legal
     const placePhase: RisingState = { ...idle, phase: 'place' };
     expect(canPlaceFromHand(placePhase, A, 1, ROSTER).legal).toBe(true); // ongoing play is place-legal
-    for (const phase of ['draw', 'discard', 'game-over'] as const) {
+    // Under the shipped draw-and-play default a placement is the legal follow-up
+    // to a draw (RISE-0MX1TETZA009I0AG); discard and game-over stay blocked.
+    expect(canPlaceFromHand({ ...idle, phase: 'draw' }, A, 2, ROSTER).legal).toBe(true);
+    for (const phase of ['discard', 'game-over'] as const) {
       const blocked: RisingState = { ...idle, phase };
       const result = canPlaceFromHand(blocked, A, 2, ROSTER);
       expect(result.legal).toBe(false);
       if (!result.legal) {
         expect(result.reason).toMatch(/phase/);
       }
+    }
+    // With both flags off (the legacy one-action turn) a draw still ends the
+    // turn, so a placement after it is refused exactly as before. (With
+    // turn-draw on the parked `draw` phase is the full action window —
+    // TheRisingTurnDrawPhaseWindow.)
+    setDrawAndPlayOverride(false);
+    setTurnDrawOverride(false);
+    try {
+      const result = canPlaceFromHand({ ...idle, phase: 'draw' }, A, 2, ROSTER);
+      expect(result.legal).toBe(false);
+      if (!result.legal) {
+        expect(result.reason).toMatch(/phase/);
+      }
+    } finally {
+      resetDrawAndPlayOverride();
+      resetTurnDrawOverride();
     }
   });
 
@@ -3044,5 +3072,172 @@ describe('TheRisingRules — moveStackOnTimeline', () => {
     const state = timelineState({}, { 2: 'adv-x' });
     expect(moveStackOnTimeline(state, 2, 3).result.legal).toBe(false);
     expect(moveStackOnTimeline(state, 2, 1).result.legal).toBe(false);
+  });
+});
+
+// ── The contested gate reads every member of the opposing stack ──
+//
+// Green since RISE-0MY67343I006PUSX widened the gate to the whole opposing
+// stack (parent RISE-0MY64VLOY006PHWN AC1); the regression was red-pinned here
+// by RISE-0MY6733K60025THV. The reported play: Máire Rua O'Brien and
+// Eoghan Rua Ó Néill into a slot whose adversary stack holds James Ussher
+// over Robert Devereux, 2nd Earl of Essex. Both player cards coexist with
+// the top card (Ussher) but neither with the buried Devereux, so the play can
+// never resolve a face-off — the gate now refuses it up front, naming the
+// buried figure.
+
+describe('TheRisingRules — the contested gate reads every member of the opposing stack (RISE-0MY6733K60025THV)', () => {
+  it('refuses the reported play against a stack with a buried non-contemporary, naming the buried figure', () => {
+    const CONTESTED_SLOT = 2;
+    const PLAY: readonly string[] = ['maire-rua-obrien', 'owen-roe-oneill'];
+    const base = createInitialState({
+      roster: SHIPPED_ROSTER,
+      drawDeck: [],
+      startingHand: [...PLAY],
+    });
+    const board = base.board.map((slot, index) =>
+      index === CONTESTED_SLOT
+        ? {
+            ...slot,
+            adversary: [
+              { adversaryId: 'robert-devereux-essex', eraId: 'gaelic-resurgence' },
+              { adversaryId: 'james-ussher', eraId: 'plantation-cromwell' },
+            ],
+          }
+        : slot,
+    );
+    const state: RisingState = { ...base, board };
+    // James Ussher (adult 1601–1656) sits on top, so both player cards coexist
+    // with the only card today's gate reads; the buried Robert Devereux (adult
+    // 1585–1601) coexists with neither Eoghan Rua Ó Néill (1605–1649) nor
+    // Máire Rua O'Brien (1635–1686) — the reported stacked face-off.
+    expect(topOfStack(state.board, CONTESTED_SLOT, 'adversary')?.adversaryId).toBe(
+      'james-ussher',
+    );
+
+    const result = canPlaceFromHand(state, PLAY, CONTESTED_SLOT, SHIPPED_ROSTER);
+    expect(result.legal, 'the buried Devereux member blocks the contest').toBe(false);
+    const reason = rejectionReason(result);
+    expect(reason, 'the rejection names the blocking buried figure').toContain(
+      'Robert Devereux',
+    );
+
+    // Nothing is placed: the play leaves the hand and the board untouched.
+    const boardBefore = structuredClone(state.board);
+    const played = applyPlay(state, PLAY, CONTESTED_SLOT, SHIPPED_ROSTER);
+    expect(played.result.legal).toBe(false);
+    expect(played.state).toBe(state);
+    expect(played.state.hand).toEqual([...PLAY]);
+    expect(stackMembers(played.state.board, CONTESTED_SLOT, 'player')).toEqual([]);
+    expect(played.state.board).toEqual(boardBefore);
+  });
+});
+
+describe('TheRisingRules — the voided-contest reason helper (RISE-0MY673591002LH6H)', () => {
+  const VOIDED_SLOT = 2;
+
+  /**
+   * A hand-built legacy board: Sorley Boy MacDonnell (adult 1525–1590) and
+   * James Ussher (adult 1601–1656) share no adult year, so the slot's facing
+   * stacks resolve **void** — the same fixture the interaction spec drives.
+   */
+  const voidedBoardState = (extraPlayerMember = false): RisingState => {
+    const base = createInitialState({
+      roster: SHIPPED_ROSTER,
+      drawDeck: [],
+      startingHand: [],
+    });
+    const player: SpiritPlacement[] = [
+      { spiritId: 'sorley-boy-macdonnell', eraId: 'gaelic-resurgence', year: 1505 },
+    ];
+    // Gráinne Ní Mháille (adult 1550–1603) **does** coexist with James Ussher
+    // (1601–1603 overlap), so she is never a blocking figure.
+    if (extraPlayerMember) {
+      player.push({ spiritId: 'grace-omalley', eraId: 'gaelic-resurgence', year: 1530 });
+    }
+    const board = base.board.map((slot, index) =>
+      index === VOIDED_SLOT
+        ? {
+            ...slot,
+            player,
+            adversary: [{ adversaryId: 'james-ussher', eraId: 'plantation-cromwell' }],
+          }
+        : slot,
+    );
+    return { ...base, board };
+  };
+
+  it('names the blocking figures and explains the void, quoting no year', () => {
+    const reason = describeVoidedContestReason(
+      stateBoardToLoopBoard(voidedBoardState()),
+      VOIDED_SLOT,
+    );
+    expect(reason, 'the voided slot reports a reason').not.toBeNull();
+    expect(reason).toContain('Sorley Boy MacDonnell');
+    expect(reason).toContain('James Ussher');
+    expect(reason).toContain('could not have been alive at the same time');
+    expect(reason).toContain('cannot coexist');
+    // The copy never re-derives the rule: no inline year comparison, so no
+    // year figure appears anywhere in the message.
+    expect(reason).not.toMatch(/\d{4}/);
+  });
+
+  it('names only the blocking pair, never a coexisting stack mate', () => {
+    const reason = describeVoidedContestReason(
+      stateBoardToLoopBoard(voidedBoardState(true)),
+      VOIDED_SLOT,
+    );
+    expect(reason).not.toBeNull();
+    expect(reason).toContain('Sorley Boy MacDonnell');
+    expect(reason).toContain('James Ussher');
+    expect(
+      reason,
+      'Gráinne Ní Mháille coexists with Ussher, so she never blocks',
+    ).not.toContain('Gráinne');
+  });
+
+  it('returns null when the facing stacks coexist', () => {
+    const base = createInitialState({
+      roster: SHIPPED_ROSTER,
+      drawDeck: [],
+      startingHand: [],
+    });
+    // Hugh O'Neill (adult 1570–1616) meets Sorley Boy MacDonnell
+    // (1525–1590) in 1570–1590, so the slot is a live contest.
+    const board = base.board.map((slot, index) =>
+      index === VOIDED_SLOT
+        ? {
+            ...slot,
+            player: [{ spiritId: 'hugh-oneill', eraId: 'plantation-cromwell', year: 1550 }],
+            adversary: [{ adversaryId: 'sorley-boy-macdonnell', eraId: 'gaelic-resurgence' }],
+          }
+        : slot,
+    );
+    expect(
+      describeVoidedContestReason(stateBoardToLoopBoard({ ...base, board }), VOIDED_SLOT),
+    ).toBeNull();
+  });
+
+  it('returns null for a slot that is not contested', () => {
+    const loop = stateBoardToLoopBoard(voidedBoardState());
+    expect(describeVoidedContestReason(loop, 0)).toBeNull();
+  });
+
+  it('returns null for an invalid slot index', () => {
+    const loop = stateBoardToLoopBoard(voidedBoardState());
+    expect(describeVoidedContestReason(loop, -1)).toBeNull();
+  });
+
+  it('treats a legacy card without a birth year as contestable', () => {
+    const loop = stateBoardToLoopBoard(voidedBoardState());
+    // The widened void guard is defensive: a hand-built legacy card with no
+    // birth year cannot be proven impossible, so the pair stays contestable
+    // and no void reason is reported (the `boardCardsCoexist` convention).
+    const legacy = loop.cards.map((card) =>
+      card.side === 'player' && card.slotIndex === VOIDED_SLOT
+        ? { ...card, birthYear: undefined }
+        : card,
+    );
+    expect(describeVoidedContestReason({ ...loop, cards: legacy }, VOIDED_SLOT)).toBeNull();
   });
 });

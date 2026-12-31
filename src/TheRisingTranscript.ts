@@ -329,13 +329,14 @@ export type RisingFaceOffInput = Omit<
 };
 
 /**
- * A moment card was played onto a board figure (RISE-0MWR1A414003RSF3).
+ * A moment card was played onto a board slot (RISE-0MWR1A414003RSF3; slot-bound
+ * by RISE-0MX0J5RV4003ZQDF).
  *
- * A moment is not placed in a slot as its own board card; it attaches to a
- * figure already on the board, so the record names the **target figure** (and
- * the slot it sat in) rather than a slot the play created. `signedValue` is the
- * base-strength change the play applied, read from the card's own side, so a
- * balance pass can read the effect without re-deriving the polarity.
+ * A moment is bound to the owner's side of the slot it was played on rather than
+ * attaching to a figure, so the record names the **slot** it was bound to.
+ * `signedValue` is the authored value of the moment's aura, read from the
+ * card's own side, so a balance pass can read the effect without re-deriving
+ * the polarity.
  */
 export interface RisingMomentPlayedEvent {
   readonly type: 'moment-played';
@@ -346,12 +347,28 @@ export interface RisingMomentPlayedEvent {
   readonly momentId: string;
   /** The moment card's title, for a readable transcript. */
   readonly momentTitle: string;
-  /** The figure the moment landed on. */
-  readonly targetFigureId: string;
-  /** The board slot the target figure sat in. */
-  readonly targetSlotIndex: number;
+  /** The board slot the moment was bound to. */
+  readonly slotIndex: number;
   /** The base-strength change the play applied (signed, from the card's side). */
   readonly signedValue: number;
+}
+
+/**
+ * A slot-bound moment was swept from play to its owner's face-up discard pile
+ * with no battle, when the enemy placed a character onto a slot holding no
+ * allied characters (RISE-0MX0J5U5Y001ZI8G).
+ */
+export interface RisingMomentSweptEvent {
+  readonly type: 'moment-swept';
+  readonly turn: number;
+  /** Which side owned the swept moment (`player` or `adversary`). */
+  readonly side: 'player' | 'adversary';
+  /** The swept moment card id. */
+  readonly momentId: string;
+  /** The swept moment card's title, for a readable transcript. */
+  readonly momentTitle: string;
+  /** The board slot the moment was bound to. */
+  readonly slotIndex: number;
 }
 
 /** A hand card was discarded to its side's face-up discard pile (RISE-0MVLJDX0J0070QXV). */
@@ -751,6 +768,7 @@ export type TheRisingTranscriptEvent =
   | RisingDrawEvent
   | RisingPlacementAttemptedEvent
   | RisingMomentPlayedEvent
+  | RisingMomentSweptEvent
   | RisingFaceOffEvent
   | RisingDiscardEvent
   | RisingRetireEvent
@@ -972,14 +990,13 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
     return this.recordEvent(event) as RisingPlacementAttemptedEvent;
   }
 
-  /** Record a moment played onto a board figure (RISE-0MWR1A414003RSF3). */
+  /** Record a moment played onto a board slot (RISE-0MWR1A414003RSF3). */
   recordMomentPlayed(
     turn: number,
     side: 'player' | 'adversary',
     momentId: string,
     momentTitle: string,
-    targetFigureId: string,
-    targetSlotIndex: number,
+    slotIndex: number,
     signedValue: number,
   ): RisingMomentPlayedEvent {
     return this.recordEvent({
@@ -988,10 +1005,30 @@ export class TheRisingTranscriptRecorder extends TranscriptRecorderBase<TheRisin
       side,
       momentId,
       momentTitle,
-      targetFigureId,
-      targetSlotIndex,
+      slotIndex,
       signedValue,
     }) as RisingMomentPlayedEvent;
+  }
+
+  /**
+   * Record a slot-bound moment swept to its owner's discard pile
+   * (RISE-0MX0J5U5Y001ZI8G).
+   */
+  recordMomentSwept(
+    turn: number,
+    side: 'player' | 'adversary',
+    momentId: string,
+    momentTitle: string,
+    slotIndex: number,
+  ): RisingMomentSweptEvent {
+    return this.recordEvent({
+      type: 'moment-swept',
+      turn,
+      side,
+      momentId,
+      momentTitle,
+      slotIndex,
+    }) as RisingMomentSweptEvent;
   }
 
   /** Record a discard of one hand card to its side's face-up discard pile. */

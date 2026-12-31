@@ -67,6 +67,7 @@
  */
 
 import { effectiveStrength } from '../TheRisingState';
+import type { MomentSide } from '../TheRisingContent';
 
 /** Width of a rendered card face, in logical pixels (132 = 96 × 1.375). */
 export const CARD_FACE_WIDTH = 132;
@@ -477,6 +478,44 @@ export interface MomentValueFace {
   readonly value: number;
   /** Whether the moment is single-person (positive-only) or two-person. */
   readonly polarity: 'single' | 'two-person';
+  /**
+   * The deck side the card is authored on. A two-person moment's polarity copy
+   * reads from this side (`RISE-0MXSTT9P7006MGNO` AC1/AC3): the card's own
+   * side receives `+N`, the opposing side `−N`, mirroring
+   * `momentSignedValueForCard` in `TheRisingContent`.
+   */
+  readonly side: MomentSide;
+}
+
+/**
+ * The signed value a moment applies to the participant on `participantSide`,
+ * read from the card's own side.
+ *
+ * The presentation-side twin of `momentSignedValueForCard` (`TheRisingContent`)
+ * for the structural {@link MomentValueFace} subset: a single-person moment is
+ * positive-only, a two-person moment gives `+moment.value` to the participant
+ * on the card's own side and `−moment.value` to the opposing one — the mirror
+ * `momentSignedValueForCard` folds (`RISE-0MXSTT9P7006MGNO` AC3). Every moment
+ * polarity label routes through here and through
+ * {@link formatSignedMomentValue}, so no copy path re-derives a sign locally;
+ * `tests/the-rising/MomentPolarityAgreement.test.ts` pins the agreement with
+ * the rules helper on every shipped card.
+ */
+export function momentSignedValueForParticipant(
+  moment: MomentValueFace,
+  participantSide: MomentSide,
+): number {
+  if (moment.polarity === 'single') return moment.value;
+  return moment.side === participantSide ? moment.value : -moment.value;
+}
+
+/** Render the signed value a moment applies to one participant side. */
+function formatParticipantSignedValue(
+  moment: MomentValueFace,
+  participantSide: MomentSide,
+): string {
+  const signed = momentSignedValueForParticipant(moment, participantSide);
+  return formatSignedMomentValue(Math.abs(signed), signed < 0);
 }
 
 /**
@@ -500,25 +539,40 @@ export function momentBadgeLabel(moment: MomentValueFace): string {
 /**
  * The signed value label attached to one participant's portrait side.
  *
- * A two-person moment's `+N` attaches to the **spirit** participant and its `−N`
- * to the **adversary** participant (`RISE-0MWJ74HD700475S1` AC4).
+ * The label carries the signed value the rules actually apply to that
+ * participant, read from the card's own side
+ * ({@link momentSignedValueForParticipant}): a spirit two-person card puts
+ * `+N` on the **spirit** participant and `−N` on the **adversary** participant
+ * (`RISE-0MWJ74HD700475S1` AC4), while an adversary two-person card mirrors
+ * the reading (`RISE-0MXSTT9P7006MGNO` AC1). A single-person moment is
+ * positive-only on either side.
  *
- * @param value The moment's strength magnitude.
- * @param side Which participant the label sits beside.
+ * @param moment The moment whose value is labelled.
+ * @param participantSide Which participant the label sits beside.
  */
 export function momentParticipantValueLabel(
-  value: number,
-  side: 'spirit' | 'adversary',
+  moment: MomentValueFace,
+  participantSide: MomentSide,
 ): string {
-  return formatSignedMomentValue(value, side === 'adversary');
+  // The card's own-side participant is the key figure, whose printed strength
+  // doubles in place of the `+value` bonus; the opposing participant is the
+  // named enemy, which loses the authored value.
+  if (moment.polarity === 'two-person' && participantSide === moment.side) {
+    return '\u00d72';
+  }
+  return formatParticipantSignedValue(moment, participantSide);
 }
 
 /**
  * The signed value as a phrase, for the face text and the tooltip.
  *
- * A single-person moment reads `+N strength`; a two-person moment reads
- * `+N spirit / −N adversary`. Every number comes from
- * {@link formatSignedMomentValue}, the same helper the badge consumes.
+ * A single-person moment reads `+N strength`; a two-person moment spells each
+ * participant's signed value from the card's own side
+ * ({@link momentSignedValueForParticipant}): a spirit card reads
+ * `+N spirit / −N adversary`, an adversary card mirrors it
+ * `+N adversary / −N spirit` (`RISE-0MXSTT9P7006MGNO` AC1). Every number
+ * comes from {@link formatSignedMomentValue}, the same helper the badge
+ * consumes.
  *
  * @param moment The moment whose value is described.
  */
@@ -526,10 +580,13 @@ export function momentValuePhrase(moment: MomentValueFace): string {
   if (moment.polarity === 'single') {
     return `${formatSignedMomentValue(moment.value)} strength`;
   }
-  return `${formatSignedMomentValue(moment.value)} spirit / ${formatSignedMomentValue(
+  // The aura is side-neutral; the key figure and named enemy roles read from
+  // the card's own side, so an adversary card mirrors the spirit wording.
+  const opposing: MomentSide = moment.side === 'spirit' ? 'adversary' : 'spirit';
+  return `allies ${formatSignedMomentValue(moment.value)} / key figure ${moment.side} doubled / named enemy ${opposing} ${formatSignedMomentValue(
     moment.value,
     true,
-  )} adversary`;
+  )}`;
 }
 
 /**
@@ -560,6 +617,109 @@ export const MOMENT_SIDE_VALUE_FONT_SIZE = BADGE_NUMERAL_FONT_SIZE;
  */
 export function momentSideValueAnchor(region: CardFaceRegion): { x: number; y: number } {
   return { x: region.x + region.width / 2, y: region.y + region.height - 2 };
+}
+
+// ── Board-figure moment bonus icon (RISE-0MX2DW63R0026YEP, formerly the
+//    moment bubble RISE-0MXN08L9B000GJVM) ─────────────────────────────────
+//
+// A board figure lifted (or, as a two-person moment's named enemy, reduced) by
+// a slot-bound moment paints a second, smaller bubble **directly below** its
+// main strength badge, in the free top-left stamp column. The two read
+// together for the arithmetic the rules fight at:
+//
+//   main badge    = authored − strengthReduction  (cardBadgeStrength)
+//   bonus icon    = rules-layer aura contribution  (slotMomentContributionForFigure)
+//   total the rules fight at = the two read together
+//
+// The bonus icon is per-face and per-character: it lists the value the moment
+// contributes to *that* figure (a plain allied `+value`, a key figure's
+// doubled printed strength, or a named enemy's `−value`), never a re-derived
+// copy of the moment card's own value.
+//
+// The bubble never folds the moment into the main badge, so a strength-2
+// spirit carrying a `+1` moment badges `2` and `+1`, and a damaged strength-2
+// spirit (reduction 1) carrying the same moment badges `1` and `+1` — which
+// sums to the rules total `max(0, 2 + 1 − 1) = 2`. The geometry below is
+// deliberately renderer-free so the non-overlap contract is a metrics test,
+// not an eyeball.
+
+/** Radius of the moment-contribution bubble, in card-local pixels (base: 7). */
+export const MOMENT_BUBBLE_RADIUS = 7 * CARD_FACE_SCALE_X;
+
+/**
+ * Vertical gap (card-local px) between the main strength badge, each moment
+ * bubble and the next bubble in the column.
+ */
+export const MOMENT_BUBBLE_GAP = 2.5;
+
+/**
+ * Font size (px) of the numeral painted in a moment bubble.
+ *
+ * Large enough to read a two-character signed value (`+1` / `−1`) inside the
+ * bubble, and smaller than the main badge numeral so the bubble never reads as
+ * authored strength.
+ */
+export const MOMENT_BUBBLE_FONT_SIZE = Math.round(9 * CARD_FACE_SCALE_X);
+
+/**
+ * The card-local centre of the `index`-th moment-contribution bubble.
+ *
+ * The bubble column is centred on the main strength badge's x
+ * ({@link BADGE_CENTRE}) and starts directly below the badge's bottom edge, so
+ * the bubble sits in the free top-left stamp column. The helper takes a
+ * **bubble index** so a figure reached by more than one moment lays out one
+ * bubble below another without redesign; the shipped one-moment-per-slot cap 
+ * (RISE-0MX0J5RV4003ZQDF) means only index `0` is reachable today, and the
+ * metrics test pins both index `0` and index `1` so a future multi-moment model
+ * can feed the same column without a redesigned layout.
+ *
+ * @param index The zero-based bubble index in the column.
+ */
+export function momentBubbleCentre(index: number): { x: number; y: number } {
+  const step = MOMENT_BUBBLE_RADIUS * 2 + MOMENT_BUBBLE_GAP;
+  return {
+    x: BADGE_CENTRE.x,
+    y: BADGE_CENTRE.y + BADGE_RADIUS + MOMENT_BUBBLE_GAP + MOMENT_BUBBLE_RADIUS + index * step,
+  };
+}
+
+/**
+ * The bounding box of the `index`-th moment-contribution bubble (the per-face
+ * bonus icon).
+ *
+ * Exposed as a region so the metrics test can assert containment and
+ * non-overlap against the badge, the era band, the portrait, the name band and
+ * the dates band without a renderer.
+ *
+ * @param index The zero-based bubble index in the column.
+ */
+export function momentBubbleRegion(index: number): CardFaceRegion {
+  const centre = momentBubbleCentre(index);
+  return {
+    x: centre.x - MOMENT_BUBBLE_RADIUS,
+    y: centre.y - MOMENT_BUBBLE_RADIUS,
+    width: MOMENT_BUBBLE_RADIUS * 2,
+    height: MOMENT_BUBBLE_RADIUS * 2,
+  };
+}
+
+/**
+ * The signed-value label painted in a board figure's moment bonus icon (the
+ * moment-contribution bubble beside the main strength badge).
+ *
+ * Delegates to {@link formatSignedMomentValue} — the one signed formatter the
+ * moment card face badge, the moment text and the tooltips all consume — so
+ * the icon can never disagree with the moment face or the host's tooltip. The
+ * signed value itself is the rules-layer aura contribution for that specific
+ * character (`slotMomentContributionForFigure` in `src/TheRisingRules.ts`,
+ * RISE-0MX2DW63R0026YEP); this helper only renders it: `+N` for a non-negative
+ * value, `−N` (U+2212) for a negative one. The renderer never re-derives the
+ * contribution.
+ *
+ * @param signedValue The moment's signed contribution to this card.
+ */
+export function momentBubbleLabel(signedValue: number): string {
+  return formatSignedMomentValue(Math.abs(signedValue), signedValue < 0);
 }
 
 /**

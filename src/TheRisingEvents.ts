@@ -102,6 +102,7 @@ import type {
   RisingGameEndEvent,
   RisingImmediateFaceOffEvent,
   RisingMomentPlayedEvent,
+  RisingMomentSweptEvent,
   RisingPlacementAttemptedEvent,
   RisingRetireEvent,
   RisingTimelineShiftEvent,
@@ -199,13 +200,22 @@ export interface TheRisingRetirePayload
 }
 
 /**
- * A moment card was played onto a board figure (RISE-0MWR1A414003RSF3).
+ * A moment card was played onto a board slot (RISE-0MWR1A414003RSF3; slot-bound
+ * by RISE-0MX0J5RV4003ZQDF).
  *
- * Carries the moment, the target figure and the slot it sat in, plus the
- * signed base-strength change, so the live feed can narrate the play.
+ * Carries the moment, the slot it was bound to and the side that played it,
+ * plus the signed value, so the live feed can narrate the play.
  */
 export interface TheRisingMomentPlayedPayload
   extends Omit<RisingMomentPlayedEvent, 'type'> {}
+
+/**
+ * A slot-bound moment was swept from play to its owner's face-up discard pile
+ * with no battle when the enemy placed onto an undefended slot
+ * (RISE-0MX0J5U5Y001ZI8G).
+ */
+export interface TheRisingMomentSweptPayload
+  extends Omit<RisingMomentSweptEvent, 'type'> {}
 
 /** The adversary played its next card to a shared-board slot. */
 export interface TheRisingAdversaryPlayedPayload
@@ -267,6 +277,7 @@ export interface TheRisingEventMap {
   discard: TheRisingDiscardPayload;
   retire: TheRisingRetirePayload;
   'moment-played': TheRisingMomentPlayedPayload;
+  'moment-swept': TheRisingMomentSweptPayload;
   'adversary-played': TheRisingAdversaryPlayedPayload;
   'face-off': TheRisingFaceOffPayload;
   'vp-awarded': TheRisingVpAwardedPayload;
@@ -346,8 +357,15 @@ export const THERISING_EVENT_CATALOGUE: readonly TheRisingEventCatalogueEntry[] 
   },
   {
     name: 'moment-played',
-    payload: 'turn, side, momentId, momentTitle, targetFigureId, targetSlotIndex, signedValue',
-    whenEmitted: 'A moment card is played onto a board figure (either side).',
+    payload: 'turn, side, momentId, momentTitle, slotIndex, signedValue',
+    whenEmitted: 'A moment card is played onto a board slot (either side).',
+    consumer: 'Dev "Game Events" overlay, replay',
+  },
+  {
+    name: 'moment-swept',
+    payload: 'turn, side, momentId, momentTitle, slotIndex',
+    whenEmitted:
+      'An enemy character placement sweeps a slot-bound moment to its owner\'s discard pile with no battle.',
     consumer: 'Dev "Game Events" overlay, replay',
   },
   {
@@ -574,7 +592,7 @@ export class TheRisingEventLog {
   }
 
   /**
-   * Record and emit a moment played onto a board figure (either side).
+   * Record and emit a moment played onto a board slot (either side).
    *
    * Call at the **commit point** — after the moment-play transition, before its
    * settle/presentation — so the play appears exactly once in both sinks
@@ -584,8 +602,7 @@ export class TheRisingEventLog {
    * @param side             - The playing side (`player` or `adversary`).
    * @param momentId         - The played moment card's id.
    * @param momentTitle      - The moment's title, for a readable feed.
-   * @param targetFigureId   - The figure the moment landed on.
-   * @param targetSlotIndex  - The board slot the target figure sat in.
+   * @param slotIndex        - The board slot the moment was bound to.
    * @param signedValue      - The base-strength change the play applied.
    */
   momentPlayed(
@@ -593,8 +610,7 @@ export class TheRisingEventLog {
     side: 'player' | 'adversary',
     momentId: string,
     momentTitle: string,
-    targetFigureId: string,
-    targetSlotIndex: number,
+    slotIndex: number,
     signedValue: number,
   ): void {
     this.recorder?.recordMomentPlayed(
@@ -602,8 +618,7 @@ export class TheRisingEventLog {
       side,
       momentId,
       momentTitle,
-      targetFigureId,
-      targetSlotIndex,
+      slotIndex,
       signedValue,
     );
     const payload: TheRisingMomentPlayedPayload = {
@@ -611,11 +626,42 @@ export class TheRisingEventLog {
       side,
       momentId,
       momentTitle,
-      targetFigureId,
-      targetSlotIndex,
+      slotIndex,
       signedValue,
     };
     this.emitter?.emit('moment-played', payload);
+  }
+
+  /**
+   * Record and emit a slot-bound moment swept from play to its owner's
+   * face-up discard pile with no battle (RISE-0MX0J5U5Y001ZI8G).
+   *
+   * Call at the **commit point** — alongside the enemy placement that swept
+   * it — so the removal is presented rather than appearing as an invisible
+   * loss.
+   *
+   * @param turn        - The turn the sweep happened on.
+   * @param side        - The side that **owned** the swept moment.
+   * @param momentId    - The swept moment card's id.
+   * @param momentTitle - The moment's title, for a readable feed.
+   * @param slotIndex   - The board slot the moment was bound to.
+   */
+  momentSwept(
+    turn: number,
+    side: 'player' | 'adversary',
+    momentId: string,
+    momentTitle: string,
+    slotIndex: number,
+  ): void {
+    this.recorder?.recordMomentSwept(turn, side, momentId, momentTitle, slotIndex);
+    const payload: TheRisingMomentSweptPayload = {
+      turn,
+      side,
+      momentId,
+      momentTitle,
+      slotIndex,
+    };
+    this.emitter?.emit('moment-swept', payload);
   }
 
   /**

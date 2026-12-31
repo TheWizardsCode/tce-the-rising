@@ -47,6 +47,7 @@ import {
 import {
   risingEndStateCopy,
   risingEndStateTitle,
+  risingFinalChanceCopy,
 } from '../../src/scenes/TheRisingRenderer';
 import {
   resetTimelineVictoryOverride,
@@ -267,5 +268,68 @@ describe('risingEndStateCopy — the build flag and the retired last-slot race (
     };
 
     expect(risingEndStateCopy(state)).toBe(BOTH_IMMOBILE_COPY);
+  });
+});
+
+// ── The final chance (RISE-0MX1TBYQ4005NWI3 AC6) ────────────────────────
+//
+// A completed wall no longer ends the match on the action that completes it:
+// the opponent gets one final turn. The end copy names a wall that **survived**
+// that chance, and `risingFinalChanceCopy` surfaces whose turn it is while the
+// grant is pending (the scene shows it on the dedicated banner).
+describe('the final chance — end copy and live notice (AC6)', () => {
+  /** A wall state with a pending final-chance grant. */
+  function withChance(
+    wallSide: 'player' | 'adversary',
+  ): RisingState {
+    const state = stateWith({
+      playerSlots: wallSide === 'player' ? ALL_SLOTS : undefined,
+      adversarySlots: wallSide === 'adversary' ? ALL_SLOTS : undefined,
+      mobile: true,
+    });
+    return {
+      ...state,
+      finalChance: {
+        wallSide,
+        side: wallSide === 'player' ? 'adversary' : 'player',
+        turn: state.turn,
+      },
+    };
+  }
+
+  it('names a survived player wall in the end copy', () => {
+    setTimelineVictoryOverride(true);
+    expect(risingEndStateCopy(withChance('player'))).toBe(
+      'Your whole-timeline wall survived the adversary’s final chance — the match is yours.',
+    );
+  });
+
+  it('names a survived adversary wall in the end copy', () => {
+    setTimelineVictoryOverride(true);
+    expect(risingEndStateCopy(withChance('adversary'))).toBe(
+      'The adversary’s whole-timeline wall survived your final chance — the match is theirs.',
+    );
+  });
+
+  it('keeps the plain wall wording when no final chance was granted', () => {
+    setTimelineVictoryOverride(true);
+    const state = stateWith({ playerSlots: ALL_SLOTS, mobile: true });
+    expect(risingEndStateCopy(state)).toBe(PLAYER_WALL_COPY);
+  });
+
+  it('risingFinalChanceCopy is null without a grant', () => {
+    expect(risingFinalChanceCopy(stateWith({ playerSlots: ALL_SLOTS }))).toBeNull();
+  });
+
+  it('risingFinalChanceCopy names the player final turn and the consequence', () => {
+    expect(risingFinalChanceCopy(withChance('adversary'))).toContain(
+      'Final chance: break the adversary’s wall',
+    );
+  });
+
+  it('risingFinalChanceCopy names the adversary final turn', () => {
+    expect(risingFinalChanceCopy(withChance('player'))).toContain(
+      'The adversary has one final chance to break your wall',
+    );
   });
 });

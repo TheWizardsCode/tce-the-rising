@@ -2,10 +2,11 @@
  * 1916: The Rising — the right-click **wiring**
  * (RISE-0MWO84ESU0088F0P, parent RISE-0MWNEC7QC003KN5W).
  *
- * The menu model (`TheRisingContextMenu`) and its view
- * (`TheRisingContextMenuView`) have their own specs. This one pins the layer in
- * between — the card pointer wiring and the renderer's event-time target
- * resolution:
+ * The menu model (`TheRisingContextMenu`) has its own spec, the scene seam
+ * (model → engine content, chosen id → dispatch command) a second, and the
+ * engine's shared overlay/controller (`ui/ContextMenu`) its own in `core/`.
+ * This one pins the layer in between — the card pointer wiring and the
+ * renderer's event-time target resolution:
  *
  *   - AC1: a right-click on a hand face asks for a menu built from the **live**
  *     hand index (never a captured paint-time index);
@@ -16,8 +17,9 @@
  *     arms a stack or draws/discards, and the existing primary handlers still
  *     work;
  *   - AC5: a right-click on another card asks again for the newly pressed card,
- *     so the view's `show` repaints for the new target (the dismissal half is
- *     pinned by the view's own re-open/dismissal spec).
+ *     so the engine controller's `show` repaints for the new target (the
+ *     dismissal half is pinned by the engine's own `Core → ContextMenu` spec
+ *     and by the browser spec).
  *
  * The controller is driven through the same fake sprites and scene a unit
  * environment can provide; the real Phaser input layer and the rendered

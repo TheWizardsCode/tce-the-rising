@@ -4,12 +4,34 @@
  * Composes the pure pieces of the adversary loop into one deterministic turn
  * under the confirmed core loop (RISE-0MV75X0CS0059QL1). The adversary holds a
  * hand (start three, cap five), draws for free from its own seeded deck, and
- * each turn takes **one** action chosen by a fully deterministic policy
- * ({@link adversaryDecision}): **place a winning placement immediately when
- * one exists** (its face-off, with the shared face-off arithmetic applied on
- * both sides, would be won), otherwise **draw** while a draw is legal, otherwise
- * **place** into the least-bad free slot — a losing slot only when every free
- * slot loses ({@link adversaryChoosePlacement}, RISE-0MVBEJ3S8006YFHK).
+ * each turn normally takes **one** action chosen by a fully deterministic
+ * policy ({@link adversaryDecision}) — or, under the shipped **draw-and-play**
+ * flag (`VITE_RISING_DRAW_AND_PLAY`, on, RISE-0MX1TETZA009I0AG), a **draw first
+ * when the draw is legal and then that action**, a two-step turn; the
+ * one-action ladder is kept when the flag is off.
+ *
+ * **The decision is a bounded, reply-aware search, not a one-ply ladder**
+ * (RISE-0MWO54MAC008SIJ7, parent RISE-0MWNER7RZ0052BCO; the analysis, algorithm,
+ * cost and fairness contract live in `docs/ai-adversary-design.md`). The
+ * place-selection path consults
+ * {@link ./TheRisingAdversarySearch.searchAdversaryAction}, which
+ * walks two adversary plies — adversary play → the player's best reply →
+ * adversary follow-up — under a hard per-decision visit budget
+ * ({@link ./TheRisingAdversarySearch.SEARCH_VISIT_BUDGET}) and prices the
+ * player's reply before the adversary's play is committed. The win-first,
+ * final-chance wall-breaking, moment, denial and `instantFaceOff` sacrifice
+ * rungs still short-circuit first, so their existing semantics survive; the
+ * fallback placement is then chosen by the search rather than the retired
+ * static {@link scoreTimelinePlay} ranking. The **draw-while-legal precedence
+ * is restored** (RISE-0MWO54MO6002FTJP, the retune child's re-measurement of
+ * the integration child's retirement): the search does not model the draw as a
+ * candidate action, so retiring the precedence collapsed `progressiveFaceOff`
+ * to a ~0.98 player win rate; a legal draw therefore outranks a fallback
+ * placement again, with `drawWhileLegal: false` keeping the retired place-first
+ * switch as the documented opt-out. The policy stays pure and deterministic
+ * — the same state yields the same decision, with no `Math.random()` and no
+ * read of the player's hand or either deck order (the information-parity
+ * contract in {@link ./TheRisingAdversarySearch}).
  * **Discarding a dead card is the escape hatch, in two shapes**
  * (RISE-0MVWIE5FA000Q3VX AC3, Q1 = b): when no hand card has a **legal ordered
  * placement** *and* no draw is legal, the policy **discards** the deterministic
@@ -21,8 +43,7 @@
  * stack's base strength as VP. The comparison is the chooser's own ranking —
  * place when the best play is winning or uncontested (or a neutral tie),
  * discard only when it loses — so no new face-off arithmetic is introduced and
- * the win-first, `instantFaceOff` sacrifice and draw-while-legal rungs are
- * unchanged. The superseded **lowest-strength-only** rule survives as the
+ * the win-first and `instantFaceOff` sacrifice rungs are unchanged. The superseded **lowest-strength-only** rule survives as the
  * deterministic **tie-break** among equally unplayable (or equally playable)
  * cards, with hand order as the final tie-break
  * (RISE-0MVWIE46B005C8ME AC2).
@@ -135,7 +156,12 @@
  *
  * 1. **Date fit** — the signed distance between a card's death-year band and
  *    the candidate slot's band ({@link dateFitDistance}), 0 for an exact band
- *    match. Each band of misfit costs {@link DATE_FIT_WEIGHT}.
+ *    match. Each band of misfit costs {@link DATE_FIT_WEIGHT}, and a band of
+ *    **early** misfit (slot earlier than the card's epoch band) costs an extra
+ *    {@link EARLY_DATE_FIT_PENALTY} because parking a recent card early raises
+ *    the chronological floor for the slots to its right and blocks the early
+ *    cards (the producer audit ruling of 2026-12-19,
+ *    `docs/balance/ai-strength-2026-12-19.md`).
  * 2. **Order fit** — each adjacent pair of the adversary's own cards that would
  *    decrease in death year after the insertion costs
  *    {@link ORDER_VIOLATION_PENALTY}, so a date-consistent alternative is
@@ -153,6 +179,19 @@
  * lowest slot, then the earliest death year, then hand order. All four weights
  * are exported and overridable through {@link AdversaryTurnOptions} so balance
  * tooling and tests can retune the trade-off without touching policy code.
+ *
+ * **Epoch alignment (2026-12-19 audit ruling).** The producer's manual review
+ * of the shipped reply-aware policy found the AI still put relatively recent
+ * cards in earlier slots, blocking the placement of the early cards, and spread
+ * cards thinly instead of building strength on single slots. Two policy changes
+ * answer it (`docs/balance/ai-strength-2026-12-19.md`): the asymmetric
+ * {@link EARLY_DATE_FIT_PENALTY} above, and the convex force-concentration term
+ * in the search leaf's standing position
+ * (`./TheRisingAdversarySearch.CONCENTRATION_WEIGHT`), which rewards stacking
+ * strength into one slot over spreading it across several. The search also
+ * keeps the acting play's own placement score in its non-leaf value
+ * (`REPLY_PLACEMENT_WEIGHT`), so the epoch and stack terms reach the decision
+ * rather than being dropped when the reply model answers.
  *
  * **Timeline coverage (RISE-0MW2AYWRP009NR9X, parent AC5).** While the
  * timeline-victory ruleset is on ({@link getTimelineVictory}), the policy also
@@ -223,15 +262,17 @@
  * shipped mechanics keep their documented ladder byte-identical
  * ({@link scoreSacrificePlacement} / {@link adversaryChooseSacrifice}).
  *
- * **The moment rung (RISE-0MWJHR4IQ000MHPU).** Directly below the
- * winning-placement rung and above the denial / sacrifice / draw / retire /
- * discard rungs, the adversary may **play a moment** when one improves a
- * slot's outcome: {@link adversaryChooseMoment} enumerates each held moment
- * crossed with each of its participant figures already on the board, prices
- * it with {@link scoreMomentPlay} — a weighted score over the **verdict
- * flip**, the **strength delta** and the **denial-like value**, reading the
- * moment's **mirrored polarity as written** — and the best admissible play
- * (`net > {@link MOMENT_NET_THRESHOLD}`) becomes the turn's single action.
+ * **The moment rung (RISE-0MWJHR4IQ000MHPU; slot-targeted since
+ * RISE-0MX0J5VB7006NJHW).** Directly below the winning-placement rung and
+ * above the denial / sacrifice / draw / retire / discard rungs, the adversary
+ * may **play a moment** when one improves a slot's outcome:
+ * {@link adversaryChooseMoment} enumerates each held moment crossed with each
+ * board slot, prices it with {@link scoreMomentPlay} — a weighted score over
+ * the **verdict flip**, the **strength delta**, the **denial-like value** and
+ * the no-battle **sweep penalty**, built from the summed allied slot buff and
+ * the named-enemy debuff ({@link momentSlotAuraTerms}) — and the best
+ * admissible play (`net > {@link MOMENT_NET_THRESHOLD}`) becomes the turn's
+ * single action.
  * A moment in hand is never a placement candidate, and a winning placement
  * is never passed over for a moment.
  *
@@ -292,7 +333,9 @@ import {
   deathYear,
   findMomentById,
   isMomentId,
-  momentSignedValueForCard,
+  momentGateFigure,
+  momentParticipants,
+  momentSlotAdjustment,
   type Adversary,
   type AdversaryDeck,
   type MomentCard,
@@ -300,6 +343,7 @@ import {
   type MomentPolarity,
   type MomentSide,
   type Roster,
+  type Spirit,
 } from './TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
@@ -313,16 +357,16 @@ import {
   retireRejection,
   stackDepth,
   stackMembers,
-  topOfStack,
   transition,
   type BoardSlot,
   type RisingState,
-  type StackSide,
 } from './TheRisingState';
+import type { BoardSide } from './TheRisingOrdering';
 import {
   boardCardAt,
   boardCardsAt,
   boardCardsCoexist,
+  canPlaceInOrder,
   evaluatePlacementGate,
   evaluateSupportBonus,
   evaluateTimelineControl,
@@ -343,6 +387,11 @@ import {
   isImmediateFaceOffMechanic,
   type ProgressionMechanic,
 } from './TheRisingProgression';
+import { getDrawAndPlay } from './TheRisingDrawAndPlay';
+import {
+  searchAdversaryAction,
+  type AdversarySearchAction,
+} from './TheRisingAdversarySearch';
 /** Options accepted by the adversary-turn helpers. */
 export interface AdversaryTurnOptions {
   /** Deck to resolve adversary strengths from (defaults to {@link ADVERSARIES}). */
@@ -351,6 +400,16 @@ export interface AdversaryTurnOptions {
   readonly roster?: Roster;
   /** Cost of one band of date misfit (defaults to {@link DATE_FIT_WEIGHT}). */
   readonly dateFitWeight?: number;
+  /**
+   * Extra cost per band when the candidate slot is **earlier** than the card's
+   * epoch band (defaults to {@link EARLY_DATE_FIT_PENALTY}).
+   */
+  readonly earlyDateFitPenalty?: number;
+  /**
+   * Value per point of force-concentration advantage in the search leaf's
+   * standing position (defaults to the search module's `CONCENTRATION_WEIGHT`).
+   */
+  readonly concentrationWeight?: number;
   /** Cost of one adjacent own-order violation (defaults to {@link ORDER_VIOLATION_PENALTY}). */
   readonly orderViolationPenalty?: number;
   /** Value of a per-slot face-off denial (defaults to {@link BLOCK_FACEOFF_WEIGHT}). */
@@ -410,6 +469,15 @@ export interface AdversaryTurnOptions {
    */
   readonly deepStackThreshold?: number;
   /**
+   * The refill probability a freed slot must reach before the retire rung gives
+   * it up (defaults to {@link RETAKE_ADVANTAGE_THRESHOLD}). A documented,
+   * overridable balance lever: raising it makes the AI keep its wall more
+   * conservatively, lowering it restores the older eagerness. Because it is an
+   * option, tests can pin the gate’s behaviour without depending on the shipped
+   * default (RISE-0MX0IGODG009WP74).
+   */
+  readonly retireAdvantageThreshold?: number;
+  /**
    * Value per point of the **enemy** stack's base strength that a denial attack
    * removes (defaults to {@link DENIAL_ENEMY_STACK_WEIGHT}). One of the
    * denial-price levers of RISE-0MW18TL9N000NHS2.
@@ -454,6 +522,28 @@ export interface AdversaryTurnOptions {
    */
   readonly retire?: boolean;
   /**
+   * Whether the reply-aware search chooses the fallback placement (defaults to
+   * `true`). The committed before-baseline sweeps were measured with the
+   * one-ply fallback, so their reproduction tests pass `searched: false` to
+   * replay those figures; the interactive game and the retune child leave it
+   * on. It is the same kind of documented, overridable gate as {@link retire}.
+   */
+  readonly searched?: boolean;
+  /**
+   * Whether the **draw-while-legal** precedence is in force (defaults to
+   * `true`). The retune child's re-measurement
+   * (RISE-0MWO54MO6002FTJP) found the precedence load-bearing: the search
+   * does not model the draw as a candidate action, so retiring it (the
+   * integration child's place-first switch) collapsed `progressiveFaceOff` to
+   * a ~0.98 player win rate on the committed batch. The draw rung therefore
+   * outranks a fallback placement again by default. Pass `drawWhileLegal:
+   * false` to opt into the retired place-first precedence, which the
+   * before-baseline reproduction tests do not need (they pass
+   * `drawWhileLegal: true` / `searched: false` to replay those figures
+   * exactly).
+   */
+  readonly drawWhileLegal?: boolean;
+  /**
    * The moment cards the judgement reads (defaults to {@link MOMENT_CARDS}).
    * The adversary's moment deck is the shipped content mirror; a test passes
    * a small fixture deck so its arithmetic does not depend on any particular
@@ -484,6 +574,13 @@ export interface AdversaryTurnOptions {
    * RISE-0MWJHR10Q009U5MR.
    */
   readonly momentThreshold?: number;
+  /**
+   * The fixed penalty charged when a moment is played onto a slot holding **no
+   * allied characters** (defaults to {@link MOMENT_SWEEP_PENALTY}). A moment on
+   * such a slot buffs nobody and is swept when the enemy takes the slot with no
+   * battle, so the price must pay for the likely discard.
+   */
+  readonly momentSweepPenalty?: number;
 }
 
 /** The number of timeline bands (one per board slot). */
@@ -502,6 +599,35 @@ export const DATE_FIT_WEIGHT = 1;
 
 /** Default cost of one adjacent own-order violation (see {@link DATE_FIT_WEIGHT}). */
 export const ORDER_VIOLATION_PENALTY = 2;
+
+/**
+ * Default **extra** cost per band when a play places a card in a slot **earlier**
+ * than the card's own epoch band (`dateFit < 0`) — the producer's audit ruling
+ * of 2026-12-19 (`docs/balance/ai-strength-2026-12-19.md`).
+ *
+ * The symmetric {@link DATE_FIT_WEIGHT} prices a band of misfit in either
+ * direction alike. Placing a *relatively recent* card in an *earlier* slot is
+ * not symmetric with the reverse: because an empty slot may only be opened in
+ * chronological order across the shared timeline, a late-dated card parked
+ * early sets a high floor for every slot to its right and **blocks the early
+ * cards** from being placed there. The producer's feedback asks the AI to lean
+ * towards the card's own epoch band, and — when it deviates for a clear
+ * strategic advantage — to keep the deviation near the correct epoch. This
+ * extra per-band cost, applied only to the early direction, encodes that
+ * asymmetry: a card placed early pays `DATE_FIT_WEIGHT + EARLY_DATE_FIT_PENALTY`
+ * per band, a card placed late pays only `DATE_FIT_WEIGHT` per band, and an
+ * exact-epoch placement pays nothing.
+ *
+ * It is one named, overridable lever
+ * ({@link AdversaryTurnOptions.earlyDateFitPenalty}) so the balance sweep can
+ * re-measure it without touching the arithmetic. It is part of the reply-aware
+ * policy and is gated off when {@link AdversaryTurnOptions.searched} is
+ * explicitly `false` (the frozen one-ply baseline the committed historical
+ * payloads were measured with), so those payloads stay reproducible.
+ *
+ * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
+ */
+export const EARLY_DATE_FIT_PENALTY = 4;
 
 /**
  * Build-time slot-0 shift gate (RISE-0MWJ8K6TZ006UY94). The slot-0
@@ -721,6 +847,54 @@ export const TIMELINE_COVERAGE_WEIGHT = 1;
 export const DEEP_STACK_THRESHOLD = 2;
 
 /**
+ * How many future draws the retire rung’s refill estimate looks ahead
+ * (RISE-0MX0IGODG009WP74, parent AC2).
+ *
+ * The adversary retires an own timeline stack only for the **chance** of
+ * refilling the freed slot later, so the retire is only worth taking when a
+ * fitting card is likely to arrive within a short horizon. This constant is
+ * that horizon: the at least-one-fits probability ({@link
+ * evaluateSlotRetakeExpectation}) resolves over the next `h = min(horizon, N)`
+ * draws from the remaining deck, `1 − C(N−K, h) / C(N, h)`.
+ *
+ * Bounded and documented by design: a small constant keeps the estimate a
+ * composition count over the deck instead of an unbounded search, so the same
+ * state always reports the same number and the balance sweep can replay it
+ * (no `Math.random()`). The shipped value is tuned through the AC4 250-seed
+ * sweep and recorded in `docs/balance/retire-advantage-decision.md`.
+ *
+ * Units: draws (an integer count of future turns’ worth of deck cards).
+ */
+export const RETAKE_HORIZON_DRAWS = 3;
+
+/**
+ * The refill probability a freed slot must reach before the retire rung gives
+ * the slot up (RISE-0MX0IGODG009WP74, parent AC3).
+ *
+ * Retiring a wall card is only worth it when the slot is likely to be retaken:
+ * holding a card in **every** slot is itself a win condition, and a placed card
+ * carries its strength and chronological bonus, so an unreplaced retire is a
+ * straight loss of tempo, board position and the wall race — strictly worse
+ * than discarding a dead hand card, which could not be played anyway.
+ *
+ * The bar is expressed on {@link evaluateSlotRetakeExpectation}’s estimate
+ * (`[0, 1]`, the chance a fitting card arrives within
+ * {@link RETAKE_HORIZON_DRAWS} draws). A candidate slot is retired only when
+ * the estimate reaches this value; otherwise {@link adversaryChooseRetire}
+ * returns `null` and {@link adversaryDecision} falls through to the existing
+ * discard rung. This is the operationalisation of “the retire must beat the
+ * ladder’s next option (the discard escape)”: a refill above the bar is worth
+ * more than the discard, one below it is not.
+ *
+ * A documented, overridable balance lever via
+ * {@link AdversaryTurnOptions.retireAdvantageThreshold}, tuned through the AC4
+ * 250-seed sweep and recorded in `docs/balance/retire-advantage-decision.md`.
+ *
+ * Units: a probability in `[0, 1]`.
+ */
+export const RETAKE_ADVANTAGE_THRESHOLD = 0.5;
+
+/**
  * Value of one point of an enemy stack's **base strength** in the denial price
  * (defaults to `1`).
  *
@@ -820,14 +994,20 @@ export const FOLLOW_UP_HELD_CERTAINTY = 1;
 
 /**
  * Value of **one verdict step** a moment gains the adversary
- * ({@link scoreMomentPlay}, defaults to `2`).
+ * ({@link scoreMomentPlay}, shipped `2`).
  *
  * A moment's verdict flip prices the swing in the slot's three-state outcome:
  * `loss → tie` and `tie → win` are each one step, `loss → win` is two. The
  * weight scales each step, so a full loss→win flip is worth twice a single
- * band at the default `2`. The ladder is `loss` (`0`), `tie` (`1`), `win`
+ * band at the shipped `2`. The ladder is `loss` (`0`), `tie` (`1`), `win`
  * (`2`); an uncontested slot (`null`) scores `0` steps — there is no contest
  * to flip.
+ *
+ * **250-seed re-tune (RISE-0MX0J5VB7006NJHW).** Re-measured on the committed
+ * `rising-moment-adversary` batch under slot-targeted pricing: lowering this
+ * to `1` left the chosen threshold-1 reading byte-identical (the admissible
+ * plays are strength-delta driven), so the shipped `2` is retained for the
+ * verdict flips the slot aura can still buy.
  *
  * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
  */
@@ -835,15 +1015,23 @@ export const MOMENT_VERDICT_FLIP_WEIGHT = 2;
 
 /**
  * Value of one point of **adversary-favouring margin** a moment adds to the
- * resolved slot total ({@link scoreMomentPlay}, defaults to `1`).
+ * resolved slot total ({@link scoreMomentPlay}, shipped `1`).
  *
- * A moment changes the target figure's base strength, so the slot's margin —
- * `own total − enemy total`, each the summed base strengths plus the support
- * bonus — moves by the moment's signed value. A `+N` on an own figure and a
- * `−N` on an enemy figure both move the margin the same one point in the
- * adversary's favour; the term prices that movement even when it does not
- * cross a verdict boundary. A moment never enters the support bonus, so the
- * delta is exactly the signed value and never a support swing.
+ * A slot-bound moment changes the slot's margin — `own total − enemy total`,
+ * each the summed base strengths plus the support bonus — through the rules
+ * layer's slot aura: every allied character gains the authored value, the key
+ * figure doubles its printed strength in place of that bonus, and a two-person
+ * moment's named enemy loses the authored value. The term prices that summed
+ * movement even when it does not cross a verdict boundary. A moment never
+ * enters the support bonus, so the delta is the aura movement and never a
+ * support swing.
+ *
+ * **250-seed re-tune (RISE-0MX0J5VB7006NJHW).** Retained at `1`: the shipped
+ * threshold `1` with this weight admits the two-person subtype (3 fires on the
+ * batch, matching the pre-slot baseline) while cutting the moment-happy
+ * threshold-0 reading (`263` fires on `154` seeds) to `139` fires on `106`
+ * seeds; raising the threshold to `2` silenced the two-person subtype
+ * entirely.
  *
  * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
  */
@@ -851,14 +1039,20 @@ export const MOMENT_STRENGTH_DELTA_WEIGHT = 1;
 
 /**
  * Value of one point of **enemy base strength** a moment shaves
- * ({@link scoreMomentPlay}, defaults to `1`).
+ * ({@link scoreMomentPlay}, shipped `1`).
  *
- * A two-person moment read on the spirit participant subtracts its value from
- * an enemy figure — the denial-like half of the mirrored polarity. The term
- * prices the magnitude of that reduction (`max(0, −signedValue)`), so a boost
- * carries no denial value and a `−N` reduction carries exactly `N`; it is the
- * same kind of term as the denial price's enemy-stack weight, but for a
- * moment the shave is a single figure rather than a whole removed stack.
+ * A two-person moment's **named enemy** on the slot's opposing side loses the
+ * authored value — the denial-like half of the mirrored polarity, read from
+ * the same {@link momentSlotAdjustment} the resolver uses. The term prices
+ * that magnitude (`1` or `2` when the named enemy is present, `0` otherwise);
+ * it is the same kind of term as the denial price's enemy-stack weight, but
+ * for a moment the shave is a single named figure rather than a whole removed
+ * stack.
+ *
+ * **250-seed re-tune (RISE-0MX0J5VB7006NJHW).** Retained at `1`: a candidate
+ * grid at `2` and `3` left the chosen threshold-1 batch unchanged (the named
+ * enemy is rarely on the moment's slot in the seed batch), so no evidence
+ * justified adding weight to the debuff.
  *
  * Units: additive score points, same scale as {@link DATE_FIT_WEIGHT}.
  */
@@ -866,18 +1060,42 @@ export const MOMENT_DENIAL_VALUE_WEIGHT = 1;
 
 /**
  * The net a moment must **exceed** before it is worth the turn
- * ({@link scoreMomentPlay}, defaults to `0`).
+ * ({@link scoreMomentPlay}, shipped `1`).
  *
  * A net at or below the threshold means the moment does not improve the
  * slot's outcome enough to spend the turn's single action, so it is refused.
- * The shipped default `0` keeps every strictly-favourable moment admissible;
- * a balance review can move it through
- * {@link AdversaryTurnOptions.momentThreshold} without touching the
- * arithmetic.
+ * The shipped `1` (raised from the figure-priced `0`) makes a moment clear a
+ * real bar rather than merely being strictly favourable; a balance review can
+ * move it through {@link AdversaryTurnOptions.momentThreshold} without
+ * touching the arithmetic.
+ *
+ * **250-seed re-tune (RISE-0MX0J5VB7006NJHW).** On the committed
+ * `rising-moment-adversary` batch with slot-targeted pricing: threshold `0`
+ * fired `263` moments across `154` seeds (the slot aura made the rung
+ * moment-happy against the `74`-fire figure-priced baseline); threshold `1`
+ * fires `139` across `106` seeds (136 single, 3 two-person) and holds the
+ * adversary at 29 wins (11.6%), matching the figure-priced baseline's
+ * fairness; threshold `2` fires `64` moments but no two-person moment at all.
+ * `1` is the highest reading that keeps both polarity subtypes playable.
  *
  * Units: additive score points, directly comparable with the moment `net`.
  */
-export const MOMENT_NET_THRESHOLD = 0;
+export const MOMENT_NET_THRESHOLD = 1;
+
+/**
+ * Fixed penalty charged when a moment is played onto a slot holding **no
+ * allied characters** ({@link scoreMomentPlay}, shipped `1`).
+ *
+ * A moment on an undefended slot buffs nobody and is swept from play with no
+ * battle the moment the enemy places a character there, so the turn is likely
+ * wasted. The term is subtracted from the moment `net`; a play is still
+ * admissible only when the reduced net exceeds {@link MOMENT_NET_THRESHOLD}.
+ * The 250-seed re-tune (RISE-0MX0J5VB7006NJHW) confirmed `1` is sufficient to
+ * keep undefended slots inadmissible at the shipped threshold.
+ *
+ * Units: additive score points, directly comparable with the moment `net`.
+ */
+export const MOMENT_SWEEP_PENALTY = 1;
 
 /** One of the five half-open timeline bands a slot stands for. */
 export interface TimelineBand {
@@ -1012,6 +1230,10 @@ export interface TimelinePlacementScore {
    * steps plus a whole-timeline bonus when the play completes control. Zero
    * while the timeline-victory flag is off. */
   readonly timelineCoverageValue: number;
+  /** The weighted **early-slot epoch penalty** subtracted from the score:
+   * `earlyDateFitPenalty × max(0, -dateFit)` — placing a card earlier than its
+   * epoch band costs this much on top of the symmetric date-fit term. */
+  readonly earlyDateFitPenalty: number;
   /** The combined weighted score; higher is better. */
   readonly score: number;
 }
@@ -1343,11 +1565,30 @@ export function scoreTimelinePlay(
       (timelineCoverage + (timelineCompletesControl ? BOARD_SLOT_COUNT : 0));
   }
 
+  // Epoch alignment (producer audit ruling, 2026-12-19): an **early** misfit —
+  // a card placed in a slot earlier than its own epoch band — costs an extra
+  // `EARLY_DATE_FIT_PENALTY` per band on top of the symmetric date-fit penalty,
+  // because parking a recent card early raises the chronological floor for the
+  // whole timeline to its right and blocks the early cards (see
+  // {@link EARLY_DATE_FIT_PENALTY}). The late direction keeps only the symmetric
+  // `DATE_FIT_WEIGHT`.
+  //
+  // The penalty is part of the reply-aware policy and is gated off on the
+  // frozen one-ply baseline (`searched: false`), so the committed before-
+  // baseline sweeps replay byte-for-byte from the historical one-ply ladder
+  // (`AdversaryTurnOptions.searched`).
+  const earlyMisfitBands = options.searched === false || dateFit >= 0 ? 0 : -dateFit;
+  const earlyDateFitPenalty =
+    earlyMisfitBands > 0
+      ? weightOption(options.earlyDateFitPenalty, EARLY_DATE_FIT_PENALTY) * earlyMisfitBands
+      : 0;
+
   const score =
     blockValue +
     slotZeroValue +
     timelineCoverageValue -
     weightOption(options.dateFitWeight, DATE_FIT_WEIGHT) * Math.abs(dateFit) -
+    earlyDateFitPenalty -
     weightOption(options.orderViolationPenalty, ORDER_VIOLATION_PENALTY) * orderViolations -
     attritionPenalty -
     contestLossPenalty;
@@ -1366,6 +1607,7 @@ export function scoreTimelinePlay(
     timelineCoverage,
     timelineCompletesControl,
     timelineCoverageValue,
+    earlyDateFitPenalty,
     score,
   };
 }
@@ -2029,32 +2271,38 @@ export function scoreSacrificePlacement(
 
 /**
  * One candidate moment play, priced — the pure score of playing `momentId`
- * onto `targetFigureId` as the adversary reads it (RISE-0MWJHR10Q009U5MR).
+ * into `slotIndex` as the adversary reads it (RISE-0MX0J5VB7006NJHW).
  *
- * The three terms mirror the existing denial / sacrifice / timeline-coverage
- * style: a **verdict flip** (the swing in the slot's three-state outcome), a
+ * The play targets a **slot**, not a figure: the moment's aura is read from
+ * the rules layer's own `momentSlotAdjustment`, so every allied character on
+ * the slot gains the authored value, the key figure doubles its printed
+ * strength in place of that bonus, and a two-person moment's named enemy loses
+ * the authored value. The three priced terms keep their established weights:
+ * a **verdict flip** (the swing in the slot's three-state outcome), a
  * **strength delta** (the movement in the adversary's margin across the
- * resolved slot total) and a **denial-like value** (the enemy base strength a
- * two-person reduction shaves).
+ * resolved slot, carrying the doubled key figure and the debuff), and a
+ * **denial-like value** (the named-enemy debuff), less the sweep penalty for a
+ * slot with no allied characters.
  */
 export interface MomentPlayScore {
   /** The moment card being played. */
   readonly momentId: string;
-  /** The figure the moment lands on (already on the board). */
-  readonly targetFigureId: string;
-  /** Which side the target sits on. */
-  readonly targetSide: MomentSide;
-  /** The board slot the target occupies. */
+  /** The board slot the moment is bound to. */
   readonly slotIndex: number;
   /** The card's polarity subtype. */
   readonly polarity: MomentPolarity;
+  /** The side the moment card belongs to. */
+  readonly momentSide: MomentSide;
   /**
-   * The base-strength change the card applies **as the adversary reads it**:
-   * `+value` on the adversary participant (and on any single-person target),
-   * `−value` on the spirit participant of a two-person moment — the mirror of
-   * the player's `momentSignedValue`.
+   * The summed allied adjustment the moment would apply on its own side:
+   * `+value` per allied figure, with the key figure's printed strength doubled
+   * in place of that bonus.
    */
-  readonly signedValue: number;
+  readonly alliedBuff: number;
+  /** The key figure's doubling adjustment (included in {@link alliedBuff}), or `0`. */
+  readonly keyFigureBonus: number;
+  /** The enemy base strength the named-enemy debuff shaves (`value` or `0`). */
+  readonly namedEnemyDebuff: number;
   /** The slot's verdict before the moment, or `null` when it is uncontested. */
   readonly outcomeBefore: AdversarySlotOutcome | null;
   /** The slot's verdict after the moment, or `null` when it is uncontested. */
@@ -2063,41 +2311,29 @@ export interface MomentPlayScore {
   readonly verdictSteps: number;
   /**
    * The change in the adversary's margin across the resolved slot
-   * (`own total − enemy total` after, minus before).
+   * (`own total − enemy total` after, minus before), read from the same
+   * slot-aura arithmetic the resolver uses.
    */
   readonly strengthDelta: number;
   /** `MOMENT_VERDICT_FLIP_WEIGHT × verdictSteps`. */
   readonly verdictValue: number;
   /** `MOMENT_STRENGTH_DELTA_WEIGHT × strengthDelta`. */
   readonly strengthDeltaValue: number;
-  /**
-   * `MOMENT_DENIAL_VALUE_WEIGHT × the enemy base strength the moment shaves`
-   * (`max(0, −signedValue)` — a two-person reduction on the spirit side), or
-   * `0` for a boost.
-   */
+  /** `MOMENT_DENIAL_VALUE_WEIGHT × namedEnemyDebuff`. */
   readonly denialValue: number;
-  /** `verdictValue + strengthDeltaValue + denialValue`. */
+  /**
+   * The fixed penalty charged when the slot holds no allied characters (the
+   * moment is likely swept with no battle), or `0` on a defended slot.
+   */
+  readonly sweepPenalty: number;
+  /**
+   * `verdictValue + strengthDeltaValue + denialValue − sweepPenalty`.
+   */
   readonly net: number;
   /** The activation threshold the net must **exceed**. */
   readonly threshold: number;
   /** Whether the moment is worth the turn: `net > threshold`. */
   readonly admissible: boolean;
-}
-
-/**
- * The base-strength change a moment applies **as the adversary reads it**.
- *
- * The adversary's moments deck carries adversary-favouring two-person moments
- * (producer Q1 = A): the mirrored polarity reads `+value` on the adversary
- * participant and `−value` on the spirit participant of a two-person moment,
- * while a single-person moment is positive-only (`+value` on any target). The
- * value always comes from the card's authored {@link MomentCard.value} (the
- * 1–2 range), never a hard-coded strength. Delegated to the shared
- * {@link momentSignedValueForCard} — for an `side: 'adversary'` card that is
- * exactly the mirrored reading, and a single source of truth.
- */
-function momentAdversarySignedValue(moment: MomentCard, targetSide: MomentSide): number {
-  return momentSignedValueForCard(moment, targetSide);
 }
 
 /** The verdict ladder a moment's flip is measured against. */
@@ -2126,7 +2362,7 @@ interface MomentSlotTotals {
  * shared helpers the resolver reads (`Σ card.strength` +
  * {@link evaluateSupportBonus}), so the score can never disagree with the
  * face-off arithmetic. A moment never enters the support bonus, so the only
- * thing {@link scoreMomentPlay} changes is the target card's own strength.
+ * thing a slot-bound moment changes is the slot card's own strength.
  */
 function momentSlotTotals(board: LoopBoard, slotIndex: number): MomentSlotTotals {
   const playerCards = boardCardsAt(board, 'player', slotIndex);
@@ -2149,70 +2385,93 @@ function momentSlotTotals(board: LoopBoard, slotIndex: number): MomentSlotTotals
 }
 
 /**
- * Project the loop board after the moment lands on `targetFigureId`.
+ * The slot-aura pricing terms for one hypothetical moment bound to
+ * `slotIndex`, read through the rules layer's own {@link momentSlotAdjustment}
+ * so the AI and the resolver can never disagree about the arithmetic:
  *
- * The moment's signed value joins the figure's **base strength** and never the
- * support bonus (its moment-exclusive strength is unchanged), so the projected
- * card adds `signedValue` to both `strength` and `momentStrength`. A figure
- * reduced to zero leaves the board, mirroring the `play-moment` transition's
- * "reduced to zero leaves play" rule (RISE-0MWJH85S0002N6J3).
+ * - `alliedBuff` — the summed adjustment on the adversary's characters on the
+ *   slot (`+value` per ally, the key figure's printed strength doubled in
+ *   place of that bonus);
+ * - `keyFigureBonus` — the key figure's doubling share of `alliedBuff`, or
+ *   `0` when the key figure is not on the slot;
+ * - `namedEnemyDebuff` — the enemy base strength the two-person moment's named
+ *   enemy loses when it stands on the slot's player side, or `0`.
  */
-function loopBoardAfterMoment(
-  board: LoopBoard,
-  targetFigureId: string,
-  signedValue: number,
-): LoopBoard {
-  const target = board.cards.find((card) => card.cardId === targetFigureId);
-  if (target === undefined) {
-    return board;
+function momentSlotAuraTerms(
+  state: RisingState,
+  moment: MomentCard,
+  slotIndex: number,
+  options: AdversaryTurnOptions,
+): { alliedBuff: number; keyFigureBonus: number; namedEnemyDebuff: number } {
+  const roster = options.roster ?? ROSTER;
+  const deck = options.deck ?? ADVERSARIES;
+  const roles = momentParticipants(moment, roster, deck);
+  let alliedBuff = 0;
+  let keyFigureBonus = 0;
+  let namedEnemyDebuff = 0;
+  for (const member of stackMembers(state.board, slotIndex, 'adversary')) {
+    const authored = deck.find((candidate) => candidate.id === member.adversaryId)?.strength;
+    if (authored === undefined) continue;
+    const adjustment = momentSlotAdjustment(
+      moment,
+      member.adversaryId,
+      'adversary',
+      authored,
+      roster,
+      deck,
+    );
+    if (adjustment > 0) {
+      alliedBuff += adjustment;
+      if (member.adversaryId === roles.keyFigure) {
+        keyFigureBonus += adjustment;
+      }
+    }
   }
-  if (target.strength + signedValue <= 0) {
-    return { cards: board.cards.filter((card) => card.cardId !== targetFigureId) };
+  for (const member of stackMembers(state.board, slotIndex, 'player')) {
+    const authored = roster.spirits.find((candidate) => candidate.id === member.spiritId)?.strength;
+    if (authored === undefined) continue;
+    const adjustment = momentSlotAdjustment(
+      moment,
+      member.spiritId,
+      'spirit',
+      authored,
+      roster,
+      deck,
+    );
+    if (adjustment < 0) {
+      namedEnemyDebuff += -adjustment;
+    }
   }
-  return {
-    cards: board.cards.map((card) =>
-      card.cardId === targetFigureId
-        ? {
-            ...card,
-            strength: card.strength + signedValue,
-            momentStrength: (card.momentStrength ?? 0) + signedValue,
-          }
-        : card,
-    ),
-  };
+  return { alliedBuff, keyFigureBonus, namedEnemyDebuff };
 }
 
 /**
- * Price one hypothetical **moment play** — `momentId` played onto
- * `targetFigureId` — as the summed weighted terms
- * (RISE-0MWJHR10Q009U5MR, parent RISE-0MWJ74NH1007PB8W):
+ * Price one hypothetical **moment play** — `momentId` bound to `slotIndex` —
+ * as the summed weighted terms (RISE-0MX0J5VB7006NJHW, replacing the
+ * figure-targeted pricing of RISE-0MWJHR10Q009U5MR):
  *
  * `net = MOMENT_VERDICT_FLIP_WEIGHT × verdictSteps
  *        + MOMENT_STRENGTH_DELTA_WEIGHT × strengthDelta
- *        + MOMENT_DENIAL_VALUE_WEIGHT × max(0, −signedValue)`,
+ *        + MOMENT_DENIAL_VALUE_WEIGHT × namedEnemyDebuff
+ *        − sweepPenalty`,
  *
  * with every weight and the threshold overridable through
- * {@link AdversaryTurnOptions}. The three terms read the moment's **mirrored
- * polarity as written** (producer Q1 = A): `+N` on the adversary participant
- * and `−N` on the spirit participant of a two-person moment, positive-only for
- * a single-person moment, with the value always from the card's authored
- * 1–2 range.
- *
- * - **verdict flip** — the swing in the slot's three-state outcome (`loss` 0,
- *   `tie` 1, `win` 2, `null` 0), floored at 0 so a moment that worsens the
- *   verdict is never rewarded;
- * - **strength delta** — the movement in the adversary's margin (`own total −
- *   enemy total`) across the resolved slot, read through the same shared
- *   totals the resolver uses, so a `+N` boost and a `−N` reduction both move
- *   the margin one point in the adversary's favour;
- * - **denial-like value** — the enemy base strength a two-person reduction
- *   shaves (`max(0, −signedValue)`); a boost carries none.
+ * {@link AdversaryTurnOptions}. The strength delta and the verdicts are read
+ * from the rules layer's own `stateBoardToLoopBoard` slot-aura projection (the
+ * resolver's arithmetic), so a doubled key figure and a debuffed named enemy
+ * both enter through the existing terms rather than through new ad-hoc
+ * weights. The named-enemy debuff is also the denial-like term. A slot holding
+ * **no allied characters** carries the sweep penalty: the moment buffs nobody
+ * and is swept without a battle when the enemy takes the slot, so it is played
+ * only when the play still clears the threshold.
  *
  * The moment must be a card the adversary holds, resolve through the supplied
- * `momentDeck`, name the target as one of its participants, and land on a
- * figure already on the board that carries no moment yet (the one-per-figure
- * cap). Any violation returns `null` — an illegal candidate is not a play the
- * policy may rank.
+ * `momentDeck`, pass the same placement gate the
+ * `adversary-play-moment` transition applies (`evaluatePlacementGate`: the
+ * moment's single-year window, own-side legality and the no-contest rule), and
+ * land on a slot that carries no moment yet (the one-per-slot cap). Any
+ * violation returns `null` — an illegal candidate is not a play the policy may
+ * rank.
  *
  * Pure and deterministic, with no `Math.random()`; neither `state` nor
  * `options` is mutated.
@@ -2220,7 +2479,7 @@ function loopBoardAfterMoment(
 export function scoreMomentPlay(
   state: RisingState,
   momentId: string,
-  targetFigureId: string,
+  slotIndex: number,
   options: AdversaryTurnOptions = {},
 ): MomentPlayScore | null {
   // The moment must be a card the adversary currently holds.
@@ -2232,51 +2491,39 @@ export function scoreMomentPlay(
   if (moment === undefined) {
     return null;
   }
-
-  // Locate the target figure on the board (either side), in ascending slot
-  // order — the same deterministic walk the play-moment transition uses.
-  let target:
-    | { readonly slotIndex: number; readonly side: StackSide; readonly momentId?: string }
-    | null = null;
-  for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
-    const spirit = stackMembers(state.board, slot, 'player').find(
-      (member) => member.spiritId === targetFigureId,
-    );
-    if (spirit) {
-      target = { slotIndex: slot, side: 'player', momentId: spirit.momentId };
-      break;
-    }
-    const adversary = stackMembers(state.board, slot, 'adversary').find(
-      (member) => member.adversaryId === targetFigureId,
-    );
-    if (adversary) {
-      target = { slotIndex: slot, side: 'adversary', momentId: adversary.momentId };
-      break;
-    }
-  }
-  if (target === null) {
-    return null; // the figure is not on the board
-  }
-  // The target must be one of the moment's own participants …
-  if (!moment.figures.includes(targetFigureId)) {
+  if (!isValidSlotIndex(slotIndex)) {
     return null;
   }
-  // … and a figure carries at most one moment (the one-per-figure cap).
-  if (target.momentId !== undefined) {
+  const targetSlot = state.board[slotIndex];
+  if (
+    targetSlot === undefined ||
+    targetSlot.playerMomentId !== undefined ||
+    targetSlot.adversaryMomentId !== undefined
+  ) {
     return null;
   }
-
-  const targetSide: MomentSide = target.side === 'player' ? 'spirit' : 'adversary';
-  const signedValue = momentAdversarySignedValue(moment, targetSide);
+  // The same placement gate the transition applies — legality stays out of the
+  // AI's own arithmetic and is never re-derived here.
+  if (!adversaryMomentSlotLegal(state, moment, slotIndex, options)) {
+    return null;
+  }
+  // The assumed play: the moment is bound to the slot's adversary side (the
+  // side the adversary plays it for), so the rules layer's own slot-aura read
+  // yields exactly the totals the resolver would face.
+  const assumedState: RisingState = {
+    ...state,
+    board: state.board.map((slot, index) =>
+      index === slotIndex ? { ...slot, adversaryMomentId: momentId } : slot,
+    ),
+  };
 
   const roster = options.roster ?? ROSTER;
   const deck = options.deck ?? ADVERSARIES;
   const beforeBoard = stateBoardToLoopBoard(state, roster, deck, momentDeck);
-  const before = momentSlotTotals(beforeBoard, target.slotIndex);
-  const after = momentSlotTotals(
-    loopBoardAfterMoment(beforeBoard, targetFigureId, signedValue),
-    target.slotIndex,
-  );
+  const afterBoard = stateBoardToLoopBoard(assumedState, roster, deck, momentDeck);
+  const before = momentSlotTotals(beforeBoard, slotIndex);
+  const after = momentSlotTotals(afterBoard, slotIndex);
+  const aura = momentSlotAuraTerms(state, moment, slotIndex, options);
 
   const verdictSteps = Math.max(0, verdictRank(after.outcome) - verdictRank(before.outcome));
   const strengthDelta =
@@ -2293,19 +2540,25 @@ export function scoreMomentPlay(
     options.momentDenialValueWeight,
     MOMENT_DENIAL_VALUE_WEIGHT,
   );
+  const sweepPenaltyWeight = weightOption(
+    options.momentSweepPenalty,
+    MOMENT_SWEEP_PENALTY,
+  );
   const verdictValue = verdictWeight * verdictSteps;
   const strengthDeltaValue = strengthDeltaWeight * strengthDelta;
-  const denialValue = denialWeight * Math.max(0, -signedValue);
+  const denialValue = denialWeight * aura.namedEnemyDebuff;
+  const sweepPenalty = stackDepth(state.board, slotIndex, 'adversary') === 0 ? sweepPenaltyWeight : 0;
   const threshold = weightOption(options.momentThreshold, MOMENT_NET_THRESHOLD);
-  const net = verdictValue + strengthDeltaValue + denialValue;
+  const net = verdictValue + strengthDeltaValue + denialValue - sweepPenalty;
 
   return {
     momentId,
-    targetFigureId,
-    targetSide,
-    slotIndex: target.slotIndex,
+    slotIndex,
     polarity: moment.polarity,
-    signedValue,
+    momentSide: moment.side,
+    alliedBuff: aura.alliedBuff,
+    keyFigureBonus: aura.keyFigureBonus,
+    namedEnemyDebuff: aura.namedEnemyDebuff,
     outcomeBefore: before.outcome,
     outcomeAfter: after.outcome,
     verdictSteps,
@@ -2313,6 +2566,7 @@ export function scoreMomentPlay(
     verdictValue,
     strengthDeltaValue,
     denialValue,
+    sweepPenalty,
     net,
     threshold,
     admissible: net > threshold,
@@ -2320,20 +2574,64 @@ export function scoreMomentPlay(
 }
 
 /**
+ * Whether the adversary's moment `momentId` may legally be placed into
+ * `slotIndex` under the same single placement gate the `adversary-play-moment`
+ * transition applies: the moment's single-year window, coexistence with the
+ * adversary's own stack (and every member of the opposing stack on a contested
+ * slot), and the no-contest rule (a slot held by the player that the adversary
+ * does not also hold is not a legal moment target).
+ *
+ * Kept beside the chooser rather than inside {@link scoreMomentPlay} so the
+ * price function stays the pure pricing seam the slot-targeted pricing slice
+ * replaces, while the chooser never ranks a play the transition would reject.
+ */
+function adversaryMomentSlotLegal(
+  state: RisingState,
+  moment: MomentCard,
+  slotIndex: number,
+  options: AdversaryTurnOptions,
+): boolean {
+  if (!isValidSlotIndex(slotIndex)) {
+    return false;
+  }
+  const momentDeck = options.momentDeck ?? MOMENT_CARDS;
+  const roster = options.roster ?? ROSTER;
+  const deck = options.deck ?? ADVERSARIES;
+  const ownMembers = stackMembers(state.board, slotIndex, 'adversary')
+    .map((member) => deck.find((candidate) => candidate.id === member.adversaryId))
+    .filter((member): member is Adversary => member !== undefined);
+  // Every resolvable member of the opposing (player) stack, bottom → top: a
+  // moment may only face figures it coexists with **all** of
+  // (RISE-0MY67343I006PUSX).
+  const opposingMembers = stackMembers(state.board, slotIndex, 'player')
+    .map((member) => roster.spirits.find((candidate) => candidate.id === member.spiritId))
+    .filter((member): member is Spirit => member !== undefined);
+  return evaluatePlacementGate({
+    board: stateBoardToLoopBoard(state, roster, deck, momentDeck),
+    slotIndex,
+    candidate: momentGateFigure(moment),
+    contested: stackDepth(state.board, slotIndex, 'player') > 0,
+    ownOccupied: stackDepth(state.board, slotIndex, 'adversary') > 0,
+    opposingMembers,
+    ownMembers,
+  }).legal;
+}
+
+/**
  * The deterministic moment chooser — the rung's one-action selection
- * (RISE-0MWJHR4IQ000MHPU, parent RISE-0MWJ74NH1007PB8W).
+ * (RISE-0MX0J5VB7006NJHW, replacing the figure-crossing enumeration of
+ * RISE-0MWJHR4IQ000MHPU).
  *
  * When no winning placement exists, the chooser enumerates every candidate
- * moment play the adversary holds — each moment in hand crossed with each of
- * that moment's own participant figures already on the board (either side) —
- * prices it with {@link scoreMomentPlay}, and returns the best admissible play
- * (`net > threshold`). A winning placement always returns `null` (the rung
- * never passes over a win); so does a hand holding no moment, or a candidate
- * set whose every play is refused.
+ * moment play the adversary holds — each moment in hand crossed with each board
+ * slot — prices it with {@link scoreMomentPlay} (which also applies the shared
+ * placement gate), and returns the best admissible play (`net > threshold`). A
+ * winning placement always returns `null` (the rung never passes over a win);
+ * so does a hand holding no moment, or a candidate set whose every play is
+ * refused.
  *
  * Candidates are ranked deterministically by net (highest first), then the
- * moment's hand position (earliest first), then the target's slot index
- * (lowest first), then the target's position within the moment's figure list —
+ * moment's hand position (earliest first), then the slot index (lowest first) —
  * the same no-randomness tie-break discipline as the rest of the policy.
  *
  * Pure and deterministic: neither `state` nor `options` is mutated, and no
@@ -2350,15 +2648,17 @@ export function adversaryChooseMoment(
   const momentDeck = options.momentDeck ?? MOMENT_CARDS;
   let best: MomentPlayScore | null = null;
   let bestHandIndex = Number.POSITIVE_INFINITY;
-  let bestFigureIndex = Number.POSITIVE_INFINITY;
   for (let handIndex = 0; handIndex < state.adversaryHand.length; handIndex += 1) {
     const momentId = state.adversaryHand[handIndex];
     const moment = findMomentById(momentId, momentDeck);
     if (moment === undefined) {
       continue; // a figure id or an unknown card — not a playable moment
     }
-    for (let figureIndex = 0; figureIndex < moment.figures.length; figureIndex += 1) {
-      const score = scoreMomentPlay(state, momentId, moment.figures[figureIndex], options);
+    for (let slotIndex = 0; slotIndex < BOARD_SLOT_COUNT; slotIndex += 1) {
+      if (!adversaryMomentSlotLegal(state, moment, slotIndex, options)) {
+        continue;
+      }
+      const score = scoreMomentPlay(state, momentId, slotIndex, options);
       if (score === null || !score.admissible) {
         continue;
       }
@@ -2367,13 +2667,10 @@ export function adversaryChooseMoment(
         score.net > best.net ||
         (score.net === best.net &&
           (handIndex < bestHandIndex ||
-            (handIndex === bestHandIndex &&
-              (score.slotIndex < best.slotIndex ||
-                (score.slotIndex === best.slotIndex && figureIndex < bestFigureIndex)))))
+            (handIndex === bestHandIndex && score.slotIndex < best.slotIndex)))
       ) {
         best = score;
         bestHandIndex = handIndex;
-        bestFigureIndex = figureIndex;
       }
     }
   }
@@ -2475,41 +2772,50 @@ export function adversarySlot(
  * strength plus the freed slot's positional value minus the sacrificed card's
  * cost, {@link scoreSacrificePlacement}) exceeds the documented threshold, the
  * adversary places the sacrifice even though a draw is legal — a decided loss
- * rather than an accident (RISE-0MVPXOELJ0039KAL, parent AC7). Otherwise it
- * draws while a draw is legal (deck non-empty, hand below {@link HAND_CAP}),
- * and only when it cannot draw does it place (into the least-bad free slot).
- * Losing placements happen as that last resort when every free slot loses
- * (and, under `instantFaceOff`, as a valued sacrifice before it); a **tied**
- * slot is neutral and sits above a loss on that ladder (decision D4). This forces
- * the capped draw-or-play cadence without any randomness: the same state
- * always yields the same decision, and the seeded deck (F4) drives the hand
- * the draw produces.
+ * rather than an accident (RISE-0MVPXOELJ0039KAL, parent AC7). The
+ * draw-while-legal precedence is retired (RISE-0MWO54MAC008SIJ7 AC2): a legal
+ * placement outranks a legal draw, so the adversary places what it can and
+ * draws only as the fallback when no gate-legal ordered placement exists. A
+ * losing placement is the last resort when every free slot loses (and, under
+ * `instantFaceOff`, a valued sacrifice before it); a **tied** slot is neutral
+ * and sits above a loss (decision D4). This keeps the cadence deterministic
+ * without any randomness: the same state always yields the same decision, and
+ * the seeded deck (F4) drives the hand the draw produces.
  *
- * **The retire rung (RISE-0MWKLL48T000UUOO, plan decision PD4).** After the
- * draw rung and before the existing “no legal ordered placement → discard”
- * rung, the adversary may **retire** one of its own **uncontested** stacks to
- * its discard pile when that retirement unblocks a hand card:
+ * **The retire rung (RISE-0MWKLL48T000UUOO, plan decision PD4).** Before the
+ * fallback draw and the “no legal ordered placement → discard” escape, the
+ * adversary may **retire** one of its own **uncontested** stacks to its discard
+ * pile when that retirement unblocks a hand card:
  * `{@link adversaryChooseRetire}` returns the lowest slot whose removal gives
  * some hand card a legal ordered placement ({@link hasLegalOrderedAdversaryPlacement}
  * on the simulated board), and `{@link adversaryRetireCard}` commits it.
- * Because the draw rung returns first, a legal draw is never displaced, and
- * because the chooser itself requires **no** legal ordered placement on the
+ * Because the chooser itself requires **no** legal ordered placement on the
  * current board, the rung never displaces a winning, denial, sacrifice or
- * fallback place either. When it fires it is the turn's single action and
- * reuses the discard phase and settle ({@link ./TheRisingState}'s
+ * fallback place either; and because the draw-while-legal precedence is retired
+ * (RISE-0MWO54MAC008SIJ7 AC2), the retire rung now fires **before** the fallback
+ * draw rather than after a legal draw. When it fires it is the turn's single
+ * action and reuses the discard phase and settle ({@link ./TheRisingState}'s
  * `adversary-retire`).
  *
- * **The moment rung (RISE-0MWJHR4IQ000MHPU).** Directly below the winning
- * placement rung and above the denial / sacrifice / draw / retire / discard
- * rungs, the adversary may **play a moment** when one improves a slot's
- * outcome: {@link adversaryChooseMoment} enumerates each held moment crossed
- * with each of its participant figures on the board, prices it with
- * {@link scoreMomentPlay}, and the best admissible play (`net > threshold`)
- * becomes the turn's single action — replacing draw / play / discard. The
- * decision surfaces the play (which moment, which target) so the caller
- * applies the model's `play-moment` transition. A moment in hand is never a
- * placement candidate, and a winning placement is never passed over for a
- * moment.
+ * **The retire advantage gate (RISE-0MX0IGODG009WP74, AC3).** Unblocking a hand
+ * card is necessary but no longer sufficient: the freed slot must also be
+ * likely to be retaken within the bounded horizon
+ * ({@link evaluateSlotRetakeExpectation}), clearing
+ * {@link RETAKE_ADVANTAGE_THRESHOLD}. A slot the deck is unlikely to refill is
+ * kept rather than dismantled, and the turn falls through to the discard rung —
+ * spending the turn on a dead hand card instead of giving up the wall.
+ *
+ * **The moment rung (RISE-0MWJHR4IQ000MHPU; slot-targeted since
+ * RISE-0MX0J5VB7006NJHW).** Directly below the winning placement rung and
+ * above the denial / sacrifice / draw / retire / discard rungs, the adversary
+ * may **play a moment** when one improves a slot's outcome:
+ * {@link adversaryChooseMoment} enumerates each held moment crossed with each
+ * board slot, prices it with {@link scoreMomentPlay}, and the best admissible
+ * play (`net > threshold`) becomes the turn's single action — replacing draw /
+ * play / discard. The decision surfaces the play (which moment, which slot)
+ * so the caller applies the model's `play-moment` transition. A moment in hand
+ * is never a placement candidate, and a winning placement is never passed over
+ * for a moment.
  */
 export type AdversaryDecision = 'draw' | 'place' | 'discard' | 'retire' | 'moment';
 
@@ -2885,8 +3191,19 @@ function loopBoardWithPlay(
 export function adversaryDecision(
   state: RisingState,
   options: AdversaryTurnOptions = {},
+  allowDraw = true,
 ): AdversaryDecision {
   if (hasWinningPlay(state, options)) {
+    return 'place';
+  }
+  // Final-chance wall-breaking tie rung (RISE-0MX1TBYQ4005NWI3 AC7): on its
+  // single final turn the adversary must take a wall-breaking placement. A win
+  // is already preferred above; an exact tie is a mutual destruction that
+  // empties the wall slot and therefore breaks the wall just as a win does
+  // (Q2=B), so it must outrank a draw, discard, retire, move or losing play —
+  // and the moment rung below. Only fires while the adversary is owed the
+  // final chance; the rest of the ladder is byte-identical.
+  if (finalChanceWallBreakingTiePlay(state, options) !== null) {
     return 'place';
   }
   // The moment rung (RISE-0MWJHR4IQ000MHPU) — strictly below the
@@ -2915,29 +3232,57 @@ export function adversaryDecision(
   if (adversaryChooseSacrifice(state, options) !== null) {
     return 'place';
   }
-  if (state.adversaryDeck.length > 0 && state.adversaryHand.length < HAND_CAP) {
-    return 'draw';
+  // The draw-while-legal precedence is **restored** (RISE-0MWO54MO6002FTJP, the
+  // retune child's re-measurement): the search does not model the draw as a
+  // candidate action, so the precedence is load-bearing — retiring it collapsed
+  // `progressiveFaceOff` to a ~0.98 player win rate on the committed batch. A
+  // legal draw therefore outranks a fallback placement again, byte-for-byte as
+  // the committed before-baseline sweeps played it. The winning, final-chance,
+  // moment, denial and sacrifice rungs above are unchanged; the discard escape
+  // below is unchanged too.
+  if (options.drawWhileLegal !== false) {
+    if (
+      allowDraw
+      && state.adversaryDeck.length > 0
+      && state.adversaryHand.length < HAND_CAP
+    ) {
+      return 'draw';
+    }
+    if (adversaryChooseRetire(state, options) !== null) {
+      return 'retire';
+    }
+    if (!hasLegalOrderedAdversaryPlacement(state, options)) {
+      return 'discard';
+    }
+    return discardBeatsBestPlay(state, options) ? 'discard' : 'place';
   }
-  // The retire rung (RISE-0MWKLL48T000UUOO, PD4): after the draw rung and
-  // before the no-placement discard rung. The chooser only reports a slot when
-  // the current board has **no** legal ordered placement and removing one of
-  // the adversary's own uncontested stacks gives some hand card one, so a
-  // winning, denial, sacrifice or fallback placement (all of which need a legal
-  // play) can never be displaced; a legal draw already returned above.
+  // `drawWhileLegal: false` keeps the retired place-first precedence
+  // (RISE-0MWO54MAC008SIJ7 AC2) as the documented opt-out: a legal draw no
+  // longer displaces a legal placement. The draw rung survives only as the
+  // fallback when no gate-legal ordered placement exists (and no retire is
+  // available), so the adversary places what it can and draws only when it
+  // cannot.
+  const hasLegalPlacement =
+    state.adversaryHand.length > 0 && hasLegalOrderedAdversaryPlacement(state, options);
+  if (hasLegalPlacement) {
+    return discardBeatsBestPlay(state, options) ? 'discard' : 'place';
+  }
+  // No gate-legal ordered placement (or an empty hand): retire, then draw,
+  // then discard. The retire rung (RISE-0MWKLL48T000UUOO, PD4) still fires
+  // only when the board has no legal ordered placement, so it is never
+  // displaced by the fallback draw; a refused retire falls through to the draw
+  // fallback below.
   if (adversaryChooseRetire(state, options) !== null) {
     return 'retire';
   }
-  // No win, no draw: when no hand card has a gate-legal play at any slot, the
-  // side's only progression is to discard (RISE-0MVLJDY46000S9I7 AC5) — the
-  // escape hatch that makes a draw legal again. Otherwise the least-bad
-  // placement stands unless the advantage comparison below prefers the discard.
-  if (!hasLegalOrderedAdversaryPlacement(state, options)) {
-    return 'discard';
+  if (
+    allowDraw
+    && state.adversaryDeck.length > 0
+    && state.adversaryHand.length < HAND_CAP
+  ) {
+    return 'draw';
   }
-  if (discardBeatsBestPlay(state, options)) {
-    return 'discard';
-  }
-  return 'place';
+  return 'discard';
 }
 
 /**
@@ -2996,8 +3341,15 @@ function freeAdversarySlots(state: RisingState): readonly number[] {
   );
 }
 
-/** Whether a card is already on the board — in any stack — on the adversary side. */
-function isAdversaryCardOnBoard(state: RisingState, adversaryId: string): boolean {
+/**
+ * Whether a card is already on the board — in any stack — on the adversary side.
+ *
+ * Exported for the search module's root/reply action filter
+ * ({@link ./TheRisingAdversarySearch}), which must drop a play carrying a card
+ * that is already committed to a slot exactly as the shipped candidate ranking
+ * does.
+ */
+export function isAdversaryCardOnBoard(state: RisingState, adversaryId: string): boolean {
   return state.board.some((_slot, index) =>
     stackMembers(state.board, index, 'adversary').some(
       (member) => member.adversaryId === adversaryId,
@@ -3014,8 +3366,9 @@ function isAdversaryCardOnBoard(state: RisingState, adversaryId: string): boolea
  * the player's `canPlaceFromHand` agree by construction:
  *
  * - a slot the player already holds is a **face-off**, gated by coexistence
- *   alone — every card of the play must overlap the opposing figure and every
- *   existing member of the adversary's own stack, while the play's cards need
+ *   alone — every card of the play must overlap every member of the opposing
+ *   stack and every existing member of the adversary's own stack, while the
+ *   play's cards need
  *   not overlap each other (RISE-0MVXY2465002GQP8). A legal contest may leave
  *   the combined shared timeline non-monotonic (the accepted trade-off).
  *   The contested-slot exception is **symmetric**: the same relaxed pair rule
@@ -3042,7 +3395,7 @@ function isAdversaryCardOnBoard(state: RisingState, adversaryId: string): boolea
  * own-side occupancy flag is passed explicitly so an unresolvable own member
  * still counts as occupying the slot.
  */
-function isPlayGateLegal(
+export function isPlayGateLegal(
   state: RisingState,
   slotIndex: number,
   orderedIds: readonly string[],
@@ -3066,19 +3419,20 @@ function isPlayGateLegal(
   const ownMembers = stackMembers(state.board, slotIndex, 'adversary')
     .map((member) => deck.find((candidate) => candidate.id === member.adversaryId))
     .filter((member): member is Adversary => member !== undefined);
-  const playerPlacement = topOfStack(state.board, slotIndex, 'player');
-  const opposing = playerPlacement
-    ? (roster.spirits.find((candidate) => candidate.id === playerPlacement.spiritId) ?? null)
-    : null;
+  // Every resolvable member of the opposing (player) stack, bottom → top
+  // (RISE-0MY67343I006PUSX).
+  const opposingMembers = stackMembers(state.board, slotIndex, 'player')
+    .map((member) => roster.spirits.find((candidate) => candidate.id === member.spiritId))
+    .filter((member): member is Spirit => member !== undefined);
   return evaluatePlacementGate({
     board: stateBoardToLoopBoard(state, roster, deck),
     slotIndex,
     candidate: play[0],
-    contested: playerPlacement !== null,
+    contested: stackDepth(state.board, slotIndex, 'player') > 0,
     // Raw own-side occupancy: a slot the adversary already holds is a stack
     // target gated by coexistence alone (RISE-0MW6M3LBD001PDSW).
     ownOccupied: stackDepth(state.board, slotIndex, 'adversary') > 0,
-    opposing,
+    opposingMembers,
     playmates: play.slice(1),
     ownMembers,
   }).legal;
@@ -3203,6 +3557,43 @@ function mayPlayBatchInto(
  * adversary's own stack is a tie-equivalent mutual destruction, not a win, so
  * it never satisfies the win-first rung.
  */
+/**
+ * Whether `side` is the side owed the pending final chance
+ * (RISE-0MX1TBYQ4005NWI3).
+ */
+function isFinalChanceTurn(state: RisingState, side: BoardSide): boolean {
+  return state.finalChance !== null && state.finalChance.side === side;
+}
+
+/**
+ * The best **wall-breaking tie** placement on the adversary's final chance, or
+ * `null`.
+ *
+ * On the final chance the wall-builder controls every slot, so any contested
+ * tie resolves as a mutual destruction that empties the wall slot and breaks
+ * the wall (Q2=B). The winning rung already prefers a winning wall-breaking
+ * placement; this helper supplies the tie half of the same preference. It is
+ * pure and deterministic (the shared fallback ranking: timeline score, then
+ * strength, slot, member set, death year and hand order), and returns `null`
+ * for every turn that is not the adversary's final chance so the shipped ladder
+ * is unchanged.
+ */
+function finalChanceWallBreakingTiePlay(
+  state: RisingState,
+  options: AdversaryTurnOptions,
+  candidates: readonly RankedPlacement[] = keptCandidates(state, options),
+): RankedPlacement | null {
+  if (!isFinalChanceTurn(state, 'adversary')) {
+    return null;
+  }
+  return bestOf(
+    candidates.filter(
+      (candidate) => candidate.evaluation.tie && !candidate.evaluation.uncontested,
+    ),
+    'fallback',
+  );
+}
+
 function hasWinningPlay(
   state: RisingState,
   options: AdversaryTurnOptions,
@@ -3538,6 +3929,220 @@ export interface AdversaryChoice {
 }
 
 /**
+ * The per-decision cost one searched fallback placement spent
+ * (RISE-0MWO54MO6002FTJP AC4). Surfaced from
+ * {@link ./TheRisingAdversarySearch.searchAdversaryAction} so the headless
+ * harness can fold the node/visit budget into the committed payload's
+ * `searchCost` block instead of timing the policy a second time. It is carried
+ * on the play/round result, never on {@link AdversaryChoice}, so the chooser's
+ * public return stays the existing `{adversaryId, slotIndex}` shape.
+ */
+export interface AdversarySearchCost {
+  /** How many visits the search consumed before deciding (the node count). */
+  readonly visits: number;
+  /** The deepest adversary ply actually walked. */
+  readonly depthReached: number;
+}
+
+/**
+ * The result of {@link evaluateSlotRetakeExpectation} — an inspectable record
+ * of *why* a freed slot is (or is not) worth retiring for.
+ *
+ * Shaped like {@link DeckBandExpectation} so a caller reads the same fields:
+ * the slot, the admissible window the empty-slot ordering rule imposes (its
+ * years and the bands they fall in), the deck composition that matters and the
+ * resulting probability-like estimate.
+ */
+export interface SlotRetakeExpectation {
+  /** The freed slot the estimate was computed for. */
+  readonly slotIndex: number;
+  /**
+   * The earliest death year the freed slot’s left neighbours admit, or `null`
+   * when nothing sits to the left (the window has no lower bound).
+   */
+  readonly windowStartYear: number | null;
+  /**
+   * The latest death year the freed slot’s right neighbours admit, or `null`
+   * when nothing sits to the right (the window has no upper bound).
+   */
+  readonly windowEndYear: number | null;
+  /** The timeline band of {@link windowStartYear} ({@link timelineBandIndex}), or `null`. */
+  readonly windowStartBand: number | null;
+  /** The timeline band of {@link windowEndYear} ({@link timelineBandIndex}), or `null`. */
+  readonly windowEndBand: number | null;
+  /** The freed slot’s own timeline band ({@link slotTimelineBand}). */
+  readonly slotBandIndex: number;
+  /** Remaining-deck cards the shared ordering gate admits into the freed slot. */
+  readonly fittingDeckCards: number;
+  /** Cards left in the adversary deck (the estimate’s `N`). */
+  readonly remainingDeck: number;
+  /** Draws the estimate looked ahead over (`min(RETAKE_HORIZON_DRAWS, N)`). */
+  readonly drawsConsidered: number;
+  /** Whether the hand already holds a card placeable into the slot as it stands. */
+  readonly heldFitting: boolean;
+  /** `[0, 1]` — the chance a fitting card arrives within the horizon. */
+  readonly estimate: number;
+}
+
+/**
+ * `C(n, k)` as a float — small enough here (a deck of a few dozen cards) that
+ * the running-product form is exact for the integers it is given and cannot
+ * overflow. `k` outside `[0, n]` is the empty selection, `0`.
+ */
+function binomialCoefficient(n: number, k: number): number {
+  if (k < 0 || k > n) {
+    return 0;
+  }
+  const take = Math.min(k, n - k);
+  let result = 1;
+  for (let i = 0; i < take; i += 1) {
+    result = (result * (n - i)) / (i + 1);
+  }
+  return result;
+}
+
+/**
+ * The death-year window an **empty** slot admits, read from the shared
+ * empty-slot ordering rule: every card left of the slot must have died no
+ * later than the candidate, and every card right of it no earlier, so the
+ * admissible window is `[max(left representatives), min(right representatives)]`.
+ *
+ * The representatives are {@link boardCardAt} (a stack binds by its latest-dying
+ * member), exactly the cards {@link findOrderingViolations} compares, so this is
+ * the same window the shared gate imposes rather than a second ordering model.
+ * A closed window (`start > end`) admits no card at all.
+ */
+function emptySlotOrderingWindow(
+  board: LoopBoard,
+  slotIndex: number,
+): { startYear: number | null; endYear: number | null } {
+  let startYear: number | null = null;
+  let endYear: number | null = null;
+  for (const side of ['player', 'adversary'] as const) {
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      if (slot === slotIndex) {
+        continue;
+      }
+      const representative = boardCardAt(board, side, slot);
+      if (!representative) {
+        continue;
+      }
+      if (slot < slotIndex) {
+        startYear =
+          startYear === null
+            ? representative.deathYear
+            : Math.max(startYear, representative.deathYear);
+      } else {
+        endYear =
+          endYear === null
+            ? representative.deathYear
+            : Math.min(endYear, representative.deathYear);
+      }
+    }
+  }
+  return { startYear, endYear };
+}
+
+/**
+ * The deterministic estimate that a **freed slot** can be retaken within a
+ * bounded horizon — the advantage test the retire rung is gated on
+ * (RISE-0MX0IGODG009WP74, parent AC2; reused by RISE-0MX0NW2GL000PRW1).
+ *
+ * The producer’s report was the adversary retiring slot 3, never refilling it,
+ * then retiring slot 4 — dismantling its own wall one stuck turn at a time. A
+ * retire is worth it only if the freed slot is likely to be refilled, so this
+ * helper answers “would a card I can still play fit there?”:
+ *
+ * - **Window.** Simulate the retire (the whole own stack at `slotIndex`
+ *   removed), then read the empty-slot admissible death-year window the
+ *   neighbours impose through the shared ordering gate
+ *   ({@link emptySlotOrderingWindow} / {@link canPlaceInOrder} — never a second
+ *   ordering rule). A permanently closed window admits no card and reports `0`.
+ * - **Composition.** Count the remaining deck’s cards the same gate admits into
+ *   the freed slot. `state.adversaryDeck` is read as a **multiset** only — its
+ *   order is never inspected (permutation invariance) and `Math.random()` is
+ *   never called; the dates are the shared band model’s ({@link deathYear} /
+ *   {@link timelineBandIndex}, exactly as {@link evaluateDeckExpectation} reads
+ *   them).
+ * - **Horizon.** “At least one fitting card among the next `RETAKE_HORIZON_DRAWS`
+ *   draws” is `1 − C(N−K, h) / C(N, h)` with `h = min(horizon, N)`; an empty
+ *   deck reports `0`.
+ * - **Held card.** A hand card placeable into the slot **as it stands** (an
+ *   own-stack extension while the slot still holds the stack) makes the refill
+ *   certain — report `1` with no luck from the deck. This is what separates the
+ *   legitimate first retire (a hand card fits now) from the self-defeating one
+ *   (the only card that fits is the dead card the retire itself unblocks).
+ *
+ * Pure, deterministic and total: neither `state` nor `options` is mutated, and
+ * the same state always reports the same record.
+ *
+ * @param state     The pre-retire state to read (never mutated).
+ * @param slotIndex The slot whose **freed** refill prospects are estimated.
+ * @param options   Turn options (the deck the death years are resolved from).
+ */
+export function evaluateSlotRetakeExpectation(
+  state: RisingState,
+  slotIndex: number,
+  options: AdversaryTurnOptions = {},
+): SlotRetakeExpectation {
+  const deck = options.deck ?? ADVERSARIES;
+  const roster = options.roster ?? ROSTER;
+  const slotBand = slotTimelineBand(RISING_START_YEAR, slotIndex);
+
+  // The freed-slot board: the retire transition empties the whole own stack, so
+  // ordering alone then decides whether a drawn card fits — the window the
+  // shared empty-slot rule imposes on that board.
+  const board = state.board.map((slot, index) =>
+    index === slotIndex ? { ...slot, adversary: [] } : slot,
+  );
+  const loopBoard = stateBoardToLoopBoard({ ...state, board }, roster, deck);
+  const { startYear, endYear } = emptySlotOrderingWindow(loopBoard, slotIndex);
+
+  // A hand card that is already gate-legal in the slot **as it stands** (an
+  // own-stack extension while it is held) makes the refill certain: the hand
+  // can retake the slot without waiting for a draw.
+  const heldFitting = state.adversaryHand.some((adversaryId) =>
+    isPlayGateLegal(state, slotIndex, [adversaryId], options),
+  );
+
+  // Deck composition: count the remaining cards the shared ordering gate admits
+  // into the freed slot. Multiset only — the deck's order is never read.
+  const fittingDeckCards = state.adversaryDeck.filter((adversaryId) => {
+    const card = deck.find((candidate) => candidate.id === adversaryId);
+    if (!card) {
+      return false; // unknown to the deck: no resolvable date, so unbandable
+    }
+    return canPlaceInOrder(loopBoard, slotIndex, deathYear(card));
+  }).length;
+
+  const remainingDeck = state.adversaryDeck.length;
+  const drawsConsidered = Math.min(RETAKE_HORIZON_DRAWS, remainingDeck);
+  const estimate = heldFitting
+    ? 1
+    : remainingDeck === 0 || fittingDeckCards === 0
+      ? 0
+      : 1
+        - binomialCoefficient(remainingDeck - fittingDeckCards, drawsConsidered)
+          / binomialCoefficient(remainingDeck, drawsConsidered);
+
+  return {
+    slotIndex,
+    windowStartYear: startYear,
+    windowEndYear: endYear,
+    windowStartBand:
+      startYear === null ? null : timelineBandIndex(RISING_START_YEAR, startYear),
+    windowEndBand:
+      endYear === null ? null : timelineBandIndex(RISING_START_YEAR, endYear),
+    slotBandIndex: slotBand.index,
+    fittingDeckCards,
+    remainingDeck,
+    drawsConsidered,
+    heldFitting,
+    estimate,
+  };
+}
+
+/**
  * The deterministic retire chooser (RISE-0MWKLL48T000UUOO, PD4; AC1/AC2).
  *
  * Answers “which of the adversary's own timeline stacks, when retired, makes a
@@ -3560,6 +4165,17 @@ export interface AdversaryChoice {
  *
  * Pure and total: neither `state` nor `options` is mutated, and there is no
  * RNG, clock or I/O.
+ *
+ * **The advantage gate (RISE-0MX0IGODG009WP74, AC3).** Unblocking a hand card
+ * is necessary but not sufficient. Before a candidate is returned, the freed
+ * slot’s deterministic refill estimate
+ * ({@link evaluateSlotRetakeExpectation}) must clear
+ * {@link RETAKE_ADVANTAGE_THRESHOLD}: a slot the deck is unlikely to refill is
+ * kept rather than dismantled. When no candidate clears the bar this returns
+ * `null` and {@link adversaryDecision} falls through to the existing discard
+ * rung, so the refuse can never strand the AI in an illegal action. The
+ * estimate is computed only for the candidate the chooser would return, never
+ * for a slot it will not use.
  */
 export function adversaryChooseRetire(
   state: RisingState,
@@ -3590,7 +4206,18 @@ export function adversaryChooseRetire(
       index === slotIndex ? { ...slot, adversary: [] } : slot,
     );
     if (hasLegalOrderedAdversaryPlacement({ ...state, board }, options)) {
-      return { slotIndex };
+      // The advantage test (RISE-0MX0IGODG009WP74, AC3): unblocking a hand
+      // card is necessary but not sufficient. A retire is only worth the wall
+      // card it gives up when the freed slot is likely to be retaken within the
+      // bounded horizon, so refuse it when the deterministic refill estimate
+      // cannot clear the documented bar. The estimate is computed only for this
+      // candidate — the chooser never pays for a slot it will not return.
+      if (
+        evaluateSlotRetakeExpectation(state, slotIndex, options).estimate
+        >= weightOption(options.retireAdvantageThreshold, RETAKE_ADVANTAGE_THRESHOLD)
+      ) {
+        return { slotIndex };
+      }
     }
   }
   return null;
@@ -3794,6 +4421,25 @@ export function adversaryChoosePlacement(
   state: RisingState,
   options: AdversaryTurnOptions = {},
 ): AdversaryChoice | null {
+  return choosePlacement(state, options).choice;
+}
+
+/** The chooser's placement plus any search cost it spent (internal, AC4). */
+interface ChoosePlacementResult {
+  readonly choice: AdversaryChoice | null;
+  readonly searchCost: AdversarySearchCost | null;
+}
+
+/**
+ * The placement chooser's full ladder, returning both the choice and the search
+ * cost (when the reply-aware fallback rung fired) so {@link beginAdversaryTurn}
+ * can carry the cost to the harness without changing the public
+ * {@link adversaryChoosePlacement} return shape.
+ */
+function choosePlacement(
+  state: RisingState,
+  options: AdversaryTurnOptions = {},
+): ChoosePlacementResult {
   // The chooser's candidate set: gate-legal plays with no-op stacks suppressed
   // ({@link keptCandidates}). `adversaryDecision`'s advantage comparison reads
   // the same view, so the two can never disagree.
@@ -3807,7 +4453,17 @@ export function adversaryChoosePlacement(
     'winning',
   );
   if (bestWin !== null) {
-    return choiceOf(bestWin);
+    return { choice: choiceOf(bestWin), searchCost: null };
+  }
+
+  // The final-chance wall-breaking tie rung (RISE-0MX1TBYQ4005NWI3 AC7): a tie
+  // into a wall slot is a mutual destruction that empties the slot, so it
+  // breaks the wall exactly as a win does. It sits immediately below the
+  // winning rung and above denial/sacrifice/fallback, so a wall-breaking tie is
+  // never passed over on the final turn.
+  const finalChanceTie = finalChanceWallBreakingTiePlay(state, options, candidates);
+  if (finalChanceTie !== null) {
+    return { choice: choiceOf(finalChanceTie), searchCost: null };
   }
 
   // The denial rung (producer Q2 = A, RISE-0MW3GUQKX004W74K): sits between the
@@ -3822,7 +4478,7 @@ export function adversaryChoosePlacement(
   // twice.
   const bestDenial = bestDenialPlay(state, options, candidates);
   if (bestDenial !== null) {
-    return choiceOf(bestDenial);
+    return { choice: choiceOf(bestDenial), searchCost: null };
   }
 
   // The deliberate-sacrifice rung (`instantFaceOff` only,
@@ -3833,13 +4489,37 @@ export function adversaryChoosePlacement(
   // single-card form (stacking a losing slot never improves a removal).
   const sacrifice = adversaryChooseSacrifice(state, options);
   if (sacrifice !== null) {
-    return { adversaryId: sacrifice.adversaryId, slotIndex: sacrifice.slotIndex };
+    return {
+      choice: { adversaryId: sacrifice.adversaryId, slotIndex: sacrifice.slotIndex },
+      searchCost: null,
+    };
   }
 
-  // AC2 fallback ladder ({@link bestFallbackPlay}).
+  // The reply-aware search replaces the no-win fallback ladder
+  // (RISE-0MWO54MAC008SIJ7): the winning, final-chance, denial and sacrifice
+  // rungs above short-circuit first, so their existing semantics survive; the
+  // fallback placement is then chosen by the bounded search, which prices the
+  // player's best reply before the play is committed. The search reuses the
+  // shared placement gate, so a play the transition would reject is never
+  // offered. `searched: false` (the before-baseline reproduction switch)
+  // keeps the retired one-ply fallback instead.
+  if (options.searched !== false) {
+    const searched = searchAdversaryAction(state, options);
+    if (searched !== null) {
+      return {
+        choice: choiceOfSearchAction(searched.action, options.deck ?? ADVERSARIES),
+        searchCost: { visits: searched.visitsSpent, depthReached: searched.depthReached },
+      };
+    }
+  }
+
+  // The single-card search found no play (the only gate-legal plays are
+  // multi-card stacks); fall back to the chooser's own multi-card-capable
+  // ranking so the decision and the chooser can never disagree about a
+  // reachable placement.
   const bestFallback = bestFallbackPlay(candidates);
   if (bestFallback !== null) {
-    return choiceOf(bestFallback);
+    return { choice: choiceOf(bestFallback), searchCost: null };
   }
 
   // Legacy escape: hand cards **outside the deck** cannot be scored (their date
@@ -3850,7 +4530,7 @@ export function adversaryChoosePlacement(
   // one. Candidates still pass the shared gate — never an illegal slot
   // (RISE-0MVLJDVY600636W9 AC2) and never a non-coexisting contested slot
   // (RISE-0MVLFQGU7002K8KY).
-  return legacyPlacementChoice(state, options);
+  return { choice: legacyPlacementChoice(state, options), searchCost: null };
 }
 
 /**
@@ -4243,6 +4923,31 @@ function choiceOf(candidate: RankedPlacement): AdversaryChoice {
   return ids.length > 1 ? { ...base, adversaryIds: ids } : base;
 }
 
+/**
+ * The deterministic {@link AdversaryChoice} of one searched play
+ * (RISE-0MWO54MAC008SIJ7). The search's `cardIds` are already in
+ * {@link orderAdversaryPlay} stack order; the representative (`adversaryId`) is
+ * the latest-dying member, the same card the ranking's representative reads.
+ */
+function choiceOfSearchAction(
+  action: AdversarySearchAction,
+  deck: AdversaryDeck,
+): AdversaryChoice {
+  let representative = action.cardIds[0] ?? '';
+  let representativeDeath = Number.NEGATIVE_INFINITY;
+  for (const id of action.cardIds) {
+    const card = deck.find((candidate) => candidate.id === id);
+    const death = card === undefined ? Number.NEGATIVE_INFINITY : deathYear(card);
+    if (death > representativeDeath) {
+      representativeDeath = death;
+      representative = id;
+    }
+  }
+  return action.cardIds.length > 1
+    ? { adversaryId: representative, slotIndex: action.slotIndex, adversaryIds: action.cardIds }
+    : { adversaryId: representative, slotIndex: action.slotIndex };
+}
+
 /** The best candidate of a set, or `null` when it is empty. */
 function bestOf(
   candidates: readonly RankedPlacement[],
@@ -4316,6 +5021,12 @@ export interface AdversaryPlayResult {
   readonly faceOff: FaceOffResolution | null;
   /** Adversary victory points gained from a won face-off. */
   readonly faceOffVpGained: number;
+  /**
+   * The per-decision search cost, present only when the reply-aware search chose
+   * the play (the no-win fallback, RISE-0MWO54MO6002FTJP AC4). Absent for every
+   * short-circuit rung and the legacy escape.
+   */
+  readonly searchCost?: AdversarySearchCost;
 }
 
 /**
@@ -4337,7 +5048,7 @@ export function beginAdversaryTurn(
   state: RisingState,
   options: AdversaryTurnOptions = {},
 ): AdversaryPlayResult {
-  const choice = adversaryChoosePlacement(state, options);
+  const { choice, searchCost } = choosePlacement(state, options);
   if (choice === null) {
     return {
       state,
@@ -4380,6 +5091,7 @@ export function beginAdversaryTurn(
     adversaryVpGained: 0,
     faceOff: null,
     faceOffVpGained: 0,
+    ...(searchCost !== null ? { searchCost } : {}),
   };
   return cardIds.length > 1 ? { ...result, adversaryIds: cardIds } : result;
 }
@@ -4463,6 +5175,12 @@ export interface AdversaryRoundResult {
    * `play-moment` transition from this play (RISE-0MWJHR4IQ000MHPU).
    */
   readonly moment: MomentPlayScore | null;
+  /**
+   * The per-decision search cost, present only when the turn's placement was
+   * chosen by the reply-aware search (RISE-0MWO54MO6002FTJP AC4). Absent for
+   * draw, discard, retire and moment turns and for short-circuit placements.
+   */
+  readonly searchCost?: AdversarySearchCost;
 }
 
 /** A play-shaped result for a draw turn (no card was placed). */
@@ -4508,7 +5226,67 @@ export function playAdversaryRound(
   state: RisingState,
   options: AdversaryTurnOptions = {},
 ): AdversaryRoundResult {
-  const decision = adversaryDecision(state, options);
+  // Draw-and-play (RISE-0MX1TETZA009I0AG): under the flag the adversary takes a
+  // two-step turn — draw first when the draw is legal, then play its best
+  // placement (or a moment / retire / discard) against the enlarged hand. A
+  // draw is never a standalone turn, so the round reports the follow-up
+  // action's decision and leaves the shell in its phase (`place` / `discard`)
+  // for the caller's settle. When the draw is illegal (hand at cap / empty
+  // deck) the adversary acts without drawing. The legacy one-action ladder is
+  // used unchanged when the flag is off.
+  if (getDrawAndPlay()) {
+    return playAdversaryDrawAndActRound(state, options);
+  }
+  return playAdversaryOneActionRound(state, options);
+}
+
+/**
+ * The draw-and-play two-step adversary turn (RISE-0MX1TETZA009I0AG).
+ *
+ * Draws first when the draw is legal, then resolves the follow-up action on the
+ * enlarged hand. The result carries the draw alongside the action and reports
+ * the action's decision, so the caller's settle (`end-turn`) runs in the
+ * follow-up phase rather than the raw `draw` phase (which the rules refuse).
+ *
+ * Pure and deterministic: the enlarged hand is just the drawn state, and the
+ * follow-up ladder is {@link adversaryDecision} with the draw rung suppressed so
+ * a single turn can never draw twice.
+ */
+function playAdversaryDrawAndActRound(
+  state: RisingState,
+  options: AdversaryTurnOptions,
+): AdversaryRoundResult {
+  const draw = adversaryDraw(state);
+  if (!draw.result.legal || draw.drawn === null) {
+    // The draw is illegal (hand cap / empty deck): act without drawing.
+    return playAdversaryOneActionRound(
+      state,
+      options,
+      adversaryDecision(state, options, false),
+    );
+  }
+  const decision = (() => {
+    const chosen = adversaryDecision(draw.state, options, false);
+    // Producer Q2=A: the follow-up to a draw is a placement or a discard. A
+    // retire is not offered as a drawn turn's follow-up, so an unblocking
+    // retire falls back to the deterministic discard (the enlarged hand always
+    // holds a discardable card).
+    return chosen === 'retire' ? 'discard' : chosen;
+  })();
+  const action = playAdversaryOneActionRound(draw.state, options, decision);
+  return { ...action, draw };
+}
+
+/**
+ * One deterministic adversary action (draw / place / moment / retire /
+ * discard) — the legacy one-action turn, and the action half of the two-step
+ * turn.
+ */
+function playAdversaryOneActionRound(
+  state: RisingState,
+  options: AdversaryTurnOptions,
+  decision: AdversaryDecision = adversaryDecision(state, options),
+): AdversaryRoundResult {
   if (decision === 'draw') {
     const draw = adversaryDraw(state);
     return {
@@ -4552,7 +5330,7 @@ export function playAdversaryRound(
     // The chooser surfaced the play; the state is unchanged and the play is
     // carried on the result for the turn controller to apply. The
     // `TheRisingTurnController` seam applies the `adversary-play-moment` transition
-    // (naming the moment and its target figure), so this driver never duplicates
+    // (naming the moment and the target slot), so this driver never duplicates
     // that transition (RISE-0MWJHR4IQ000MHPU).
     const moment = adversaryChooseMoment(state, options);
     return {
@@ -4588,5 +5366,6 @@ export function playAdversaryRound(
     discard: null,
     retire: null,
     moment: null,
+    ...(play.searchCost !== undefined ? { searchCost: play.searchCost } : {}),
   };
 }

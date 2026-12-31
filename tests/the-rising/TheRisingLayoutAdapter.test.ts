@@ -9,6 +9,9 @@
  * timeline/market bands and the conversation overlay (AC4): the layout carries
  * the HUD (clock/VP), the shared board, both draw decks and both hands.
  */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
 import {
   THE_RISING_LAYOUT,
@@ -29,6 +32,7 @@ import {
   resolveArenaAdversaryRowAnchor,
   resolveArenaBackdropAnchor,
   resolveArenaPlayerRowAnchor,
+  resolveEndTurnAnchor,
   resolveZoneBounds,
   BOARD_SLOT_CARD_SLACK_MARGIN_PX,
   RISING_STACK_FAN_MAX_SPREAD_PX,
@@ -42,6 +46,7 @@ import {
   boardSlotGap,
   boardSlotFanBudget,
   stackFanSpreads,
+  supportPreviewFanBudget,
   stackMemberRaise,
   RISING_CARD_RAISE_LIFT_PX,
   RISING_STACK_BADGE_STEP_PX,
@@ -103,11 +108,16 @@ describe('TheRisingLayoutAdapter', () => {
     // piles ship as first-class zones.
     expect(zoneNames).toContain('discard');
     expect(zoneNames).toContain('adversaryDiscard');
+    // The End turn button ships its own zone directly above the player's
+    // discard pile (RISE-0MXN027SG002QVJ9, producer review 2026-12-28).
+    expect(zoneNames).toContain('endTurn');
     // Retired zones never ship (AC4): no conversation overlay, no
     // timeline/adversary-row bands, no separate memory/insight anchors.
     expect(zoneNames).not.toContain('conversationOverlay');
     expect(zoneNames).not.toContain('timeline');
     expect(zoneNames).not.toContain('adversaryRow');
+    // The retired centred turn bar (the button's first placement) never ships.
+    expect(zoneNames).not.toContain('turnBar');
     expect(zoneNames).not.toContain('cloudedPile');
   });
 
@@ -138,6 +148,79 @@ describe('TheRisingLayoutAdapter', () => {
       expect(anchor.y).toBeGreaterThan(0);
       expect(anchor.y).toBeLessThan(VIEWPORT.height);
     }
+  });
+
+  describe('endTurn.center anchor — the End turn button above the discard pile (RISE-0MXN027SG002QVJ9, producer review 2026-12-28)', () => {
+    /** The normalised anchor the shipped document must place the button on. */
+    const END_TURN_CENTER_X = 0.94;
+    const END_TURN_CENTER_Y = 0.7065;
+
+    it('ships a normalised endTurn.center anchor and no hud.endTurn anchor', () => {
+      const anchor = THE_RISING_LAYOUT.zones.endTurn?.anchors?.center;
+      expect(anchor).toBeDefined();
+      expect(anchor!.x).toBeGreaterThanOrEqual(0);
+      expect(anchor!.x).toBeLessThanOrEqual(1);
+      expect(anchor!.y).toBeGreaterThanOrEqual(0);
+      expect(anchor!.y).toBeLessThanOrEqual(1);
+      // The button left the HUD band for the gap above the discard pile.
+      expect(THE_RISING_LAYOUT.zones.hud?.anchors?.endTurn).toBeUndefined();
+    });
+
+    for (const size of [
+      { name: 'canonical 1280×720', width: 1280, height: 720 },
+      { name: 'wide 1920×1080', width: 1920, height: 1080 },
+    ]) {
+      it(`resolves endTurn.center from the document anchor at ${size.name}`, () => {
+        const viewport = { width: size.width, height: size.height };
+        const resolved = resolveEndTurnAnchor('center', viewport);
+        const layout = createTheRisingLayout(THE_RISING_LAYOUT, viewport);
+
+        // Positioned from the normalised document anchor, never a pixel constant.
+        expect(resolved).toEqual({
+          x: END_TURN_CENTER_X * viewport.width,
+          y: END_TURN_CENTER_Y * viewport.height,
+        });
+        expect(layout.endTurn.center).toEqual(resolved);
+
+        // The anchor sits inside its own band.
+        const bounds = resolveZoneBounds('endTurn', viewport);
+        expect(resolved.x).toBeGreaterThan(bounds.x ?? 0);
+        expect(resolved.x).toBeLessThan((bounds.x ?? 0) + (bounds.width ?? 0));
+        expect(resolved.y).toBeGreaterThan(bounds.y ?? 0);
+        expect(resolved.y).toBeLessThan((bounds.y ?? 0) + (bounds.height ?? 0));
+      });
+
+      it(`places the End turn anchor above the player discard pile at ${size.name}`, () => {
+        const viewport = { width: size.width, height: size.height };
+        const layout = createTheRisingLayout(THE_RISING_LAYOUT, viewport);
+        const halfCard = CARD_FACE_HEIGHT / 2;
+
+        // Horizontally centred on the discard pile's column (producer review
+        // 2026-12-28: the button sits to the right, above the discard pile).
+        expect(layout.endTurn.center.x).toBeCloseTo(layout.discard.center.x, 5);
+        expect(layout.endTurn.center.x).toBeGreaterThan(layout.hand.right.x);
+
+        // Above the discard pile's top edge, below the timeline row's bottom
+        // edge, and clear of the HUD band at the top of the screen.
+        const discardTop = layout.discard.center.y - halfCard;
+        const timelineBottom = layout.board.center.y + halfCard;
+        expect(layout.endTurn.center.y).toBeLessThan(discardTop);
+        expect(layout.endTurn.center.y).toBeGreaterThan(timelineBottom);
+        expect(layout.endTurn.center.y).toBeGreaterThan(layout.hud.left.y);
+      });
+    }
+
+    it('falls back to the viewport-relative anchor when the document omits the endTurn zone', () => {
+      const { endTurn: _omitted, ...zones } = THE_RISING_LAYOUT.zones;
+      const stripped: typeof THE_RISING_LAYOUT = {
+        ...THE_RISING_LAYOUT,
+        zones,
+      };
+      expect(createTheRisingLayout(stripped, VIEWPORT).endTurn.center).toEqual({
+        x: END_TURN_CENTER_X * VIEWPORT.width,
+        y: END_TURN_CENTER_Y * VIEWPORT.height,
+      });
+    });
   });
 
   it('resolves the band anchors with left < center < right', () => {
@@ -475,13 +558,31 @@ describe('TheRisingLayoutAdapter — enlarged-card row fit (AC2)', () => {
   });
 });
 
-// ── Discard piles (RISE-0MVLJDY46000S9I7 AC1) ─────────────────
+// ── Discard piles (RISE-0MVLJDY46000S9I7 AC1, RISE-0MX5UZAX4001TQ8K AC1–AC3) ──
 //
-// The discard slice adds a face-up discard pile per side: `discard` beside the
-// player draw deck and `adversaryDiscard` beside the adversary draw deck. Both
-// must be required zones in the shipped document, resolve from the document's
-// anchors (never hard-coded pixels) and degrade to a viewport-relative anchor
-// when a zone is missing.
+// The discard slice adds a face-up discard pile per side, and
+// RISE-0MX5UZAX4001TQ8K moved both piles out of the left-hand deck column into
+// the far-right band of their own row: the bottom row reads
+// `deck → hand → discard`, with a visible gap between the hand and the pile and
+// a comfortable margin from the screen edge. Both must be required zones in the
+// shipped document, resolve from the document's anchors (never hard-coded
+// pixels) and degrade to a viewport-relative anchor when a zone is missing.
+
+/**
+ * The discard anchor the shipped document must place both piles on (AC1/AC3).
+ *
+ * The piles sit in the far-right margin of their own row (producer review
+ * 2026-12-28, RISE-0MXN027SG002QVJ9): a pile's card is the same distance from
+ * the screen edge as the row's draw deck is from the other edge, so the anchor
+ * mirrors the deck's `x` 0.06 at 0.94.
+ */
+const DISCARD_CENTER_X = 0.94;
+/** The deck anchor both draw decks sit on — mirrored by the discard piles. */
+const DECK_CENTER_X = 0.06;
+/** A full hand's rightmost card edge — the player/adversary hand band's `right`. */
+const HAND_RIGHT_EDGE_PX = 0.7734375 * VIEWPORT.width;
+/** Minimum clear space between a full hand and the pile. */
+const DISCARD_CLEARANCE_PX = 40;
 
 describe('TheRisingLayoutAdapter — discard piles (AC1)', () => {
   const layout = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT);
@@ -491,26 +592,83 @@ describe('TheRisingLayoutAdapter — discard piles (AC1)', () => {
     expect(THE_RISING_LAYOUT.requiredZones).toContain('adversaryDiscard');
   });
 
-  it('positions both discard piles from the layout document beside their draw decks', () => {
+  it('positions both discard piles from the layout document right of their hands', () => {
     const playerDiscard = resolveDiscardAnchor('center', VIEWPORT);
     const adversaryDiscard = resolveAdversaryDiscardAnchor('center', VIEWPORT);
 
-    // Each pile sits to the right of its own draw deck, in the same row: the
-    // player pair at the bottom edge, the adversary pair at the top. The
-    // 0.17 column clears the widened hand row's first card (RISE-0MVHAIMRX009TANS
-    // widened the 96:130 face into the 132×163 format).
-    expect(playerDiscard).toEqual({ x: 0.17 * VIEWPORT.width, y: 0.88 * VIEWPORT.height });
+    // Each pile sits in the far-right margin of its own row at 0.94 — the
+    // mirror of the 0.06 deck column — and level with its hand: the bottom row
+    // reads deck → hand → discard (RISE-0MX5UZAX4001TQ8K AC1/AC3).
+    expect(playerDiscard).toEqual({
+      x: DISCARD_CENTER_X * VIEWPORT.width,
+      y: 0.88 * VIEWPORT.height,
+    });
     expect(adversaryDiscard).toEqual({
-      x: 0.17 * VIEWPORT.width,
+      x: DISCARD_CENTER_X * VIEWPORT.width,
       y: 0.1861 * VIEWPORT.height,
     });
 
-    // Each pile sits to the right of its own draw deck, in the same row: the
-    // player pair at the bottom edge, the adversary pair at the top.
+    // Right of its own hand, same row, and still right of its own draw deck.
+    expect(playerDiscard.x).toBeGreaterThan(layout.hand.right.x);
+    expect(playerDiscard.y).toBeCloseTo(layout.hand.center.y, 5);
+    expect(adversaryDiscard.x).toBeGreaterThan(layout.adversaryHand.right.x);
+    expect(adversaryDiscard.y).toBeCloseTo(layout.adversaryHand.center.y, 5);
     expect(playerDiscard.x).toBeGreaterThan(layout.drawDeck.center.x);
-    expect(playerDiscard.y).toBeCloseTo(layout.drawDeck.center.y, 5);
     expect(adversaryDiscard.x).toBeGreaterThan(layout.adversaryDeck.center.x);
-    expect(adversaryDiscard.y).toBeCloseTo(layout.adversaryDeck.center.y, 5);
+  });
+
+  it('leaves a visible gap from a full hand for both piles', () => {
+    // Measured against the rendered card face: the pile's left edge must clear
+    // a full five-card hand's rightmost card (the hand band's `right` anchor)
+    // — AC2 (player) and AC3 (adversary).
+    for (const [side, center] of [
+      ['player', layout.discard.center],
+      ['adversary', layout.adversaryDiscard.center],
+    ] as const) {
+      const handRight = side === 'player' ? layout.hand.right.x : layout.adversaryHand.right.x;
+      expect(handRight, `${side} hand right edge`).toBeCloseTo(HAND_RIGHT_EDGE_PX, 5);
+      expect(center.x - CARD_WIDTH / 2 - handRight, `${side} hand→discard gap`).toBeGreaterThanOrEqual(
+        DISCARD_CLEARANCE_PX,
+      );
+    }
+  });
+
+  it('mirrors each pile to the opposite screen edge of its own draw deck', () => {
+    // Producer review 2026-12-28 (RISE-0MXN027SG002QVJ9): the pile's card sits
+    // the same distance from the right screen edge as that row's draw deck sits
+    // from the left edge — so the bottom row's pile matches the player deck's
+    // left margin and the top row's pile matches the adversary deck's.
+    for (const [side, deck, center] of [
+      ['player', layout.drawDeck.center, layout.discard.center],
+      ['adversary', layout.adversaryDeck.center, layout.adversaryDiscard.center],
+    ] as const) {
+      const deckLeftMargin = deck.x - CARD_WIDTH / 2;
+      const pileRightMargin = VIEWPORT.width - (center.x + CARD_WIDTH / 2);
+      expect(deckLeftMargin, `${side} deck left margin`).toBeGreaterThan(0);
+      expect(pileRightMargin, `${side} pile right margin`).toBeCloseTo(deckLeftMargin, 5);
+      expect(center.x).toBeCloseTo((1 - DECK_CENTER_X) * VIEWPORT.width, 5);
+    }
+  });
+
+  it('re-centres both discard rects on their far-right anchors', () => {
+    // The zone rects follow the anchors: a 0.12-wide rect centred on 0.94 sits
+    // fully inside the viewport (x 0.88 … 1.0).
+    for (const zone of ['discard', 'adversaryDiscard'] as const) {
+      const bounds = resolveZoneBounds(zone, VIEWPORT);
+      const centre = resolveAnchor(zone, 'center', VIEWPORT);
+      expect(centre.x).toBeCloseTo(DISCARD_CENTER_X * VIEWPORT.width, 5);
+      expect(bounds.x + (bounds.width ?? 0) / 2).toBeCloseTo(centre.x, 5);
+      expect(bounds.x).toBeCloseTo(0.88 * VIEWPORT.width, 5);
+      expect(bounds.width).toBeCloseTo(0.12 * VIEWPORT.width, 5);
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.x + (bounds.width ?? 0)).toBeLessThanOrEqual(VIEWPORT.width);
+    }
+    // Only the horizontal position changed: the piles stay level with their hands.
+    expect(resolveDiscardAnchor('center', VIEWPORT).y).toBeCloseTo(0.88 * VIEWPORT.height, 5);
+    expect(resolveAdversaryDiscardAnchor('center', VIEWPORT).y).toBeCloseTo(
+      0.1861 * VIEWPORT.height,
+      5,
+    );
   });
 
   it('composes the discard piles into the resolved layout', () => {
@@ -521,8 +679,8 @@ describe('TheRisingLayoutAdapter — discard piles (AC1)', () => {
     );
     expect(layout.adversaryDiscard.bounds.width).toBeGreaterThan(0);
 
-    // The discard piles never collide with a draw deck (the two are drawn as
-    // separate, readable piles, not stacked on top of each other).
+    // The far-right piles still clear their draw decks by the full row width
+    // (the two are drawn as separate, readable piles, not stacked).
     expect(layout.discard.center.x - CARD_WIDTH / 2).toBeGreaterThan(
       layout.drawDeck.center.x + CARD_WIDTH / 2,
     );
@@ -535,18 +693,24 @@ describe('TheRisingLayoutAdapter — discard piles (AC1)', () => {
     const wide = { width: 1920, height: 1080 };
     const wideLayout = createTheRisingLayout(THE_RISING_LAYOUT, wide);
     expect(wideLayout.discard.center).toEqual({
-      x: 0.17 * wide.width,
+      x: DISCARD_CENTER_X * wide.width,
       y: 0.88 * wide.height,
     });
     expect(wideLayout.adversaryDiscard.center).toEqual({
-      x: 0.17 * wide.width,
+      x: DISCARD_CENTER_X * wide.width,
       y: 0.1861 * wide.height,
     });
+    // Scaling keeps the piles right of their hands at any width.
+    expect(wideLayout.discard.center.x).toBeGreaterThan(wideLayout.hand.right.x);
+    expect(wideLayout.adversaryDiscard.center.x).toBeGreaterThan(
+      wideLayout.adversaryHand.right.x,
+    );
   });
 
   it('falls back to a viewport-relative anchor when a discard zone is missing', () => {
-    // A document that predates the discard zones still resolves both piles:
-    // the adapter's fallback anchors keep the piles beside their draw decks.
+    // A document that predates the discard zones still resolves both piles on
+    // the far right of their rows (AC4): the adapter's fallback anchors mirror
+    // the shipped positions.
     const zones: Record<string, (typeof THE_RISING_LAYOUT.zones)[string]> = {
       ...THE_RISING_LAYOUT.zones,
     };
@@ -557,13 +721,16 @@ describe('TheRisingLayoutAdapter — discard piles (AC1)', () => {
     const player = resolveAnchor('discard', 'center', VIEWPORT, stripped);
     const adversary = resolveAnchor('adversaryDiscard', 'center', VIEWPORT, stripped);
     expect(player).toEqual({
-      x: 0.17 * VIEWPORT.width,
+      x: DISCARD_CENTER_X * VIEWPORT.width,
       y: 0.88 * VIEWPORT.height,
     });
     expect(adversary).toEqual({
-      x: 0.17 * VIEWPORT.width,
+      x: DISCARD_CENTER_X * VIEWPORT.width,
       y: 0.1861 * VIEWPORT.height,
     });
+    // The fallback keeps the piles right of their hands too (AC4).
+    expect(player.x).toBeGreaterThan(0.7734375 * VIEWPORT.width);
+    expect(adversary.x).toBeGreaterThan(0.7734375 * VIEWPORT.width);
 
     // The fallback bounds stay on screen and card-sized-or-larger.
     for (const zone of ['discard', 'adversaryDiscard']) {
@@ -572,6 +739,58 @@ describe('TheRisingLayoutAdapter — discard piles (AC1)', () => {
       expect(bounds.width).toBe(VIEWPORT.width);
       expect(bounds.height).toBeGreaterThan(0);
     }
+  });
+});
+
+// ── Discard pile documentation (RISE-0MX5UZAX4001TQ8K AC6) ──────
+//
+// The layout move is only complete when the player-facing prose agrees with the
+// shipped geometry: each pile sits to the **right of its own hand**, never
+// "beside the deck" in the old left-hand deck column. The reference README and
+// the in-game help copy are read here so a later layout change cannot leave the
+// prose describing the arrangement the move replaced.
+
+function readRepoFile(relativePath: string): string {
+  return readFileSync(
+    fileURLToPath(new URL(`../../${relativePath}`, import.meta.url)),
+    'utf8',
+  );
+}
+
+const README = readRepoFile('README.md');
+const HELP_COPY = readRepoFile('src/help-content.json');
+
+/** Every string value in the in-game help document, joined for phrase matching. */
+function helpCopyText(): string {
+  const parsed = JSON.parse(HELP_COPY) as { sections?: { heading?: string; body?: string }[] };
+  return (parsed.sections ?? [])
+    .map((section) => `${section.heading ?? ''}\n${section.body ?? ''}`)
+    .join('\n');
+}
+
+describe('TheRisingLayoutAdapter — discard pile documentation (AC6)', () => {
+  it('never describes a discard pile as sitting beside the deck', () => {
+    for (const [source, text] of [
+      ['README.md', README],
+      ['src/help-content.json', helpCopyText()],
+    ] as const) {
+      // The piles left the left-hand deck column, so any surviving "beside the
+      // deck" phrasing contradicts the shipped anchors (AC1/AC3).
+      expect(text, source).not.toMatch(/discard pile[^.\n]{0,40}beside (?:your|the) deck/i);
+    }
+  });
+
+  it('describes the player discard pile as sitting right of the hand', () => {
+    // The README's turn-step prose and the in-game help glossary both named the
+    // old arrangement; both now name the new one.
+    expect(README).toMatch(/click your \*\*discard pile\*\*\s*\(to the right of your hand\)/);
+    expect(README).toMatch(
+      /Each side's face-up discard pile sits to the \*\*right\*\* of its own hand/,
+    );
+    expect(helpCopyText()).toMatch(/click your discard pile to the right of your hand/);
+    expect(helpCopyText()).toMatch(
+      /\[ Discard pile \]: Your face-up discard pile to the right of your hand\./,
+    );
   });
 });
 
@@ -1412,6 +1631,67 @@ describe('TheRisingLayoutAdapter — legal-target chevron anchor (RISE-0MVWNZ21U
     expect(targetChevronY(narrow, CARD_FACE_HEIGHT)).toBeCloseTo(
       targetChevronY(wide, CARD_FACE_HEIGHT),
       5,
+    );
+  });
+});
+
+describe('TheRisingLayoutAdapter — pre-face-off staging fan budget (RISE-0MXU9ZQ8Q004QFNP)', () => {
+  const band = createTheRisingLayout(THE_RISING_LAYOUT, VIEWPORT).board;
+  const SLOT_COUNT = 5;
+  const centres = boardRowGeometry(band, SLOT_COUNT).centres;
+  const MAX_ANGLE = (RISING_STACK_TILT_MAX_DEGREES * Math.PI) / 180;
+
+  it('bounds the fan by the viewport edge for every contested slot', () => {
+    for (const centre of centres) {
+      const budget = supportPreviewFanBudget(centre.x, VIEWPORT.width);
+      expect(budget).toBeGreaterThan(0);
+      // The outermost tilted card stays the margin inside the viewport on the
+      // side nearest the edge.
+      expect(centre.x - budget - tiltedCardHalfWidth(MAX_ANGLE)).toBeGreaterThanOrEqual(
+        RISING_STACK_FAN_BAND_MARGIN_PX - 1e-6,
+      );
+      expect(centre.x + budget + tiltedCardHalfWidth(MAX_ANGLE)).toBeLessThanOrEqual(
+        VIEWPORT.width - RISING_STACK_FAN_BAND_MARGIN_PX + 1e-6,
+      );
+    }
+  });
+
+  it('lets a four-card staging fan reach the preferred stack-fan step', () => {
+    const stepTarget = RISING_STACK_BADGE_STEP_PX * RISING_STACK_FAN_STEP_SCALE;
+    for (const centre of centres) {
+      const budget = supportPreviewFanBudget(centre.x, VIEWPORT.width);
+      const spreads = stackFanSpreads(4, { budget });
+      // Every adjacent pair is the fan's preferred doubled badge step, so each
+      // card keeps a visible sliver with its top-left strength badge.
+      for (let index = 1; index < spreads.length; index += 1) {
+        expect(spreads[index]!.offset - spreads[index - 1]!.offset).toBeCloseTo(
+          stepTarget,
+          5,
+        );
+      }
+      expect(Math.abs(spreads[0]!.angle)).toBeCloseTo(MAX_ANGLE, 5);
+      expect(Math.abs(spreads[3]!.angle)).toBeCloseTo(MAX_ANGLE, 5);
+    }
+  });
+
+  it('compresses a deep staging fan onto the budget rather than overrunning the viewport', () => {
+    for (const centre of centres) {
+      const budget = supportPreviewFanBudget(centre.x, VIEWPORT.width);
+      const spreads = stackFanSpreads(12, { budget });
+      expect(Math.abs(spreads[0]!.offset)).toBeLessThanOrEqual(budget + 1e-6);
+      expect(Math.abs(spreads[spreads.length - 1]!.offset)).toBeLessThanOrEqual(
+        budget + 1e-6,
+      );
+    }
+  });
+
+  it('shrinks the budget with the viewport and honours an explicit margin', () => {
+    const centre = centres[2]!;
+    expect(supportPreviewFanBudget(centre.x, 1024)).toBeLessThan(
+      supportPreviewFanBudget(centre.x, VIEWPORT.width),
+    );
+    expect(supportPreviewFanBudget(centre.x, VIEWPORT.width, undefined, 20)).toBeLessThan(
+      supportPreviewFanBudget(centre.x, VIEWPORT.width),
     );
   });
 });

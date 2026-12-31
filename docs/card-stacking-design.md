@@ -39,18 +39,28 @@ stack mixes no sides by construction.
 **Contested-slot exception.** A slot the opposing side already holds is a
 **face-off**, and there the play-internal pair rule is relaxed
 (RISE-0MVXY28NQ007JTYV, parent RISE-0MVWXDQ16003427T). Each card of the play
-must still share an adult year with the **opposing figure** and with **every
-existing member of the placing side's own stack** in that slot, but the play's
-cards **need not share an adult year with each other**. That is what lets two
-spirits whose own lifetimes never meet — Thomas Meagher (adult 1843–1867) and
-Anna Parnell (adult 1872–1911) — be laid together into a slot held by William
-Monsell (adult 1832–1894): each of them can meet the occupant on its own, so
-combining force there is one decisive action rather than two refused ones.
+must still share an adult year with **every member of the opposing stack** and
+with **every existing member of the placing side's own stack** in that slot,
+but the play's cards **need not share an adult year with each other**
+(RISE-0MY67343I006PUSX). That is what lets two spirits whose own lifetimes never
+meet — Thomas Meagher (adult 1843–1867) and Anna Parnell (adult 1872–1911) — be
+laid together into a slot held by William Monsell (adult 1832–1894): each of
+them can meet every member of the opposing stack on its own, so combining force
+there is one decisive action rather than two refused ones.
+
+**The whole opposing stack is checked.** The contested gate reads **every**
+member of the opposing stack, not only its top card: a play is legal only when
+each of its cards could have coexisted with every card already in the slot on
+the opposing side. A play that meets the top card but not a buried member is
+therefore refused before it lands, so an **impossible contest can no longer be
+formed** and the void-slot guard below is a defensive backstop rather than a
+route real play can reach (RISE-0MY67343I006PUSX, parent RISE-0MY64VLOY006PHWN).
 
 **Why this exception exists.** The every-pair rule is there so a same-side
 stack reads as figures who could all have been alive at the same time. A
 face-off is already a contest between individuals: the stack there is a claim
-about which figures can meet the occupant, not a claim that its members shared
+about which figures can meet every member of the opposing stack, not a claim
+that its members shared
 a moment with each other, so refusing a legal combined attack over a
 play-internal pair the board does not otherwise care about would be a rule the
 player cannot see. The exception is **scoped to contested slots and symmetric**
@@ -65,8 +75,8 @@ which the combined play wins (a measured balance setting, not a rule; see
 [`balance/ai-contest-stacking-decision.md`](balance/ai-contest-stacking-decision.md))
 — so the `adversary-play` transition still accepts a wider set of plays than the
 policy offers. The scope
-is **raw occupancy**, not whether the occupant resolves from the shipped
-rosters: a slot held by an unresolvable figure is still a face-off.
+is **raw occupancy**, not whether the opposing members resolve from the shipped
+rosters: a slot holding an unresolvable figure is still a face-off.
 
 **One action, one slot, atomic.** The whole play is validated as one action and
 applied in one state transition (`src/TheRisingRules.ts`,
@@ -94,6 +104,61 @@ the same order, so a play replays identically however the cards were selected.
 
 **One occupant.** A stack counts as **one occupied slot** for the end condition
 and every fullness trigger — five occupied slots, not five cards per side.
+
+**A moment is a slot occupant, not a character.** A slot-bound moment
+(`docs/key-moments-design.md`) occupies **its owner's side of the slot**,
+alongside that side's stack rather than as a member of it, and at most one
+moment may occupy a slot across both sides. It is **not a character**: it does
+not count as a stack member, it never counts towards the whole-timeline wall or
+any "character in every slot" end condition, and it never lends support or
+enters the support bonus. Its aura adjusts the **base strength** of the figures
+on the slot — every allied character on the owner's side gains the authored
+value, the own-side key figure doubles its printed strength in place of that
+bonus, and a two-person moment's named enemy loses the value on the opposing
+side — and an undefended moment is swept face-up to its owner's discard pile
+with no battle when an enemy character is placed there.
+
+## What the slot year span means
+
+Every **occupied** slot displays one large line of text — the years in which a
+further card could legally join or contest it. It is the **running intersection
+of every occupant's adult window** — `from = max(all window.from)`, `to = min(all
+window.to)` over the slot's cards (both sides' cards when the slot is contested)
+— so it names the handful of years in which **every** card there was an adult at
+once. A slot whose occupants share a year reads `YYYY–YYYY` with a UK-English en
+dash (U+2013) and inclusive years, for example `1850–1867`; the label is plain
+text.
+
+The label is painted on the **empty half** of the slot: the adversary half (above
+the slot's centre line) when the player's stack is there, and the player half
+(below it) when only the adversary's stack is. That keeps a large, legible span
+out of the artwork of whichever side holds cards — it reads inside the slot
+rather than in the thin band above the hand. A **contested** slot fills both
+halves, so there is no empty space; the label then keeps the adversary half so
+the player's own stack — the cards they are matching a hand card against — is
+never covered.
+
+The value is computed **once**, by the shared helper
+(`src/TheRisingSlotYearSpan.ts`): `slotAdultWindowSpan` resolves the running
+adult intersection, reading occupants only through the state's stack accessors
+and each window only through the shared `adultWindow` helper, and
+`formatSlotYearSpanLabel` formats the answer. The renderer paints the helper's
+text and re-derives no arithmetic of its own, so the span can never disagree
+with the placement gate about what "adult" means or duplicate the date
+arithmetic the stacking rules use.
+
+**Why an occupied slot can read `No contemporaries`.** A contested slot relaxes
+the play-internal pair rule (see [the rule](#the-rule)): the cards laid together
+need not share an adult year with **each other**, only each with the opposing
+stack and with every existing member of the placing side's own stack. So the
+slot's occupants need not share one common adult year even though every
+individual play was legal — Thomas Meagher (adult 1843–1867) and Anna Parnell
+(adult 1872–1911) may sit opposite William Monsell (adult 1832–1894), each
+meeting him on its own lifetime, and the intersection of all three is empty. The
+helper therefore separates "nothing to show" (an empty slot, `null`) from
+"occupants with no common year" (an empty window, `from > to`), and the
+formatter renders the latter as the `No contemporaries` message rather than an
+empty string.
 
 ## Worked arithmetic examples
 
@@ -123,9 +188,13 @@ nothing (Q8).
 | `[2,2]` vs `[3]` | `2 + 2 = 4` | `3` | Player wins **3 VP** (the removed opposing base strength). The flanking helpers' adult windows do not overlap the champion, so neither side gains support. |
 | `[2,2]` unopposed | `4` | — | No battle and **no VP**: the stack stays in play whole. (The old fill-triggered auto-win was retired with the death-date clock, RISE-0MVRZKAKN002SFWM.) |
 | `[1,1,1]` vs `[4]` | `1 + 1 + 1 = 3` | `4` | Adversary wins **3 VP**; the player contested stack is removed whole. |
+| `[2]` vs `[2]` + helper `1` | `2` | `2 + 1 = 3` | Adversary wins the totals, but the attacker's 2 damage takes the defending champion (2) to zero: **both champions leave** (a mutual wipe, **0 VP** each), and the untouched helper stays in its own slot. |
 
-These four examples are the fixtures the rules tests pin
-(`tests/the-rising/TheRisingRules.test.ts`; `tests/the-rising/stackFixtures.ts`).
+These examples are the fixtures the rules tests pin
+(`tests/the-rising/TheRisingRules.test.ts`; `tests/the-rising/stackFixtures.ts`;
+the supported 2 vs 2 + 1 mutual wipe in
+`tests/the-rising/TheRisingRules.face-off-support.test.ts` and
+`tests/the-rising/TheRisingImmediateResolution.test.ts`).
 A one-member stack reads exactly as a card did before stacking existed: summed
 arithmetic with a one-card stack equals the historical per-card arithmetic, so
 the shipped single-card balance is unchanged.
@@ -154,8 +223,16 @@ and the cascade stops with slot 0 still occupied (RISE-0MW6MIT3K006ODLN).
 The **void-slot guard** is widened with the stack shape: a contested slot whose
 two stacks contain **any** impossible pair (one member of each that could never
 have coexisted) resolves **void** — no battle, no victory points either side and
-neither stack removed. Cards without a birth year (legacy or synthetic
-fixtures) stay contestable, because they cannot be proven impossible.
+neither stack removed. The placement gate checks the whole opposing stack too,
+so a legal play cannot form an impossible contest; the guard stands as the
+resolver's defensive backstop. Cards without a birth year (legacy or synthetic
+fixtures) stay contestable, because they cannot be proven impossible. When a
+confirmed contest resolves void, the player is not left with a silent no-op
+behind the slot's `No contemporaries` label: the transient rejection message
+explains that the slot was voided because the stacks cannot coexist, naming the
+blocking figures from the rules layer's shared reason helper
+(`describeVoidedContestReason`, which reuses the coexistence predicate; parent
+RISE-0MY64VLOY006PHWN, child RISE-0MY673591002LH6H).
 
 **Documented timeline consequence.** A defeated stack leaves whole, and its
 timeline year is its latest member death year. While it is on the board an
@@ -226,6 +303,16 @@ states `reduced from N`; a mutual wipe's badge reads `WIPED` rather than
 `DRAWN`. Under `instantFaceOff` every resolved card leaves the board on the same
 beat, so the panel read-out is the only on-screen report.
 
+**A drawn clash is shown, not just resolved (RISE-0MX0HVOMS0079JFA).** A mutual
+destruction presents on the same arena stage as a decided stand-off: the two
+tied cards lunge and strike each other in one mutual exchange whose slash
+strokes are painted **above** the arena backdrop and the row cards, the
+`DRAWN` panel stays readable while the stage is up, and both cards crumble and
+leave together. The clash is paced like the first exchange of a decided duel,
+so a draw reads with the same weight as a win or a loss — never as "the cards
+silently vanished" — while still awarding no VP and treating neither side as a
+winner.
+
 **Entry badge, then the exchange (RISE-0MWNE4ZH3008AACX).** Below the panel, the
 card badges follow the same record in reveal order. The settled repaint has
 already folded the attrition into the board, so a live sprite is built at its
@@ -257,6 +344,15 @@ counts down exactly as the record did; the stage clear then returns the
 survivors and lets the cards the record removed leave with their exit beat. A
 step that reports no exchange (a tie, or a fixture built before the exchange
 existed) falls back to the pre-record row pairing.
+
+**A mutual wipe's card leaves visibly too (RISE-0MX4X34EN009SCCL).** When the
+exchange destroys the winning side's own contested stack, that removed winner is
+as destroyed as the loser: its strength falls to zero on the recorded exchange
+and it plays the shared crumple-and-throw exit beat beside the losing card,
+rather than blinking away when the arena stage clears. A decided step where the
+winner survives is unchanged — one crumble, the winner repainted to its recorded
+reduced strength — and a draw still plays its single mutual clash with both
+cards crumbling.
 
 ## Repositioning a stack on the timeline
 
@@ -329,22 +425,39 @@ retire actions are offered by the right-click menu
 stack resolves the whole stack and lists **Move up** / **Move down** only when
 the respective adjacent slot is a legal destination
 (`canMoveStackOnTimeline`) and **Discard** (retire) only when the
-`retire-spirit` transition accepts the uncontested slot. **Move up** is the
-next **higher-numbered** slot (a stack in slot 3 moves up into slot 4) and
-**Move down** the next lower-numbered one, matching the producer's correction
-on RISE-0MWJNMYZ4002CK5V. The entries dispatch
+`retire-spirit` transition accepts the uncontested slot. **Move up** moves the
+stack one slot to the **right** on the drawn timeline (the row reads earlier →
+later, left → right) — the next **higher-numbered** slot, a later time period,
+so a stack in slot 3 moves up into slot 4 — and **Move down** moves it one slot
+to the **left**, the next lower-numbered one (an earlier time period). This
+matches the producer's correction on RISE-0MWJNMYZ4002CK5V, and the copy names
+the on-screen direction so the labels cannot be read as the slot numbers being
+reordered. The entries dispatch
 through the same turn-controller seams as the tap and drag gestures, so the
 menu, the highlights and the click/drag paths cannot disagree, and the whole
 stack is the unit whichever member was right-clicked. The menu model is
-renderer-free and unit-tested headlessly; the DOM overlay
-(`src/scenes/TheRisingContextMenuView.ts`) paints at the cursor and dismisses
-on Escape, an outside click, another card's right-click, a repaint, the target
-leaving play, window blur or a hidden tab. The overlay **consumes its own mouse
-press/release** inside its root (`preventDefault` + `stopPropagation`), because
-Phaser listens for `mousedown`/`mouseup` on the window and would otherwise
-hit-test an entry press against the game world — selecting the card behind the
+renderer-free and unit-tested headlessly (`src/TheRisingContextMenu.ts`,
+`tests/the-rising/TheRisingContextMenu*.test.ts`). Painting the menu at the
+cursor, keeping it inside the viewport, focus, every dismissal path (Escape, an
+outside click, another card's right-click, a repaint, the target leaving play,
+window blur or a hidden tab), the canvas-scoped native-menu suppression and the
+teardown all belong to the **engine's shared component**, `ui/ContextMenu`
+(`ContextMenuView` / `ContextMenuSceneController`), adopted by
+RISE-0MX231P5D002GSYL — this repository owns only the menu's content (the
+detail lines) and its verbs (the dispatch commands). The scene translates its
+model request into the engine's content request and resolves a chosen entry's
+stable id back into a game command; `core/` is never edited from here.
+
+**Interim host glue (RISE-0MX4IYV2L0004ZHG).** The engine release does not yet
+consume a mouse press/release that lands on its own entries, and Phaser listens
+for `mousedown`/`mouseup` on the window
+(`src/scenes/TheRisingContextMenuPressGuard.ts`): without consumption an entry
+press is hit-tested against the game world — selecting the card behind the
 menu, and repainting (which dismisses the menu) before the entry's own `click`
-runs, silently losing the chosen action (RISE-0MX4IYV2L0004ZHG). Right-click
+runs, silently losing the chosen action. The scene therefore installs a
+capture-phase guard that default-prevents and stop-propagates a press inside an
+open menu only; it is deleted when the engine absorbs it
+(`CG-0MXGTEAXF006334J`). Right-click
 never arms a stack or starts a drag — a secondary-button press is never a
 selection.
 
@@ -424,11 +537,11 @@ selection.
   `balance/support-sweep-ruleset-decision.md`).
   The **presentation** names the stack's cards individually — `+5 (3+1+1)` for
   a 3/1/1 helper — in both the panel read-out and the events log, while the
-  bonus still reads the summed strength once per stack and the arena stages the
-  stack's representative card. Naming the members is what keeps the
-  read-out honest: the arena shows one card, so a summed figure alone read to the
-  player as one card's worth of help (RISE-0MWJPCUQY001WV1G, documented
-  RISE-0MWJP9I3F002SR5B).
+  bonus still reads the summed strength once per stack and the arena stages
+  every member of the stack. Naming the members is what keeps the read-out
+  honest and one-to-one with the cards the arena stages, so a summed figure
+  never reads to the player as one card's worth of help
+  (RISE-0MWJPCUQY001WV1G, documented RISE-0MWJP9I3F002SR5B).
 - **Mechanic parity.** Both shipped mechanics (`progressiveFaceOff` and
   `instantFaceOff`) use the same summed arithmetic and whole-stack removal.
   Under `instantFaceOff` every member of both stacks is disposed of per card —
@@ -507,6 +620,34 @@ carry it are part of the shipped look and are pinned by tests
   neighbour). The depth is re-applied after every `HandView.setCards` rebuild,
   so a repaint never drops a hand card back onto the board's depth. Presentation
   only: no rule, state or save behaviour reads it.
+- **The board fan's tilt stops at the face-off stage (RISE-0MX0I0IIQ001I4Z7).**
+  A card lifted into an arena row is seated **upright**: `stageReveal` tweens
+  the member's `rotation` to 0 over `RISING_ARENA_CARD_LIFT_DURATION` (and the
+  reduced-motion snap seats it at 0), so a face-off staged from a multi-member
+  stack reads as two straight opposing ranks rather than a jumble of leaning
+  cards. The change is **transient** — the animator captures each card's
+  pre-lift rotation and `stageClear` restores it on the flight home (tweened in
+  full motion, snapped under reduced motion) — because the settled repaint runs
+  *before* the arena beats and nothing repaints after the clear, so an
+  unrestored 0 would leave a returned stack member standing upright inside its
+  fan. The board fan itself is untouched (a card that stays on the timeline
+  keeps its tilt), and only the arena rows are affected: hand and board cards
+  keep their rotations, the stand-in ghosts (`createDisposalFlightGhost`) are
+  fresh containers that are upright by default, and the lunge/slash/crumble
+  beats move position only. Presentation only: no rules state, VP, transcript
+  or undo/redo behaviour changes.
+- **A returned stack member lands on its fan offset (RISE-0MXC9YP6L0019ZAL).**
+  `presentArenaStep` captures each staged card's pre-lift `x`/`y` — the settled
+  fanned resting position — and supplies it as the `ArenaReturnMove`'s `to`, so
+  a survivor of a stacked face-off returns to its own member of the fan rather
+  than the slot centre and the pile settles straight back into its run instead
+  of briefly overlapping until the next repaint. The position is captured in
+  the controller (the animator stays geometry-free), keyed by side and card id
+  so a conveyor shift cannot carry a stale slot index, and the same `to` serves
+  the full-motion tween and the reduced-motion snap (`stageClear`). A
+  single-member stack's offset is `0`, so it still lands on the slot centre;
+  the board fan itself is unchanged. Presentation only: no rules state, VP,
+  transcript, save or undo/redo behaviour changes.
 - **A board stack fans and tilts.** A slot's side renders as a **centred fan**:
   its members lay out as the core engine's **centred hand row**
   (`layoutCardPositions`), so an odd depth keeps its middle member upright on
@@ -625,11 +766,26 @@ appear after the interaction ended. **Leaving always restores**: on
   the representative year) and by the **face-off panel**, which paints each
   side's total plus its `×N` member count (`formatStackCountLabel`) — so
   removing the face total loses no face-off information.
+- **A slot-bound moment is a card face on the slot (RISE-0MX2DW63R0026YEP).**
+  A moment bound to a slot is not a rules stack member (it never counts towards
+  depth, strength or the end-condition wall), but visually it joins its side's
+  fan as the top card — `renderMomentFace('board', …)` at the same side offset
+  as the figures and in the same left → right = bottom → top paint order, with
+  no explicit depth, so the at-rest z-order contract holds. It replaces the
+  earlier attachment chip on figures. Every allied figure on that slot keeps
+  the moment's full details in its tooltip (title, figures, value, historical
+  text and polarity rule) appended after the stack summary
+  (RISE-0MWTXTO86004BKXJ), and each figure the slot's moment affects paints an
+  adjacent signed bonus icon below its strength badge showing the rules-layer
+  contribution to that character (a plain allied `+value`, a key figure's
+  doubled printed strength, or a two-person moment's named-enemy `−value`),
+  cleared and rebuilt on every repaint. Presentation only — no rules, state or
+  save-format change.
 - **The support read-out names a helper's members (RISE-0MWJP9I3F002SR5B).**
   When a contributing neighbour is a **stack**, the face-off panel's support
   line and the events log name its cards individually in stack order —
-  `+5 (3+1+1)` for a 3/1/1 helper — matching the single **representative card**
-  the arena stages for it. The bonus still reads the stack's summed
+  `+5 (3+1+1)` for a 3/1/1 helper — with the arena staging **every member** of
+  that stack. The bonus still reads the stack's summed
   base strength **once**, and the summed `strength` remains the fallback for a
   record without per-member detail, so a one-member helper still reads exactly
   its own figure. The panel and the log derive their text from the same
@@ -646,6 +802,93 @@ appear after the interaction ended. **Leaving always restores**: on
 All of this is presentation only: the stack arithmetic, the play order and the
 summed totals the rules and the face-off panel use stay exactly as the rules
 above describe.
+
+## The face-off stage is presentation only
+
+The staging preview, the `Initiate Face-Off?` confirmation gate and the
+all-participant arena rows (RISE-0MXUB0ULW007RC7A, RISE-0MXUB0TD90093OOV,
+RISE-0MXUB0V7M0068KB9, RISE-0MXUB0VTY000H4T8; parent RISE-0MXU9ZQ8Q004QFNP)
+change what the player **sees** before and during a face-off, and nothing about
+what it **means**.
+
+**Where the participants come from.** The arena rows and the confirmation preview
+read the resolution's own records rather than the display list. A side's
+contested members come from the `ImmediateFaceOffStep`'s stack members, and its
+supporting cards from `evaluateSupportBonus`'s `SupportBonus.helpers`, expanded
+to **every member** of each contributing stack from the record's
+`memberStrengths` (bottom → top), with the record's summed `strength` as the
+fallback for a one-member helper or a record without per-member detail. The
+lower members of a multi-card helper take their **real** card ids from the
+resolution record (the exchange's absorption entries and the pre-resolution
+mechanics state), so live sprites, ghosts, badges and recorded damage all agree
+on the card that took part; the derived `-low` / `-low-<n>` ids remain only a
+**presentation-only naming fallback** for a record with neither source, and no
+derived id ever feeds the rules layer. A supporter the resolution removes is
+staged like any participant and flagged, so the card that took part is visible
+and its removal still plays.
+
+**A stack still fights as one body.** A stacked helper contributes its summed
+base strength **once**, exactly as the rule above describes; the arena simply
+stages each of its members so every card that took part is visible, and the
+support read-out still names the stack as `+5 (3+1+1)`.
+
+**The staging fan is the shared stack fan.** The supporting cards do not pile
+onto the contested slot: each side fans its own supporters about the slot
+centre with the same tilted stack-fan geometry the board's stacks use
+(`stackFanSpreads`), budgeted by `supportPreviewFanBudget` from the viewport
+edge so the outermost tilted card stays inside the screen. Every staged card
+therefore keeps a visible sliver with its top-left strength badge and the
+fan's tilt, is raised above the board in fan order while staged, and returns to
+its captured resting position, rotation and depth on `No`.
+
+**The confirmation surface is compact and scrim-free**
+(RISE-0MY64FNEJ002XHLK). The `Initiate Face-Off?` dialog is a game-local
+compact surface in `TheRisingScene`, not the shared `createOverlayDialog`
+helper: a small opaque box (`RISING_FACE_OFF_DIALOG_WIDTH` ×
+`RISING_FACE_OFF_DIALOG_HEIGHT`, ≈ 400×116) in the lower band below the staged
+support fan, with **no** full-screen scrim and no dimming of the tableau. It
+opens only after the staging slide has settled (`stageSupportPreview`'s
+completion hook), so the staged support cards at the contested slot — both
+sides, every member — stay visible while the player answers. Inside it the
+contract is unchanged: the exact title `Initiate Face-Off?`, exactly
+`[ Yes ]` and `[ No ]`, the box itself interactive so a click inside it never
+leaks to the board, and the controller's resolution gate still refusing board,
+hand and drag input while it is open.
+
+**What the change does not touch.**
+
+- the **face-off arithmetic** — base strength plus full-strength support, a
+  stack's summed member strengths, the total comparison and the exact-tie
+  mutual-destruction rule;
+- the **symmetric damage exchange** and its absorption order (opposing contested
+  stack weakest member first, remainder spilling to contributing supporters);
+- **victory points** — the winning side still scores the summed base strength of
+  the opposing cards the exchange actually removed, and a mutual wipe still
+  scores nothing;
+- the **removal scope** — a supporter leaves individually, a survivor keeps its
+  reduced strength, and no card is removed wholesale by the presentation;
+- the **support sweep** ruleset (`VITE_RISING_FACE_OFF_SUPPORT_SWEEP`) — a swept
+  helper is now staged and then leaves visibly, which changes neither whether it
+  is swept nor when;
+- the **adversary policy** — it never contests a slot whose opposing stack
+  contains a member it could never have met, prefers a winnable contemporary
+  slot, then an empty slot, then a losing contemporary slot; it is never asked
+  to confirm and never stages a preview;
+- **undo/redo, the transcript, the autosave cadence and the save format**.
+
+**Cancelling a contest costs nothing.** On `No`, every staged supporting card
+returns to the slot it came from, the played card stays at its hand position,
+and board, hand, deck, VP, turn state, undo stack and transcript are
+**byte-for-byte equal** to the pre-drop snapshot, with no undo command, no
+transcript event and no autosave write. The gate is therefore a question about
+*whether* to spend the turn, never a change to what a contest would do — and a
+stack's eligibility, ordering and summed total are decided before the dialog
+opens and are unaffected by the answer.
+
+**Reduced motion loses no information.** The dialog and both of its actions stay
+fully operable with no scheduled animation timers, the staged participant set is
+the same one the animated path stages, and every attack beat the arena shows in
+full motion is carried by the settled paint.
 
 ## Reference player: the strategic policy
 

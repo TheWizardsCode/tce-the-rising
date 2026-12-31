@@ -12,8 +12,9 @@
  *     player's hand through the shared `HandView`;
  *   - the adversary's draw deck as a second pile (orange back) at the left
  *     edge level with its hand;
- *   - each side's **face-up discard pile** beside its draw deck
- *     (RISE-0MVLJDY46000S9I7 AC2), painted through the shared `PileView` from
+ *   - each side's **face-up discard pile** to the **right** of its own hand
+ *     (RISE-0MVLJDY46000S9I7 AC2, RISE-0MX5UZAX4001TQ8K AC1/AC3), painted
+ *     through the shared `PileView` from
  *     `state.playerDiscard` / `state.adversaryDiscard` — the top discarded
  *     card's portrait is shown face-up, never a card back;
  *   - the adversary's hand through a second `HandView` (face-down by default;
@@ -37,7 +38,13 @@
  */
 
 import Phaser from 'phaser';
-import { FONT_FAMILY, HandView, PileView } from '@ui';
+import {
+  FONT_FAMILY,
+  HandView,
+  PileView,
+  attachHudTooltipZone,
+  createActionButton,
+} from '@ui';
 import type { TooltipInputType, TooltipManager } from '@ui';
 import type { Card } from '@card-system/Card';
 import type { SoundManager } from '@core-engine';
@@ -46,6 +53,7 @@ import {
   RISING_PLAYER_BACK_KEY,
   deckBackKey,
 } from './TheRisingDeckAssets';
+import { getTurnDraw } from '../TheRisingTurnDraw';
 import { ADVERSARIES, ROSTER, type Adversary, type MomentCard, type Spirit, figureNameById, figureSideById, findMomentById, isMomentId } from '../TheRisingContent';
 import {
   ERA_BAND_DIVIDER_WIDTH,
@@ -60,6 +68,7 @@ import {
   BOARD_SLOT_COUNT,
   HAND_CAP,
   stackDepth,
+  slotMomentId,
   stackMembers,
   stackRepresentativeDeathYear,
   stackStrength,
@@ -67,7 +76,17 @@ import {
   type SpiritPlacement,
 } from '../TheRisingState';
 import type { BoardSide, SlotFaceOff } from '../TheRisingRules';
-import { evaluateMatchOutcome, evaluateProgressiveEndCondition } from '../TheRisingRules';
+import {
+  formatSlotYearSpanLabel,
+  slotAdultWindowSpan,
+  slotYearSpanLabelSide,
+  type SlotYearSpanSide,
+} from '../TheRisingSlotYearSpan';
+import {
+  evaluateMatchOutcome,
+  evaluateProgressiveEndCondition,
+  slotMomentContributionForFigure,
+} from '../TheRisingRules';
 import {
   buildBoardStackMenu,
   buildHandCardMenu,
@@ -105,6 +124,8 @@ import {
   CARD_MOMENT_TEXT_FONT_SIZE,
   CARD_MOMENT_TEXT_MAX_LINES,
   CARD_MOMENT_TEXT_REGION,
+  MOMENT_BUBBLE_FONT_SIZE,
+  MOMENT_BUBBLE_RADIUS,
   MOMENT_SIDE_VALUE_FONT_SIZE,
   artFitScale,
   badgeStrengthValue,
@@ -113,6 +134,8 @@ import {
   formatStackCountLabel,
   formatStrengthLabel,
   momentBadgeLabel,
+  momentBubbleCentre,
+  momentBubbleLabel,
   momentFaceText,
   momentParticipantArtRegions,
   momentParticipantValueLabel,
@@ -131,6 +154,7 @@ import { portraitAttribution } from '../TheRisingAttribution';
 import { formatDamageReadout, formatExchangeStrength, formatSupportReadOut } from '../TheRisingDamageReadout';
 import {
   adversaryTooltipSource,
+  attachedMomentLines,
   cardTooltipContent,
   momentTooltipContent,
   momentTooltipSource,
@@ -152,6 +176,7 @@ import {
   RISING_DISCARD_FLIGHT_DEPTH,
   RISING_DISCARD_MOMENT_DEPTH,
   RISING_FACE_OFF_DEPTH,
+  RISING_FACE_OFF_RESULT_DEPTH,
   RISING_HAND_DEPTH,
   RISING_HAND_DEPTH_STEP,
   RISING_SLOT_DEPTH,
@@ -164,6 +189,13 @@ import {
   RISING_SLOT_RADIUS,
   RISING_SLOT_STROKE_COLOR,
   RISING_SLOT_STROKE_WIDTH,
+  RISING_SLOT_YEAR_SPAN_COLOUR,
+  RISING_SLOT_YEAR_SPAN_DEPTH,
+  RISING_SLOT_YEAR_SPAN_FONT_SIZE,
+  RISING_SLOT_YEAR_SPAN_NAME_PREFIX,
+  RISING_SLOT_YEAR_SPAN_SIDE_OFFSET,
+  RISING_SLOT_YEAR_SPAN_STROKE_COLOUR,
+  RISING_SLOT_YEAR_SPAN_STROKE_WIDTH,
   RISING_SLOT_TARGET_GLOW_DEPTH,
   RISING_SLOT_TARGET_GLOW_FILL_ALPHA,
   RISING_SLOT_TARGET_GLOW_FILL_COLOR,
@@ -449,14 +481,28 @@ interface FaceSurfacingOptions {
   /** The stack's tooltip summary, when the card sits in a multi-card stack. */
   readonly stackSummary?: CardStackSummary;
   /**
-   * The moment attached to this board figure, when one is played onto it.
+   * The slot-bound moment whose details this board figure's tooltip carries,
+   * when there is one.
    *
-   * A moment is not its own board card: it attaches to a figure (`momentId` on
-   * the placement) and leaves with it, so the figure face paints a small
-   * attachment chip naming the moment (RISE-0MWR1A414003RSF3 AC3). Absent on a
-   * figure with no moment (and on every hand card).
+   * The moment itself is painted as a slot card in the side's stack/fan
+   * (`paintBoardStack`); this field only feeds the figure tooltip's attached
+   * moment block (RISE-0MWTXTO86004BKXJ), replacing the pre-slot-card
+   * attachment chip (RISE-0MX2DW63R0026YEP). Absent on a figure on a slot with
+   * no own-side moment (and on every hand card).
    */
   readonly momentId?: string;
+  /**
+   * The signed strength the slot-bound moment contributes to **this specific
+   * character**, read from the rules-layer aura
+   * ({@link slotMomentContributionForFigure}).
+   *
+   * Painted as the adjacent bonus icon (the moment-contribution bubble beside
+   * the strength badge, RISE-0MX2DW63R0026YEP). `undefined` when no moment
+   * affects this figure; the renderer consumes the rules read and never
+   * re-derives it. The main strength badge excludes it
+   * (`RISE-0MW122SOF006HFB7` per-face badge rule).
+   */
+  readonly momentBonus?: number;
 }
 
 /**
@@ -532,6 +578,11 @@ export interface StrengthBadgeContainerLike {
  * rebuilding the face, so the repaint cannot flicker (AC3). It mutates the
  * existing objects, so calling it repeatedly is idempotent and never stacks
  * duplicate badge layers (AC4).
+ *
+ * The mid-duel moment-contribution bubble
+ * (`moment-bubble-group-<cardId>`, RISE-0MXN08L9B000GJVM) is a **sibling**
+ * group of the strength badge group, so this repaint leaves it untouched:
+ * only the badge's own fill, stroke and numeral change.
  *
  * Returns `true` when the badge group was found (whether or not each part was
  * present); `false` when the card has no badge group.
@@ -640,6 +691,21 @@ export interface TimelineShiftIndicationView {
   /** The container holding the banner (named `timeline-shift-indicator`). */
   readonly container: Phaser.GameObjects.Container;
   /** The banner label (`timeline-shift-label`). */
+  readonly label: Phaser.GameObjects.Text;
+}
+
+/**
+ * The display objects of the dedicated **final-chance** banner
+ * (RISE-0MX1TBYQ4005NWI3 AC6).
+ *
+ * A neutral banner — not the red illegal-move toast — that names whose single
+ * final turn it is and the consequence. Painted when the wall completes and
+ * cleared when the chance settles or is broken.
+ */
+export interface FinalChanceIndicationView {
+  /** The container holding the banner (named `final-chance-indicator`). */
+  readonly container: Phaser.GameObjects.Container;
+  /** The banner label (`final-chance-label`). */
   readonly label: Phaser.GameObjects.Text;
 }
 
@@ -754,13 +820,37 @@ export function cardFaceName(zone: 'hand' | 'board', cardId: string): string {
 }
 
 /**
- * The display name of the attachment chip a board figure paints for its moment.
+ * The display names a board figure's moment-contribution bubble carries
+ * (RISE-0MXN08L9B000GJVM AC6).
  *
- * A moment is not its own board card: it attaches to a figure and leaves with
- * it, so the figure's face carries this chip (RISE-0MWSD365I008AC70 AC3/AC5).
+ * The bubble is a named `group` holding a `circle` and its `numeral`, each
+ * named after the **card** the bubble is painted on (not the moment, because
+ * the bubble is part of the figure's face and the same moment could in
+ * principle decorate more than one face): `moment-bubble-group-<cardId>`,
+ * `moment-bubble-<cardId>` and `moment-bubble-numeral-<cardId>`, matching the
+ * `strength-badge-*` idiom beside it. The browser specs and the renderer both
+ * resolve these names through this one helper, so they can never drift.
  */
-export function momentAttachmentChipName(momentId: string): string {
-  return `moment-attachment-${momentId}`;
+export interface MomentBubbleNames {
+  /** The bubble group added to the card-face container. */
+  readonly group: string;
+  /** The bubble circle. */
+  readonly circle: string;
+  /** The signed-value numeral painted inside the bubble. */
+  readonly numeral: string;
+}
+
+/**
+ * The display names of a board figure's moment-contribution bubble.
+ *
+ * @param cardId The figure card the bubble is painted on.
+ */
+export function momentBubbleNames(cardId: string): MomentBubbleNames {
+  return {
+    group: `moment-bubble-group-${cardId}`,
+    circle: `moment-bubble-${cardId}`,
+    numeral: `moment-bubble-numeral-${cardId}`,
+  };
 }
 
 /**
@@ -793,6 +883,26 @@ export function discardMomentFaceName(side: BoardSide, momentId: string): string
   return `discard-moment-${side}-${momentId}`;
 }
 
+/** The stable name of the HUD End turn button container. */
+export const RISING_END_TURN_BUTTON_NAME = 'rising-end-turn-button';
+/** The visible label and accessible name of the HUD End turn button. */
+export const RISING_END_TURN_BUTTON_LABEL = 'End turn';
+/** The tooltip copy explaining the End turn button's action. */
+export const RISING_END_TURN_BUTTON_TOOLTIP =
+  'End the current turn and pass the round to the adversary.';
+/** The button's fixed dimensions, centred on the layout anchor. */
+export const RISING_END_TURN_BUTTON_WIDTH = 96;
+export const RISING_END_TURN_BUTTON_HEIGHT = 28;
+
+/** Optional construction overrides for {@link TheRisingRenderer}. */
+export interface TheRisingRendererOptions {
+  /**
+   * Whether to build the HUD End turn button. Defaults to the turn-draw flag
+   * ({@link getTurnDraw}); the scene supplies the same value explicitly.
+   */
+  readonly createEndTurnButton?: boolean;
+}
+
 /**
  * Renders the The Rising board and HUD.
  *
@@ -808,7 +918,8 @@ export class TheRisingRenderer {
   /**
    * The player's **face-up** discard pile (RISE-0MVLJDY46000S9I7 AC2).
    *
-   * Sits beside the player draw deck, driven by `state.playerDiscard`; the
+   * Sits to the right of the player hand at the far right of the bottom row,
+   * driven by `state.playerDiscard`; the
    * top card's portrait is painted face-up (never a card back) and the count
    * repaints on every state change that moves a card into the pile.
    */
@@ -816,7 +927,8 @@ export class TheRisingRenderer {
   /**
    * The adversary's **face-up** discard pile (AC2).
    *
-   * Rendered beside the adversary draw deck, driven by `state.adversaryDiscard`;
+   * Rendered to the right of the adversary hand at the far right of the top
+   * row, driven by `state.adversaryDiscard`;
    * the adversary's discards stay visible to the player (public information).
    */
   public readonly adversaryDiscardPile: PileView;
@@ -848,6 +960,17 @@ export class TheRisingRenderer {
    * fade/show it without reaching into presentation internals.
    */
   public readonly arenaBackdrop: Phaser.GameObjects.Container;
+
+  /**
+   * The HUD End turn button (RISE-0MXN5P81T0097O33), or `null` when the
+   * turn-draw flag is off. Created through the shared `createActionButton`
+   * helper and parented to the scene's HUD container.
+   */
+  private endTurnButton: Phaser.GameObjects.Container | null = null;
+  /** Whether the End turn button is currently enabled (accepts a press). */
+  private endTurnEnabled = false;
+  /** The scene-supplied press handler invoked when the button is enabled. */
+  private endTurnPressHandler: (() => void) | null = null;
 
   private readonly scene: Phaser.Scene;
   private readonly layout: TheRisingLayout;
@@ -954,6 +1077,18 @@ export class TheRisingRenderer {
    * intercept input aimed at a card or a drop zone.
    */
   private boardStackSelection: Phaser.GameObjects.Rectangle | null = null;
+
+  /**
+   * The year-span labels currently painted on occupied slots, in slot order
+   * (RISE-0MX0I5F5N009L4KR).
+   *
+   * Owned and replaced only by {@link paintSlotYearSpan} during
+   * {@link rebuildBoard}, and emptied by {@link clearBoard} with the board they
+   * annotate, so a repaint can never stack a second label on the same slot. The
+   * label is presentation only and never interactive, so it can never intercept
+   * input aimed at a card, a drop zone or the tooltip.
+   */
+  private boardYearSpans: Phaser.GameObjects.Text[] = [];
 
   /**
    * On-screen centres of the shared board slots, derived once from the layout.
@@ -1070,6 +1205,8 @@ export class TheRisingRenderer {
   private bothCardVpIndications = new Map<number, BothCardVpIndicationView>();
   /** The live timeline-shift banner, or `null` when no shift is presented. */
   private timelineShiftIndication: TimelineShiftIndicationView | null = null;
+  /** The live final-chance banner, or `null` when no final chance is pending. */
+  private finalChanceIndication: FinalChanceIndicationView | null = null;
   /**
    * Every card face carrying the shared tooltip, in creation (= paint) order.
    *
@@ -1117,6 +1254,14 @@ export class TheRisingRenderer {
   };
   /** Whether the scene pointer is already wired to the tooltip router. */
   private cardTooltipPointerWired = false;
+  /**
+   * Whether the compact `Initiate Face-Off?` confirmation dialog is open
+   * (RISE-0MY64FNEJ002XHLK). The dialog sits in the lower band over the hand
+   * row, so while it is open the cards beneath it are not hoverable: the
+   * pointer router must not raise a card or arm a tooltip dwell for a card the
+   * player is not actually looking at.
+   */
+  private faceOffConfirmationOpen = false;
   /** The whole-face trigger rectangle, in card-local coordinates. */
   private readonly cardTooltipFaceRect = risingCardFaceRect();
   /** Reusable transform scratches for the whole-face pointer test. */
@@ -1136,6 +1281,7 @@ export class TheRisingRenderer {
     state: RisingState,
     layout: TheRisingLayout,
     soundManager: SoundManager | null = null,
+    options: TheRisingRendererOptions = {},
   ) {
     this.scene = scene;
     this.state = state;
@@ -1148,6 +1294,14 @@ export class TheRisingRenderer {
 
     this.playerVpText = this.createHudText(layout.hud.playerVp, 'rising-player-vp');
     this.adversaryVpText = this.createHudText(layout.hud.adversaryVp, 'rising-adversary-vp');
+
+    // The End turn button (RISE-0MXN5P81T0097O33): the visible pass
+    // affordance, built only when the turn-draw flag is on. With the flag off
+    // no button exists at all (AC4). It sits directly above the player's
+    // discard pile (producer review 2026-12-28), parented to the HUD layer.
+    if (options.createEndTurnButton ?? getTurnDraw()) {
+      this.createEndTurnButton(layout.endTurn.center);
+    }
 
     // The player pile paints the game's green back and a bare-numeral count
     // (the "Draw Deck" caption is gone, AC4). The texture is registered during
@@ -1174,9 +1328,10 @@ export class TheRisingRenderer {
     });
     this.adversaryDeckPile.setPile(this.adversaryDeckModel);
 
-    // The player's face-up discard pile sits beside the player draw deck
-    // (RISE-0MVLJDY46000S9I7 AC2). Its top card paints the discarded spirit's
-    // portrait — face-up — so a player can always read what was discarded;
+    // The player's face-up discard pile sits to the right of the player hand,
+    // at the far right of the bottom row (RISE-0MX5UZAX4001TQ8K AC1). Its top
+    // card paints the discarded spirit's portrait — face-up — so a player can
+    // always read what was discarded;
     // an empty pile shows the ghosted green back.
     this.playerDiscardPile = new PileView(scene, {
       x: layout.discard.center.x,
@@ -1187,7 +1342,8 @@ export class TheRisingRenderer {
     });
     this.playerDiscardPile.setPile(this.playerDiscardModel);
 
-    // The adversary's face-up discard pile beside its draw deck: the same
+    // The adversary's face-up discard pile to the right of the adversary hand,
+    // at the far right of the top row: the same
     // PileView treatment, resolving the adversary portrait as the top face.
     this.adversaryDiscardPile = new PileView(scene, {
       x: layout.adversaryDiscard.center.x,
@@ -1221,6 +1377,47 @@ export class TheRisingRenderer {
     this.state = state;
   }
 
+  /**
+   * The HUD End turn button container, or `null` when the turn-draw flag is
+   * off (RISE-0MXN5P81T0097O33 AC2/AC4).
+   */
+  getEndTurnButton(): Phaser.GameObjects.Container | null {
+    return this.endTurnButton;
+  }
+
+  /**
+   * Set whether the HUD End turn button is enabled. Disabled dims the button
+   * and switches its background non-interactive; the press callback also
+   * refuses while disabled, so a press can never dispatch (AC3).
+   */
+  setEndTurnEnabled(enabled: boolean): void {
+    const next = enabled === true;
+    this.endTurnEnabled = next;
+    const button = this.endTurnButton;
+    if (!button) return;
+    button.setAlpha(next ? 1 : 0.5);
+    const background = button.list?.[0] as
+      | (Phaser.GameObjects.Rectangle & {
+          setInteractive?: (config?: { useHandCursor?: boolean }) => unknown;
+          disableInteractive?: () => unknown;
+        })
+      | undefined;
+    if (!background) return;
+    if (next) {
+      background.setInteractive?.({ useHandCursor: true });
+    } else {
+      background.disableInteractive?.();
+    }
+  }
+
+  /**
+   * Register the scene's press handler for the HUD End turn button (AC5).
+   * Passing `null` clears it.
+   */
+  setEndTurnPressHandler(handler: (() => void) | null): void {
+    this.endTurnPressHandler = handler;
+  }
+
   /** Expose the current layout (used by tests and the turn controller). */
   getLayout(): TheRisingLayout {
     return this.layout;
@@ -1233,9 +1430,10 @@ export class TheRisingRenderer {
    * A hand is a **composed** row: it holds figure ids and moment ids alike
    * (RISE-0MWR1A414003RSF3), so the hand lookup resolves either kind through
    * {@link cardFaceName} — a figure's `hand-spirit-<id>` face or a moment's
-   * `hand-moment-<id>` one (RISE-0MWT53JRE0080EAK AC3). The board lookup stays
-   * figure-only: a moment is not its own board card, it attaches to a figure
-   * (the figure's face carries the attachment chip).
+   * `hand-moment-<id>` one (RISE-0MWT53JRE0080EAK AC3). The board lookup also
+   * matches a slot-bound moment's `board-moment-<id>` face (by its moment id in
+   * {@link boardSprites}, RISE-0MX2DW63R0026YEP), so both card kinds are
+   * findable on the timeline.
    */
   findSpiritSprite(
     zone: 'hand' | 'board',
@@ -1267,11 +1465,13 @@ export class TheRisingRenderer {
    *
    * Under stacking a slot holds a fan of same-side cards, so "the card at the
    * slot" is the **top** of the stack — its last member, painted last so it
-   * covers the members below it. Every member paints its **own** strength
-   * badge and no face paints the stack's total strength or an `×N` count
-   * (`RISE-0MW122SOF006HFB7`); the summed strength and depth stay discoverable
-   * through the card tooltip's stack summary. Use {@link findBoardStack} when
-   * every member matters.
+   * covers the members below it. A slot-bound moment joins the fan as its top
+   * card (RISE-0MX2DW63R0026YEP), so a moment-bearing side returns the moment
+   * face here; use {@link findBoardCardAtSlot} to resolve a specific figure by
+   * id. Every member paints its **own** strength badge and no face paints the
+   * stack's total strength or an `×N` count (`RISE-0MW122SOF006HFB7`); the
+   * summed strength and depth stay discoverable through the card tooltip's
+   * stack summary. Use {@link findBoardStack} when every member matters.
    */
   findBoardCard(
     side: BoardSide,
@@ -1291,7 +1491,9 @@ export class TheRisingRenderer {
    *
    * The resolution beats treat a losing stack as one unit — every member splits
    * and leaves together — so they need the whole stack, not just its top card
-   * (RISE-0MVSRUEZ0009O4QG, parent AC5). `[]` when the side is empty.
+   * (RISE-0MVSRUEZ0009O4QG, parent AC5). A slot-bound moment joins the fan as
+   * its top card (RISE-0MX2DW63R0026YEP), so a moment-bearing side includes the
+   * `board-moment-<id>` face last. `[]` when the side is empty.
    */
   findBoardStack(
     side: BoardSide,
@@ -1803,6 +2005,66 @@ export class TheRisingRenderer {
     });
   }
 
+  /**
+   * Build, name, parent and wire the End turn button
+   * (RISE-0MXN5P81T0097O33 AC1/AC2/AC5).
+   *
+   * Centred on the resolved `endTurn.center` anchor — directly above the
+   * player's discard pile (producer review 2026-12-28) — built through the
+   * shared `createActionButton` helper and added to the scene's HUD container.
+   * The press callback refuses while disabled and otherwise delegates to the
+   * scene-supplied handler.
+   */
+  private createEndTurnButton(anchor: { x: number; y: number }): void {
+    const width = RISING_END_TURN_BUTTON_WIDTH;
+    const height = RISING_END_TURN_BUTTON_HEIGHT;
+    const button = createActionButton(
+      this.scene,
+      anchor.x - width / 2,
+      anchor.y - height / 2,
+      width,
+      RISING_END_TURN_BUTTON_LABEL,
+      () => {
+        if (!this.endTurnEnabled) return;
+        this.endTurnPressHandler?.();
+      },
+      { height },
+    );
+    button.setName(RISING_END_TURN_BUTTON_NAME);
+    this.endTurnButton = button;
+
+    // Parent into the scene's HUD container so the button shares the HUD
+    // layer and is torn down with the renderer.
+    const hudContainer = (
+      this.scene as unknown as {
+        hudContainer?: Phaser.GameObjects.Container;
+      }
+    ).hudContainer;
+    if (hudContainer) {
+      try {
+        hudContainer.add(button);
+      } catch {
+        // Headless / asset-less scenes may not expose a HUD container.
+      }
+    }
+
+    // Accessible name + hover tooltip (AC5), attached to the background so the
+    // hint tracks the button's hit area.
+    const background = button.list?.[0] as Phaser.GameObjects.Rectangle | undefined;
+    if (background) {
+      attachHudTooltipZone(
+        this.scene,
+        background,
+        RISING_END_TURN_BUTTON_LABEL,
+        () => RISING_END_TURN_BUTTON_TOOLTIP,
+        { tapToggle: false, alreadyInteractive: true },
+      );
+    }
+
+    // Start dimmed and non-interactive until the scene's first gate refresh.
+    this.setEndTurnEnabled(false);
+  }
+
   private createHudText(
     point: { x: number; y: number },
     name: string,
@@ -1974,10 +2236,16 @@ export class TheRisingRenderer {
       ),
     );
     container.add(this.createStrengthBadge(spirit.strength, spirit.id, surfacing));
-    container.add(this.createMomentAttachmentChip(surfacing.momentId));
+    const momentBonus = this.createMomentBubble(spirit.id, surfacing.momentBonus);
+    if (momentBonus) container.add(momentBonus);
 
     this.attachCardTooltip(container, () =>
-      this.cardTooltipText(spirit, surfacing.stackSummary, surfacing.strengthReduction),
+      this.cardTooltipText(
+        spirit,
+        surfacing.stackSummary,
+        surfacing.strengthReduction,
+        surfacing.momentId,
+      ),
     );
 
     return container;
@@ -2070,51 +2338,80 @@ export class TheRisingRenderer {
       ),
     );
     container.add(this.createStrengthBadge(adversary.strength, adversary.id, surfacing));
-    container.add(this.createMomentAttachmentChip(surfacing.momentId));
+    const momentBonus = this.createMomentBubble(adversary.id, surfacing.momentBonus);
+    if (momentBonus) container.add(momentBonus);
 
     this.attachCardTooltip(container, () =>
-      this.cardTooltipText(adversary, surfacing.stackSummary, surfacing.strengthReduction),
+      this.cardTooltipText(
+        adversary,
+        surfacing.stackSummary,
+        surfacing.strengthReduction,
+        surfacing.momentId,
+      ),
     );
 
     return container;
   }
 
   /**
-   * Paint the moment-attachment chip a board figure carries when a moment is
-   * played onto it (RISE-0MWR1A414003RSF3 AC3).
+   * Paint the adjacent moment bonus icon a board figure carries when the slot's
+   * moment contributes to it (RISE-0MX2DW63R0026YEP; the per-face bubble first
+   * shipped as RISE-0MXN08L9B000GJVM).
    *
-   * Returns the container even when no moment is attached (an empty, zero-size
-   * holder named `moment-attachment-none`) so the face's add-order stays
-   * uniform; when a moment *is* attached the chip names it through the moment
-   * title and carries the `moment-attachment-<momentId>` name the renderer's
-   * board-attachment tests resolve.
+   * The icon sits directly below the main strength badge in the free top-left
+   * stamp column (geometry in `momentBubbleCentre`) and shows the **signed
+   * value the moment contributes to this specific character**, supplied by the
+   * rules-layer aura read ({@link slotMomentContributionForFigure}) — the same
+   * source the resolved strength uses. It renders through `momentBubbleLabel`
+   * (delegating to the shared `formatSignedMomentValue`), so the icon, the
+   * moment card text and the tooltip can never disagree. The main badge
+   * deliberately keeps its own value (`cardBadgeStrength`: authored −
+   * attrition reduction); the bonus is additive and adjacent, never folded in.
+   *
+   * Returns `null` when no moment contributes to the figure (no bonus), so a
+   * figure the slot's moment does not affect paints no icon at all. The icon
+   * lives in its own `moment-bubble-group-<cardId>` group — a sibling of the
+   * strength-badge group, never a child of it — so the mid-duel in-place
+   * `repaintStrengthBadgeOn` never touches it. It is rebuilt with the face on
+   * every board repaint (`clearBoard` destroys the face and its children), so
+   * no stale or duplicated icon survives a repaint. The indexed
+   * `momentBubbleCentre` helper is ready for a future multi-moment model; the
+   * shipped one-moment-per-slot cap paints at most one icon per face.
    */
-  private createMomentAttachmentChip(momentId: string | undefined): Phaser.GameObjects.Container {
-    const container = this.scene.add.container(0, RISING_CARD_H / 2 - 20);
-    if (!momentId) {
-      container.setName('moment-attachment-none');
-      container.setVisible(false);
-      return container;
-    }
-    container.setName(momentAttachmentChipName(momentId));
-    const moment = findMomentById(momentId);
-    const bg = this.scene.add.rectangle(0, 0, RISING_CARD_W - 16, 24, RISING_MOMENT_BG, 0.94);
-    bg.setStrokeStyle(1, RISING_MOMENT_BORDER);
-    bg.setName(`moment-attachment-bg-${momentId}`);
-    const label = moment ? moment.title : momentId;
-    const text = this.scene.add
-      .text(0, 0, label, {
-        fontSize: '11px',
+  private createMomentBubble(
+    cardId: string,
+    momentBonus: number | undefined,
+  ): Phaser.GameObjects.Container | null {
+    if (momentBonus === undefined || momentBonus === 0) return null;
+    const names = momentBubbleNames(cardId);
+    const group = this.scene.add.container(0, 0, []);
+    group.setName(names.group);
+
+    const centre = toCardRelative(momentBubbleCentre(0));
+    // The moment palette (deep violet fill, violet-brown stroke, pale numeral)
+    // keeps the bonus icon visually distinct from the strength badge's green /
+    // amber / crimson fill, so it never reads as authored strength.
+    const circle = this.scene.add.circle(
+      centre.x,
+      centre.y,
+      MOMENT_BUBBLE_RADIUS,
+      RISING_MOMENT_BG,
+    );
+    circle.setStrokeStyle(1.5, RISING_MOMENT_BORDER, 1);
+    circle.setName(names.circle);
+
+    const numeral = this.scene.add
+      .text(centre.x, centre.y, momentBubbleLabel(momentBonus), {
+        fontSize: `${MOMENT_BUBBLE_FONT_SIZE}px`,
+        fontStyle: 'bold',
         color: '#efe6f7',
         fontFamily: FONT_FAMILY,
-        align: 'center',
-        wordWrap: { width: RISING_CARD_W - 24 },
-        maxLines: 1,
       })
       .setOrigin(0.5);
-    text.setName(`moment-attachment-label-${momentId}`);
-    container.add([bg, text]);
-    return container;
+    numeral.setName(names.numeral);
+
+    group.add([circle, numeral]);
+    return group;
   }
 
   /**
@@ -2196,9 +2493,10 @@ export class TheRisingRenderer {
    *
    * One participant fills {@link CARD_MOMENT_SINGLE_ART_REGION}; a two-person
    * moment paints both participants side by side in
-   * {@link CARD_MOMENT_DUAL_ART_REGIONS}, ordered spirit-left (the `+N` side)
-   * and adversary-right (the `−N` side) so the polarity fork reads on the face
-   * (`RISE-0MWJ74HD700475S1` AC4). Every participant resolves through the
+   * {@link CARD_MOMENT_DUAL_ART_REGIONS}, ordered spirit-left and
+   * adversary-right (`RISE-0MWJ74HD700475S1` AC4); each portrait's label
+   * carries the signed value the card's own side applies to that participant
+   * (`RISE-0MXSTT9P7006MGNO` AC1), so the polarity fork reads on the face. Every participant resolves through the
    * portrait manifest by figure id ({@link momentParticipantPortraits}); an
    * unmapped id paints the neutral placeholder rather than a missing texture.
    */
@@ -2219,7 +2517,7 @@ export class TheRisingRenderer {
           .text(
             anchor.x,
             anchor.y,
-            momentParticipantValueLabel(moment.value, participant.side),
+            momentParticipantValueLabel(moment, participant.side),
             {
               fontSize: `${MOMENT_SIDE_VALUE_FONT_SIZE}px`,
               fontStyle: 'bold',
@@ -2482,11 +2780,17 @@ export class TheRisingRenderer {
    * individual strengths, the summed total and the representative year
    * (RISE-0MVSRUEZ0009O4QG, parent AC5). The total is the one the rules/state
    * accessors supplied — never re-derived here.
+   *
+   * A board card on a **moment-bearing slot** additionally carries the moment's
+   * full details ({@link attachedMomentLines}): its title, figures, value,
+   * historical text and polarity rule, so a player can read what the slot's
+   * moment does without leaving the board (RISE-0MWTXTO86004BKXJ).
    */
   private cardTooltipText(
     card: Spirit | Adversary,
     stackSummary?: CardStackSummary,
     strengthReduction?: number,
+    momentId?: string,
   ): string {
     const eraTitle = this.eraTitleById.get(card.eraId) ?? card.eraId;
     const side: PortraitSide = 'testimonies' in card ? 'spirit' : 'adversary';
@@ -2497,7 +2801,25 @@ export class TheRisingRenderer {
         : adversaryTooltipSource(card, eraTitle, strengthReduction),
       attribution?.lines ?? [],
       stackSummaryLines(stackSummary),
+      this.attachedMomentTooltipLines(momentId),
     );
+  }
+
+  /**
+   * Resolve the logical tooltip lines for the moment bound to a board card's
+   * slot.
+   *
+   * The renderer-free {@link attachedMomentLines} composes the block; this method
+   * only resolves the moment from its id and its participants' display names.
+   * An absent or unknown id yields `[]`, leaving a card on a moment-less slot's
+   * tooltip byte-identical.
+   */
+  private attachedMomentTooltipLines(momentId: string | undefined): readonly string[] {
+    if (!momentId) return [];
+    const moment = findMomentById(momentId);
+    if (!moment) return [];
+    const names = moment.figures.map((figureId) => figureNameById(figureId));
+    return attachedMomentLines(momentTooltipSource(moment, names));
   }
 
   /**
@@ -2993,7 +3315,10 @@ export class TheRisingRenderer {
         // see; while it is open the board behind it is not hoverable, so a dwell
         // started before it opened can never surface a tooltip on top of it
         // (RISE-0MWO84GB3005W79O AC4).
-        scene.contextMenuView?.isOpen,
+        scene.contextMenuView?.isOpen ||
+        // The compact face-off confirmation dialog is a game-local surface the
+        // geometric hover test cannot see either (RISE-0MY64FNEJ002XHLK).
+        this.faceOffConfirmationOpen,
     );
   }
 
@@ -3092,6 +3417,18 @@ export class TheRisingRenderer {
    */
   dismissCardTooltip(): void {
     this.hideCardTooltip();
+  }
+
+  /**
+   * Mark the compact `Initiate Face-Off?` confirmation dialog open or closed
+   * so the card-hover router treats the board and hand beneath it as not
+   * hoverable (RISE-0MY64FNEJ002XHLK). Opening the block also dismisses any
+   * tooltip that was already pending or showing, mirroring the game-over
+   * modal's hover block.
+   */
+  setFaceOffConfirmationOpen(open: boolean): void {
+    this.faceOffConfirmationOpen = open;
+    if (open) this.hideCardTooltip();
   }
 
   /**
@@ -3816,7 +4153,67 @@ export class TheRisingRenderer {
       const centre = this.boardSlotPosition(slot);
       this.paintBoardStack(slot, centre, 'player');
       this.paintBoardStack(slot, centre, 'adversary');
+      // The span is painted once per slot, after both stacks, so it reads the
+      // same occupants the player sees (parent AC1/AC4).
+      this.paintSlotYearSpan(slot);
     }
+  }
+
+  /**
+   * Paint slot `slot`'s year-span label on the **empty half** of the slot, or
+   * paint nothing when the slot is empty (`RISE-0MX0I5F5N009L4KR`).
+   *
+   * The text is the shared formatter's answer for the slot's running adult
+   * intersection ({@link slotAdultWindowSpan} → {@link formatSlotYearSpanLabel});
+   * the renderer never re-derives the years (parent AC2) and the formatter's
+   * empty string is the "nothing to show" case, so an empty slot is untouched
+   * (parent AC3).
+   *
+   * The label is a plain text overlay (producer Q1 = A): a large bold face, a
+   * dark outline for contrast and never a coloured band. Its half comes from
+   * {@link slotYearSpanLabelSide}: the adversary half above the centre line when
+   * the player's stack is there, the player half below it when only the
+   * adversary's is, and the adversary half for a contested slot — so the large
+   * span never covers the player's own cards (producer review 2026-12-14). It is
+   * tracked in {@link boardYearSpans} so {@link clearBoard} can destroy it with
+   * the board it annotates.
+   */
+  private paintSlotYearSpan(slot: number): void {
+    const side = slotYearSpanLabelSide(this.state.board, slot);
+    if (side === null) return;
+    const label = formatSlotYearSpanLabel(slotAdultWindowSpan(this.state.board, slot));
+    if (label === '') return;
+
+    const centre = this.boardSlotPosition(slot);
+    const text = this.scene.add
+      .text(centre.x, this.slotYearSpanY(centre.y, side), label, {
+        fontSize: `${RISING_SLOT_YEAR_SPAN_FONT_SIZE}px`,
+        fontStyle: 'bold',
+        color: RISING_SLOT_YEAR_SPAN_COLOUR,
+        fontFamily: FONT_FAMILY,
+      })
+      .setOrigin(0.5, 0.5);
+    text.setStroke(RISING_SLOT_YEAR_SPAN_STROKE_COLOUR, RISING_SLOT_YEAR_SPAN_STROKE_WIDTH);
+    text.setDepth(RISING_SLOT_YEAR_SPAN_DEPTH);
+    text.setName(`${RISING_SLOT_YEAR_SPAN_NAME_PREFIX}-${slot}`);
+    text.setData('slotIndex', slot);
+    text.setData('spanSide', side);
+    this.boardYearSpans.push(text);
+  }
+
+  /**
+   * The y a slot's year-span label is centred on: the centre of the slot half
+   * named by `side`, a quarter of a card face either side of the slot's centre
+   * line ({@link RISING_SLOT_YEAR_SPAN_SIDE_OFFSET}).
+   *
+   * Derived from the resolved slot centre and the card face, never an absolute
+   * pixel position, so a re-sized or re-themed layout keeps the label centred
+   * in the slot's empty half.
+   */
+  private slotYearSpanY(centreY: number, side: SlotYearSpanSide): number {
+    return side === 'player'
+      ? centreY + RISING_SLOT_YEAR_SPAN_SIDE_OFFSET
+      : centreY - RISING_SLOT_YEAR_SPAN_SIDE_OFFSET;
   }
 
   /**
@@ -3829,6 +4226,18 @@ export class TheRisingRenderer {
    * contract, RISE-0MWBXMJXW0089NDF; the hover raise is its one exception and
    * is handled by {@link raiseCard}, not here).
    *
+   * **A slot-bound moment joins the fan as a card face** (RISE-0MX2DW63R0026YEP):
+   * the side's own moment paints through `renderMomentFace('board', …)` at the
+   * same side offset as the figures (`centre.y ± RISING_BOARD_CARD_OFFSET`) and
+   * takes the top fan position (index `depth`, rightmost, painted last) so it
+   * reads as a card standing on the slot rather than a detached attachment
+   * chip, and the figures keep their stack order and relative z-order. A slot
+   * holding only a moment paints that single upright card. Each character face
+   * paints the moment's contribution to **that** figure as an adjacent bonus
+   * icon, read from the rules-layer aura
+   * ({@link slotMomentContributionForFigure} — never re-derived here); the
+   * character's own strength badge keeps its own value.
+   *
    * The stack's **tooltip summary** — the depth, the summed strength and the
    * representative year — is read through the state's stack accessors, so the
    * renderer never re-derives a total (epic AC3). No badge on the face paints
@@ -3840,9 +4249,15 @@ export class TheRisingRenderer {
     side: BoardSide,
   ): void {
     const depth = stackDepth(this.state.board, slot, side);
-    if (depth === 0) return;
+    const slotMomentIdForSide = slotMomentId(this.state.board[slot]!, side);
+    const slotMoment =
+      slotMomentIdForSide === undefined ? undefined : findMomentById(slotMomentIdForSide);
+    if (depth === 0 && !slotMoment) return;
 
-    const spreads = stackFanSpreads(depth, { budget: this.stackFanBudget() });
+    // The moment joins the fan as its top card, so the fan spreads across the
+    // character depth plus that card's slot.
+    const fanDepth = depth + (slotMoment ? 1 : 0);
+    const spreads = stackFanSpreads(fanDepth, { budget: this.stackFanBudget() });
     const totalStrength = stackStrength(this.state.board, slot, side);
     const y = centre.y + (side === 'player' ? RISING_BOARD_CARD_OFFSET : -RISING_BOARD_CARD_OFFSET);
     const stackSummary =
@@ -3869,10 +4284,18 @@ export class TheRisingRenderer {
         : this.adversaryById.get(cardId)?.strength;
       const strengthReduction = member.strengthReduction;
       const effective = cardBadgeStrength(authored ?? 0, strengthReduction);
+      // The bonus icon reads the rules-layer aura for this specific character
+      // (allied `+value`, the key figure's doubled printed strength, or a
+      // named enemy's `−value`), never a re-derived copy of the moment's own
+      // value (RISE-0MX2DW63R0026YEP AC1/AC2).
+      const contribution = slotMomentContributionForFigure(this.state, slot, side, cardId);
       const surfacing: FaceSurfacingOptions = {
         ...(authored === undefined ? {} : { strength: effective }),
         ...(strengthReduction === undefined ? {} : { strengthReduction }),
-        ...(member.momentId === undefined ? {} : { momentId: member.momentId }),
+        // The figure tooltip carries the slot's moment details on its own side
+        // (RISE-0MWTXTO86004BKXJ); the moment face itself is a slot card now.
+        ...(slotMomentIdForSide === undefined ? {} : { momentId: slotMomentIdForSide }),
+        ...(contribution === null ? {} : { momentBonus: contribution.value }),
         // Every member — the top card included — shows its **own** strength
         // (RISE-0MW122SOF006HFB7 AC1); only the tooltip carries the stack
         // summary, so the summed total stays discoverable (AC4).
@@ -3899,10 +4322,27 @@ export class TheRisingRenderer {
       sprite.setData('boardSlot', slot);
       sprite.setData('cardId', cardId);
       sprite.setData('stackIndex', index);
-      sprite.setData('stackDepth', depth);
+      sprite.setData('stackDepth', fanDepth);
       this.scene.add.existing(sprite);
       this.boardSprites.push({ side, slotIndex: slot, cardId, sprite });
     });
+
+    // The slot-bound moment is one of the slot's card faces: painted in the
+    // remaining top fan position, at the same side offset and with the same
+    // no-explicit-depth z-order (painted last, so topmost and rightmost).
+    if (slotMoment) {
+      const sprite = this.renderMomentFace('board', slotMoment);
+      const spread = spreads[depth] ?? { offset: 0, angle: 0 };
+      sprite.setPosition(centre.x + spread.offset, y);
+      sprite.setRotation(spread.angle);
+      sprite.setData('boardSide', side);
+      sprite.setData('boardSlot', slot);
+      sprite.setData('cardId', slotMoment.id);
+      sprite.setData('stackIndex', depth);
+      sprite.setData('stackDepth', fanDepth);
+      this.scene.add.existing(sprite);
+      this.boardSprites.push({ side, slotIndex: slot, cardId: slotMoment.id, sprite });
+    }
   }
 
   /**
@@ -4001,6 +4441,19 @@ export class TheRisingRenderer {
   /** The visible board-slot placeholders, in slot-index order. */
   getBoardSlotRects(): readonly Phaser.GameObjects.Rectangle[] {
     return [...this.boardSlotRects];
+  }
+
+  /**
+   * The year-span labels painted on occupied slots, in slot-index order
+   * (`RISE-0MX0I5F5N009L4KR`).
+   *
+   * Exposed beside {@link getBoardSlotRects} so a test can assert a label's
+   * presence, text, depth and bounds without reading pixels. Returns a copy:
+   * emptying it never detaches the renderer's list. An empty slot paints no
+   * label, so the list holds only occupied slots' spans.
+   */
+  getBoardYearSpans(): readonly Phaser.GameObjects.Text[] {
+    return [...this.boardYearSpans];
   }
 
   /**
@@ -4219,6 +4672,10 @@ export class TheRisingRenderer {
     if (slotIndex === null) return;
 
     for (const card of this.findBoardStack('player', slotIndex)) {
+      // A slot-bound moment is a card in the fan but not a retire-eligible
+      // stack member (it stays on the slot inert), so it takes no retire ring.
+      const cardId = card.getData('cardId');
+      if (typeof cardId === 'string' && isMomentId(cardId)) continue;
       const ring = this.scene.add.rectangle(
         card.x,
         card.y,
@@ -4421,7 +4878,10 @@ export class TheRisingRenderer {
 
     const container = this.scene.add.container(centre.x, centre.y);
     container.setName(`face-off-indicator-${slot}`);
-    container.setDepth(RISING_FACE_OFF_DEPTH);
+    // The `WON`/`LOST`/`DRAWN` read-out is a result marker: above the arena
+    // backdrop and row cards so a draw's panel stays readable while the stage
+    // is up (RISE-0MX0HVOMS0079JFA AC2).
+    container.setDepth(RISING_FACE_OFF_RESULT_DEPTH);
     container.setData('faceOff', {
       won: !tie,
       tie,
@@ -4818,6 +5278,57 @@ export class TheRisingRenderer {
   }
 
   /**
+   * Paint the dedicated **final-chance** banner (RISE-0MX1TBYQ4005NWI3 AC6).
+   *
+   * A neutral, persistent banner centred above the board naming whose single
+   * final turn it is and that the match ends unless the wall is broken. It is
+   * deliberately **not** the red illegal-move toast: nothing is rejected during
+   * the final turn (Q3=B), so the banner must read as a warning of consequence,
+   * not a refusal. A second call replaces the live banner (never stacks).
+   */
+  showFinalChanceIndication(copy: string): FinalChanceIndicationView {
+    this.clearFinalChanceIndication();
+    const centre = this.boardSlotPosition(2);
+    const container = this.scene.add.container(centre.x, 96);
+    container.setName('final-chance-indicator');
+    container.setDepth(RISING_FACE_OFF_DEPTH);
+    container.setData('finalChance', { pending: true });
+
+    const backdrop = this.scene.add.rectangle(0, 0, 360, 30, RISING_FACE_OFF_BACKDROP_COLOR, 0.9);
+    backdrop.setName('final-chance-backdrop');
+    container.add(backdrop);
+
+    const label = this.scene.add
+      .text(0, 0, copy, {
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color: '#f0d97a',
+        fontFamily: FONT_FAMILY,
+        align: 'center',
+        wordWrap: { width: 348 },
+      })
+      .setOrigin(0.5);
+    label.setName('final-chance-label');
+    container.add(label);
+
+    const view: FinalChanceIndicationView = { container, label };
+    this.finalChanceIndication = view;
+    return view;
+  }
+
+  /** The live final-chance banner, or `null`. */
+  getFinalChanceIndication(): FinalChanceIndicationView | null {
+    return this.finalChanceIndication;
+  }
+
+  /** Remove the final-chance banner, if one is painted. */
+  clearFinalChanceIndication(): void {
+    if (!this.finalChanceIndication) return;
+    this.finalChanceIndication.container.destroy(true);
+    this.finalChanceIndication = null;
+  }
+
+  /**
    * Remove every painted resolution indication (AC5: no lingering sprites once
    * the resolution presentation settles).
    *
@@ -4843,8 +5354,10 @@ export class TheRisingRenderer {
   }
 
   private clearBoard(): void {
-    // A repaint destroys every face, so the raise state is dropped with them:
-    // the pointer path re-derives it on the next move (AC2).
+    // A repaint destroys every face — figures, their adjacent bonus icons and
+    // slot-bound moment cards — so no stale icon or moment card survives a
+    // rebuild (RISE-0MX2DW63R0026YEP AC2), and the raise state is dropped with
+    // them: the pointer path re-derives it on the next move (AC2).
     this.raisedCard = undefined;
     this.clearFaceOffIndications();
     // A repaint rebuilds every board sprite, so the retire rings must be
@@ -4853,6 +5366,7 @@ export class TheRisingRenderer {
     this.clearTimelineSelectionPaint();
     this.timelineSelectionSlot = null;
     this.clearBoardSlotRects();
+    this.clearBoardYearSpans();
     for (const entry of this.boardSprites) {
       entry.sprite.destroy();
     }
@@ -4869,6 +5383,21 @@ export class TheRisingRenderer {
       rect.destroy();
     }
     this.boardSlotRects = [];
+  }
+
+  /**
+   * Destroy every year-span label.
+   *
+   * Called from {@link clearBoard} so a repaint (or a scene teardown) destroys
+   * the labels with the stacks they annotate. Without this teardown a rebuild
+   * would stack a fresh label on the same slot every frame the board refreshes
+   * (`RISE-0MX0I5F5N009L4KR` AC8).
+   */
+  private clearBoardYearSpans(): void {
+    for (const label of this.boardYearSpans) {
+      label.destroy();
+    }
+    this.boardYearSpans = [];
   }
 
   /**
@@ -5085,6 +5614,9 @@ export class TheRisingRenderer {
     this.adversaryHandView.destroy();
     this.playerVpText.destroy();
     this.adversaryVpText.destroy();
+    this.endTurnButton?.destroy();
+    this.endTurnButton = null;
+    this.endTurnPressHandler = null;
   }
 }
 
@@ -5134,6 +5666,13 @@ export function risingEndStateTitle(state: RisingState): 'Victory' | 'Defeat' {
 export function risingEndStateCopy(state: RisingState): string {
   const outcome = evaluateMatchOutcome(state);
   if (outcome.decidedBy === 'timeline-control') {
+    // A survived final chance (RISE-0MX1TBYQ4005NWI3) names the wall rule and
+    // the answered last turn, so the player sees *why* the wall decided.
+    if (state.finalChance !== null) {
+      return outcome.winner === 'player'
+        ? 'Your whole-timeline wall survived the adversary’s final chance — the match is yours.'
+        : 'The adversary’s whole-timeline wall survived your final chance — the match is theirs.';
+    }
     return outcome.winner === 'player'
       ? 'You hold every slot of the timeline — the match is yours.'
       : 'The adversary holds every slot of the timeline — the match is theirs.';
@@ -5149,4 +5688,25 @@ export function risingEndStateCopy(state: RisingState): string {
     return 'The adversary has no cards left to draw, place or discard — victory points decide the match.';
   }
   return 'The timeline reaches the present.';
+}
+
+/**
+ * The **final-chance** notice copy (RISE-0MX1TBYQ4005NWI3 AC6).
+ *
+ * Names whose final turn it is and the consequence: the match ends at the end
+ * of that turn unless the wall is broken by a face-off win or an exact tie
+ * (Q2=B), while every normal action stays legal (Q3=B). Returns `null` when no
+ * final chance is pending, so a caller can show/hide the notice directly off
+ * the rules state. Pure and presentation-only.
+ *
+ * @param state - the live (not yet settled) state carrying the grant.
+ */
+export function risingFinalChanceCopy(state: RisingState): string | null {
+  const grant = state.finalChance;
+  if (grant === null) {
+    return null;
+  }
+  return grant.side === 'player'
+    ? 'Final chance: break the adversary’s wall with a face-off win or an exact tie, or the match ends at the end of this turn.'
+    : 'The adversary has one final chance to break your wall with a face-off win or an exact tie.';
 }

@@ -55,10 +55,15 @@ import {
   CARD_MOMENT_DUAL_ART_REGIONS,
   CARD_MOMENT_SINGLE_ART_REGION,
   CARD_MOMENT_TEXT_REGION,
+  MOMENT_BUBBLE_FONT_SIZE,
+  MOMENT_BUBBLE_RADIUS,
   MOMENT_MINUS_SIGN,
   MOMENT_VALUE_BADGE_REGION,
   fitScaleWithinRegion,
   formatSignedMomentValue,
+  momentBubbleCentre,
+  momentBubbleLabel,
+  momentBubbleRegion,
   momentBadgeLabel,
   momentFaceText,
   momentParticipantArtRegions,
@@ -762,20 +767,35 @@ describe('moment card face metrics and value formatting (RISE-0MWJ74HD700475S1)'
   });
 
   it('badges a single-person moment positively and a two-person moment as a fork', () => {
-    expect(momentBadgeLabel({ value: 1, polarity: 'single' })).toBe('+1');
-    expect(momentBadgeLabel({ value: 2, polarity: 'single' })).toBe('+2');
-    expect(momentBadgeLabel({ value: 1, polarity: 'two-person' })).toBe('±1');
+    // The badge is side-neutral: a ±N fork reads the same on either deck side.
+    expect(momentBadgeLabel({ value: 1, polarity: 'single', side: 'spirit' })).toBe('+1');
+    expect(momentBadgeLabel({ value: 2, polarity: 'single', side: 'adversary' })).toBe('+2');
+    expect(momentBadgeLabel({ value: 1, polarity: 'two-person', side: 'spirit' })).toBe('±1');
+    expect(momentBadgeLabel({ value: 1, polarity: 'two-person', side: 'adversary' })).toBe('±1');
   });
 
-  it('attaches +N to the spirit participant and -N to the adversary participant', () => {
-    expect(momentParticipantValueLabel(1, 'spirit')).toBe('+1');
-    expect(momentParticipantValueLabel(1, 'adversary')).toBe(`${MOMENT_MINUS_SIGN}1`);
+  it('labels each participant from the card’s own side — key figure doubled, named enemy reduced', () => {
+    // A spirit card doubles its spirit key figure and reduces its adversary
+    // named enemy by the authored value.
+    const spiritCard: MomentValueFace = { value: 1, polarity: 'two-person', side: 'spirit' };
+    expect(momentParticipantValueLabel(spiritCard, 'spirit')).toBe('\u00d72');
+    expect(momentParticipantValueLabel(spiritCard, 'adversary')).toBe(`${MOMENT_MINUS_SIGN}1`);
+    // An adversary two-person card mirrors the reading (RISE-0MXSTT9P7006MGNO).
+    const adversaryCard: MomentValueFace = { value: 2, polarity: 'two-person', side: 'adversary' };
+    expect(momentParticipantValueLabel(adversaryCard, 'adversary')).toBe('\u00d72');
+    expect(momentParticipantValueLabel(adversaryCard, 'spirit')).toBe(`${MOMENT_MINUS_SIGN}2`);
+    // A single-person moment stays positive-only on either side.
+    const singleSpirit: MomentValueFace = { value: 1, polarity: 'single', side: 'spirit' };
+    const singleAdversary: MomentValueFace = { value: 1, polarity: 'single', side: 'adversary' };
+    expect(momentParticipantValueLabel(singleSpirit, 'adversary')).toBe('+1');
+    expect(momentParticipantValueLabel(singleAdversary, 'spirit')).toBe('+1');
   });
 
   it('writes the value into the moment text from the same formatter as the badge', () => {
     const single: MomentValueFace & { text: string } = {
       value: 1,
       polarity: 'single',
+      side: 'spirit',
       text: 'A moment happened.',
     };
     expect(momentFaceText(single)).toBe('+1 strength — A moment happened.');
@@ -785,15 +805,32 @@ describe('moment card face metrics and value formatting (RISE-0MWJ74HD700475S1)'
     const two: MomentValueFace & { text: string } = {
       value: 2,
       polarity: 'two-person',
+      side: 'spirit',
       text: 'A meeting happened.',
     };
     expect(momentFaceText(two)).toBe(
-      `+2 spirit / ${MOMENT_MINUS_SIGN}2 adversary — A meeting happened.`,
+      `allies +2 / key figure spirit doubled / named enemy adversary ${MOMENT_MINUS_SIGN}2 — A meeting happened.`,
     );
     expect(momentValuePhrase(two)).toBe(
-      `+2 spirit / ${MOMENT_MINUS_SIGN}2 adversary`,
+      `allies +2 / key figure spirit doubled / named enemy adversary ${MOMENT_MINUS_SIGN}2`,
     );
     expect(momentBadgeLabel(two)).toBe('±2');
+
+    // An adversary two-person card mirrors the phrase (RISE-0MXSTT9P7006MGNO
+    // AC1); the badge stays the side-neutral ±N fork.
+    const mirrored: MomentValueFace & { text: string } = {
+      value: 2,
+      polarity: 'two-person',
+      side: 'adversary',
+      text: 'A meeting happened.',
+    };
+    expect(momentFaceText(mirrored)).toBe(
+      `allies +2 / key figure adversary doubled / named enemy spirit ${MOMENT_MINUS_SIGN}2 — A meeting happened.`,
+    );
+    expect(momentValuePhrase(mirrored)).toBe(
+      `allies +2 / key figure adversary doubled / named enemy spirit ${MOMENT_MINUS_SIGN}2`,
+    );
+    expect(momentBadgeLabel(mirrored)).toBe('±2');
   });
 
   it('fits a portrait inside each split region without distortion', () => {
@@ -812,4 +849,93 @@ describe('moment card face metrics and value formatting (RISE-0MWJ74HD700475S1)'
     expect(leftAnchor.y).toBeCloseTo(left.y + left.height - 2, 6);
     expect(rightAnchor.x).toBeGreaterThan(leftAnchor.x);
   });
+});
+
+// ── Board-figure moment bonus icon (RISE-0MX2DW63R0026YEP, formerly the
+//    moment bubble RISE-0MXN08L9B000GJVM AC1/AC3/AC5) ──────────────────────
+//
+// A board figure lifted by a slot-bound moment paints a second, smaller bubble
+// directly below its main strength badge, showing the moment's contributed
+// value for that specific character. These specs pin the label formatter, the
+// geometry (containment and non-overlap with everything else on the face,
+// including the adjacent rather than replacing placement beside the badge) and
+// the indexed multi-bubble layout, all renderer-free.
+
+describe('Board-figure moment bubble metrics (RISE-0MXN08L9B000GJVM)', () => {
+  const BADGE_REGION: CardFaceRegion = MOMENT_VALUE_BADGE_REGION;
+
+  /** Every obstacle the bubble column must clear on the figure face. */
+  const OBSTACLES: ReadonlyArray<{ name: string; region: CardFaceRegion }> = [
+    { name: 'main strength badge', region: BADGE_REGION },
+    { name: 'era band', region: CARD_ACCENT_REGION },
+    { name: 'portrait region', region: CARD_ART_REGION },
+    { name: 'name band', region: CARD_NAME_REGION },
+    { name: 'dates band', region: CARD_DATES_REGION },
+  ];
+
+  it('formats the signed value with the shared formatter (AC1)', () => {
+    expect(momentBubbleLabel(1)).toBe('+1');
+    expect(momentBubbleLabel(2)).toBe('+2');
+    expect(momentBubbleLabel(-1)).toBe(`${MOMENT_MINUS_SIGN}1`);
+    expect(momentBubbleLabel(-2)).toBe(`${MOMENT_MINUS_SIGN}2`);
+    expect(momentBubbleLabel(-1)).not.toContain('-');
+    // The bubble never re-derives the arithmetic: it is the shared
+    // formatSignedMomentValue output for the magnitude and sign. Defensive:
+    // a malformed value stays well-formed rather than painting NaN.
+    for (const value of [1, 2, -1, -2]) {
+      expect(momentBubbleLabel(value)).toBe(
+        formatSignedMomentValue(Math.abs(value), value < 0),
+      );
+    }
+    expect(momentBubbleLabel(Number.NaN)).toBe('+0');
+  });
+
+  it('keeps every bubble numeral inside the bubble rim at the shared size (AC1)', () => {
+    // A signed +1/+2/−1/−2 is two glyphs — the widest label a bubble paints;
+    // the nominal 0.62 em advance keeps it inside the bubble rim.
+    expect(MOMENT_BUBBLE_FONT_SIZE).toBeLessThan(BADGE_NUMERAL_FONT_SIZE);
+    for (const value of [1, 2, -1, -2]) {
+      const label = momentBubbleLabel(value);
+      expect(label).toHaveLength(2);
+      const width = label.length * MOMENT_BUBBLE_FONT_SIZE * 0.62;
+      expect(width, `${label} overflows the bubble`).toBeLessThanOrEqual(
+        MOMENT_BUBBLE_RADIUS * 2 - 2,
+      );
+    }
+  });
+
+  it('sits directly below the main strength badge in the top-left stamp column (AC1)', () => {
+    const centre = momentBubbleCentre(0);
+    const region = momentBubbleRegion(0);
+    // Centred on the badge's x, with its top edge below the badge's bottom.
+    expect(centre.x).toBeCloseTo(BADGE_CENTRE.x, 9);
+    expect(region.y).toBeGreaterThanOrEqual(BADGE_CENTRE.y + BADGE_RADIUS);
+    // Whole circle inside the card bounds.
+    expect(regionWithinCard(region)).toBe(true);
+  });
+
+  for (const index of [0, 1]) {
+    it(`keeps moment bubble index ${index} clear of every face region and inside the card (AC5)`, () => {
+      const region = momentBubbleRegion(index);
+      expect(regionWithinCard(region), `bubble ${index} escapes the card`).toBe(true);
+      for (const { name, region: obstacle } of OBSTACLES) {
+        expect(
+          regionsOverlap(region, obstacle),
+          `bubble ${index} overlaps the ${name}`,
+        ).toBe(false);
+      }
+    });
+  }
+
+  it('lays a second bubble out below the first without overlap (AC5)', () => {
+    // The helper takes a bubble index so a future multi-moment figure needs no
+    // redesign; today the one-moment-per-figure cap means only index 0 paints.
+    const first = momentBubbleRegion(0);
+    const second = momentBubbleRegion(1);
+    expect(second.y).toBeGreaterThan(first.y);
+    expect(second.x).toBeCloseTo(first.x, 9);
+    expect(regionsOverlap(first, second)).toBe(false);
+    expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
+  });
+
 });

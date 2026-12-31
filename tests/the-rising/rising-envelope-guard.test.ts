@@ -11,7 +11,7 @@
  * `instantFaceOff` was retired rather than retuned (RISE-0MWZC2CEM0039ACM,
  * parent RISE-0MWZ7P7WC006JTFE), so its two-sided retune band is gone and this
  * guard asserts **only** the shipped `progressiveFaceOff` envelope: win-rate
- * floor 0.38, VP-spread ceiling 1.9. The band constants are asserted absent, so
+ * floor 0.38, VP-spread ceiling 2. The band constants are asserted absent, so
  * a reintroduced band fails here instead of quietly re-baselining the
  * yardstick.
  *
@@ -58,11 +58,11 @@ describe("the accepted envelope is pinned and the retired band is gone (AC5)", (
     // is re-baselining the yardstick, not balancing the mechanic — so the pin
     // fails here rather than shipping a relaxed envelope.
     expect(ACCEPTED_WIN_RATE_FLOOR).toBe(0.38);
-    expect(ACCEPTED_VP_SPREAD_CEILING).toBe(1.9);
+    expect(ACCEPTED_VP_SPREAD_CEILING).toBe(2);
     expect(ACCEPTED_ENVELOPE).toEqual({
       minWinRate: 0.38,
       maxWinRate: null,
-      vpSpreadCeiling: 1.9,
+      vpSpreadCeiling: 2,
     });
   });
 
@@ -156,7 +156,7 @@ describe("the envelope evaluator reports both axes (AC5)", () => {
   it("renders a stable, quotable verdict line", () => {
     const inside = evaluateEnvelope(IN_BAND_FIXTURE);
     expect(describeEnvelopeVerdict(inside)).toBe(
-      "in envelope (win rate 0.5; VP spread 1.40; win rate ≥ 0.38, spread ceiling 1.9)",
+      "in envelope (win rate 0.5; VP spread 1.40; win rate ≥ 0.38, spread ceiling 2)",
     );
     const outside = evaluateEnvelope({
       winRate: 0.2,

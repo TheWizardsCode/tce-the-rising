@@ -1,24 +1,47 @@
-import { describe, expect, it } from 'vitest';
-import { ADVERSARIES } from '../../src/TheRisingContent';
-import { evaluateConfirmedMatchOutcome } from '../../src/TheRisingRules';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { ADVERSARIES, SPIRITS, deathYear } from '../../src/TheRisingContent';
+import {
+  resetDrawAndPlayOverride,
+  setDrawAndPlayOverride,
+} from '../../src/TheRisingDrawAndPlay';
+import { canPlaceInOrder, evaluateConfirmedMatchOutcome, stateBoardToLoopBoard } from '../../src/TheRisingRules';
+import {
+  STUCK_WALL_CARDS,
+  STUCK_WALL_DECK,
+  buildIntactWallState,
+  buildLaterTurnWallState,
+} from './adversaryRetireFixtures';
 import {
   HAND_CAP,
   STARTING_HAND_SIZE,
   createInitialState,
   transition,
+  type BoardSlot,
   type RisingState,
 } from '../../src/TheRisingState';
 import {
+  RETAKE_ADVANTAGE_THRESHOLD,
+  RETAKE_HORIZON_DRAWS,
   adversaryDecision,
   adversaryDraw,
   adversaryChoosePlacement,
   adversaryChooseRetire,
   evaluateAdversaryPlacement,
   evaluateAdversaryPlay,
+  evaluateSlotRetakeExpectation,
+  hasLegalOrderedAdversaryPlacement,
+  isPlayGateLegal,
   playAdversaryRound,
   orderAdversaryPlay,
   type AdversaryRoundResult,
 } from '../../src/TheRisingAdversary';
+
+// The legacy one-action ladder assertions in this file are the flag-off
+// behaviour; pin the legacy turn so they keep testing it, while the
+// draw-and-play describe at the end re-enables the flag for its own specs
+// (RISE-0MX1TETZA009I0AG).
+beforeAll(() => setDrawAndPlayOverride(false));
+afterAll(() => resetDrawAndPlayOverride());
 
 /**
  * A controlled adventure-session fixture: a fixed adversary deck order and no
@@ -83,8 +106,11 @@ describe('The Rising — adversary hand and cap (F8 AC1)', () => {
 });
 
 describe('The Rising — deterministic draw-or-play policy (F8 AC2)', () => {
-  it('draws while the hand cannot fill every unfilled adversary slot', () => {
-    // Five slots to fill, a hand of two and a deck of three: draw.
+  it('draws while a legal draw exists and no winning play forces a placement (draw-while-legal restored)', () => {
+    // Five slots to fill, a hand of two and a deck of three. The draw-while-legal
+    // precedence is restored (RISE-0MWO54MO6002FTJP): a legal draw outranks a
+    // fallback placement, so the adversary draws to build its hand instead of
+    // committing a card it could still play later.
     const state = adversarySession(
       ['a-card', 'b-card', 'c-card', 'd-card', 'e-card'],
       { adversaryHand: ['a-card', 'b-card'] },
@@ -100,19 +126,29 @@ describe('The Rising — deterministic draw-or-play policy (F8 AC2)', () => {
     expect(adversaryDecision(enough)).toBe('place');
   });
 
+  it('draws only when no legal placement exists (the draw rung is a fallback)', () => {
+    // An empty hand has no card to place, so the draw rung survives as the
+    // fallback: the deck is non-empty and the hand is below the cap.
+    const state = adversarySession(['a-card', 'c-card'], { adversaryHand: [] });
+    expect(adversaryDecision(state)).toBe('draw');
+  });
+
   it('places when the deck is empty even if the hand is short', () => {
     const state = adversarySession([], { adversaryHand: ['henry-ii'] });
     expect(adversaryDecision(state)).toBe('place');
   });
 
-  it('places the strongest hand card into the lowest free slot', () => {
+  it('chooses the reply-aware placement rather than exposing the strongest card', () => {
     // strongbow (2) beats henry-ii (1 since the balance pass,
-    // RISE-0MVPZ33MJ002CRJC); both are in hand, slot 0 is free.
+    // RISE-0MVPZ33MJ002CRJC); both are in hand. The reply-aware search
+    // (RISE-0MWO54MAC008SIJ7 AC1) no longer plays the strongest card into the
+    // lowest free slot: it prices the player's best reply and holds strongbow
+    // back, playing henry-ii first.
     const state = adversarySession([], {
       adversaryHand: ['strongbow', 'henry-ii'],
     });
     const choice = adversaryChoosePlacement(state);
-    expect(choice).toEqual({ adversaryId: 'strongbow', slotIndex: 0 });
+    expect(choice).toEqual({ adversaryId: 'henry-ii', slotIndex: 1 });
   });
 
   it('skips occupied slots and fills the lowest free one', () => {
@@ -182,30 +218,33 @@ describe('The Rising — face-off resolution and adversary win (F8 AC3)', () => 
 });
 
 describe('The Rising — whole adversary rounds (F8 AC5)', () => {
-  it('draws a card on the turn instead of placing when the policy says so', () => {
-    // Hand of one, five slots to fill, deck of two: the first round draws.
+  it('draws while a legal draw exists (draw-while-legal restored)', () => {
+    // Hand of one, five slots to fill, deck of two: the draw-while-legal
+    // precedence is restored (RISE-0MWO54MO6002FTJP), so the round draws to
+    // grow the hand instead of placing the lone card first.
     const state = adversarySession(
       ['a-card', 'c-card', 'd-card'],
       { adversaryHand: ['a-card'] },
     );
     const round = playAdversaryRound(state);
     expect(round.decision).toBe('draw');
-    expect(round.draw?.drawn).toBe('c-card');
-    expect(round.state.adversaryHand).toEqual(['a-card', 'c-card']);
+    expect(round.draw).not.toBeNull();
     expect(round.play.adversaryId).toBeNull();
+    expect(round.play.slotIndex).toBeNull();
   });
 
-  it('places the strongest hand card when the hand can fill the board', () => {
+  it('chooses the reply-aware placement when the hand can fill the board', () => {
     // Hand of five already fills the five slots: the round places immediately.
     const state = adversarySession([], {
       adversaryHand: ['strongbow', 'henry-ii', 'a2', 'a3', 'a4'],
     });
     const round = playAdversaryRound(state);
     expect(round.decision).toBe('place');
-    // strongbow (2) is the strongest of the known hand cards: henry-ii fell to
-    // strength 1 in the balance pass (RISE-0MVPZ33MJ002CRJC).
-    expect(round.play.adversaryId).toBe('strongbow');
-    expect(round.play.slotIndex).toBe(0);
+    // The reply-aware search holds the strongest card back from the player's
+    // reply and plays henry-ii first (RISE-0MWO54MAC008SIJ7 AC1), instead of
+    // the retired strongest-into-lowest-slot fallback.
+    expect(round.play.adversaryId).toBe('henry-ii');
+    expect(round.play.slotIndex).toBe(1);
     // The placement never scores on its own; scores are settled by the
     // immediate face-off the placement forms (confirmed loop: no on-play
     // face-off for an uncontested play, no band advance).
@@ -242,6 +281,10 @@ describe('The Rising — adversary retire turn (RISE-0MWKLL48T000UUOO)', () => {
   it('retires the unblocking own stack as the round’s single action', () => {
     // Hand at the cap (no draw) with no legal ordered placement: retiring the
     // front stack lets King John (d. 1216) open slot 0, so the round retires it.
+    // The retire **advantage gate** (RISE-0MX0IGODG009WP74) is pinned off here
+    // (`retireAdvantageThreshold: 0`) so this mechanics test isolates the retire
+    // turn action; the gate’s policy is covered by the retire-advantage suite.
+    const gateOff = { retireAdvantageThreshold: 0 };
     const state = adversarySession([], {
       board: wedgedBoard(),
       adversaryHand: [
@@ -252,10 +295,10 @@ describe('The Rising — adversary retire turn (RISE-0MWKLL48T000UUOO)', () => {
         'charles-cornwallis',
       ],
     });
-    expect(adversaryChooseRetire(state)).toEqual({ slotIndex: 0 });
-    expect(adversaryDecision(state)).toBe('retire');
+    expect(adversaryChooseRetire(state, gateOff)).toEqual({ slotIndex: 0 });
+    expect(adversaryDecision(state, gateOff)).toBe('retire');
 
-    const round = playAdversaryRound(state);
+    const round = playAdversaryRound(state, gateOff);
     expect(round.result.legal).toBe(true);
     expect(round.decision).toBe('retire');
     expect(round.retire).not.toBeNull();
@@ -550,5 +593,424 @@ describe('The Rising — the adversary plays batches only when they change the o
     expect(
       round.state.board[4]?.adversary.map((member) => member.adversaryId),
     ).toEqual(['strongbow', 'william-marshal']);
+  });
+});
+
+// ── A stuck adversary stops dismantling its own wall ────────
+//
+// RISE-0MX0NW0610026A4Q (parent AC1, RISE-0MX0IGODG009WP74). The producer saw
+// the adversary retire its card from slot 3 and then, with slot 3 still empty,
+// retire slot 4 — dismantling its own timeline wall one stuck turn at a time.
+// The handed fixture (`adversaryRetireFixtures`) pins that board, hand and deck
+// composition exactly; these specs assert the **corrected** policy. The
+// slot-4 refusal was written first as `it.fails` against the shipped chooser
+// (repo test-first convention, RISE-0MV5QQZDD00112QN) and is now a live `it` —
+// the advantage gate (RISE-0MX0NW2GL000PRW1) makes it pass.
+
+describe('The Rising — a stuck adversary stops dismantling its own wall (RISE-0MX0NW0610026A4Q)', () => {
+  it('retires slot 3 on the first turn, because a hand card can retake it (the legitimate retire)', () => {
+    const intact = buildIntactWallState();
+    // The refill card (d. 1878) fits the freed slot-3 window [1803, 1878], so
+    // this retire has a clear advantage: the freed slot can be refilled from
+    // the hand. The corrected policy keeps it (the estimate reports 1), which is
+    // the “where the fixture reaches it” caveat in the parent AC1.
+    expect(adversaryChooseRetire(intact)).toEqual({ slotIndex: 3 });
+  });
+
+  it('builds the later turn with slot 3 empty, slot 4 held and no gate-legal placement', () => {
+    const later = buildLaterTurnWallState();
+    expect(later.board[3]?.adversary).toEqual([]);
+    expect(later.board[4]?.adversary.map((member) => member.adversaryId)).toEqual([
+      STUCK_WALL_CARDS.slot4Wall,
+    ]);
+    // The shipped chooser’s reachability guard: with no useful play the retire
+    // rung owns the turn, so the choice below is genuinely the retire decision.
+    expect(hasLegalOrderedAdversaryPlacement(later)).toBe(false);
+  });
+
+  it('closes the freed windows to the remaining deck composition', () => {
+    // The left neighbour (robert-emmet, d. 1803) sets the lower bound of every
+    // freed-slot window; every remaining deck card died before it, so no draw
+    // can ever refill slot 3 or slot 4. This is the “no clear advantage” premise
+    // the estimate slice (RISE-0MX0NW1EV003E0L7) reports as 0.
+    const leftNeighbour = SPIRITS.find(
+      (spirit) => spirit.id === STUCK_WALL_CARDS.leftNeighbour,
+    );
+    expect(leftNeighbour).toBeDefined();
+    const leftYear = deathYear(leftNeighbour!);
+    expect(leftYear).toBe(1803);
+    expect(STUCK_WALL_DECK.length).toBeGreaterThan(0);
+    for (const adversaryId of STUCK_WALL_DECK) {
+      const card = ADVERSARIES.find((adversary) => adversary.id === adversaryId);
+      expect(card, `${adversaryId} must be a shipped adversary`).toBeDefined();
+      expect(deathYear(card!)).toBeLessThan(leftYear);
+    }
+  });
+
+  // The advantage gate (RISE-0MX0NW2GL000PRW1) lands: the shipped chooser’s
+  // `{ slotIndex: 4 }` is now refused because the freed slot cannot be refilled.
+  it('refuses the slot-4 retire while slot 3 is still empty (parent AC1)', () => {
+    const later = buildLaterTurnWallState();
+    // Shipped chooser before the gate: `{ slotIndex: 4 }` — the second
+    // self-defeating retire. Corrected policy: `null`, falling through to the
+    // discard rung instead of giving up a wall card that cannot be replaced.
+    expect(adversaryChooseRetire(later)).toBeNull();
+  });
+});
+
+// ── The deterministic retake estimate for a freed slot ──────
+//
+// RISE-0MX0NW1EV003E0L7 (parent AC2, RISE-0MX0IGODG009WP74). A retire is only
+// worth taking when the freed slot is likely to be refilled, so this pure
+// estimate answers "would a card I can still play fit there?". Everything is
+// read from the shared ordering gate and the shared deck model, so the estimate
+// cannot drift from the rules; the gate that consumes it lands in
+// RISE-0MX0NW2GL000PRW1.
+
+describe('The Rising — the deterministic retake estimate for a freed slot (RISE-0MX0NW1EV003E0L7)', () => {
+  const emptyBoard = (): BoardSlot[] =>
+    Array.from({ length: 5 }, () => ({ player: [], adversary: [] }));
+
+  function ownAt(board: BoardSlot[], slot: number, adversaryId: string): void {
+    board[slot] = { player: [], adversary: [{ adversaryId, eraId: 'fixture-era' }] };
+  }
+
+  function playerAt(board: BoardSlot[], slot: number, spiritId: string): void {
+    board[slot] = {
+      player: [{ spiritId, eraId: 'fixture-era', year: 0 }],
+      adversary: [],
+    };
+  }
+
+  function retakeState(input: {
+    board?: BoardSlot[];
+    deck: readonly string[];
+    hand?: readonly string[];
+  }): RisingState {
+    const base = createInitialState({
+      seed: 'retake-estimate',
+      drawDeck: [],
+      startingHand: [],
+      adversaryDeck: input.deck,
+      adversaryHand: input.hand ?? [],
+    });
+    // `createInitialState` slices the hand off the deck's front, so pin the
+    // remaining deck explicitly: the fixture's composition is the estimate's
+    // input, never the state builder's guess.
+    return {
+      ...base,
+      adversaryDeck: [...input.deck],
+      ...(input.board ? { board: input.board } : {}),
+    };
+  }
+
+  it('reports 0 for a permanently closed window (no draw can ever fit)', () => {
+    // Own lord-john-russell (d. 1878) left of slot 2 and the player's
+    // robert-emmet (d. 1803) right of it force the window [1878, 1803]: no card
+    // satisfies both neighbours, so no draw can ever retake the slot.
+    const board = emptyBoard();
+    ownAt(board, 1, 'lord-john-russell');
+    playerAt(board, 3, 'robert-emmet');
+    const state = retakeState({ board, deck: ['henry-ii', 'king-john'] });
+
+    const expectation = evaluateSlotRetakeExpectation(state, 2);
+
+    expect(expectation.windowStartYear).toBe(1878);
+    expect(expectation.windowEndYear).toBe(1803);
+    expect(expectation.fittingDeckCards).toBe(0);
+    expect(expectation.estimate).toBe(0);
+  });
+
+  it('reports 1 for a wide-open window holding the whole remaining deck', () => {
+    // The player's robert-emmet (d. 1803) left and own matthew-nathan (d. 1916)
+    // right: every remaining deck card sits inside [1803, 1916].
+    const board = emptyBoard();
+    playerAt(board, 1, 'robert-emmet');
+    ownAt(board, 4, 'matthew-nathan');
+    const deck = ['earl-clarendon-4th', 'lord-john-russell', 'archbishop-cullen'];
+    const state = retakeState({ board, deck });
+
+    const expectation = evaluateSlotRetakeExpectation(state, 2);
+
+    expect(expectation.windowStartYear).toBe(1803);
+    expect(expectation.windowEndYear).toBe(1916);
+    expect(expectation.fittingDeckCards).toBe(deck.length);
+    expect(expectation.remainingDeck).toBe(deck.length);
+    expect(expectation.drawsConsidered).toBe(Math.min(RETAKE_HORIZON_DRAWS, deck.length));
+    expect(expectation.estimate).toBe(1);
+  });
+
+  it('reports 0 when the remaining deck is empty', () => {
+    const board = emptyBoard();
+    ownAt(board, 1, 'lord-john-russell');
+    const state = retakeState({ board, deck: [] });
+
+    const expectation = evaluateSlotRetakeExpectation(state, 2);
+
+    expect(expectation.remainingDeck).toBe(0);
+    expect(expectation.drawsConsidered).toBe(0);
+    expect(expectation.fittingDeckCards).toBe(0);
+    expect(expectation.estimate).toBe(0);
+  });
+
+  it('reports 1 when the hand already holds a card placeable into the slot as it stands', () => {
+    // The intact stuck-wall fixture: the hand's archbishop-cullen (adult window
+    // 1823–1878) coexists with the slot-3 stack (earl-clarendon-4th, adult
+    // window 1820–1870), so the refill is certain and no luck is needed.
+    const expectation = evaluateSlotRetakeExpectation(buildIntactWallState(), 3);
+
+    expect(expectation.heldFitting).toBe(true);
+    expect(expectation.estimate).toBe(1);
+  });
+
+  it('reports 0 when the only fitting hand card becomes placeable only because the wall is retired', () => {
+    // The later-turn fixture: matthew-nathan (adult window 1882–1916) does not
+    // coexist with lord-john-russell (adult window 1812–1878), so the hand
+    // cannot retake slot 4 as it stands; the deck holds nothing in the freed
+    // window either.
+    const expectation = evaluateSlotRetakeExpectation(buildLaterTurnWallState(), 4);
+
+    expect(expectation.heldFitting).toBe(false);
+    expect(expectation.fittingDeckCards).toBe(0);
+    expect(expectation.estimate).toBe(0);
+  });
+
+  it('is invariant to the remaining deck order (reads the multiset only)', () => {
+    const board = emptyBoard();
+    playerAt(board, 1, 'robert-emmet');
+    ownAt(board, 4, 'matthew-nathan');
+    const deck = [
+      'earl-clarendon-4th',
+      'lord-john-russell',
+      'archbishop-cullen',
+      'henry-ii',
+    ];
+
+    const forward = evaluateSlotRetakeExpectation(retakeState({ board, deck }), 2);
+    const reversed = evaluateSlotRetakeExpectation(
+      retakeState({ board, deck: [...deck].reverse() }),
+      2,
+    );
+
+    expect(reversed).toEqual(forward);
+  });
+
+  it('agrees with the shared ordering gate card by card', () => {
+    // Own archbishop-cullen (d. 1878) left and own matthew-nathan (d. 1916)
+    // right give the window [1878, 1916]; the deck mixes fitting and un-fitting
+    // cards so the agreement is not the trivial all-zero case.
+    const board = emptyBoard();
+    ownAt(board, 1, 'archbishop-cullen');
+    ownAt(board, 4, 'matthew-nathan');
+    const deck = [
+      'henry-ii',
+      'king-john',
+      'earl-clarendon-4th',
+      'lord-john-russell',
+      'matthew-nathan',
+      'archbishop-cullen',
+    ];
+    const state = retakeState({ board, deck });
+
+    const freedBoard = stateBoardToLoopBoard({
+      ...state,
+      board: state.board.map((slot, index) =>
+        index === 2 ? { ...slot, adversary: [] } : slot,
+      ),
+    });
+    const gateFitting = deck.filter((adversaryId) => {
+      const card = ADVERSARIES.find((candidate) => candidate.id === adversaryId);
+      return card ? canPlaceInOrder(freedBoard, 2, deathYear(card)) : false;
+    }).length;
+
+    const expectation = evaluateSlotRetakeExpectation(state, 2);
+
+    expect(expectation.fittingDeckCards).toBe(gateFitting);
+    expect(expectation.fittingDeckCards).toBeGreaterThan(0);
+    expect(expectation.fittingDeckCards).toBeLessThan(deck.length);
+  });
+});
+
+// ── Draw-and-play two-step turn (RISE-0MX1TETZA009I0AG) ──────
+//
+// The legacy ladder assertions above pin the one-action turn (flag off). These
+// specs cover the shipped default (flag on): the adversary draws first when the
+// draw is legal and then acts, so a draw is never a standalone turn; when the
+// draw is illegal it acts without drawing.
+describe('The Rising — draw-and-play two-step adversary turn', () => {
+  beforeEach(() => setDrawAndPlayOverride(true));
+  afterEach(() => setDrawAndPlayOverride(false));
+
+  it('draws first, then takes its action in the same turn', () => {
+    // Hand of one and a deck of three: the draw is legal, so the round draws
+    // and then acts against the enlarged hand rather than ending on the draw.
+    const state = adversarySession(
+      ['a-card', 'c-card', 'd-card'],
+      { adversaryHand: ['a-card'] },
+    );
+    const round = playAdversaryRound(state);
+    expect(round.result.legal).toBe(true);
+    expect(round.draw?.drawn).toBe('c-card');
+    // A draw is never a standalone turn under the flag.
+    expect(round.decision).not.toBe('draw');
+    expect(['place', 'moment', 'retire', 'discard']).toContain(round.decision);
+  });
+
+  it('acts without drawing when the hand is at the cap', () => {
+    const state = adversarySession(['extra-card'], {
+      adversaryHand: ['strongbow', 'henry-ii', 'a2', 'a3', 'a4'],
+    });
+    const round = playAdversaryRound(state);
+    expect(round.result.legal).toBe(true);
+    expect(round.draw).toBeNull();
+    expect(round.decision).not.toBe('draw');
+  });
+
+  it('acts without drawing when the deck is empty', () => {
+    const state = adversarySession([], {
+      adversaryHand: ['strongbow', 'henry-ii', 'a2', 'a3', 'a4'],
+    });
+    const round = playAdversaryRound(state);
+    expect(round.result.legal).toBe(true);
+    expect(round.draw).toBeNull();
+    expect(round.decision).not.toBe('draw');
+  });
+
+  it('leaves the shell in the follow-up phase, not the raw draw phase', () => {
+    // The caller settles with `end-turn`, which the rules refuse in the `draw`
+    // phase under the flag; the two-step round must therefore land the action
+    // phase so the settle succeeds.
+    const state = adversarySession(
+      ['a-card', 'c-card', 'd-card'],
+      { adversaryHand: ['a-card'] },
+    );
+    const round = playAdversaryRound(state);
+    expect(round.state.phase).not.toBe('draw');
+    expect(transition(round.state, { type: 'end-turn' }).result.legal).toBe(true);
+  });
+});
+
+// ── The retire rung requires a clear advantage ──────────────
+//
+// RISE-0MX0NW2GL000PRW1 (parent AC3, RISE-0MX0IGODG009WP74). A retire now needs
+// both an unblocked hand card **and** a freed slot the AI can plausibly refill;
+// otherwise the turn falls through to the existing ladder. The retire rung is
+// reached through the decision ladder only when the draw rung is illegal, so
+// the decision-level fixtures empty the deck to force that branch (the
+// chooser-level fixture keeps it to show the draw rung still outranks retire).
+
+describe('The Rising — the retire rung requires a clear advantage (RISE-0MX0NW2GL000PRW1)', () => {
+  // Draw-illegal versions of the parent AC1 fixtures: `draw` would otherwise
+  // return before retire in `adversaryDecision`.
+  const stuckReachable = (): RisingState => ({
+    ...buildIntactWallState(),
+    adversaryDeck: [],
+  });
+  const laterReachable = (): RisingState => ({
+    ...buildLaterTurnWallState(),
+    adversaryDeck: [],
+  });
+
+  it('keeps a wall card the deck can never refill (the observed fault is refused)', () => {
+    const later = laterReachable();
+    // The freed slot-4 window holds none of the remaining deck and the hand’s
+    // only card does not fit as it stands, so the estimate is 0.
+    expect(evaluateSlotRetakeExpectation(later, 4).estimate).toBe(0);
+    expect(adversaryChooseRetire(later)).toBeNull();
+    // Falls through to the shipped ladder; with the deck empty, draw is illegal,
+    // so the discard escape is next — never an illegal action.
+    expect(adversaryDecision(later)).toBe('discard');
+  });
+
+  it('still retires when a hand card can definitely retake the freed slot', () => {
+    const stuck = stuckReachable();
+    // archbishop-cullen fits the slot-3 stack as it stands, so the estimate is 1.
+    expect(evaluateSlotRetakeExpectation(stuck, 3).estimate).toBe(1);
+    expect(adversaryChooseRetire(stuck)).toEqual({ slotIndex: 3 });
+    expect(adversaryDecision(stuck)).toBe('retire');
+  });
+
+  it('keeps decision/chooser parity in the retire-reachable branch', () => {
+    for (const state of [stuckReachable(), laterReachable()]) {
+      const choice = adversaryChooseRetire(state);
+      expect(adversaryDecision(state) === 'retire').toBe(choice !== null);
+    }
+  });
+
+  it('draws before retiring when a legal draw exists (draw-while-legal restored)', () => {
+    const intact = buildIntactWallState();
+    // Deck non-empty and hand below the cap, but the board has no legal ordered
+    // placement: the draw-while-legal precedence is restored
+    // (RISE-0MWO54MO6002FTJP), so a legal draw outranks the retire rung. The
+    // retire chooser still names the unblocking slot, but the draw fires first.
+    expect(adversaryChooseRetire(intact)).toEqual({ slotIndex: 3 });
+    expect(adversaryDecision(intact)).toBe('draw');
+  });
+
+  it('keeps the placement rungs above retire (no legal placement is displaced)', () => {
+    const state = createInitialState({ seed: 'retire-precedence' });
+    // An empty board gives the hand legal placements, so the retire chooser is
+    // out of reach and the ladder never returns retire.
+    expect(hasLegalOrderedAdversaryPlacement(state)).toBe(true);
+    expect(adversaryChooseRetire(state)).toBeNull();
+    expect(adversaryDecision(state)).not.toBe('retire');
+  });
+
+  it('is deterministic: the same state always yields the same decision', () => {
+    for (const state of [stuckReachable(), laterReachable()]) {
+      expect(adversaryChooseRetire(state)).toEqual(adversaryChooseRetire(state));
+      expect(adversaryDecision(state)).toBe(adversaryDecision(state));
+    }
+  });
+
+  it('exposes the threshold as an overridable lever (0 restores the old eagerness)', () => {
+    const later = laterReachable();
+    // Threshold 0 admits any candidate the old unblocking rule admitted, so the
+    // pre-gate slot-4 retire is reproduced — the gate is the only behaviour
+    // change, and `RETAKE_ADVANTAGE_THRESHOLD` is the lever that tunes it.
+    expect(RETAKE_ADVANTAGE_THRESHOLD).toBeGreaterThan(0);
+    expect(adversaryChooseRetire(later, { retireAdvantageThreshold: 0 })).toEqual({
+      slotIndex: 4,
+    });
+  });
+});
+
+// ── The contest gate reads the whole opposing stack (RISE-0MY67343I006PUSX) ──
+//
+// The policy's candidate gate (`isPlayGateLegal`) delegates to the shared
+// placement gate, so the adversary search never admits a play that meets the
+// player's top card but not a buried member of that stack
+// (parent RISE-0MY64VLOY006PHWN AC1/AC4).
+
+describe('TheRisingAdversary — the policy gate reads the whole opposing stack (RISE-0MY67343I006PUSX)', () => {
+  it('refuses a candidate play that meets the player top card but not a buried member', () => {
+    // Diarmait Mac Murchada (adult 1130–1171) is buried under Ruaidrí Ua
+    // Conchobair (adult 1136–1198). William de Burgh (adult 1180–1206) meets
+    // Ruaidrí but not Diarmait.
+    const base = createInitialState({
+      seed: 'stacked-contest-gate',
+      drawDeck: [],
+      startingHand: [],
+      adversaryDeck: [],
+      adversaryHand: ['william-de-burgh'],
+    });
+    const playerStack: BoardSlot['player'] = [
+      { spiritId: 'diarmait-mac-murchada', eraId: 'norman-lordship', year: 1110 },
+      { spiritId: 'ruaidri-ua-conchobair', eraId: 'norman-lordship', year: 1116 },
+    ];
+    const board = base.board.map((slot, index) =>
+      index === 2 ? { ...slot, player: playerStack } : slot,
+    );
+    const state: RisingState = { ...base, board, phase: 'place' };
+    expect(isPlayGateLegal(state, 2, ['william-de-burgh'], {})).toBe(false);
+    // The same stack cut to its top card alone admits the play — the buried
+    // member is the blocker.
+    const topOnly: RisingState = {
+      ...state,
+      board: state.board.map((slot, index) =>
+        index === 2 ? { ...slot, player: [playerStack[1]!] } : slot,
+      ),
+    };
+    expect(isPlayGateLegal(topOnly, 2, ['william-de-burgh'], {})).toBe(true);
   });
 });

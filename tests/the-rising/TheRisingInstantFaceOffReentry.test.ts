@@ -24,37 +24,23 @@
  * transcript event) records the production path; this spec reads those records
  * rather than re-deriving the disposal rule.
  *
- * Three assertions:
+ * Two assertions:
  *
  * - **AC1 — Positive proof.** A shallow-deck seeded match drives a player-side
  *   face-off win, disposes the winner to the deck bottom, draws it again, and
  *   replays it — verified through the harness's production records.
  * - **AC2 — Zone census.** The match's final state has zero zone violations and
  *   zero lost cards (every dealt card sits in exactly one zone).
- * - **AC3 — Negative/measurement proof.** The committed 250-seed batch played
- *   with `mechanic: 'instantFaceOff'` and `playerPolicy: 'legacy-single'` is
- *   measured and pinned. See the important note below on the committed report.
  *
- * ## Note on the committed legacy-single report (AC3)
+ * ## Retired reproduction pin (RISE-0MX4ITRMY009I1GH)
  *
- * The committed report `docs/balance/rising-sweep-250-instantFaceOff/` **was
- * regenerated under the shipped ruleset by RISE-0MWY6L29O008OJ8P** and now records
- * the measured non-zero re-entry count. It previously recorded
- * `replayedWinners: 0`, written by commit `cc04325e` (RISE-0MVPXOHUW0084KDL),
- * which also added the `winnerReentries` tracking — *before* the rule changes
- * that landed in the same commit that purged the original fixture
- * (RISE-0MWKP0SOS003607R, `7648475e`): full-strength support
- * (RISE-0MWKP0W3I009TD02), symmetric damage exchange (RISE-0MWKP0U1U008KN6T) and
- * the tie rule (RISE-0MWKP0VFI00569W9).
- *
- * Under the pre-change ruleset the legacy-single batch genuinely replayed zero
- * winners; that `0` no longer described the shipped code, which is why the
- * report was regenerated. The assertion below re-runs the same batch live with
- * the same pinned `legacy-single` policy under the **shipped** ruleset and pins
- * the **measured current value**; if a future rule change moves it, the suite
- * fails and the figure must be re-measured. (The report generator's finding is
- * data-driven, so the regenerated report no longer asserts "no committed seed
- * replays" — see RISE-0MWXH4Q4E007L59K.)
+ * The former AC3 re-ran the committed 250-seed `legacy-single` batch live and
+ * pinned its measured `winnerReentries` count. That reproduction pin was tied
+ * to a payload measured before the deck retune and cannot be regenerated under
+ * the shipped ruleset, so it is **retired** (producer decision, 2026-12-06).
+ * The historical `instantFaceOff` payloads themselves are **retained** as
+ * annotated history under `docs/balance/`; history is annotated, never
+ * rewritten (`docs/balance/instantFaceOff-retirement-decision.md`).
  *
  * Deterministic: fixed seed list, fixed deck slices, no `Math.random` or
  * wall-clock reads.
@@ -76,8 +62,6 @@ import type {
 import {
   lostCards,
   runHeadlessMatch,
-  runHeadlessSweep,
-  sweepSeeds,
   zoneViolations,
 } from './risingMatchHarness';
 
@@ -269,55 +253,5 @@ describe('The Rising — instantFaceOff winner re-entry (RISE-0MWXFYXX90099RYM)'
       expect(lostCards(summary.finalState, dealtUniverse)).toEqual([]);
     },
     60_000,
-  );
-});
-
-// ── AC3: the committed legacy-single batch, measured ───────────────────────
-
-describe('The Rising — instantFaceOff legacy-single batch measurement (RISE-0MWXFYXX90099RYM AC3)', () => {
-  it(
-    'the committed 250-seed legacy-single batch (rising-sweep-0…249) records a measured winnerReentry count',
-    () => {
-      // The committed report is regenerated under the shipped ruleset
-      // (RISE-0MWY6L29O008OJ8P) and now records this measured count; the earlier
-      // `replayedWinners: 0` predated the RISE-0MWKP0SOS003607R rule changes.
-      // The sweep below re-measures the same batch live with the same pinned
-      // policy, so a rule change that moves the figure surfaces here. Pinning
-      // the policy is what makes the figure batch-scoped: the default
-      // `strategic` policy replays a *different* count, so an unpinned sweep
-      // would measure a different opponent.
-      const sweep = runHeadlessSweep(sweepSeeds(250), {
-        mechanic: 'instantFaceOff',
-        playerPolicy: 'legacy-single',
-      });
-
-      // Every summary is well-formed and the batch is the committed 250 seeds.
-      expect(sweep.matches).toBe(250);
-
-      let totalReentries = 0;
-      let seedsWithReentries = 0;
-      for (const summary of sweep.summaries) {
-        totalReentries += summary.winnerReentries.length;
-        if (summary.winnerReentries.length > 0) {
-          seedsWithReentries += 1;
-        }
-        // A re-entry is only ever well-formed when the win precedes the replay.
-        for (const record of summary.winnerReentries) {
-          expect(
-            record.wonAt,
-            `seed ${summary.seed} (${record.cardId}): replay precedes win`,
-          ).toBeLessThan(record.replayedAt);
-        }
-      }
-
-      // The shipped-ruleset measurement (RISE-0MWXFYXX90099RYM). This is a
-      // *measured* figure, not the item's original "zero" premise — the
-      // committed report predates the ruleset that made re-entry invisible.
-      // Re-measure and re-pin if a rule change moves it; the assertion exists
-      // so a silent change to the deck-bottom recycling surfaces here.
-      expect(totalReentries).toBe(2053);
-      expect(seedsWithReentries).toBe(157);
-    },
-    600_000,
   );
 });

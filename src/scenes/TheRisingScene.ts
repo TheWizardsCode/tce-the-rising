@@ -42,7 +42,7 @@ import {
 import { getReducedMotion } from '@ui/SettingsStore';
 import { SaveLoadStore, createDefaultResumeOverlay } from '@core-engine';
 import { TranscriptStore } from '@core-engine/transcript';
-import { GAME_H, GAME_W } from '@ui/constants';
+import { FONT_FAMILY, GAME_H, GAME_W } from '@ui/constants';
 import { TooltipManager, createGameOverOverlay } from '@ui';
 import {
   TheRisingRenderer,
@@ -62,6 +62,15 @@ import {
   THERISING_SFX_KEYS,
   RISING_CARD_TOOLTIP_HOVER_DELAY_MS,
   RISING_CARD_TOOLTIP_TOUCH_DELAY_MS,
+  RISING_FACE_OFF_DIALOG_ACTION_HALF_SPACING,
+  RISING_FACE_OFF_DIALOG_ACTION_INSET,
+  RISING_FACE_OFF_DIALOG_BORDER,
+  RISING_FACE_OFF_DIALOG_BOTTOM_MARGIN,
+  RISING_FACE_OFF_DIALOG_DEPTH,
+  RISING_FACE_OFF_DIALOG_FILL,
+  RISING_FACE_OFF_DIALOG_HEIGHT,
+  RISING_FACE_OFF_DIALOG_TITLE_INSET,
+  RISING_FACE_OFF_DIALOG_WIDTH,
 } from './TheRisingConstants';
 import { preloadRisingSfx } from './TheRisingSfx';
 import {
@@ -80,9 +89,27 @@ import {
   createFreshSessionState,
   type RisingState,
 } from '../TheRisingState';
-import { TheRisingTurnController } from './TheRisingTurnController';
-import { ContextMenuSceneController } from './TheRisingContextMenuView';
-import type { ContextMenuDispatchCommand } from '../TheRisingContextMenu';
+import {
+  TheRisingTurnController,
+  createEndTurnPressHandler,
+  type FaceOffConfirmationRequest,
+} from './TheRisingTurnController';
+import { getTurnDraw } from '../TheRisingTurnDraw';
+// The shared context menu is imported from the engine's precise module path
+// (`@ui/ContextMenu`), not the `@ui` barrel: the engine's own node-safety note
+// keeps the component off the barrel (its graph reaches the Phaser-bearing
+// `Tooltip.ts`), and the game's headless specs follow the same precedent.
+import { ContextMenuSceneController } from '@ui/ContextMenu';
+import type { ContextMenuAction as EngineContextMenuAction } from '@ui/ContextMenu';
+import {
+  resolveContextMenuAction,
+  toContextMenuViewRequest,
+  type BoardStackMenuTarget,
+  type ContextMenuDispatchCommand,
+  type ContextMenuRequest,
+  type HandCardMenuTarget,
+} from '../TheRisingContextMenu';
+import { installContextMenuPressGuard } from './TheRisingContextMenuPressGuard';
 import { TheRisingTranscriptRecorder } from '../TheRisingTranscript';
 import {
   checkAndResumeRisingSession,
@@ -144,8 +171,8 @@ export class TheRisingScene extends CardGameScene {
    */
   public tooltipManager?: TooltipManager;
   /**
-   * The right-click menu's scene-lifecycle owner
-   * (RISE-0MWO84GB3005W79O).
+   * The right-click menu's scene-lifecycle owner — the engine's shared component
+   * (`@ui/ContextMenu`, RISE-0MWO84GB3005W79O, adopted by RISE-0MX231P5D002GSYL).
    *
    * Created alongside {@link tooltipManager} and destroyed with it on
    * shutdown, it owns the DOM overlay, the canvas-scoped native-menu
@@ -153,7 +180,7 @@ export class TheRisingScene extends CardGameScene {
    * against. The renderer reads its `isOpen` flag to keep the hover tooltip
    * from surfacing over it and calls `dismiss()` on a repaint.
    */
-  public contextMenuView?: ContextMenuSceneController;
+  public contextMenuView?: ContextMenuSceneController<HandCardMenuTarget | BoardStackMenuTarget>;
   /** The transcript recorder for this session. */
   public transcriptRecorder!: TheRisingTranscriptRecorder;
   /** The transcript persistence store. */
@@ -169,8 +196,53 @@ export class TheRisingScene extends CardGameScene {
    * the whole dialog as one unit.
    */
   public gameOverOverlay: Phaser.GameObjects.Container | null = null;
+  /**
+   * The `Initiate Face-Off?` confirmation dialog's single HUD-parented
+   * container, or `null` while no gate is open (RISE-0MXUB0TD90093OOV).
+   */
+  private faceOffDialogRoot: Phaser.GameObjects.Container | null = null;
+  /**
+   * Scene-level pointerup fallback for the confirmation actions: a pointer
+   * aimed at `Yes` / `No` settles the dialog even if another interactive
+   * object wins the input sort.
+   */
+  private faceOffDialogPointerHandler: ((pointer: Phaser.Input.Pointer) => void) | null = null;
   /** Whether {@link startSession} has built the current session's objects. */
   private sessionStarted = false;
+  /**
+   * Settle notifications still owed to the session-boundary auto-draw inside
+   * {@link startSession}, or `-1` when no session-boundary draw is in flight
+   * (RISE-0MXN5P9N400284LC).
+   *
+   * A successful automatic draw settles **twice**: once at the commit (the
+   * drawn state is applied) and again when the deal presentation completes
+   * (which can land asynchronously under normal motion). Neither is a settled
+   * player action, so both settles must skip the autosave — otherwise the
+   * draw would overwrite the checkpoint the resume check is about to read,
+   * and seed a brand-new session with one the overlay offers to "resume".
+   * Counting the settles swallows both without suppressing a later real
+   * action; a no-op auto-draw (flag off, mid-turn checkpoint, ...) settles
+   * nothing and the finally block disarms the counter at once. The
+   * round-boundary draw is never counted and autosaves normally.
+   */
+  private sessionBoundaryAutoDrawSettleCount = -1;
+  /**
+   * The event-time menu request the open menu was painted from.
+   *
+   * The engine retains the request for its own routing, but hands the host only
+   * the chosen descriptor back. Keeping the game's model-shaped request here is
+   * what lets {@link resolveContextMenuAction} resolve the entry against the
+   * entity the player actually pressed — and it is dropped with every close, so
+   * a stale action can never dispatch.
+   */
+  private pendingContextMenuRequest: ContextMenuRequest | null = null;
+  /**
+   * The interim overlay press guard (RISE-0MX4IYV2L0004ZHG), or `null`.
+   *
+   * Removed on shutdown; it is deleted once the engine's `ui/ContextMenu`
+   * consumes an entry press itself (CG-0MXGTEAXF006334J).
+   */
+  private releaseContextMenuPressGuard: (() => void) | null = null;
 
   constructor() {
     super({ key: THERISING_SCENE_KEY });
@@ -327,21 +399,37 @@ export class TheRisingScene extends CardGameScene {
       touchDelayMs: RISING_CARD_TOOLTIP_TOUCH_DELAY_MS,
     });
 
-    // The right-click menu (RISE-0MWO84GB3005W79O): its DOM overlay, its
-    // event-time request and the native-menu suppression all live beside the
+    // The right-click menu (RISE-0MWO84GB3005W79O, RISE-0MX231P5D002GSYL): the
+    // engine's shared `ui/ContextMenu` owns the overlay, the placement, the
+    // focus/dismissal paths and the canvas-scoped native-menu suppression, and
+    // its controller remembers the event-time request. It lives beside the
     // tooltip, so the menu and the hover overlay are created and destroyed as
     // one presentation pair (AC1/AC4/AC5). The `dismissTooltip` seam is the
     // renderer's single tooltip-dismissal path, so opening the menu supersedes
     // the hover overlay and closing it clears the dwell bookkeeping.
-    this.contextMenuView = new ContextMenuSceneController({
+    this.contextMenuView = new ContextMenuSceneController<
+      HandCardMenuTarget | BoardStackMenuTarget
+    >({
       dismissTooltip: () => this.boardRenderer?.dismissCardTooltip(),
-      dispatch: (command) => this.dispatchContextMenuCommand(command),
+      // The engine performs no command resolution: it hands back the descriptor
+      // the model supplied, and the game maps it to a dispatch command against
+      // the event-time request it retained when it opened the menu.
+      onAction: (action) => this.handleContextMenuAction(action),
     });
     // Scope the native-context-menu suppression to the game canvas only (AC2);
     // `attach` releases any previous listener first, and `shutdown` releases
     // this one so no handler survives a scene switch (AC3). A headless host
     // without a canvas is a no-op.
     this.contextMenuView.attach((this as unknown as { game?: Phaser.Game }).game?.canvas);
+    // Interim host-side press consumption (RISE-0MX4IYV2L0004ZHG): the engine
+    // release does not yet consume a press on its own entries, so Phaser's
+    // window-level mouse handlers would still hit-test the card behind the
+    // menu. The guard dies with the scene and is removed once the engine owns
+    // it (CG-0MXGTEAXF006334J).
+    this.releaseContextMenuPressGuard?.();
+    this.releaseContextMenuPressGuard = installContextMenuPressGuard({
+      isOpen: () => this.contextMenuView?.isOpen === true,
+    });
 
     // Start a fresh session synchronously so the no-checkpoint path reaches
     // the board immediately (unchanged from before the resume work).
@@ -384,6 +472,7 @@ export class TheRisingScene extends CardGameScene {
       state,
       this.risingLayout,
       this.soundManager,
+      { createEndTurnButton: getTurnDraw() },
     );
     this.boardRenderer.refreshAll();
 
@@ -418,6 +507,7 @@ export class TheRisingScene extends CardGameScene {
         // disabled (AC4/Q1A).
         this.autosaveSettledSession();
         this.refreshUndoRedoButtonState();
+        this.refreshEndTurnButtonState();
         this.emitStateSettled(turn, 'playing');
       },
       // AC1: the auto adversary turn starts only after the gated end-of-round
@@ -428,6 +518,11 @@ export class TheRisingScene extends CardGameScene {
       onRoundCompleted: () => {
         // AC3 (Q2A): no autosave here — this fires at the *delayed* release,
         // after the settle event already persisted the resolved state.
+        // AC1 (RISE-0MXN5P9N400284LC): the adversary's round has settled, so
+        // this is the player-turn boundary — open the new turn with the
+        // automatic draw (the controller's guard matrix decides whether it
+        // draws; the seam skips replay mode).
+        this.autoDrawForTurnBoundary();
       },
       onResolutionSequenceReleased: () => {
         // AC4 (Q1A): re-enable the undo/redo buttons once the gate releases.
@@ -435,6 +530,7 @@ export class TheRisingScene extends CardGameScene {
         // `ResolveBoardCommand` redo — which replays the gate without a queued
         // continuation — also re-enables the buttons.
         this.refreshUndoRedoButtonState();
+        this.refreshEndTurnButtonState();
       },
       onGameEnd: (state) => {
         // AC2: `onGameEnd` fires from the release beat of a match-ending
@@ -442,16 +538,58 @@ export class TheRisingScene extends CardGameScene {
         this.handleGameOver(state);
       },
       // The card pointer wiring resolves a secondary-button press to a live
-      // target and builds the menu model at event time; this sink paints it.
-      // A repaint or a shifted card therefore cannot leave a stale menu behind
-      // (RISE-0MWO84GB3005W79O AC4/AC6).
-      onContextMenu: (request) => this.contextMenuView?.show(request),
+      // target and builds the menu model at event time; this sink paints it
+      // through the engine's controller. A repaint or a shifted card therefore
+      // cannot leave a stale menu behind (RISE-0MWO84GB3005W79O AC4/AC6).
+      onContextMenu: (request) => this.showContextMenu(request),
+      onFaceOffConfirmation: (request) => this.showFaceOffConfirmation(request),
     });
     this.turnController.attach();
 
+    // Wire the HUD End turn button to the controller's pass (when the flag
+    // created one) and initialise both HUD buttons from the settled state.
+    this.boardRenderer.setEndTurnPressHandler(
+      createEndTurnPressHandler(this.turnController, () =>
+        this.refreshEndTurnButtonState(),
+      ),
+    );
     this.refreshUndoRedoButtonState();
+    this.refreshEndTurnButtonState();
     this.emitStateSettled(this.risingState.turn, 'setup');
+    // AC1/AC2 (RISE-0MXN5P9N400284LC): every session start — a fresh match, a
+    // resumed checkpoint and Play Again — opens its first player turn with the
+    // draw already done. The controller's guard matrix is the single source of
+    // truth (the flag, the resolution gate, the phase, the per-turn key): a
+    // resumed turn already parked in `draw` or a mid-turn checkpoint draws
+    // nothing, and the seam skips replay mode. The session-boundary draw does
+    // not autosave — see {@link sessionBoundaryAutoDrawSettleCount}.
+    this.sessionBoundaryAutoDrawSettleCount = 0;
+    try {
+      this.autoDrawForTurnBoundary();
+    } finally {
+      if (this.sessionBoundaryAutoDrawSettleCount === 0) {
+        // Nothing drew, so no settle is owed: disarm immediately.
+        this.sessionBoundaryAutoDrawSettleCount = -1;
+      }
+    }
     this.sessionStarted = true;
+  }
+
+  /**
+   * The one seam that asks the controller to open the current player turn
+   * with its automatic draw (RISE-0MXN5P9N400284LC AC1–AC3).
+   *
+   * Called from a session start ({@link startSession}: a fresh match, a
+   * resumed checkpoint and Play Again) and from the controller's
+   * `onRoundCompleted` player-turn boundary. The controller's
+   * `autoDrawForTurn` owns every rule — the turn-draw flag, the resolution
+   * gate, in-flight presentations, the UI phase, game over, any non-idle phase
+   * and the per-turn idempotence key — so the scene adds only the one rule it
+   * owns: replay mode renders silently and never draws.
+   */
+  private autoDrawForTurnBoundary(): void {
+    if (this.replayMode) return;
+    this.turnController?.autoDrawForTurn();
   }
 
   /**
@@ -507,6 +645,7 @@ export class TheRisingScene extends CardGameScene {
     // those faces are destroyed (RISE-0MWO84GB3005W79O AC6/AC7). Dismissal (not
     // destroy) leaves the overlay and its listeners for the next session.
     this.contextMenuView?.dismiss();
+    this.pendingContextMenuRequest = null;
     try {
       this.turnController.destroy();
     } catch {
@@ -518,6 +657,7 @@ export class TheRisingScene extends CardGameScene {
       // The renderer may be partially constructed if a build failed.
     }
     this.dismissGameOverOverlay();
+    this.dismissFaceOffDialog();
     this.sessionStarted = false;
   }
 
@@ -542,6 +682,12 @@ export class TheRisingScene extends CardGameScene {
       }
       this.contextMenuView = undefined;
     }
+    this.pendingContextMenuRequest = null;
+    // The interim press guard (RISE-0MX4IYV2L0004ZHG) listens on the document,
+    // so it must go with the menu that armed it — no handler survives a scene
+    // switch, exactly like the canvas listener above.
+    this.releaseContextMenuPressGuard?.();
+    this.releaseContextMenuPressGuard = null;
     if (this.turnController) {
       try {
         this.turnController.destroy();
@@ -557,6 +703,7 @@ export class TheRisingScene extends CardGameScene {
       }
     }
     this.dismissGameOverOverlay();
+    this.dismissFaceOffDialog();
     this.shutdownBase();
   }
 
@@ -649,6 +796,151 @@ export class TheRisingScene extends CardGameScene {
   }
 
   /**
+   * Open the player-initiated `Initiate Face-Off?` confirmation dialog and
+   * resolve `true` for `Yes`, `false` for `No` (RISE-0MXUB0TD90093OOV).
+   *
+   * A compact, scrim-free surface (RISE-0MY6R2TXW000ALCD): one HUD-parented
+   * container ({@link faceOffDialogRoot}) holding a small opaque box, the title
+   * and the two actions, anchored in the lower band below the staged support
+   * fan so the staged cards at the contested slot stay visible while the
+   * player answers. The box itself stays interactive so pointer input inside
+   * it never leaks to the board, and the controller's resolution gate refuses
+   * conflicting game input while the promise is pending. The dialog owns no
+   * rules state: the controller stages the preview and awaits this promise.
+   */
+  private showFaceOffConfirmation(
+    _request: FaceOffConfirmationRequest,
+  ): Promise<boolean> {
+    this.dismissFaceOffDialog();
+    return new Promise<boolean>((resolve) => {
+      const root = this.add.container(0, 0).setDepth(RISING_FACE_OFF_DIALOG_DEPTH);
+      this.hudContainer.add(root);
+      let settled = false;
+      const settle = (accepted: boolean): void => {
+        if (settled) return;
+        settled = true;
+        this.dismissFaceOffDialog();
+        resolve(accepted);
+      };
+
+      const boxWidth = RISING_FACE_OFF_DIALOG_WIDTH;
+      const boxHeight = RISING_FACE_OFF_DIALOG_HEIGHT;
+      const centreX = GAME_W / 2;
+      const boxBottom = GAME_H - RISING_FACE_OFF_DIALOG_BOTTOM_MARGIN;
+      const boxTop = boxBottom - boxHeight;
+
+      const box = this.add
+        .rectangle(
+          centreX,
+          boxTop + boxHeight / 2,
+          boxWidth,
+          boxHeight,
+          RISING_FACE_OFF_DIALOG_FILL,
+          1,
+        )
+        .setStrokeStyle(2, RISING_FACE_OFF_DIALOG_BORDER, 1)
+        .setInteractive()
+        .setName('face-off-confirmation-box');
+      const title = this.add
+        .text(
+          centreX,
+          boxTop + RISING_FACE_OFF_DIALOG_TITLE_INSET,
+          'Initiate Face-Off?',
+          {
+            fontSize: '22px',
+            color: '#f0c040',
+            fontFamily: FONT_FAMILY,
+            fontStyle: 'bold',
+          },
+        )
+        .setOrigin(0.5, 0.5)
+        .setName('face-off-confirmation-title');
+
+      const actionStyle = {
+        fontSize: '22px',
+        color: '#e8e2d0',
+        fontFamily: FONT_FAMILY,
+      };
+      const actionY = boxBottom - RISING_FACE_OFF_DIALOG_ACTION_INSET;
+      const yes = this.add
+        .text(
+          centreX - RISING_FACE_OFF_DIALOG_ACTION_HALF_SPACING,
+          actionY,
+          '[ Yes ]',
+          actionStyle,
+        )
+        .setOrigin(0.5, 0.5)
+        .setName('face-off-confirmation-yes');
+      const no = this.add
+        .text(
+          centreX + RISING_FACE_OFF_DIALOG_ACTION_HALF_SPACING,
+          actionY,
+          '[ No ]',
+          actionStyle,
+        )
+        .setOrigin(0.5, 0.5)
+        .setName('face-off-confirmation-no');
+      yes.setInteractive({ useHandCursor: true });
+      // Settle on the release, not the press: destroying the dialog on the
+      // press would let the matching release land on whatever card or slot sits
+      // beneath the compact surface.
+      yes.on('pointerup', () => settle(true));
+      no.setInteractive({ useHandCursor: true });
+      no.on('pointerup', () => settle(false));
+      root.add([box, title, yes, no]);
+      this.faceOffDialogRoot = root;
+      this.boardRenderer?.setFaceOffConfirmationOpen(true);
+
+      // Scene-level fallback: a pointer aimed at either action settles the
+      // dialog even if another interactive object wins the input sort. The hit
+      // test is against the action texts' world bounds, so either pointer
+      // arrives once.
+      const onPointerUp = (pointer: Phaser.Input.Pointer): void => {
+        const x = pointer?.x;
+        const y = pointer?.y;
+        if (typeof x !== 'number' || typeof y !== 'number') return;
+        const within = (action: Phaser.GameObjects.Text): boolean => {
+          const bounds = action.getBounds();
+          return x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom;
+        };
+        if (within(yes)) {
+          settle(true);
+        } else if (within(no)) {
+          settle(false);
+        }
+      };
+      this.faceOffDialogPointerHandler = onPointerUp;
+      this.input.on('pointerup', onPointerUp);
+    });
+  }
+
+  /**
+   * Destroy the `Initiate Face-Off?` confirmation dialog, if open (a choice,
+   * a new session or scene shutdown).
+   */
+  private dismissFaceOffDialog(): void {
+    const root = this.faceOffDialogRoot;
+    const pointerHandler = this.faceOffDialogPointerHandler;
+    this.faceOffDialogRoot = null;
+    this.faceOffDialogPointerHandler = null;
+    if (pointerHandler) {
+      try {
+        this.input?.off('pointerup', pointerHandler);
+      } catch {
+        // The scene may already be tearing down.
+      }
+    }
+    if (root) {
+      this.boardRenderer?.setFaceOffConfirmationOpen?.(false);
+      try {
+        root.destroy();
+      } catch {
+        // The container may already be destroyed with the scene.
+      }
+    }
+  }
+
+  /**
    * Destroy the game-over modal, if any (a new session or shutdown).
    *
    * The modal is a single container holding every object the shared overlay
@@ -676,6 +968,18 @@ export class TheRisingScene extends CardGameScene {
    */
   private autosaveSettledSession(): void {
     if (this.replayMode) return;
+    // A session-boundary auto-draw (RISE-0MXN5P9N400284LC) is not a settled
+    // player action: saving it would overwrite the checkpoint the resume check
+    // is about to read (and seed a fresh game with one the overlay offers to
+    // "resume"). Swallow its commit settle and its presentation-completion
+    // settle; once both are counted the next settle autosaves normally again.
+    if (this.sessionBoundaryAutoDrawSettleCount >= 0) {
+      this.sessionBoundaryAutoDrawSettleCount += 1;
+      if (this.sessionBoundaryAutoDrawSettleCount >= 2) {
+        this.sessionBoundaryAutoDrawSettleCount = -1;
+      }
+      return;
+    }
     requestRisingAutosave(this.saveStore, this.risingState);
   }
 
@@ -691,6 +995,42 @@ export class TheRisingScene extends CardGameScene {
   private clearFinishedCheckpoint(): void {
     if (this.replayMode) return;
     requestRisingClear(this.saveStore);
+  }
+
+  /**
+   * Open the right-click menu for an event-time request.
+   *
+   * The game's model-shaped request is retained here — it is what a chosen entry
+   * resolves against ({@link handleContextMenuAction}) — and translated into the
+   * engine's content request, so the engine paints exactly the detail lines and
+   * ordered actions the model produced, at the pointer it was built from.
+   *
+   * @param request The request the card pointer wiring built at event time.
+   */
+  private showContextMenu(request: ContextMenuRequest): void {
+    const controller = this.contextMenuView;
+    if (!controller) return;
+    this.pendingContextMenuRequest = request;
+    controller.show(toContextMenuViewRequest(request));
+  }
+
+  /**
+   * Forward a chosen menu entry to the turn controller's dispatch seam.
+   *
+   * The engine hands back the descriptor the model supplied (a stable id plus
+   * copy); the game resolves it against the request the menu was opened for, so
+   * a hand index or board slot that shifted since paint time still resolves to
+   * the entity the player pressed. The retained request is dropped here, so a
+   * second choice can never dispatch against a closed menu.
+   *
+   * @param action The descriptor the engine reported as chosen.
+   */
+  private handleContextMenuAction(action: EngineContextMenuAction): void {
+    const request = this.pendingContextMenuRequest;
+    this.pendingContextMenuRequest = null;
+    if (!request) return;
+    const command = resolveContextMenuAction(request, action);
+    if (command) this.dispatchContextMenuCommand(command);
   }
 
   /**
@@ -751,6 +1091,25 @@ export class TheRisingScene extends CardGameScene {
       );
     } catch {
       // Ignore — buttons may not exist in replay mode.
+    }
+  }
+
+  /**
+   * Sync the HUD End turn button's enabled state with the controller gate
+   * (RISE-0MXN5P81T0097O33 AC3).
+   *
+   * Enabled exactly when the turn-draw flag is on and the controller reports
+   * the player's turn idle with no action or presentation in flight. Safe to
+   * call before the button or controller exists (does nothing).
+   */
+  private refreshEndTurnButtonState(): void {
+    if (!this.boardRenderer || !this.turnController) return;
+    try {
+      this.boardRenderer.setEndTurnEnabled(
+        getTurnDraw() && this.turnController.isEndTurnEnabled,
+      );
+    } catch {
+      // Ignore — the button may not exist (replay mode / flag off).
     }
   }
 }

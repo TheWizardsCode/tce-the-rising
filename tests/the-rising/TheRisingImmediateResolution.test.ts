@@ -55,7 +55,10 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  resolveBoardFaceOffs,
   resolveImmediateFaceOffs,
+  foldImmediateResolution,
+  stateBoardToLoopBoard,
   type ImmediateFaceOffResolution,
   type ImmediatePlacement,
   type BoardSide,
@@ -73,10 +76,11 @@ import {
   setProgressionMechanicOverride,
   type ProgressionMechanic,
 } from '../../src/TheRisingProgression';
-import { createInitialState } from '../../src/TheRisingState';
+import { createInitialState, stackMembers } from '../../src/TheRisingState';
 import { TheRisingTranscriptRecorder } from '../../src/TheRisingTranscript';
 import {
   buildAttritionBoard,
+  buildAttritionState,
   type AttritionMember,
   type AttritionStack,
 } from './attritionFixtures';
@@ -367,5 +371,135 @@ describe('initiator parity matrix — immediate face-off records (parent AC1)', 
     expect(playerRun.playerVpGained).toBe(0);
     expect(playerRun.adversaryVpGained).toBe(0);
     expect([...adversaryRun.board.cards]).toEqual([...playerRun.board.cards]);
+  });
+});
+
+// ── RISE-0MYAKPLLV00642HQ: attack 2 vs champion 2 + supporter 1 ──
+
+/**
+ * The reported board over shipped figures, so a `RisingState` can hold it:
+ *
+ * - slot 1: the player's strength-2 champion (Diarmait Mac Murchada) contests
+ *   the adversary's strength-2 champion (William Marshal);
+ * - slot 2: the adversary's strength-1 supporter (Henry II) stands beside its
+ *   champion and contributes to its total (3 against the attacker's 2).
+ *
+ * The documented exchange removes both contested champions and leaves the
+ * supporter untouched in its own adjacent slot.
+ */
+const REPORTED_SLOT = 1;
+const REPORTED_SUPPORTER_SLOT = 2;
+
+function reportedSupportStacks(): AttritionStack[] {
+  return [
+    stack('player', REPORTED_SLOT, [
+      { cardId: 'diarmait-mac-murchada', strength: 2, birthYear: 1110, deathYear: 1171 },
+    ]),
+    stack('adversary', REPORTED_SLOT, [
+      { cardId: 'william-marshal', strength: 2, birthYear: 1146, deathYear: 1219 },
+    ]),
+    stack('adversary', REPORTED_SUPPORTER_SLOT, [
+      { cardId: 'henry-ii', strength: 1, birthYear: 1133, deathYear: 1189 },
+    ]),
+  ];
+}
+
+describe('reported face-off with support — persisted board (RISE-0MYAKPLLV00642HQ)', () => {
+  it('folds the 2 vs 2+1 exchange into an empty contested slot and a standing supporter', () => {
+    const state = buildAttritionState(reportedSupportStacks());
+    const resolution = resolveImmediateFaceOffs(
+      stateBoardToLoopBoard(state),
+      { side: 'player', slotIndex: REPORTED_SLOT },
+      { mechanic: 'progressiveFaceOff' },
+    );
+    const step = resolution.steps.find((entry) => entry.slotIndex === REPORTED_SLOT);
+    if (!step) {
+      throw new Error('the reported contest must produce an immediate step');
+    }
+
+    // The record states the documented arithmetic: the defender totals 3 with
+    // its supporter, and the attacker's 2 damage removes the defending champion.
+    expect(step.playerTotal).toBe(2);
+    expect(step.adversaryTotal).toBe(3);
+    expect(step.outcome).toBe('adversary');
+    expect(step.exchange.player).toEqual({
+      dealt: 2,
+      absorbed: [
+        {
+          cardId: 'diarmait-mac-murchada',
+          side: 'player',
+          slotIndex: REPORTED_SLOT,
+          stackIndex: 0,
+          strengthBefore: 2,
+          strengthAfter: 0,
+          removed: true,
+        },
+      ],
+      discarded: 1,
+    });
+    // The defending champion absorbs the attacker's 2 damage: exactly its
+    // effective strength, so it leaves play; the supporter takes none.
+    expect(step.exchange.adversary).toEqual({
+      dealt: 3,
+      absorbed: [
+        {
+          cardId: 'william-marshal',
+          side: 'adversary',
+          slotIndex: REPORTED_SLOT,
+          stackIndex: 0,
+          strengthBefore: 2,
+          strengthAfter: 0,
+          removed: true,
+        },
+      ],
+      discarded: 0,
+    });
+    expect([...step.removedCardIds].sort()).toEqual([
+      'diarmait-mac-murchada',
+      'william-marshal',
+    ]);
+
+    // The rules layer and the state fold agree on the removed set: the shared
+    // resolver names the same two cards.
+    const shared = resolveBoardFaceOffs(stateBoardToLoopBoard(state));
+    const faceOff = shared.faceOffs.find((entry) => entry.slotIndex === REPORTED_SLOT);
+    if (!faceOff) {
+      throw new Error('the reported contest must resolve on the shared path');
+    }
+    expect([...faceOff.removedCardIds].sort()).toEqual([...step.removedCardIds].sort());
+
+    const folded = foldImmediateResolution(state, resolution, 'player-play');
+    expect(folded.rejected).toBeNull();
+    expect(folded.applied).toBe(1);
+
+    // Persisted board: the contested cell is empty, the supporter stays in its
+    // own adjacent slot, and neither side scored.
+    expect(stackMembers(folded.state.board, REPORTED_SLOT, 'player')).toEqual([]);
+    expect(stackMembers(folded.state.board, REPORTED_SLOT, 'adversary')).toEqual([]);
+    expect(
+      stackMembers(folded.state.board, REPORTED_SUPPORTER_SLOT, 'adversary').map(
+        (member) => ('adversaryId' in member ? member.adversaryId : ''),
+      ),
+    ).toEqual(['henry-ii']);
+    expect(folded.state.playerVp).toBe(0);
+    expect(folded.state.adversaryVp).toBe(0);
+  });
+
+  it('pins the folded board on both resolution entry points (player and adversary initiation)', () => {
+    const state = buildAttritionState(reportedSupportStacks());
+    for (const side of ['player', 'adversary'] as const) {
+      const resolution = resolveImmediateFaceOffs(
+        stateBoardToLoopBoard(state),
+        { side, slotIndex: REPORTED_SLOT },
+        { mechanic: 'progressiveFaceOff' },
+      );
+      const folded = foldImmediateResolution(state, resolution, `${side}-play`);
+      expect(folded.rejected, `${side} initiation folds without rejection`).toBeNull();
+      expect(stackMembers(folded.state.board, REPORTED_SLOT, 'player')).toEqual([]);
+      expect(stackMembers(folded.state.board, REPORTED_SLOT, 'adversary')).toEqual([]);
+      expect(
+        stackMembers(folded.state.board, REPORTED_SUPPORTER_SLOT, 'adversary'),
+      ).toHaveLength(1);
+    }
   });
 });

@@ -102,11 +102,13 @@ function renderDeckBlock(name: string, result: SpreadResult): string {
   const columnWidth = Math.max(...result.chapters.map((chapter) => chapter.eraId.length));
   const rows = result.chapters.map((chapter) => {
     const mark = chapter.pass ? 'PASS' : 'FAIL';
+    const allowance = chapter.allowance > 0 ? `  (+${chapter.allowance} allowance)` : '';
     return (
       `  ${chapter.eraId.padEnd(columnWidth)}` +
       `  ${String(chapter.count).padStart(3)}` +
       `  ${formatDeviation(chapter.deviation).padStart(6)}` +
-      `  ${mark}`
+      `  ${mark}` +
+      allowance
     );
   });
   const overall =
@@ -128,7 +130,7 @@ function renderDeckBlock(name: string, result: SpreadResult): string {
 export function renderSpreadReport(report: SpreadReport): string {
   const combined =
     report.pass
-      ? `Combined verdict: PASS — every chapter of every deck is within ±${SPREAD_TOLERANCE} of its deck's mean`
+      ? `Combined verdict: PASS — every chapter of every deck is within its tolerance (base ±${SPREAD_TOLERANCE} plus any authored chapter allowance)`
       : 'Combined verdict: FAIL — the spread is out of tolerance';
   return [
     'Era-spread report — 1916: The Rising',

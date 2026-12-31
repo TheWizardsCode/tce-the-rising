@@ -26,6 +26,16 @@
  * `deck-exhausted`, the completed-wall `timeline-control` end, `stuck`,
  * `turn-cap`), average victory points and average match length (player turns).
  *
+ * The **Final chances** section (RISE-0MXDQLJRM005PFF3) reports the
+ * final-chance rule (RISE-0MX1TBYQ4005NWI3) as measured: how many completed
+ * whole-timeline walls were **answered** (`broken`), how many **survived**, the
+ * break/survival rates (`broken/granted`, `survived/granted`), the per-match
+ * grant distribution and the wall/break/rebuild loop evidence (maximum grants
+ * per match and matches with more than one grant), beside the surviving-wall
+ * end count and the zero-by-construction note for the wall-off arm. The figures
+ * are the harness's folded per-match counters, never a re-derivation from the
+ * end-reason split, and no rule, VP value or wall value is retuned here.
+ *
  * Usage:
  *
  *   npx vite-node scripts/rising-cadence-report.ts --seeds 1000 --write docs/balance
@@ -79,6 +89,14 @@
  *     --player-policy strategic --weight-sensitivity \
  *     --write docs/balance/rising-sweep-250-strategic-player-sensitivity
  *
+ * **Search cost (RISE-0MWO54L3Z008CRAN).** Every payload carries a `searchCost`
+ * block: nodes visited per searched decision (mean/p50/p90/max and how many
+ * decisions spent the whole cap), the per-decision cap itself, and the sweep's
+ * wall-clock with the machine and seed count it was taken on. The block is folded
+ * from the harness's per-match `searchCost` records, never timed a second time,
+ * and records zeros while the policy takes no searched decision — so the same
+ * instrument measures the strength claim and its overhead.
+ *
  * The default seed prefix and count match the committed sweep batch (250
  * seeds; the F12
  * discovery sweep, RISE-0MV9MDU8N006HC93, measured 1,000). A 1,000-seed run is
@@ -106,6 +124,7 @@
 
 import { execSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { arch, cpus, platform } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PROGRESSION_MECHANICS, type ProgressionMechanic } from '../src/TheRisingProgression';
@@ -118,6 +137,7 @@ import {
   DENIAL_ENEMY_STACK_WEIGHT,
   DENIAL_NET_THRESHOLD,
   DENIAL_SUPPORT_WEIGHT,
+  EARLY_DATE_FIT_PENALTY,
   FOLLOW_UP_HELD_CERTAINTY,
   INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT,
   SACRIFICE_COST_WEIGHT,
@@ -126,22 +146,29 @@ import {
   SACRIFICE_THRESHOLD,
   SLOT_ZERO_CONTEST_WEIGHT,
   TIMELINE_COVERAGE_WEIGHT,
+  timelineBandIndex,
 } from '../src/TheRisingAdversary';
-import { ROSTER, type Seed } from '../src/TheRisingContent';
+import {
+  CONCENTRATION_WEIGHT,
+  REPLY_PLACEMENT_WEIGHT,
+} from '../src/TheRisingAdversarySearch';
+import { ADVERSARIES, ROSTER, type Seed } from '../src/TheRisingContent';
+import { RISING_START_YEAR } from '../src/TheRisingState';
 import { FACE_OFF_VP_PER_STRENGTH } from '../src/TheRisingRules';
 import type { FaceOffDisposalPolicy } from '../src/TheRisingRules';
 import { getFaceOffSupportSweep } from '../src/TheRisingSupportSweep';
 import { getTimelineVictory } from '../src/TheRisingTimelineVictory';
 import {
   DEFAULT_STRATEGIC_PLAYER_WEIGHTS,
-  runHeadlessSweep,
   sweepSeeds,
   type HeadlessMatchSummary,
   type HeadlessSweepSummary,
+  type MatchSearchCostRecord,
   type PlayerPolicy,
   type StackingSummary,
   type StrategicPlayerWeights,
 } from '../tests/the-rising/risingMatchHarness';
+import { runHeadlessSweepParallel } from './rising-sweep-parallel';
 
 /**
  * How many seeds of the committed batch the payload records per-match, so a spec
@@ -293,6 +320,8 @@ const TRACEABILITY = [
   ['RISE-0MVPXOELJ0039KAL', 'Adversary strategic-sacrifice objective'],
   ['RISE-0MVPXOHUW0084KDL', 'Validation sweep: re-entry, sacrifice and 250-seed instantFaceOff cadence (this report)'],
   ['RISE-0MVRMIF0T008A72W', 'Adversary tilt: neutral tie and the re-derived slot-0 contest weight (this report\'s weight sweep)'],
+  ['RISE-0MX1TBYQ4005NWI3', 'A final chance — the whole-timeline wall now grants the opponent one final turn'],
+  ['RISE-0MXDQLJRM005PFF3', 'Balance: wall survival/break measurement and the committed final-chance sweeps (this report)'],
 ] as const;
 
 export interface ReportOptions {
@@ -332,6 +361,16 @@ export interface ReportOptions {
    * shipped policy is used; a value probes a candidate rule.
    */
   readonly disposalPolicy?: FaceOffDisposalPolicy | null;
+  /**
+   * Whether to reproduce the frozen **one-ply** adversary before-baseline
+   * (`AdversaryTurnOptions.searched: false`). The committed before-baseline
+   * payloads were measured with the one-ply fallback, before the reply-aware
+   * search landed (RISE-0MWO54MAC008SIJ7); their reproduction tests pass
+   * `searched: false` to replay those figures, so regenerating one of those
+   * payloads after a content change needs this flag to keep measuring the
+   * same policy. Defaults to `false` — the shipped reply-aware search.
+   */
+  readonly onePly?: boolean;
   /**
    * The reference player's placement policy (RISE-0MW3N3K65002K7EB AC1).
    *
@@ -455,6 +494,7 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
   const playerWeightOverrides: Partial<Record<StrategicWeightName, number>> = {};
   let triggerCompanion = false;
   let weightSensitivity = false;
+  let onePly = false;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--seeds') {
@@ -472,6 +512,8 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
       index += 1;
     } else if (arg === '--json') {
       json = true;
+    } else if (arg === '--one-ply') {
+      onePly = true;
     } else if (arg === '--compare') {
       compare = true;
     } else if (arg === '--slot-zero-weight') {
@@ -570,6 +612,7 @@ export function parseArgs(argv: readonly string[]): ReportOptions {
     playerWeightOverrides,
     triggerCompanion,
     weightSensitivity,
+    onePly,
   };
 }
 
@@ -900,6 +943,9 @@ export function reproduceCommand(
   if (options.triggerCompanion) {
     parts.push('--trigger-companion');
   }
+  if (options.onePly) {
+    parts.push('--one-ply');
+  }
   if (options.writeDir !== null) {
     parts.push(`--write ${options.writeDir}`);
   }
@@ -916,6 +962,7 @@ function weightsOf(options: ReportOptions) {
     adversary: {
       slotZeroContestWeight: options.slotZeroWeight,
       dateFitWeight: DATE_FIT_WEIGHT,
+      earlyDateFitPenalty: EARLY_DATE_FIT_PENALTY,
       sacrificeEnemyStrengthWeight: SACRIFICE_ENEMY_STRENGTH_WEIGHT,
       sacrificeFrontSlotWeight: SACRIFICE_FRONT_SLOT_WEIGHT,
       sacrificeCostWeight: SACRIFICE_COST_WEIGHT,
@@ -924,6 +971,8 @@ function weightsOf(options: ReportOptions) {
       attritionLossWeight: ATTRITION_LOSS_WEIGHT,
       instantFaceOffContestLossWeight: INSTANT_FACEOFF_CONTEST_LOSS_WEIGHT,
       timelineCoverageWeight: TIMELINE_COVERAGE_WEIGHT,
+      concentrationWeight: CONCENTRATION_WEIGHT,
+      replyPlacementWeight: REPLY_PLACEMENT_WEIGHT,
       deepStackThreshold: options.deepStackThreshold,
       denialEnemyStackWeight: options.denialEnemyStackWeight,
       denialSupportWeight: options.denialSupportWeight,
@@ -955,13 +1004,225 @@ function retuneHarnessOptions(options: ReportOptions): {
   };
 }
 
+/** The machine a sweep was measured on (RISE-0MWO54L3Z008CRAN AC6). */
+export interface SweepMachine {
+  readonly platform: string;
+  readonly arch: string;
+  readonly cpuModel: string;
+  readonly cpuCount: number;
+  readonly nodeVersion: string;
+}
+
+/**
+ * The wall-clock one sweep took, recorded beside the search cost
+ * (RISE-0MWO54L3Z008CRAN AC1/AC6).
+ *
+ * Measured **overhead**, not a benchmark: the run states the machine and the seed
+ * count it was taken on, so a later run can be compared only like-for-like.
+ */
+export interface SweepTiming {
+  /** Elapsed milliseconds of the headline sweep (an in-process measurement). */
+  readonly sweepMs: number;
+  /** How many matches that sweep ran. */
+  readonly matches: number;
+  /** How many seeds the batch named. */
+  readonly seeds: number;
+  readonly machine: SweepMachine;
+}
+
+/** The machine this process is running on, recorded with the wall-clock. */
+export function currentMachine(): SweepMachine {
+  const cpuList = cpus();
+  return {
+    platform: platform(),
+    arch: arch(),
+    cpuModel: cpuList[0]?.model.trim() || 'unknown',
+    cpuCount: cpuList.length,
+    nodeVersion: process.version,
+  };
+}
+
+/**
+ * The search cost of one swept batch, folded from the harness's per-match
+ * records (RISE-0MWO54L3Z008CRAN AC1).
+ *
+ * One **node** is one fully scored candidate action at any ply — the unit the
+ * design record's `SEARCH_VISIT_BUDGET` caps — so the search's cost is measured
+ * on the same instrument, and in the same run, as its strength. A batch in which
+ * the policy took no searched decision (today's one-ply ladder) records zeros
+ * and `configured: false`, never a missing or non-finite figure, so a before
+ * payload and an after payload stay directly comparable.
+ */
+export interface SearchCostFigure {
+  /** Whether any match on the batch ran a searched decision. */
+  readonly configured: boolean;
+  /** The hard per-decision node cap, or `null` when no search ran. */
+  readonly visitBudget: number | null;
+  /** How many decisions ran the search across the batch. */
+  readonly decisions: number;
+  /** How many matches took at least one searched decision. */
+  readonly matchesWithSearch: number;
+  /** The per-decision node distribution across the batch. */
+  readonly nodesVisited: Readonly<{
+    readonly total: number;
+    readonly mean: number;
+    readonly max: number;
+    readonly p50: number;
+    readonly p90: number;
+    /** Decisions that spent the whole cap (the budget binding, not merely set). */
+    readonly atBudget: number;
+  }>;
+}
+
+/**
+ * Fold the harness's per-match search-cost records into the batch figure.
+ *
+ * Throws instead of guessing when the batch records more than one budget or a
+ * decision count that disagrees with its visit list: either means the sweep
+ * measured two different policies, and a cost figure across them is meaningless.
+ */
+export function searchCostOf(sweep: HeadlessSweepSummary): SearchCostFigure {
+  const records = sweep.summaries
+    .map((summary) => summary.searchCost)
+    .filter((record): record is MatchSearchCostRecord => record !== undefined);
+  const budgets = new Set(records.map((record) => record.visitBudget));
+  if (budgets.size > 1) {
+    throw new Error(
+      `the sweep recorded ${budgets.size} different per-decision visit budgets ` +
+        `(${[...budgets].join(', ')}); a batch must measure one policy`,
+    );
+  }
+  for (const record of records) {
+    if (record.decisions !== record.visits.length) {
+      throw new Error(
+        `a match reports ${record.decisions} searched decisions but ${record.visits.length} ` +
+          'node counts; the harness record is inconsistent',
+      );
+    }
+  }
+  const visitBudget = budgets.size === 1 ? [...budgets][0] ?? null : null;
+  const nodes = records.flatMap((record) => record.visits);
+  const sorted = [...nodes].sort((a, b) => a - b);
+  const total = nodes.reduce((sum, count) => sum + count, 0);
+  return {
+    configured: records.length > 0,
+    visitBudget,
+    decisions: records.reduce((sum, record) => sum + record.decisions, 0),
+    matchesWithSearch: records.length,
+    nodesVisited: {
+      total,
+      mean: nodes.length === 0 ? 0 : Math.round((total / nodes.length) * 100) / 100,
+      max: sorted[sorted.length - 1] ?? 0,
+      p50: percentile(sorted, 0.5),
+      p90: percentile(sorted, 0.9),
+      atBudget: visitBudget === null ? 0 : nodes.filter((count) => count >= visitBudget).length,
+    },
+  };
+}
+
 /** Build the machine-readable cadence payload for a sweep. */
+
+/**
+ * The **adversary's placement quality** on this batch, folded from the
+ * harness's per-placement records (the producer audit ruling of 2026-12-19,
+ * `docs/balance/ai-strength-2026-12-19.md`): how often its plays land in the
+ * card's own epoch band, how far off-epoch they are, and how often it extends
+ * an own stack (building strength on one time slot) instead of spreading a
+ * fresh card into an empty one. Recorded so a decision note can quote the
+ * behaviour change from the payload rather than asserting it in prose.
+ */
+export interface AdversaryPlacementQualityFigure {
+  /** Total adversary placements on the batch. */
+  readonly placements: number;
+  /** Placements in the card's own epoch band (`slotIndex - cardBand === 0`). */
+  readonly epochExact: number;
+  /** Placements **earlier** than the card's epoch band (`dateFit < 0`). */
+  readonly epochEarly: number;
+  /** Placements **later** than the card's epoch band (`dateFit > 0`). */
+  readonly epochLate: number;
+  readonly epochExactRate: number;
+  readonly epochEarlyRate: number;
+  readonly epochLateRate: number;
+  /** Mean `|slotIndex - cardBand|` across every placement. */
+  readonly meanAbsDateFit: number;
+  /** Placements into a slot the adversary already held (own-stack extensions). */
+  readonly ownStackExtensions: number;
+  readonly ownStackExtensionRate: number;
+  /** Own cards left on the board at the end of the batch, summed over matches. */
+  readonly finalStackCards: number;
+  /** Deepest own stack seen on any final board. */
+  readonly finalStackDepthMax: number;
+  /** Own stack-depth histogram over every final-board slot (count × slots). */
+  readonly finalStackDepthHistogram: ReadonlyArray<readonly [number, number]>;
+}
+
+/** Fold the harness's per-placement records into the batch quality figure. */
+export function adversaryPlacementQualityOf(
+  sweep: HeadlessSweepSummary,
+): AdversaryPlacementQualityFigure {
+  let placements = 0;
+  let epochExact = 0;
+  let epochEarly = 0;
+  let epochLate = 0;
+  let absFitSum = 0;
+  let ownStackExtensions = 0;
+  let finalStackCards = 0;
+  let finalStackDepthMax = 0;
+  const depths: number[] = [];
+  for (const summary of sweep.summaries) {
+    for (const placement of summary.adversaryPlacements) {
+      placements += 1;
+      if (placement.ownStackDepth > 0) {
+        ownStackExtensions += 1;
+      }
+      const card = ADVERSARIES.find((candidate) => candidate.id === placement.adversaryId);
+      if (!card) {
+        continue;
+      }
+      const cardBand = timelineBandIndex(RISING_START_YEAR, card.dateRange.to);
+      const dateFit = placement.slotIndex - cardBand;
+      absFitSum += Math.abs(dateFit);
+      if (dateFit === 0) {
+        epochExact += 1;
+      } else if (dateFit < 0) {
+        epochEarly += 1;
+      } else {
+        epochLate += 1;
+      }
+    }
+    for (const slot of summary.finalState.board) {
+      const depth = slot.adversary.length;
+      depths.push(depth);
+      finalStackCards += depth;
+      finalStackDepthMax = Math.max(finalStackDepthMax, depth);
+    }
+  }
+  const rate = (count: number) =>
+    placements === 0 ? 0 : Math.round((count / placements) * 10000) / 10000;
+  return {
+    placements,
+    epochExact,
+    epochEarly,
+    epochLate,
+    epochExactRate: rate(epochExact),
+    epochEarlyRate: rate(epochEarly),
+    epochLateRate: rate(epochLate),
+    meanAbsDateFit: placements === 0 ? 0 : Math.round((absFitSum / placements) * 100) / 100,
+    ownStackExtensions,
+    ownStackExtensionRate: rate(ownStackExtensions),
+    finalStackCards,
+    finalStackDepthMax,
+    finalStackDepthHistogram: tally(depths),
+  };
+}
+
 export function buildReport(
   sweep: HeadlessSweepSummary,
   options: ReportOptions,
   companionSweeps: readonly HeadlessSweepSummary[],
   weightSweeps: ReadonlyArray<{ readonly weight: number; readonly sweep: HeadlessSweepSummary }> = [],
   triggerCompanionSweep: HeadlessSweepSummary | null = null,
+  timing: SweepTiming | null = null,
 ) {
   const summaries = sweep.summaries;
   const cadence = sweep.cadence;
@@ -1156,6 +1417,32 @@ export function buildReport(
               sameSeedBatch: triggerCompanionSweep.seeds.join() === sweep.seeds.join(),
             },
     },
+    /**
+     * The adversary's placement quality — epoch alignment and own-stack
+     * extensions — folded from the harness's per-placement records.
+     */
+    adversaryPlacement: adversaryPlacementQualityOf(sweep),
+    /**
+     * The search's cost on this batch and the sweep's wall-clock
+     * (RISE-0MWO54L3Z008CRAN AC1/AC6): nodes per decision folded from the
+     * harness's per-match records, the per-decision cap, and the elapsed time of
+     * this run on the machine named beside it. A policy that takes no searched
+     * decision (today's one-ply ladder) records zeros here, never
+     * `NaN`/`undefined`, so the field is safe before the search lands.
+     */
+    searchCost: {
+      ...searchCostOf(sweep),
+      wallClock: {
+        sweepMs: timing?.sweepMs ?? 0,
+        matches: timing?.matches ?? sweep.matches,
+        seeds: timing?.seeds ?? seeds,
+        msPerMatch:
+          timing === null || timing.matches === 0
+            ? 0
+            : Math.round((timing.sweepMs / timing.matches) * 100) / 100,
+        machine: timing?.machine ?? currentMachine(),
+      },
+    },
     seeds,
     seedPrefix: options.seedPrefix,
     baseline: PRE_RETUNE_BASELINE,
@@ -1312,6 +1599,76 @@ export function buildReport(
       retires: sweep.retires,
       endReasons: cadence.endReasons,
     },
+    /**
+     * The final-chance outcome record (RISE-0MXDQLJRM005PFF3): how often a
+     * completed whole-timeline wall is **answered** versus **survived** under
+     * the final-chance rule (RISE-0MX1TBYQ4005NWI3).
+     *
+     * The counts and rates are the harness's own per-match `finalChancesGranted`
+     * / `Broken` / `Survived` fold (its `finalChances` summary), never re-derived
+     * from the end-reason split: a surviving `timeline-control` end need not be a
+     * survived final chance (an immobile opponent also ends there), so the two
+     * readings are reported side by side. `timelineVictory: false` is the
+     * wall-off arm, where the zero grant count is **structural** and no rate
+     * exists.
+     */
+    finalChances: {
+      granted: sweep.finalChances.granted,
+      broken: sweep.finalChances.broken,
+      survived: sweep.finalChances.survived,
+      breakRate: sweep.finalChances.breakRate,
+      survivalRate: sweep.finalChances.survivalRate,
+      distribution: sweep.finalChances.distribution,
+      maxPerMatch: sweep.finalChances.maxPerMatch,
+      multiGrantMatches: sweep.finalChances.multiGrantMatches,
+      multiGrantSeeds: sweep.finalChances.multiGrantSeeds,
+      /** The surviving-wall ends, read from the cadence split. */
+      survivingWallEnds: cadence.endReasons['timeline-control'],
+      /** The immobility ends (an empty hand and an empty deck). */
+      deckExhaustedEnds: cadence.endReasons['deck-exhausted'],
+      /** The stalled/capped ends a clean sweep must never record. */
+      stalledEnds: {
+        maskedStall: cadence.endReasons['masked-stall'],
+        stuck: cadence.endReasons.stuck,
+        turnCap: cadence.endReasons['turn-cap'],
+      },
+      /**
+       * Every match is bounded by a rule-driven end — deck exhaustion
+       * (immobility) or a surviving wall — with zero masked stalls, `stuck` or
+       * `turn-cap` outcomes.
+       */
+      ruleBounded:
+        cadence.matches ===
+          cadence.endReasons['deck-exhausted'] + cadence.endReasons['timeline-control'] &&
+        cadence.endReasons['masked-stall'] === 0 &&
+        cadence.endReasons.stuck === 0 &&
+        cadence.endReasons['turn-cap'] === 0,
+      /**
+       * The build-resolved timeline-victory flag. `false` is the wall-off arm,
+       * where a zero grant count is structural rather than a measured rate.
+       */
+      timelineVictory: getTimelineVictory(),
+      /**
+       * The named reproduction sub-batch's final-chance counters, so the
+       * committed survival/break figures reproduce in-process on the same seeds
+       * the rest of the payload records.
+       */
+      reproduction: {
+        seeds: reproductionSummaries.map((summary) => summary.seed),
+        granted: reproductionSummaries.reduce(
+          (total, summary) => total + summary.finalChancesGranted,
+          0,
+        ),
+        broken: reproductionSummaries.reduce(
+          (total, summary) => total + summary.finalChancesBroken,
+          0,
+        ),
+        survived: reproductionSummaries.reduce(
+          (total, summary) => total + summary.finalChancesSurvived,
+          0,
+        ),
+      },
+    },
   };
 }
 
@@ -1378,7 +1735,7 @@ function renderReentryFinding(report: ReturnType<typeof buildReport>): readonly 
 export function renderMarkdown(report: ReturnType<typeof buildReport>): string {
   const { cadence } = report;
   const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
-  const list = (entries: Array<[number, number]>) =>
+  const list = (entries: ReadonlyArray<readonly [number, number]>) =>
     entries.map(([value, count]) => `${value}×${count}`).join(', ') || '—';
   const mechanicDescription =
     report.mechanic === 'instantFaceOff'
@@ -1393,7 +1750,7 @@ export function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     '## Sample',
     '',
     `- Seeds: **${report.seeds}** (\`${report.seedPrefix}-0\` … \`${report.seedPrefix}-${report.seeds - 1}\`)`,
-    `- Deck: the shipped 67-spirit roster (\`src/data/adversaries.json\`)`,
+    `- Deck: the shipped ${ROSTER.spirits.length}-spirit roster (\`src/data/adversaries.json\`)`,
     `- Mechanic measured: **${report.mechanic}** (build-resolved by \`${report.mechanicSelection.variable}\`; ${mechanicDescription})`,
     `- Player policy: **${report.player.policy}** (\`--player-policy\`; \`strategic\` is the harness default, \`legacy-single\` reproduces the historical constructive opponent, \`stack-max\` is the declared largest-stack bracket)`,
     `- Deep-stack threshold: **${report.player.deepStackThreshold}** (\`--deep-stack-threshold\`${report.player.deepStackThresholdOverridden ? `; candidate override, the build ships \`${report.player.shippedDeepStackThreshold}\`` : '; the shipped constant'})`,
@@ -1444,6 +1801,30 @@ export function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     `- Average victory points: player ${report.outcomes.averagePlayerVp}, adversary ${report.outcomes.averageAdversaryVp}`,
     `- Average match length: ${report.turns.average} player turns (p50 ${report.turns.p50}, p90 ${report.turns.p90}, max ${report.turns.max})`,
     '',
+    '## Final chances',
+    '',
+    'A completed whole-timeline wall is no longer an instant match end',
+    '(RISE-0MX1TBYQ4005NWI3): the opponent gets one final turn, which either',
+    '**breaks** the wall (a win or a tie) or leaves it **survived**. The counters',
+    'below are the harness\'s own per-match records, folded — never re-derived from',
+    'the end-reason split.',
+    '',
+    ...(report.finalChances.timelineVictory
+      ? [
+          `- Final chances granted / broken / survived: **${report.finalChances.granted}** / **${report.finalChances.broken}** / **${report.finalChances.survived}**`,
+          `- Break rate (broken / granted): ${pct(report.finalChances.breakRate)}; survival rate (survived / granted): ${pct(report.finalChances.survivalRate)}`,
+          `- Chances granted per match (count×matches): ${list(report.finalChances.distribution)}`,
+          `- Most chances granted in one match: **${report.finalChances.maxPerMatch}**; matches with more than one grant: **${report.finalChances.multiGrantMatches}** (${report.finalChances.multiGrantSeeds.length === 0 ? '— (none)' : report.finalChances.multiGrantSeeds.join(', ')})`,
+        ]
+      : [
+          'The wall is **off** in this build (`VITE_RISING_TIMELINE_VICTORY=false`), so zero final chances were granted by construction — this is the wall-free baseline and no break or survival rate exists.',
+          '',
+          `- Final chances granted / broken / survived: ${report.finalChances.granted} / ${report.finalChances.broken} / ${report.finalChances.survived}`,
+          `- Chances granted per match (count×matches): ${list(report.finalChances.distribution)}`,
+        ]),
+    `- Ends on a surviving wall (\`timeline-control\`): **${report.finalChances.survivingWallEnds}** (${pct(report.finalChances.survivingWallEnds / Math.max(1, report.seeds))}) — reported separately from the counters, because a \`timeline-control\` end need not be a survived final chance (an immobile opponent also ends there)`,
+    `- Rule-driven ends: deck exhaustion **${report.finalChances.deckExhaustedEnds}**, surviving wall **${report.finalChances.survivingWallEnds}**; masked stalls **${report.finalChances.stalledEnds.maskedStall}**, \`stuck\` **${report.finalChances.stalledEnds.stuck}**, \`turn-cap\` **${report.finalChances.stalledEnds.turnCap}** — ${report.finalChances.ruleBounded ? 'every match is bounded by a rule-driven end' : 'a match escaped the rule-driven ends'}`,
+    '',
     '## Player stacking and the deep-stack trigger',
     '',
     'The reference opponent\'s stacking behaviour and the deep-stack contest',
@@ -1457,6 +1838,8 @@ export function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     `- Mean player stack depth left behind: ${report.player.stacking.meanStackDepth.toFixed(2)} (max ${report.player.stacking.maxStackDepth})`,
     `- Trigger hits: ${report.player.stacking.contestStacks} contest stacks, of which ${report.player.stacking.deepContestPlacements} are deep-contest placements against a player stack at least ${report.player.stacking.deepStackThreshold} deep`,
     '',
+    ...renderAdversaryPlacement(report, pct),
+    ...renderSearchCost(report),
     ...renderTriggerCompanion(report, pct),
     ...renderWeightSweep(report, pct),
     `## Per-mechanic comparison (same ${report.seeds} seeds)`,
@@ -1501,6 +1884,67 @@ export function renderMarkdown(report: ReturnType<typeof buildReport>): string {
     'MEASUREMENT-ONLY: this report changes no rule; a balance retune is a separate work item.',
     '',
   ].join('\n');
+}
+
+/**
+ * Render the search-cost and sweep wall-clock block (RISE-0MWO54L3Z008CRAN).
+ *
+ * Always present, including on a policy that takes no searched decision: the
+ * block then states `no` and zeros, so a before payload and an after payload
+ * share one shape and a missing figure can never be read as a cheap one.
+ */
+function renderAdversaryPlacement(
+  report: ReturnType<typeof buildReport>,
+  fmt: (value: number) => string,
+): string[] {
+  const quality = report.adversaryPlacement;
+  const list = (entries: ReadonlyArray<readonly [number, number]>) =>
+    entries.map(([value, count]) => `${value}×${count}`).join(', ') || '—';
+  return [
+    '## Adversary placement quality',
+    '',
+    'Folded from the harness\'s per-placement records: how often each adversary',
+    'play lands in the card\'s own epoch band, how far off-epoch it is, and how',
+    'often the play extends an own stack instead of opening a fresh slot.',
+    '',
+    `- Placements: **${quality.placements}**`,
+    `- In the card\'s epoch band: **${quality.epochExact}** (${fmt(quality.epochExactRate)}); earlier than it: **${quality.epochEarly}** (${fmt(quality.epochEarlyRate)}); later than it: **${quality.epochLate}** (${fmt(quality.epochLateRate)})`,
+    `- Mean absolute date-fit distance (bands): **${quality.meanAbsDateFit}**`,
+    `- Own-stack extensions: **${quality.ownStackExtensions}** (${fmt(quality.ownStackExtensionRate)})`,
+    `- Own cards left on final boards: ${quality.finalStackCards}; deepest own stack: **${quality.finalStackDepthMax}**; stack-depth histogram (depth×slots): ${list(quality.finalStackDepthHistogram)}`,
+    '',
+  ];
+}
+
+function renderSearchCost(report: ReturnType<typeof buildReport>): string[] {
+  const { searchCost } = report;
+  const visits = searchCost.nodesVisited;
+  const { wallClock } = searchCost;
+  const { machine } = wallClock;
+  return [
+    '## Search cost and sweep wall-clock',
+    '',
+    'The search cost is folded from the harness\'s own per-match records',
+    '(RISE-0MWO54L3Z008CRAN): one **node** is one fully scored candidate action at',
+    'any ply — the unit the design record\'s `SEARCH_VISIT_BUDGET` caps — so a sweep',
+    'measures the search\'s strength and its cost on one instrument. A policy that',
+    'takes no searched decision records zeros here rather than a missing figure, so a',
+    'before payload and an after payload stay directly comparable.',
+    '',
+    '| Metric | Value |',
+    '| --- | --- |',
+    `| Search configured | ${searchCost.configured ? '**yes**' : '**no** — the one-ply ladder takes no searched decision'} |`,
+    `| Visit budget per decision | ${searchCost.visitBudget === null ? '—' : searchCost.visitBudget} |`,
+    `| Searched decisions | ${searchCost.decisions} (${searchCost.matchesWithSearch} of ${wallClock.matches} matches) |`,
+    `| Nodes visited per decision (mean / p50 / p90 / max) | ${visits.mean} / ${visits.p50} / ${visits.p90} / ${visits.max} |`,
+    `| Decisions that spent the whole cap | ${visits.atBudget} |`,
+    `| Sweep wall-clock | ${wallClock.sweepMs.toFixed(1)} ms (${wallClock.msPerMatch.toFixed(1)} ms/match over ${wallClock.seeds} seeds) |`,
+    `| Measured on | ${machine.platform}/${machine.arch}, ${machine.cpuModel}, ${machine.cpuCount} CPUs, node ${machine.nodeVersion} |`,
+    '',
+    '> The wall-clock is **measured overhead, not a benchmark claim**: it is the',
+    '> elapsed time of this sweep on the machine above, over the seed count named.',
+    '',
+  ];
 }
 
 /**
@@ -2075,6 +2519,9 @@ export function weightSensitivityReproduceCommand(
   if (options.disposalPolicy != null) {
     parts.push(`--disposal-policy ${options.disposalPolicy}`);
   }
+  if (options.onePly) {
+    parts.push('--one-ply');
+  }
   if (options.writeDir !== null) {
     parts.push(`--write ${options.writeDir}`);
   }
@@ -2115,10 +2562,11 @@ export function runWeightSensitivity(options: ReportOptions): WeightSensitivityR
   const adversaryOptions = {
     slotZeroContestWeight: options.slotZeroWeight,
     deepStackThreshold: options.deepStackThreshold,
+    ...(options.onePly ? { searched: false } : {}),
   } as const;
   const results = weightSensitivityCells().map((cell) => ({
     cell,
-    sweep: runHeadlessSweep(seeds, {
+    sweep: runHeadlessSweepParallel(seeds, {
       playerPolicy: 'strategic',
       playerWeights: cellWeightOverride(cell),
       adversaryOptions,
@@ -2275,19 +2723,22 @@ export function main(): void {
     denialSupportWeight: options.denialSupportWeight,
     denialCommitCostWeight: options.denialCommitCostWeight,
     followUpHeldCertainty: options.followUpCertainty,
+    ...(options.onePly ? { searched: false } : {}),
   } as const;
-  const sweep = runHeadlessSweep(seeds, {
+  const sweepStartedAt = performance.now();
+  const sweep = runHeadlessSweepParallel(seeds, {
     playerPolicy: options.playerPolicy,
     playerWeights: options.playerWeightOverrides,
     adversaryOptions,
     ...retuneHarnessOptions(options),
   });
+  const sweepMs = Math.round((performance.now() - sweepStartedAt) * 100) / 100;
   // The armed/disarmed comparison runs the **same** seeds with the trigger
   // disarmed, at a threshold above every player stack the armed batch left
   // behind (RISE-0MW3N3LMI0081XZ7 AC2). The threshold is derived, never
   // hand-picked, so it is provably above this batch's deepest reachable stack.
   const triggerCompanionSweep = options.triggerCompanion
-    ? runHeadlessSweep(seeds, {
+    ? runHeadlessSweepParallel(seeds, {
         playerPolicy: options.playerPolicy,
         playerWeights: options.playerWeightOverrides,
         adversaryOptions: {
@@ -2308,7 +2759,7 @@ export function main(): void {
     ? [...PROGRESSION_MECHANICS]
         .filter((mechanic) => mechanic !== sweep.cadence.mechanic)
         .map((mechanic) =>
-          runHeadlessSweep(seeds, {
+          runHeadlessSweepParallel(seeds, {
             mechanic,
             playerPolicy: options.playerPolicy,
             playerWeights: options.playerWeightOverrides,
@@ -2324,14 +2775,19 @@ export function main(): void {
     sweep:
       weight === options.slotZeroWeight
         ? sweep
-        : runHeadlessSweep(seeds, {
+        : runHeadlessSweepParallel(seeds, {
           playerPolicy: options.playerPolicy,
           playerWeights: options.playerWeightOverrides,
           adversaryOptions: { ...adversaryOptions, slotZeroContestWeight: weight },
           ...retuneHarnessOptions(options),
         }),
   }));
-  const report = buildReport(sweep, options, companionSweeps, weightSweeps, triggerCompanionSweep);
+  const report = buildReport(sweep, options, companionSweeps, weightSweeps, triggerCompanionSweep, {
+    sweepMs,
+    matches: sweep.matches,
+    seeds: options.seeds,
+    machine: currentMachine(),
+  });
 
   if (options.writeDir !== null) {
     const json = `${JSON.stringify(report, null, 2)}\n`;
