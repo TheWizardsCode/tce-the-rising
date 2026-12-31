@@ -712,3 +712,85 @@ describe('resolution gate release on every confirmed contest (RISE-0MY6734P7003E
     }
   });
 });
+
+/**
+ * The reported board of RISE-0MYAKPLLV00642HQ over shipped figures: the
+ * player's strength-2 Cathal Crobhdearg contests the adversary's strength-2
+ * William Marshal at slot 1, with Henry II (strength 1) standing beside it at
+ * slot 2 as an eligible supporter.
+ */
+function reportedSupportState(): RisingState {
+  const base = createInitialState({
+    seed: 'reported-face-off-support',
+    drawDeck: [],
+    startingHand: ['cathal-crobhdearg'],
+    adversaryDeck: [],
+    adversaryHand: [],
+  });
+  return {
+    ...base,
+    board: [
+      { player: [], adversary: [] },
+      {
+        player: [],
+        adversary: [{ adversaryId: 'william-marshal', eraId: 'norman-lordship' }],
+      },
+      {
+        player: [],
+        adversary: [{ adversaryId: 'henry-ii', eraId: 'norman-lordship' }],
+      },
+      { player: [], adversary: [] },
+      { player: [], adversary: [] },
+    ],
+    hand: ['cathal-crobhdearg'],
+    playerVp: 0,
+    adversaryVp: 0,
+  };
+}
+
+describe('confirmed player face-off with support (RISE-0MYAKPLLV00642HQ)', () => {
+  it('settles the defended slot empty, keeps the supporter, and scores nothing', async () => {
+    const harness = makeHarness(reportedSupportState(), {
+      onFaceOffConfirmation: () => true,
+    });
+
+    // The confirmed player-play path: click the hand card, then the defended
+    // slot; the dialog asks, the player accepts, the placement flies and lands.
+    expect(harness.controller.handleHandCardClick(0).legal).toBe(true);
+    expect(harness.controller.handleBoardSlotClick(1).legal).toBe(true);
+    await drainConfirmation();
+
+    const flight = harness.flights[0];
+    expect(flight, 'the contested placement flies').toBeDefined();
+    flight!.onComplete?.();
+    expect(harness.fireOffset(RISING_CASCADE_HOLD), 'the hold opens the cascade').toBe(true);
+    harness.fireAllTimers();
+
+    const step = harness.controller.lastImmediateResolution?.steps[0];
+    expect(step, 'the defended slot resolved one step').toBeDefined();
+    // The record states the documented arithmetic: the defender totals 3 with
+    // its supporter and the attacker deals exactly the defender's 2.
+    expect(step!.playerTotal).toBe(2);
+    expect(step!.adversaryTotal).toBe(3);
+    expect(step!.outcome).toBe('adversary');
+    expect([...step!.removedCardIds].sort()).toEqual([
+      'cathal-crobhdearg',
+      'william-marshal',
+    ]);
+    // The player's 2 absorbed the defender's 3 (1 discarded); the defender's 2
+    // absorbed the attacker's 2 exactly (nothing discarded, no spill to the
+    // supporter).
+    expect(step!.exchange.player.discarded).toBe(1);
+    expect(step!.exchange.adversary.discarded).toBe(0);
+
+    // The persisted state the player acts on next turn: the contested cell is
+    // empty, the supporter stays in its own adjacent slot, nobody scored.
+    expect(harness.current.board[1]).toEqual({ player: [], adversary: [] });
+    expect(harness.current.board[2]!.adversary).toHaveLength(1);
+    expect(
+      (harness.current.board[2]!.adversary[0] as { adversaryId?: string }).adversaryId,
+    ).toBe('henry-ii');
+    expect(harness.current.playerVp).toBe(0);
+    expect(harness.current.adversaryVp).toBe(0);
+  });
+});

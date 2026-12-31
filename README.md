@@ -636,7 +636,11 @@ Worked examples (pinned by the rules tests): a champion of strength 3 with two
 strength-1 helpers totals **5** and deals 5 damage; an adversary champion of
 strength 4 with one strength-3 helper totals **7** and deals 7 damage back. A
 champion of 3 with a single strength-3 helper totals **6** — the full helper
-strength, not the retired `ceil(3 / 2) = 2`.
+strength, not the retired `ceil(3 / 2) = 2`. A strength-2 attacker facing a
+strength-2 champion with a strength-1 helper is a **mutual wipe**: the defender
+totals 3 and wins, yet the attacker's 2 damage takes the defending champion to
+zero, so **both champions leave**, the untouched helper stays in its own slot,
+and neither side scores.
 
 **How the read-out names a helper.** The face-off panel's support line and the
 events log name each contributing helper's **per-member** strengths in stack

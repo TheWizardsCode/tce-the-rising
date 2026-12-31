@@ -188,9 +188,13 @@ nothing (Q8).
 | `[2,2]` vs `[3]` | `2 + 2 = 4` | `3` | Player wins **3 VP** (the removed opposing base strength). The flanking helpers' adult windows do not overlap the champion, so neither side gains support. |
 | `[2,2]` unopposed | `4` | — | No battle and **no VP**: the stack stays in play whole. (The old fill-triggered auto-win was retired with the death-date clock, RISE-0MVRZKAKN002SFWM.) |
 | `[1,1,1]` vs `[4]` | `1 + 1 + 1 = 3` | `4` | Adversary wins **3 VP**; the player contested stack is removed whole. |
+| `[2]` vs `[2]` + helper `1` | `2` | `2 + 1 = 3` | Adversary wins the totals, but the attacker's 2 damage takes the defending champion (2) to zero: **both champions leave** (a mutual wipe, **0 VP** each), and the untouched helper stays in its own slot. |
 
-These four examples are the fixtures the rules tests pin
-(`tests/the-rising/TheRisingRules.test.ts`; `tests/the-rising/stackFixtures.ts`).
+These examples are the fixtures the rules tests pin
+(`tests/the-rising/TheRisingRules.test.ts`; `tests/the-rising/stackFixtures.ts`;
+the supported 2 vs 2 + 1 mutual wipe in
+`tests/the-rising/TheRisingRules.face-off-support.test.ts` and
+`tests/the-rising/TheRisingImmediateResolution.test.ts`).
 A one-member stack reads exactly as a card did before stacking existed: summed
 arithmetic with a one-card stack equals the historical per-card arithmetic, so
 the shipped single-card balance is unchanged.
