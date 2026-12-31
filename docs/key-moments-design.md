@@ -143,9 +143,12 @@ ones, produced by the three design forks the producer resolved:
   or its emblem fallback. A single-person moment shows one portrait; a
   two-person moment shows **both participants side by side** (producer Q3),
   the spirit participant on the left and the adversary on the right, each
-  labelled with the signed value the card's own side applies to that
-  participant (`+N` on the card's side, `−N` on the opposing one —
-  RISE-0MXSTT9P7006MGNO), so the polarity fork reads on the face. Each side-by-side region keeps
+  labelled with the value the card's own side applies to that participant: a
+  two-person moment's own-side participant is the key figure, whose printed
+  strength doubles in place of the `+N` bonus and so reads `×2`, while the
+  opposing participant (the named enemy) reads `−N`; a single-person moment is
+  positive-only and reads `+N` on either side (RISE-0MXSTT9P7006MGNO), so the
+  polarity fork reads on the face. Each side-by-side region keeps
   the canonical 140:190 portrait aspect ratio.
 - **Tooltip fields.** The tooltip composes the **full historical text**, the
   **figures involved** (each tagged as the key figure or the named enemy where
