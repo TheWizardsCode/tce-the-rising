@@ -13,7 +13,13 @@
  *   RISE-0MVOHRK1Z008MEN2). Each side starts with a 3-card hand (cap 5). Each
  *   turn a side either **draws** (free, no resources), **places** a card onto
  *   the board or **discards** hand card(s) to its face-up discard pile (the
- *   escape hatch when the placement gate leaves no legal slot). A placement
+ *   escape hatch when the placement gate leaves no legal slot). Under the
+ *   shipped **draw-and-play** flag (`VITE_RISING_DRAW_AND_PLAY`, on,
+ *   RISE-0MX1TETZA009I0AG) the turn may also be a **draw followed by a play or
+ *   a discard**: the draw is optional, but a drawn turn must be followed by a
+ *   play or a discard (a draw is never a standalone turn) and a side cannot
+ *   draw twice. With the flag off the legacy single-action turn is kept — a
+ *   draw ends the turn and the drawn card stays inert until the next turn. A placement
  *   may lay **several hand cards together into one slot** as the turn's single
  *   action (RISE-0MVSRUDCV0061WH0); it is atomic — a play that fails any gate
  *   places nothing. A discard may likewise carry the **whole selection** in
@@ -75,8 +81,9 @@ import {
   deathYear,
   findMomentById,
   isMomentId,
+  momentGateFigure,
   momentIdsForSide,
-  momentSignedValueForCard,
+  momentSlotAdjustment,
   seedToNumber,
   type Adversary,
   type AdversaryDeck,
@@ -98,6 +105,8 @@ import {
   evaluateMoveStackOnTimeline,
   moveStackOnTimeline,
 } from './TheRisingTimelineMove';
+import { getDrawAndPlay } from './TheRisingDrawAndPlay';
+import { getTurnDraw } from './TheRisingTurnDraw';
 
 /**
  * Version tag persisted alongside a serialised state.
@@ -208,8 +217,21 @@ import {
  * moment), so a v6 save still loads through the v6→v7 migration — a version
  * stamp rather than a data transform — and the structural guard is extended to
  * accept the new shape and reject a malformed `momentId`.
+ * **Bumped from `7` to `8`: the final-chance grant (RISE-0MX1TBYQ4005NWI3).**
+ * A completed whole-timeline wall no longer ends the match on the action that
+ * completes it: the opponent is granted **exactly one** final turn to break it
+ * (a face-off win or an exact tie breaks the wall, Q2=B). The grant is a real,
+ * persisted part of the rules state — {@link RisingState.finalChance}, a
+ * {@link FinalChanceGrant} naming the wall-builder, the opponent owed the turn
+ * and the turn it belongs to — so a save taken mid-chance resumes in the
+ * chance, and the command-layer whole-state undo/redo restores it exactly.
+ * {@link RISING_STATE_VERSION} becomes `8`; the v7→v8 `migrate` step adds
+ * `finalChance: null` (a v7 save was written before the grant existed, so it
+ * resumes with no pending chance), and the structural guard validates the new
+ * field. The stamp is a **data transform** (the field is added), unlike the
+ * v6→v7 re-stamp.
  */
-export const RISING_STATE_VERSION = 7;
+export const RISING_STATE_VERSION = 9;
 
 /** The phase of a game session. */
 export type RisingPhase =
@@ -278,11 +300,12 @@ export interface SpiritPlacement {
    */
   readonly strengthReduction?: number;
   /**
-   * The key-moment card id played onto this figure, if any
-   * (RISE-0MWJH85S0002N6J3). A figure carries at most **one** moment; the
-   * moment's signed value folds into the figure's **base strength** in the
-   * rules layer and never the support bonus. Optional, so a board without a
-   * moment serialises exactly as before.
+   * Legacy figure-attached key-moment id that v7–v8 saves carried on a figure
+   * (RISE-0MWJH85S0002N6J3). A slot-bound moment now lives on
+   * {@link BoardSlot.playerMomentId} / {@link BoardSlot.adversaryMomentId}
+   * (schema v9), and the v8→v9 migration strips this field from every
+   * placement; the structural guard still accepts a well-formed value so an
+   * older payload parses cleanly.
    */
   readonly momentId?: string;
 }
@@ -300,8 +323,8 @@ export interface AdversaryPlacement {
    */
   readonly strengthReduction?: number;
   /**
-   * The key-moment card id played onto this figure, if any
-   * (RISE-0MWJH85S0002N6J3). See {@link SpiritPlacement.momentId}.
+   * Legacy figure-attached key-moment id (schema v7–v8); see
+   * {@link SpiritPlacement.momentId}.
    */
   readonly momentId?: string;
 }
@@ -365,6 +388,18 @@ export interface BoardSlot {
   readonly player: readonly SpiritPlacement[];
   /** The adversary's stack in this slot, bottom to top (empty when the side is empty). */
   readonly adversary: readonly AdversaryPlacement[];
+  /**
+   * The player-owned moment bound to this slot, if any (schema v9). A moment
+   * occupies a slot (at most one moment per slot across both sides) and lifts
+   * every allied character standing there. Optional so an empty slot
+   * serialises without the field.
+   */
+  readonly playerMomentId?: string;
+  /**
+   * The adversary-owned moment bound to this slot, if any (schema v9). See
+   * {@link BoardSlot.playerMomentId}.
+   */
+  readonly adversaryMomentId?: string;
 }
 
 /** Which play triggered a face-off. */
@@ -790,6 +825,43 @@ export interface RisingState {
   /** Whether the match has ended (a draw deck was exhausted; under the legacy
    * clock mechanic, the clock also ended it at 1916). */
   readonly gameOver: boolean;
+  /**
+   * The pending **final-chance grant**, or `null` when none is owed
+   * (RISE-0MX1TBYQ4005NWI3).
+   *
+   * When a side completes its whole-timeline wall the match does **not** end
+   * immediately: the opponent is granted exactly one final turn to break the
+   * wall. While the grant is set the rules are still live; a wall-breaking
+   * placement (a face-off win or an exact tie) clears it and play continues,
+   * while a turn that leaves the wall standing settles the match at its end.
+   *
+   * Persisted (schema v8) and carried by the whole-state undo/redo commands, so
+   * a save/undo during the final chance restores the same grant and turn.
+   */
+  readonly finalChance: FinalChanceGrant | null;
+}
+
+/**
+ * A pending **final-chance grant** (RISE-0MX1TBYQ4005NWI3).
+ *
+ * When a side completes its whole-timeline wall, the opponent is owed exactly
+ * one turn to break it. The grant is a real part of the rules state — not a
+ * presentation pause — so it is evaluated after the wall completes and before
+ * the match settles, persisted in a save, and restored exactly by undo/redo.
+ *
+ * The rules are **symmetric**: {@link wallSide} is the side that completed the
+ * wall and {@link side} the opponent owed the single final turn. The grant does
+ * not itself decide the match — the rules layer computes whether the wall still
+ * stands at the end of the final turn and settles through
+ * `evaluateMatchOutcome` only then.
+ */
+export interface FinalChanceGrant {
+  /** The side that completed the whole-timeline wall. */
+  readonly wallSide: BoardSide;
+  /** The opponent owed the single final turn to break the wall. */
+  readonly side: BoardSide;
+  /** The {@link RisingState.turn} the final turn belongs to. */
+  readonly turn: number;
 }
 
 /** Options for {@link createInitialState}. */
@@ -950,6 +1022,7 @@ export function createInitialState(options: CreateInitialStateOptions = {}): Ris
     cloudedSpiritIds: [],
     lastPlacedSpiritId: null,
     lastFaceOff: null,
+    finalChance: null,
     adversaryDeck: remainingAdversaryDeck,
     adversaryHand,
     adversaryDiscard: [],
@@ -1053,7 +1126,7 @@ const ADVERSARY_DECK_SEED_MIX = 0x9e3779b9;
 /**
  * Derive the adversary deck's shuffle seed from the session seed.
  *
- * Both decks are 67 cards, so shuffling them from the **same** seed applies the
+ * Both decks are 68 cards, so shuffling them from the **same** seed applies the
  * same index permutation to each. At the authored indices where an adversary's
  * `counterSpiritId` is the spirit at the same index, that put each spirit and
  * its canonical counter at the *same* deck position by construction — and every
@@ -1373,25 +1446,46 @@ export function stackStrength(
   momentDeck: MomentDeck = MOMENT_CARDS,
 ): number {
   let total = 0;
+  const slot = board[slotIndex];
   if (side === 'player') {
     for (const member of stackMembers(board, slotIndex, 'player')) {
       const spirit = roster.spirits.find((candidate) => candidate.id === member.spiritId);
+      const authored = spirit?.strength;
+      const adjustment =
+        slot === undefined || authored === undefined
+          ? 0
+          : slotMomentAdjustmentForFigure(
+              slot,
+              'player',
+              member.spiritId,
+              authored,
+              roster,
+              adversaryDeck,
+              momentDeck,
+            );
       total += effectiveStrength(
-        momentInclusiveBaseStrength(
-          spirit?.strength,
-          memberMomentValue('player', member.momentId, momentDeck),
-        ),
+        authored === undefined ? undefined : authored + adjustment,
         member.strengthReduction,
       );
     }
   } else {
     for (const member of stackMembers(board, slotIndex, 'adversary')) {
       const adversary = adversaryDeck.find((candidate) => candidate.id === member.adversaryId);
+      const authored = adversary?.strength;
+      const adjustment =
+        slot === undefined || authored === undefined
+          ? 0
+          : slotMomentAdjustmentForFigure(
+              slot,
+              'adversary',
+              member.adversaryId,
+              authored,
+              roster,
+              adversaryDeck,
+              momentDeck,
+            );
       total += effectiveStrength(
-        momentInclusiveBaseStrength(
-          adversary?.strength,
-          memberMomentValue('adversary', member.momentId, momentDeck),
-        ),
+        authored === undefined ? undefined : authored + adjustment,
         member.strengthReduction,
       );
     }
@@ -1400,19 +1494,152 @@ export function stackStrength(
 }
 
 /**
- * A figure's **moment-inclusive** base strength: its authored strength plus the
- * signed value of the moment it carries.
- *
- * The moment adds base strength (`withMoment` in the rules layer), so every
- * persisted reduction reads the raised total. An unknown authored strength
- * (`undefined`) stays `undefined` — the tolerance {@link effectiveStrength}
- * already applies — rather than becoming `NaN`.
+ * The summed base-strength adjustment both slot-bound moments apply to one
+ * figure: the side's own moment aura (including key-figure doubling) plus an
+ * opposing moment's named-enemy debuff, read through the shared
+ * {@link momentSlotAdjustment} helper.
  */
-function momentInclusiveBaseStrength(
-  authoredStrength: number | undefined,
-  momentValue: number,
-): number | undefined {
-  return authoredStrength === undefined ? undefined : authoredStrength + momentValue;
+function slotMomentAdjustmentForFigure(
+  slot: BoardSlot,
+  side: BoardSide,
+  figureId: string,
+  authoredStrength: number,
+  roster: Roster,
+  adversaryDeck: AdversaryDeck,
+  momentDeck: MomentDeck,
+): number {
+  const figureSide = side === 'player' ? 'spirit' : 'adversary';
+  const allowance = (momentSide: BoardSide): number => {
+    const momentId = slotMomentId(slot, momentSide);
+    if (momentId === undefined) {
+      return 0;
+    }
+    const moment = findMomentById(momentId, momentDeck);
+    if (moment === undefined) {
+      return 0;
+    }
+    return momentSlotAdjustment(
+      moment,
+      figureId,
+      figureSide,
+      authoredStrength,
+      roster,
+      adversaryDeck,
+    );
+  };
+  const opposingSide: BoardSide = side === 'player' ? 'adversary' : 'player';
+  return allowance(side) + allowance(opposingSide);
+}
+
+/**
+ * The slot-bound moment id owned by one side of a slot, if any.
+ *
+ * The single state read feeding the rules-layer aura
+ * (`slotMomentContributionForFigure`) and the renderer's slot-card placement
+ * and bonus icons (RISE-0MX2DW63R0026YEP).
+ */
+export function slotMomentId(slot: BoardSlot, side: BoardSide): string | undefined {
+  return side === 'player' ? slot.playerMomentId : slot.adversaryMomentId;
+}
+
+/**
+ * The moment a character placement sweeps off the board, if any
+ * (RISE-0MX0J5U5Y001ZI8G).
+ *
+ * A moment is bound to a slot and lifted by its allied characters. When the
+ * **enemy** places any character onto that slot while it holds **no allied
+ * characters** — the moment's owner has no stack there — the undefended moment
+ * is swept from play to its owner's face-up discard pile and no face-off is
+ * resolved for that placement. An allied placement (the moment's owner placing
+ * onto the moment-only slot) and an enemy placement onto a slot with an allied
+ * character present leave the moment in place, so a moment whose last ally
+ * leaves through a face-off stays on the slot (inert) until the next placement.
+ *
+ * Reads the **pre-placement** state; the transition and the presentation layer
+ * both call this predicate so the sweep can never be applied and recorded
+ * differently.
+ */
+export interface MomentSweepInfo {
+  /** The side that owns the swept moment (and whose discard receives it). */
+  readonly side: BoardSide;
+  /** The swept moment card id. */
+  readonly momentId: string;
+  /** The slot the moment was bound to. */
+  readonly slotIndex: number;
+}
+
+export function momentSweptByPlacement(
+  state: RisingState,
+  slotIndex: number,
+  placingSide: BoardSide,
+): MomentSweepInfo | null {
+  if (!isValidSlotIndex(slotIndex)) {
+    return null;
+  }
+  const slot = state.board[slotIndex]!;
+  const ownerSide: BoardSide = placingSide === 'player' ? 'adversary' : 'player';
+  const momentId = slotMomentId(slot, ownerSide);
+  if (momentId === undefined) {
+    return null;
+  }
+  // The moment is swept only when the slot holds **no allied characters** for
+  // the moment's owner. Any allied stack defends the moment and the placement
+  // resolves as a normal face-off instead.
+  if (stackDepth(state.board, slotIndex, ownerSide) > 0) {
+    return null;
+  }
+  return { side: ownerSide, momentId, slotIndex };
+}
+
+/**
+ * The board after a placement sweeps its opponent's undefended moment: the
+ * moment's owning-side field is cleared and every other part of the slot —
+ * including the placing side's fresh stack — is preserved.
+ */
+function boardWithSweptMoment(
+  board: readonly BoardSlot[],
+  slotIndex: number,
+  side: BoardSide,
+): readonly BoardSlot[] {
+  return board.map((slot, index) => {
+    if (index !== slotIndex) {
+      return slot;
+    }
+    const { playerMomentId, adversaryMomentId } = slot;
+    return {
+      player: slot.player,
+      adversary: slot.adversary,
+      ...(side === 'player'
+        ? adversaryMomentId === undefined
+          ? {}
+          : { adversaryMomentId }
+        : {}),
+      ...(side === 'adversary'
+        ? playerMomentId === undefined
+          ? {}
+          : { playerMomentId }
+        : {}),
+    };
+  });
+}
+
+/**
+ * The authored value a slot-bound moment adds to **every allied character**
+ * on that slot, read from the slot's owning-side field. `0` when the slot
+ * carries no moment for that side or the id is unknown — the same tolerance
+ * every rules read applies.
+ */
+export function slotMomentValue(
+  slot: BoardSlot,
+  side: BoardSide,
+  momentDeck: MomentDeck = MOMENT_CARDS,
+): number {
+  const momentId = slotMomentId(slot, side);
+  if (momentId === undefined) {
+    return 0;
+  }
+  const moment = findMomentById(momentId, momentDeck);
+  return moment?.value ?? 0;
 }
 
 /**
@@ -1457,31 +1684,6 @@ function authoredStrength(side: BoardSide, cardId: string): number | undefined {
   return side === 'player'
     ? ROSTER.spirits.find((candidate) => candidate.id === cardId)?.strength
     : ADVERSARIES.find((candidate) => candidate.id === cardId)?.strength;
-}
-
-/**
- * The signed value of the moment a board member carries, read for the member's
- * own side (RISE-0MWJHR520002TK0S). `0` when the member carries no moment or
- * the id is unknown — the same tolerance the rules layer applies to an unknown
- * moment id.
- *
- * A moment adds its signed value to a figure's **base strength**, so the
- * reduction ceiling the `resolve-slot` fold validates against must be the
- * moment-inclusive base strength, not the roster's authored strength alone.
- */
-function memberMomentValue(
-  side: BoardSide,
-  momentId: string | undefined,
-  momentDeck: MomentDeck,
-): number {
-  if (momentId === undefined) {
-    return 0;
-  }
-  const moment = findMomentById(momentId, momentDeck);
-  if (moment === undefined) {
-    return 0;
-  }
-  return momentSignedValueForCard(moment, side === 'player' ? 'spirit' : 'adversary');
 }
 
 /** One placement's stable card id, whichever side's placement it is. */
@@ -1606,8 +1808,9 @@ function orderingBoard(board: readonly BoardSlot[]): LoopBoard {
  * gate ({@link ./TheRisingOrdering.evaluatePlacementGate},
  * RISE-0MVPAAGM3008OJAB, play signature RISE-0MVSRUDCV0061WH0): a slot the
  * adversary already holds is a **face-off** gated by coexistence alone — legal
- * whenever every card of the play could have been alive alongside the opposing
- * figure and the player's own stack members, whatever the death years of cards
+ * whenever every card of the play could have been alive alongside every member
+ * of the opposing stack and the player's own stack members, whatever the death
+ * years of cards
  * in other slots; the play's cards need not coexist with each other in a
  * face-off (RISE-0MVXY2465002GQP8) — a slot the player already holds is a
  * **stack target** likewise gated by coexistence alone (RISE-0MW6M3LBD001PDSW),
@@ -1644,19 +1847,21 @@ function playerPlayRejection(
   const ownMembers = stackMembers(board, slotIndex, 'player')
     .map((member) => ROSTER.spirits.find((candidate) => candidate.id === member.spiritId))
     .filter((member): member is Spirit => member !== undefined);
-  const adversaryPlacement = topOfStack(board, slotIndex, 'adversary');
-  const opposing = adversaryPlacement
-    ? ADVERSARIES.find((candidate) => candidate.id === adversaryPlacement.adversaryId) ?? null
-    : null;
+  // Every resolvable member of the opposing stack, bottom → top: a face-off
+  // must be possible against all of them, not just the top card
+  // (RISE-0MY67343I006PUSX).
+  const opposingMembers = stackMembers(board, slotIndex, 'adversary')
+    .map((member) => ADVERSARIES.find((candidate) => candidate.id === member.adversaryId))
+    .filter((member): member is Adversary => member !== undefined);
   const gate = evaluatePlacementGate({
     board: orderingBoard(board),
     slotIndex,
     candidate: play[0],
-    contested: adversaryPlacement !== null,
+    contested: stackDepth(board, slotIndex, 'adversary') > 0,
     // Raw own-side occupancy: a slot the player already holds is a stack
     // target gated by coexistence alone (RISE-0MW6M3LBD001PDSW).
     ownOccupied: stackDepth(board, slotIndex, 'player') > 0,
-    opposing,
+    opposingMembers,
     playmates: play.slice(1),
     ownMembers,
   });
@@ -1671,7 +1876,8 @@ function playerPlayRejection(
  * ({@link ./TheRisingOrdering.evaluatePlacementGate},
  * RISE-0MVPAAGM3008OJAB, play signature RISE-0MVSRUDCV0061WH0): a slot the
  * player already holds is a **face-off** gated by coexistence alone — every card
- * of the play must overlap the opposing figure and the adversary's own stack
+ * of the play must overlap every member of the opposing stack and the
+ * adversary's own stack
  * members, but not each other (RISE-0MVXY2465002GQP8) — a slot the adversary
  * already holds is a **stack target** likewise gated by coexistence alone
  * (RISE-0MW6M3LBD001PDSW), while an **empty slot (free on both sides)** keeps the
@@ -1705,19 +1911,21 @@ function adversaryPlayRejection(
   const ownMembers = stackMembers(board, slotIndex, 'adversary')
     .map((member) => ADVERSARIES.find((candidate) => candidate.id === member.adversaryId))
     .filter((member): member is Adversary => member !== undefined);
-  const playerPlacement = topOfStack(board, slotIndex, 'player');
-  const spirit = playerPlacement
-    ? ROSTER.spirits.find((candidate) => candidate.id === playerPlacement.spiritId) ?? null
-    : null;
+  // Every resolvable member of the opposing stack, bottom → top: a face-off
+  // must be possible against all of them, not just the top card
+  // (RISE-0MY67343I006PUSX).
+  const opposingMembers = stackMembers(board, slotIndex, 'player')
+    .map((member) => ROSTER.spirits.find((candidate) => candidate.id === member.spiritId))
+    .filter((member): member is Spirit => member !== undefined);
   const gate = evaluatePlacementGate({
     board: orderingBoard(board),
     slotIndex,
     candidate: play[0],
-    contested: playerPlacement !== null,
+    contested: stackDepth(board, slotIndex, 'player') > 0,
     // Raw own-side occupancy: a slot the adversary already holds is a stack
     // target gated by coexistence alone (RISE-0MW6M3LBD001PDSW).
     ownOccupied: stackDepth(board, slotIndex, 'adversary') > 0,
-    opposing: spirit,
+    opposingMembers,
     playmates: play.slice(1),
     ownMembers,
   });
@@ -1923,34 +2131,29 @@ export type RisingEvent =
   | { readonly type: 'adversary-retire'; readonly slotIndex: number }
   | {
       /**
-       * Play a key-moment card from hand onto a figure **already on the board**
-       * as the turn's single action (RISE-0MWJH85S0002N6J3). The moment's value
-       * joins the target figure's **base strength**; a single-person moment is
-       * positive-only, a two-person moment is `+N` on the spirit participant or
-       * `−N` on the adversary participant at the player's choice (the
-       * {@link targetFigureId}). A figure carries at most one moment.
+       * Play a key-moment card from hand onto a **board slot** as the turn's
+       * single action (schema v9). A moment may open an empty slot or join the
+       * player's own slot, but never an enemy-held slot (a moment cannot
+       * contest). At most one moment occupies a slot.
        */
       readonly type: 'play-moment';
       /** The moment card id, currently in the player's hand. */
       readonly momentId: string;
-      /** The figure the moment is played onto (one of the moment's figures), already on the board. */
-      readonly targetFigureId: string;
+      /** The board slot the moment is bound to. */
+      readonly slotIndex: number;
     }
   | {
       /**
-       * Play a key-moment card from the **adversary's** hand onto a figure
-       * already on the board, as the adversary turn's single action
-       * (RISE-0MWJHR520002TK0S). Mirrors the player's `play-moment`, reading
-       * the card's mirrored polarity (`momentSignedValueForCard`): the
-       * adversary's `side: 'adversary'` two-person moments read `+N` on the
-       * adversary participant and `−N` on the spirit participant, and a
-       * single-person moment stays positive-only.
+       * Play a key-moment card from the **adversary's** hand onto a board slot,
+       * as the adversary turn's single action. Mirrors the player's
+       * `play-moment`: the adversary's moment joins its own slot or opens an
+       * empty one and may not be placed into a player-held slot.
        */
       readonly type: 'adversary-play-moment';
       /** The moment card id, currently in the adversary's hand. */
       readonly momentId: string;
-      /** The figure the moment is played onto (one of the moment's figures), already on the board. */
-      readonly targetFigureId: string;
+      /** The board slot the moment is bound to. */
+      readonly slotIndex: number;
     }
   | { readonly type: 'end-turn' }
   | { readonly type: 'resolve-slot'; readonly direction: FaceOffDirection; readonly resolution: SlotResolution }
@@ -1962,7 +2165,27 @@ export type RisingEvent =
       /** The adjacent, completely empty slot the stack would move into. */
       readonly targetSlot: number;
     }
-  | { readonly type: 'end-game' };
+  | { readonly type: 'end-game' }
+  | {
+      /**
+       * Grant the opponent its single **final chance** after a side completes
+       * its whole-timeline wall (RISE-0MX1TBYQ4005NWI3). The grant records the
+       * wall-builder ({@link wallSide}) and stores the opponent as the side owed
+       * the turn, stamped with the current {@link RisingState.turn}. The rules
+       * layer evaluates the wall, not the state machine; this event is how the
+       * live caller records the grant (persisted and undoable).
+       */
+      readonly type: 'grant-final-chance';
+      /** The side that completed the whole-timeline wall. */
+      readonly wallSide: BoardSide;
+    }
+  | {
+      /**
+       * Clear a pending final-chance grant (RISE-0MX1TBYQ4005NWI3): the wall
+       * was broken by a win or an exact tie, so normal play resumes.
+       */
+      readonly type: 'clear-final-chance';
+    };
 
 /** The outcome of applying a {@link RisingEvent}. */
 export interface TransitionResult {
@@ -2114,6 +2337,35 @@ export function retireRejection(
  * turn cost and the same settle as a hand discard, but a distinct action.
  * `end-game` transitions to the terminal `game-over` phase.
  *
+ * Draw-and-play (`getDrawAndPlay`, on by default,
+ * RISE-0MX1UKVAG0091C9L): while the flag is on a draw is never a standalone
+ * turn — `end-turn` in the `draw` phase is refused and the `draw` phase accepts
+ * `place-spirit` / `discard-spirit` as the follow-up action, so a side may draw
+ * and then play or discard in the same turn. With the flag off the legacy
+ * one-action turn is kept: a draw settles straight with `end-turn` and a
+ * play/discard after a draw is refused. Draw legality (hand cap, empty deck)
+ * is unchanged either way.
+ *
+ * Turn-draw pass (`getTurnDraw`, on by default, RISE-0MXN5P2Q100756OO;
+ * parent RISE-0MXN027SG002QVJ9 AC4/AC5, Q1=A general pass): while the flag is
+ * on `end-turn` is a **general pass** — it is legal from every live phase
+ * (`idle`, `draw`, `place`, `discard`), including the `draw` phase that
+ * draw-and-play parks a drawn turn in, so a side can always settle a turn
+ * without a play or a discard. The pass never draws: only `phase` and `turn`
+ * change. `game-over` (and any other non-live phase) keeps the existing
+ * refusal and wording. With the flag off the draw-and-play matrix above is
+ * untouched.
+ *
+ * Turn-draw parked action window (`isTurnDrawActionWindow`,
+ * RISE-0MXN027SG002QVJ9 audit-rejection fix): while the turn-draw flag is on,
+ * the `draw` phase a drawn turn is parked in is the **whole** action window —
+ * every action that was legal from `idle` at turn start (`move-timeline-card`,
+ * `retire-spirit`/`adversary-retire`, `play-moment`/`adversary-play-moment`)
+ * is legal there too, alongside the draw-and-play follow-up place/discard.
+ * A second draw is the one exception: the `draw` transition keeps its
+ * `idle`/`place` gate. With the flag off the parked window does not exist and
+ * the legacy draw-and-play phase matrix is untouched.
+ *
  * Immediate-resolution cadence (`progressiveFaceOff`, RISE-0MVM8CQ6B002KMAZ):
  * `resolve-slot` folds one rules-computed {@link SlotResolution} (removals,
  * VP, `lastFaceOff`) into the state, and `shift-timeline` compacts the
@@ -2123,29 +2375,25 @@ export function retireRejection(
  */
 
 /**
- * Apply one played moment onto a board figure, shared by the player's
+ * Apply one played moment onto a board slot, shared by the player's
  * `play-moment` and the adversary's `adversary-play-moment` transitions.
  *
  * The two transitions differ only in **which hand** holds the moment (the
  * player's `hand` or the adversary's `adversaryHand`) and the **phase** check
- * each caller runs; the board arithmetic — find the target figure on either
- * side, require it to be one of the moment's participants, enforce the
- * one-moment-per-figure cap, fold the moment's signed value into the figure's
- * base strength, and drop a figure reduced to zero — is one shared path, so the
- * two sides can never drift apart.
- *
- * The signed value is {@link momentSignedValueForCard}, which honours the
- * card's own {@link MomentCard.side}: a player `side: 'spirit'` moment reads
- * `+value` on the spirit participant and `−value` on the adversary participant
- * of a two-person moment, while the adversary's mirrored `side: 'adversary'`
- * moment reads the opposite sign (producer Q1 = A).
+ * each caller runs; the board arithmetic — bind the moment to its owner's side
+ * of the target slot, enforce the one-moment-per-slot cap, and run the shared
+ * placement gate with the moment's single-year window (`momentGateFigure`) —
+ * is one shared path, so the two sides can never drift apart. The moment's
+ * aura (the allied `+value`, the key-figure doubling and the two-person
+ * named-enemy debuff) is read from the slot when the rules layer builds the
+ * board, not folded into any placement here.
  *
  * Pure: never mutates `state`; a rejected play returns the original state.
  */
 function applyMomentPlay(
   state: RisingState,
   momentId: string,
-  targetFigureId: string,
+  slotIndex: number,
   handKey: 'hand' | 'adversaryHand',
   momentDeck: MomentDeck,
 ): TransitionResult {
@@ -2165,113 +2413,91 @@ function applyMomentPlay(
   if (moment === undefined) {
     return reject(state, `Moment "${momentId}" is not a known moment card.`);
   }
-  // The target must be a figure already on the board, on either side.
-  let target:
-    | {
-        readonly slotIndex: number;
-        readonly side: StackSide;
-        readonly placement: SpiritPlacement | AdversaryPlacement;
-      }
-    | null = null;
-  for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
-    const spirit = stackMembers(state.board, slot, 'player').find(
-      (member) => member.spiritId === targetFigureId,
-    );
-    if (spirit) {
-      target = { slotIndex: slot, side: 'player', placement: spirit };
-      break;
-    }
-    const adversary = stackMembers(state.board, slot, 'adversary').find(
-      (member) => member.adversaryId === targetFigureId,
-    );
-    if (adversary) {
-      target = { slotIndex: slot, side: 'adversary', placement: adversary };
-      break;
-    }
+  if (!isValidSlotIndex(slotIndex)) {
+    return reject(state, `Slot ${slotIndex} is not a valid board slot.`);
   }
-  if (target === null) {
-    return reject(state, `Figure "${targetFigureId}" is not on the board.`);
+  const targetSlot = state.board[slotIndex]!;
+  if (targetSlot.playerMomentId !== undefined || targetSlot.adversaryMomentId !== undefined) {
+    return reject(state, `Slot ${slotIndex} already holds a moment.`);
   }
-  // The target must be one of the moment's own participants.
-  if (!moment.figures.includes(targetFigureId)) {
-    return reject(
-      state,
-      `Moment "${momentId}" does not name figure "${targetFigureId}".`,
-    );
+  const ownSide: BoardSide = handKey === 'hand' ? 'player' : 'adversary';
+  const enemySide: BoardSide = ownSide === 'player' ? 'adversary' : 'player';
+  const enemyOccupied = stackDepth(state.board, slotIndex, enemySide) > 0;
+  const ownOccupied = stackDepth(state.board, slotIndex, ownSide) > 0;
+  const ownMembers = stackMembers(state.board, slotIndex, ownSide)
+    .map((member) =>
+      ownSide === 'player'
+        ? ROSTER.spirits.find(
+            (candidate) => candidate.id === (member as SpiritPlacement).spiritId,
+          )
+        : ADVERSARIES.find(
+            (candidate) => candidate.id === (member as AdversaryPlacement).adversaryId,
+          ),
+    )
+    .filter((member): member is Spirit | Adversary => member !== undefined);
+  // Every resolvable member of the opposing stack, bottom → top: a moment may
+  // only contest figures it coexists with **all** of (RISE-0MY67343I006PUSX).
+  const opposingMembers = stackMembers(state.board, slotIndex, enemySide)
+    .map((member) =>
+      enemySide === 'player'
+        ? ROSTER.spirits.find(
+            (candidate) => candidate.id === (member as SpiritPlacement).spiritId,
+          )
+        : ADVERSARIES.find(
+            (candidate) => candidate.id === (member as AdversaryPlacement).adversaryId,
+          ),
+    )
+    .filter((member): member is Spirit | Adversary => member !== undefined);
+  // The single placement gate: the moment's single-year window `[year, year]`
+  // is the only year comparison, and it also refuses an enemy-held contest.
+  const gate = evaluatePlacementGate({
+    board: orderingBoard(state.board),
+    slotIndex,
+    candidate: momentGateFigure(moment),
+    contested: enemyOccupied,
+    ownOccupied,
+    opposingMembers,
+    ownMembers,
+  });
+  if (!gate.legal) {
+    return reject(state, gate.reason ?? `Moment "${momentId}" cannot be placed in slot ${slotIndex}.`);
   }
-  // A figure carries at most one moment (the one-per-figure cap).
-  if (target.placement.momentId !== undefined) {
-    return reject(state, `Figure "${targetFigureId}" already carries a moment.`);
-  }
-  const signed = momentSignedValueForCard(
-    moment,
-    target.side === 'player' ? 'spirit' : 'adversary',
-  );
-  const authored =
-    target.side === 'player'
-      ? ROSTER.spirits.find((candidate) => candidate.id === targetFigureId)?.strength
-      : ADVERSARIES.find((candidate) => candidate.id === targetFigureId)?.strength;
-  // The post-play effective strength follows the same model
-  // `stateBoardToLoopBoard` reads: a moment adds its signed value to the base
-  // strength **before** the persisted reduction applies, so the result is
-  // `max(0, authored + signed - reduction)` (RISE-0MWS1A1IJ0045391). The earlier
-  // `effectiveStrength(authored, reduction) + signed` order applied the moment
-  // after the reduction, which disagreed with the rules-board path once a
-  // moment and a persisted reduction coexisted.
-  const after = Math.max(
-    0,
-    (authored ?? 0) + signed - (target.placement.strengthReduction ?? 0),
-  );
-  // The moment leaves the hand either way — playing it is the turn's action.
   const nextHand = hand.filter((id) => id !== momentId);
-  const nextState = (board: RisingState['board']): RisingState =>
+  const board = state.board.map((existing, index) =>
+    index !== slotIndex
+      ? existing
+      : ownSide === 'player'
+        ? { ...existing, playerMomentId: momentId }
+        : { ...existing, adversaryMomentId: momentId },
+  );
+  return accept(
     handKey === 'hand'
       ? { ...state, phase: 'place', hand: nextHand, board }
-      : { ...state, phase: 'place', adversaryHand: nextHand, board };
-  if (after <= 0) {
-    // A figure reduced to zero by a moment leaves the board, mirroring loser
-    // the damage exchange's "reduced to zero leaves play"; the moment leaves with it.
-    const board = state.board.map((slot, index) => {
-      if (index !== target!.slotIndex) return slot;
-      return target!.side === 'player'
-        ? {
-            ...slot,
-            player: slot.player.filter(
-              (member) => member.spiritId !== targetFigureId,
-            ),
-          }
-        : {
-            ...slot,
-            adversary: slot.adversary.filter(
-              (member) => member.adversaryId !== targetFigureId,
-            ),
-          };
-    });
-    return accept(nextState(board));
-  }
-  // Attach the moment to the target figure: the figure's placement carries
-  // the moment id, and the rules layer folds its value into base strength.
-  const board = state.board.map((slot, index) => {
-    if (index !== target!.slotIndex) return slot;
-    return target!.side === 'player'
-      ? {
-          ...slot,
-          player: slot.player.map((member) =>
-            member.spiritId === targetFigureId
-              ? { ...member, momentId }
-              : member,
-          ),
-        }
-      : {
-          ...slot,
-          adversary: slot.adversary.map((member) =>
-            member.adversaryId === targetFigureId
-              ? { ...member, momentId }
-              : member,
-          ),
-        };
-  });
-  return accept(nextState(board));
+      : { ...state, phase: 'place', adversaryHand: nextHand, board },
+  );
+}
+
+/**
+ * Whether the state's `draw` phase is the **follow-up** window: with
+ * draw-and-play or turn-draw a draw parks the turn in `draw` awaiting a place
+ * or a discard (RISE-0MX1UKVAG0091C9L, RISE-0MXN027SG002QVJ9).
+ */
+export function isDrawFollowUpPhase(state: RisingState): boolean {
+  return state.phase === 'draw' && (getDrawAndPlay() || getTurnDraw());
+}
+
+/**
+ * Whether the state's `draw` phase is the **turn-draw parked action window**
+ * (RISE-0MXN027SG002QVJ9, audit-rejection fix). The automatic turn-start draw
+ * parks the turn in `draw` for the player's whole action window (a turn is
+ * "draw, then act or skip"), so every action that was legal from `idle` at
+ * turn start — move a timeline stack, retire, play a moment — is legal there
+ * too. A second draw is the one exception: the `draw` transition keeps its
+ * `idle`/`place` gate (parent A4/A7). With the turn-draw flag off the phase
+ * keeps its legacy draw-and-play meaning (a follow-up place or discard only).
+ */
+export function isTurnDrawActionWindow(state: RisingState): boolean {
+  return state.phase === 'draw' && getTurnDraw();
 }
 
 export function transition(
@@ -2284,20 +2510,29 @@ export function transition(
       if (state.phase === 'game-over') {
         return reject(state, 'The game is over.');
       }
-      if (state.phase !== 'idle' && state.phase !== 'place') {
+      // The turn-draw parked window admits a moment exactly as `idle` does
+      // (RISE-0MXN027SG002QVJ9 rejection fix).
+      if (
+        state.phase !== 'idle' &&
+        state.phase !== 'place' &&
+        !isTurnDrawActionWindow(state)
+      ) {
         return reject(
           state,
           `Cannot play a moment while in phase "${state.phase}".`,
         );
       }
-      return applyMomentPlay(state, event.momentId, event.targetFigureId, 'hand', momentDeck);
+      return applyMomentPlay(state, event.momentId, event.slotIndex, 'hand', momentDeck);
     }
 
     case 'adversary-play-moment': {
       if (state.phase === 'game-over') {
         return reject(state, 'The game is over.');
       }
-      if (state.phase !== 'idle' && state.phase !== 'place') {
+      // Under the draw-and-play flag a moment is a legal follow-up to a draw
+      // (RISE-0MX1TETZA009I0AG), so the adversary may draw and then play it.
+      const drawFollowUp = isDrawFollowUpPhase(state);
+      if (state.phase !== 'idle' && state.phase !== 'place' && !drawFollowUp) {
         return reject(
           state,
           `Cannot play an adversary moment while in phase "${state.phase}".`,
@@ -2306,7 +2541,7 @@ export function transition(
       return applyMomentPlay(
         state,
         event.momentId,
-        event.targetFigureId,
+        event.slotIndex,
         'adversaryHand',
         momentDeck,
       );
@@ -2342,7 +2577,12 @@ export function transition(
       if (state.phase === 'game-over') {
         return reject(state, 'The game is over.');
       }
-      if (state.phase !== 'idle' && state.phase !== 'place') {
+      // Under the draw-and-play flag a play is the follow-up action to a draw
+      // (RISE-0MX1UKVAG0091C9L), so the `draw` phase is a legal place phase.
+      // With the flag off, a draw still ends the turn and cannot be followed
+      // by a play.
+      const drawFollowUp = isDrawFollowUpPhase(state);
+      if (state.phase !== 'idle' && state.phase !== 'place' && !drawFollowUp) {
         return reject(state, `Cannot place while in phase "${state.phase}".`);
       }
       const entries = playPlacements<SpiritPlacement>(event);
@@ -2390,11 +2630,15 @@ export function transition(
       if (playRejection !== null) {
         return reject(state, playRejection);
       }
-      const board = state.board.map((slot, index) =>
+      const sweep = momentSweptByPlacement(state, slotIndex, 'player');
+      const placedBoard = state.board.map((slot, index) =>
         index === slotIndex
           ? { ...slot, player: [...stackMembers(state.board, index, 'player'), ...play] }
           : slot,
       );
+      const board = sweep
+        ? boardWithSweptMoment(placedBoard, slotIndex, sweep.side)
+        : placedBoard;
       const next: RisingState = {
         ...state,
         phase: 'place',
@@ -2402,6 +2646,13 @@ export function transition(
         // The whole play leaves the hand in **one** transition: the play is
         // the turn's single action.
         hand: state.hand.filter((id) => !playedIds.has(id)),
+        // A swept moment moves face-up to its owner's discard pile, exactly
+        // like a discard or retire, so deck recycling stays consistent.
+        ...(sweep === null
+          ? {}
+          : sweep.side === 'player'
+            ? { playerDiscard: [...state.playerDiscard, sweep.momentId] }
+            : { adversaryDiscard: [...state.adversaryDiscard, sweep.momentId] }),
         lastPlacedSpiritId: play[play.length - 1].spiritId,
       };
       return accept(next);
@@ -2413,11 +2664,15 @@ export function transition(
       }
       // Allow multiple discard actions in a single turn — the phase stays
       // `discard` after the first batch so the player (or adversary) may
-      // discard again without ending the turn (RISE-0MX0HTUAO0023VIJ).
+      // discard again without ending the turn (RISE-0MX0HTUAO0023VIJ). Under
+      // the draw-and-play flag a discard is also a legal follow-up to a draw
+      // (RISE-0MX1UKVAG0091C9L); with the flag off a draw ends the turn.
+      const drawFollowUp = isDrawFollowUpPhase(state);
       if (
         state.phase !== 'idle' &&
         state.phase !== 'place' &&
-        state.phase !== 'discard'
+        state.phase !== 'discard' &&
+        !drawFollowUp
       ) {
         return reject(state, `Cannot discard while in phase "${state.phase}".`);
       }
@@ -2455,11 +2710,14 @@ export function transition(
         return reject(state, 'The game is over.');
       }
       // Symmetric to discard-spirit: the adversary may also discard multiple
-      // times in a single turn (RISE-0MX0HTUAO0023VIJ).
+      // times in a single turn (RISE-0MX0HTUAO0023VIJ). Under the draw-and-play
+      // flag a discard is a legal follow-up to a draw (RISE-0MX1TETZA009I0AG).
+      const drawFollowUp = isDrawFollowUpPhase(state);
       if (
         state.phase !== 'idle' &&
         state.phase !== 'place' &&
-        state.phase !== 'discard'
+        state.phase !== 'discard' &&
+        !drawFollowUp
       ) {
         return reject(state, `Cannot discard while in phase "${state.phase}".`);
       }
@@ -2480,7 +2738,13 @@ export function transition(
       if (state.phase === 'game-over') {
         return reject(state, 'The game is over.');
       }
-      if (state.phase !== 'idle' && state.phase !== 'place') {
+      // The turn-draw parked window admits a retire exactly as `idle` does
+      // (RISE-0MXN027SG002QVJ9 rejection fix).
+      if (
+        state.phase !== 'idle' &&
+        state.phase !== 'place' &&
+        !isTurnDrawActionWindow(state)
+      ) {
         return reject(state, `Cannot retire while in phase "${state.phase}".`);
       }
       // Board eligibility comes from the one shared predicate, so a direct
@@ -2590,11 +2854,15 @@ export function transition(
       if (playRejection !== null) {
         return reject(state, playRejection);
       }
-      const board = state.board.map((slot, index) =>
+      const sweep = momentSweptByPlacement(state, slotIndex, 'adversary');
+      const placedBoard = state.board.map((slot, index) =>
         index === slotIndex
           ? { ...slot, adversary: [...stackMembers(state.board, index, 'adversary'), ...play] }
           : slot,
       );
+      const board = sweep
+        ? boardWithSweptMoment(placedBoard, slotIndex, sweep.side)
+        : placedBoard;
       const next: RisingState = {
         ...state,
         phase: 'place',
@@ -2602,6 +2870,13 @@ export function transition(
         // The whole play leaves the hand and lands in one transition: the
         // play is the turn's single action (one `turn` increment, as before).
         adversaryHand: state.adversaryHand.filter((id) => !playedIds.has(id)),
+        // A swept moment moves face-up to its owner's discard pile, exactly
+        // like a discard or retire, so deck recycling stays consistent.
+        ...(sweep === null
+          ? {}
+          : sweep.side === 'player'
+            ? { playerDiscard: [...state.playerDiscard, sweep.momentId] }
+            : { adversaryDiscard: [...state.adversaryDiscard, sweep.momentId] }),
         activeAdversaryId: play[play.length - 1].adversaryId,
         turn: state.turn + 1,
       };
@@ -2609,6 +2884,34 @@ export function transition(
     }
 
     case 'end-turn': {
+      // Turn-draw ruleset (RISE-0MXN5P2Q100756OO, parent
+      // RISE-0MXN027SG002QVJ9 AC4/AC5, Q1=A general pass): with the flag on,
+      // `end-turn` is a **general pass** from every live phase — including the
+      // `draw` phase draw-and-play parks a drawn turn in — so a side can always
+      // settle without a play or a discard. The state spread below changes
+      // only `phase` and `turn`, so the pass never draws. `game-over` and any
+      // other non-live phase keep the existing refusal and wording. With the
+      // flag off the draw-and-play matrix below is untouched.
+      if (getTurnDraw()) {
+        if (
+          state.phase === 'idle' ||
+          state.phase === 'draw' ||
+          state.phase === 'place' ||
+          state.phase === 'discard'
+        ) {
+          return accept({ ...state, phase: 'idle', turn: state.turn + 1 });
+        }
+        return reject(state, `Cannot end a turn while in phase "${state.phase}".`);
+      }
+      // Under the draw-and-play flag a draw is never a standalone turn: the
+      // side must follow it with a play or a discard before settling
+      // (RISE-0MX1UKVAG0091C9L). With the flag off a draw still ends the turn.
+      if (getDrawAndPlay() && state.phase === 'draw') {
+        return reject(
+          state,
+          'A draw must be followed by a play or a discard while draw-and-play is enabled.',
+        );
+      }
       if (state.phase !== 'draw' && state.phase !== 'place' && state.phase !== 'discard') {
         return reject(state, `Cannot end a turn while in phase "${state.phase}".`);
       }
@@ -2925,19 +3228,28 @@ export function transition(
         const cumulativeReduction =
           alreadyReduced + (reduction.strengthBefore - reduction.strengthAfter);
         const authored = authoredStrength(reduction.side, reduction.cardId);
-        // A moment adds its signed value to the figure's base strength, so the
-        // reduction ceiling is the moment-inclusive base strength rather than
-        // the roster's authored strength alone (RISE-0MWJHR520002TK0S).
-        const momentValue = memberMomentValue(
-          reduction.side,
-          reducedStack[reduction.stackIndex].momentId,
-          momentDeck,
-        );
-        const ceiling = (authored ?? 0) + momentValue;
+        // A moment changes the figure's base strength (allied aura, doubled key
+        // figure, or named-enemy debuff), so the reduction ceiling is that
+        // moment-inclusive base strength rather than the roster's authored
+        // strength alone (RISE-0MWJHR520002TK0S).
+        const reductionSlotBoard = state.board[reductionSlot]!;
+        const momentAdjustment =
+          authored === undefined
+            ? 0
+            : slotMomentAdjustmentForFigure(
+                reductionSlotBoard,
+                reduction.side,
+                reduction.cardId,
+                authored,
+                ROSTER,
+                ADVERSARIES,
+                momentDeck,
+              );
+        const ceiling = (authored ?? 0) + momentAdjustment;
         if (authored !== undefined && cumulativeReduction >= ceiling) {
           return reject(
             state,
-            momentValue === 0
+            momentAdjustment === 0
               ? `"${reduction.cardId}" would be reduced by ${cumulativeReduction}, at or past its authored strength of ${ceiling}: a member that loses its whole strength is removed from play.`
               : `"${reduction.cardId}" would be reduced by ${cumulativeReduction}, at or past its moment-inclusive base strength of ${ceiling}: a member that loses its whole strength is removed from play.`,
           );
@@ -3044,6 +3356,7 @@ export function transition(
             ? slot.adversary
             : slot.adversary.filter((member) => !adversaryRemovals.has(memberId(member)));
           return {
+            ...slot,
             // Reductions are persisted on the surviving members of their own
             // slot: the damage at the resolving slot, and a survivor (contested
             // or supporter) at its slot.
@@ -3129,8 +3442,15 @@ export function transition(
       // phases (the same `idle`/`place` window a placement uses
       // RISE-0MVSRU9I8005A4PU). A draw or discard turn has already spent the
       // action, and a resolution sequence runs inside the caller's cascade —
-      // neither may be interrupted by a reposition.
-      if (state.phase !== 'idle' && state.phase !== 'place') {
+      // neither may be interrupted by a reposition. The turn-draw parked
+      // window is the exception: the automatic turn-start draw parks the whole
+      // action window in `draw`, so a move stays legal there
+      // (RISE-0MXN027SG002QVJ9 rejection fix).
+      if (
+        state.phase !== 'idle' &&
+        state.phase !== 'place' &&
+        !isTurnDrawActionWindow(state)
+      ) {
         return reject(
           state,
           `Cannot move a timeline stack while in phase "${state.phase}".`,
@@ -3167,6 +3487,38 @@ export function transition(
       // with no legal action) or a completed whole-timeline wall; the state
       // machine only records the terminal phase.
       return accept({ ...state, phase: 'game-over', gameOver: true });
+    }
+
+    case 'grant-final-chance': {
+      // The final chance is a rules-state grant, set once when a wall completes
+      // (RISE-0MX1TBYQ4005NWI3). It never fires on a finished match, and a
+      // second grant before the first is settled is a programming error the
+      // reducer refuses rather than overwriting the pending turn.
+      if (state.phase === 'game-over' || state.gameOver) {
+        return reject(state, 'The game is over.');
+      }
+      const wallSide = event.wallSide;
+      if (wallSide !== 'player' && wallSide !== 'adversary') {
+        return reject(state, `Final-chance wall side "${String(wallSide)}" is not one of the two sides.`);
+      }
+      if (state.finalChance !== null) {
+        return reject(state, 'A final chance is already pending.');
+      }
+      return accept({
+        ...state,
+        finalChance: {
+          wallSide,
+          side: wallSide === 'player' ? 'adversary' : 'player',
+          turn: state.turn,
+        },
+      });
+    }
+
+    case 'clear-final-chance': {
+      if (state.finalChance === null) {
+        return reject(state, 'No final chance is pending to clear.');
+      }
+      return accept({ ...state, finalChance: null });
     }
 
     default:
@@ -3250,7 +3602,9 @@ function isBoardSlot(value: unknown): value is BoardSlot {
       isSpiritPlacementArray(slot.player)) &&
     (slot.adversary === null ||
       isAdversaryPlacement(slot.adversary) ||
-      isAdversaryPlacementArray(slot.adversary))
+      isAdversaryPlacementArray(slot.adversary)) &&
+    isOptionalMomentId(slot.playerMomentId) &&
+    isOptionalMomentId(slot.adversaryMomentId)
   );
 }
 
@@ -3414,11 +3768,37 @@ function normaliseFaceOffRecord(record: PersistedFaceOffRecord): FaceOffRecord {
  */
 type RisingStatePayload = Omit<
   RisingState,
-  'playerDiscard' | 'adversaryDiscard' | 'lastFaceOff'
+  'playerDiscard' | 'adversaryDiscard' | 'lastFaceOff' | 'finalChance'
 > &
-  Partial<Pick<RisingState, 'playerDiscard' | 'adversaryDiscard'>> & {
+  Partial<Pick<RisingState, 'playerDiscard' | 'adversaryDiscard' | 'finalChance'>> & {
     readonly lastFaceOff: PersistedFaceOffRecord | null;
   };
+
+/** Whether both sides are a valid {@link BoardSide}. */
+function isBoardSide(value: unknown): value is BoardSide {
+  return value === 'player' || value === 'adversary';
+}
+
+/**
+ * Whether `value` is a well-formed {@link FinalChanceGrant} (schema v8).
+ *
+ * A malformed grant (an unknown side, a non-integer or negative turn) is
+ * rejected by the structural guard rather than dropped, so a corrupted save
+ * never loads as a match silently missing its pending final chance.
+ */
+function isFinalChanceGrant(value: unknown): value is FinalChanceGrant {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const grant = value as Record<string, unknown>;
+  return (
+    isBoardSide(grant.wallSide) &&
+    isBoardSide(grant.side) &&
+    typeof grant.turn === 'number' &&
+    Number.isInteger(grant.turn) &&
+    grant.turn >= 0
+  );
+}
 
 /**
  * Structural guard for a {@link RisingStatePayload}.
@@ -3474,6 +3854,9 @@ function isRisingStatePayload(value: unknown): value is RisingStatePayload {
     isStringArray(state.adversaryHand) &&
     (state.adversaryDiscard === undefined || isStringArray(state.adversaryDiscard)) &&
     (state.activeAdversaryId === null || typeof state.activeAdversaryId === 'string') &&
+    (state.finalChance === undefined ||
+      state.finalChance === null ||
+      isFinalChanceGrant(state.finalChance)) &&
     typeof state.playerVp === 'number' &&
     typeof state.adversaryVp === 'number' &&
     typeof state.gameOver === 'boolean'
@@ -3497,7 +3880,8 @@ export function isRisingState(value: unknown): value is RisingState {
   return (
     isRisingStatePayload(value) &&
     value.playerDiscard !== undefined &&
-    value.adversaryDiscard !== undefined
+    value.adversaryDiscard !== undefined &&
+    value.finalChance !== undefined
   );
 }
 
@@ -3539,6 +3923,7 @@ export function deserializeRisingState(serialized: string): RisingState {
   // before the field existed loads as a reduction-free board and a malformed
   // value never fails the load (RISE-0MVXY8I670004VOV).
   const board = parsed.board.map((slot) => ({
+    ...slot,
     player: normaliseSide(
       slot.player as SpiritPlacement | null | readonly SpiritPlacement[],
     ).map(normaliseStrengthReduction),
@@ -3556,6 +3941,7 @@ export function deserializeRisingState(serialized: string): RisingState {
     ...parsed,
     playerDiscard: [...(parsed.playerDiscard ?? [])],
     adversaryDiscard: [...(parsed.adversaryDiscard ?? [])],
+    finalChance: parsed.finalChance ?? null,
     board,
     lastFaceOff,
   };

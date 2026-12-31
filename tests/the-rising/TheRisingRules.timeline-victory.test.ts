@@ -344,10 +344,12 @@ describe('evaluateMatchOutcome', () => {
     }
   });
 
-  it('ends the match when a side completes the whole-timeline wall (Q2=A)', () => {
+  it('grants the opponent a final chance when a side completes the wall (Q1=A)', () => {
     const base = stateWith(playerOwns(ALL_SLOTS), { playerVp: 0, adversaryVp: 0 });
-    // Give both sides a card so neither is immobile: the wall, not immobility,
-    // is what ends the match (RISE-0MW7V58ZP0058NMI, producer answer 2026-11-12).
+    // Give both sides a card so neither is immobile: the completed wall grants
+    // the opponent its single final turn instead of ending the match
+    // (RISE-0MX1TBYQ4005NWI3 — supersedes the immediate-wall decision Q2=A of
+    // RISE-0MW7V58ZP0058NMI).
     const state: RisingState = {
       ...base,
       hand: ['player-card'],
@@ -358,15 +360,16 @@ describe('evaluateMatchOutcome', () => {
 
     const end = evaluateProgressiveEndCondition(state);
 
-    // The player has a character in every slot, so the wall is complete: the
-    // match is over even though both sides could still act.
+    // The player has a character in every slot, so the wall is complete, but
+    // the match is NOT over: the adversary is owed one final turn.
     expect(end.immobileSides).toEqual([]);
     expect(end.controllingSide).toBe('player');
-    expect(end.wallEnded).toBe(true);
-    expect(end.over).toBe(true);
+    expect(end.wallEnded).toBe(false);
+    expect(end.finalChanceDue).toBe(true);
+    expect(end.over).toBe(false);
   });
 
-  it('ends the match when the adversary completes the wall, before immobility', () => {
+  it('grants the player a final chance when the adversary completes the wall', () => {
     const base = stateWith(adversaryOwns(ALL_SLOTS), { playerVp: 0, adversaryVp: 0 });
     const state: RisingState = {
       ...base,
@@ -380,8 +383,9 @@ describe('evaluateMatchOutcome', () => {
 
     expect(end.immobileSides).toEqual([]);
     expect(end.controllingSide).toBe('adversary');
-    expect(end.wallEnded).toBe(true);
-    expect(end.over).toBe(true);
+    expect(end.wallEnded).toBe(false);
+    expect(end.finalChanceDue).toBe(true);
+    expect(end.over).toBe(false);
   });
 
   it('does not end on the wall when both sides hold every slot (Q3=A VP fallback)', () => {

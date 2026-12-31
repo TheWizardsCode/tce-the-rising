@@ -184,6 +184,22 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
     'f00e93925f07d18b4547f973b97a7031e905d5373198a10b6d6fdbfab4c3b364',
   'docs/balance/rising-sweep-1000/confirmed-clock-cadence.json':
     '52a5246197b04292495f03d11a18409a46b7796324daeb7bf32a995ea90ff46b',
+  // RISE-0MWO54L3Z008CRAN: the AI-strength "before" baseline — the unchanged
+  // one-ply policy re-measured on the search-cost instrument, for the shipped
+  // `progressiveFaceOff` mechanic. Deliberate corpus growth (a new payload),
+  // not a rewrite of a historical figure.
+  'docs/balance/rising-sweep-250-ai-before/confirmed-clock-cadence.json':
+    '3ff7fc7577069da7f32ee4f2a5b303568ebea14a2151901303ea48c3eac27eb2',
+  // RISE-0MWO54MO6002FTJP: the accepted AI-strength retune sweep — the
+  // draw-while-legal precedence restored and the search cost recorded.
+  // Deliberate corpus growth (a new payload), not a rewrite of history.
+  'docs/balance/rising-sweep-250-ai-retune/confirmed-clock-cadence.json':
+    '32d04981ff88e468a4c349e179a130b8cc36d20ba0fa9d2548df75f2300ebba4',
+  // RISE-0MWNER7RZ0052BCO (2026-12-19 audit revision): the accepted epoch-
+  // alignment and stack-strength sweep — deliberate corpus growth (a new
+  // payload), not a rewrite of a historical figure.
+  'docs/balance/rising-sweep-250-ai-epoch/confirmed-clock-cadence.json':
+    '302a0704e90a7f5f3829f33f234176a375e4cdcfe4ad36f636cc9bc9c149c000',
   'docs/balance/rising-sweep-250-attrition-first-occupied-shift/confirmed-clock-cadence.json':
     '2e8e6539aa27cbfa23850cf60e6585e541ff20e0e4159797d1c1c11ddd3c2a83',
   'docs/balance/rising-sweep-250-attrition/confirmed-clock-cadence.json':
@@ -233,9 +249,11 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   'docs/balance/rising-sweep-250-progressiveFaceOff/confirmed-clock-cadence.json':
     '730c29ab42897d7e14f663ca001a877b14676a2884bc20481974210b58bd49a8',
   'docs/balance/rising-sweep-250-strategic-player-sensitivity/weight-sensitivity.json':
-    '5233575a3fc886da979cfb15ee59700a8911501ca1e709aedff2857d3d5e0ead',
-  'docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.json':
-    '8d4059c2f13cb0626fe687872a44e4982cae2b3c45324e2400f270848586d484',
+    // RISE-0MX4ITRMY009I1GH: the recorded `baseCommit` label was orphaned by a
+    // rebase and re-pinned to the reachable `7ca89ea0`. Only the base-commit
+    // metadata moved; the measured figures are unchanged, so this is a
+    // deliberate label correction, not a re-record.
+    '60e5bfb96a4e416daf8672c6b3842ae24d34ed0d9a2ea70325ee397135c01621',
   // RISE-0MW9NLYJV00113AC: the two strategic baselines were re-recorded at a
   // clean commit under the shipped default (loser attenuation on), growing the
   // structured `generation.ruleset` block with the flag they measured. The
@@ -254,10 +272,15 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // shipped ruleset and the key-moments sweep re-run; these pins track that
   // deliberate re-record (history is annotated, never rewritten — the
   // pre-change digests above are the historical record, not this one).
-  'docs/balance/rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.json':
-    'baa2f9e1c3c5361269b30324509e9c68d1b08ea9ce73526d336cb3834dafe6cf',
+  // RISE-0MY7JYPLR007U5Y6: the widened contested gate (RISE-0MY67343I006PUSX)
+  // refuses contests it used to admit, so every corpus pin was re-measured on a
+  // clean base commit carrying the gate. All nine affected payloads (strategic
+  // cadence, cadence pin, retire-advantage and its sensitivity grid, key
+  // moments, and the four final-chance arms) were regenerated; these pins
+  // track that deliberate re-record, recorded in
+  // `docs/balance/contested-slot-gate-widened-cadence-decision.md`.
   'docs/balance/rising-sweep-250-strategic-player/confirmed-clock-cadence.json':
-    'd562d5caf232d4072830ac0f7517a700b324330452ad3ea426575e00248eb2c1',
+    '06279d415d3ec75d5566e32a2ec7493d6d9e9e55242d4a8180c1c6efce32fe1c',
   // RISE-0MWAVDPYP009O77V: the current-configuration non-stacking sweep, added
   // as deliberate corpus growth (a payload added is pinned here per the AC3
   // note above), not a rewrite of a historical figure.
@@ -273,6 +296,15 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
     '36fec7ba83dc6cf120a1f56a7e160f35764bc5c09f73891d2bb6b2dcf81e8671',
   'docs/balance/rising-sweep-250-strategic-player-calibrated/confirmed-clock-cadence.json':
     'c54b19df1e82c888f11fb0c870a27b49e50dc38a9fd81f257ec436b35e6cf059',
+  // RISE-0MX4ITRMY009I1GH: the two strategic-player instantFaceOff payloads
+  // were removed by commit 52bd8a0b and restored as annotated history on the
+  // producer's 2026-12-06 decision. Their measured figures are byte-identical
+  // to the historical commit; the live reproduction pin was retired, not the
+  // payloads.
+  'docs/balance/rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.json':
+    'baa2f9e1c3c5361269b30324509e9c68d1b08ea9ce73526d336cb3834dafe6cf',
+  'docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.json':
+    '8d4059c2f13cb0626fe687872a44e4982cae2b3c45324e2400f270848586d484',
   'docs/balance/rising-sweep-250-strategic-baseline/confirmed-clock-cadence.json':
     '02628aa805a18b8900d02fff5f0b7912a2d3b104076b5566b3cb76c2de5044ab',
   'docs/balance/rising-sweep-250-strength-pass/confirmed-clock-cadence.json':
@@ -295,19 +327,44 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // same-seed A/B evidence payload, added as deliberate corpus growth (pinned
   // here per the AC3 note above), not a rewrite of a historical figure.
   // Re-recorded under the symmetric damage-exchange ruleset
-  // (RISE-0MWT9SM3M0003GC3).
+  // (RISE-0MWT9SM3M0003GC3), then re-recorded again to add each side's own
+  // moment-target breakdown (RISE-0MWJ74OJI001RR53) — deliberate evidence
+  // growth, not a rewrite of a historical figure; every previously accepted
+  // figure stays byte-identical inside the new payload.
+  //
+  // RISE-0MX0J5RV4003ZQDF: the slot-bound moment ruleset (a moment is placed on
+  // a timeline slot under the character gate and lifts every allied character
+  // there) is a genuine rules change that moves the measured figures; both
+  // moment evidence payloads were re-measured on the clean base commit
+  // `c2ade411` / `81c8195d` and these pins track that deliberate re-record.
+  // Re-recorded again for RISE-0MX0J5T04005WR00: the key figure doubles its
+  // printed strength in place of the bonus and the named enemy loses `value`,
+  // moving the measured figures once more. Re-recorded again for
+  // RISE-0MX0J5U5Y001ZI8G: an undefended slot-bound moment is swept to its
+  // owner's discard pile when the enemy takes the slot, with no face-off.
+  // Re-recorded again for the slot-targeted adversary moment pricing and its
+  // re-tuned threshold (RISE-0MX0J5VB7006NJHW), which moves the measured
+  // adversary moment figures.
+  // Re-recorded again for the widened contested gate
+  // (RISE-0MY7JYPLR007U5Y6).
   'docs/balance/rising-sweep-250-key-moments/key-moments.json':
-    'd04f7b88eef25ca240c3131e6c0a8a3e876ebffacf5dea48673177863768efa2',
+    'cdc6c9daaf1804cfc06b8a2ba0f9a80b2a84c94488e3c2859e7c969045a6b073',
   // Re-recorded under the symmetric damage-exchange ruleset and now part of
   // the labelled corpus: the directory has no `rising-sweep-` prefix, so the
   // name-based enumeration used to skip it entirely (RISE-0MWT9SM3M0003GC3).
+  // Re-recorded for the slot-bound moment ruleset (RISE-0MX0J5RV4003ZQDF), again
+  // for key-figure doubling / named-enemy debuff (RISE-0MX0J5T04005WR00), and
+  // again for the no-battle sweep rule (RISE-0MX0J5U5Y001ZI8G), and again for
+  // the slot-targeted adversary pricing / re-tuned threshold
+  // (RISE-0MX0J5VB7006NJHW).
   'docs/balance/rising-moment-adversary-250/moment-adversary.json':
-    'a4735ce505cf209ee9d88d9ecc155d96f962000fea2194dc367607d5b27a8e7f',
+    '166811dc1d709cfc3069deca26522ad23d2c46cab5c36534451a851b8b4afaea',
   // RISE-0MWX1XQJH001NUUY: the fresh 250-seed sweep the restored cadence bands
   // are derived from — deliberate corpus growth (a new payload, pinned here per
   // the AC3 note above), not a rewrite of a historical figure.
+  // Re-recorded for the widened contested gate (RISE-0MY7JYPLR007U5Y6).
   'docs/balance/rising-sweep-250-progressiveFaceOff-cadence-pin/confirmed-clock-cadence.json':
-    'aa639394aeeb5a50837db226bc6ee0eeb653066027424f4b801848f68ce773e6',
+    '7816bd7bacdfa8465c294d2785d415fc2103a70831e7e368c86e02622bd7acb3',
   // RISE-0MWXJ8YGF0045T5H: the instantFaceOff retune's own clean-base "before"
   // sweeps — the shipped configuration re-measured on the retune's base for
   // both shipped mechanics. Deliberate corpus growth (new payloads), not a
@@ -316,6 +373,45 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
     '5895362e91339c50d89a6ddb5c3a9f4bb8f0b737be414df842c3fb77ba3ff8b5',
   'docs/balance/rising-sweep-250-progressiveFaceOff-retune-before/confirmed-clock-cadence.json':
     '9c823237e9fb3e1618d863833e8031c2d6440d1165e466e9f9bfdfbc5190f77b',
+  // RISE-0MX0IGODG009WP74: the retire-advantage re-baseline's fresh twins —
+  // the shipped `progressiveFaceOff` cadence and its weight-sensitivity grid,
+  // re-measured with the retire advantage gate on. Deliberate corpus growth
+  // (new payloads), not a rewrite of a historical figure.
+  // Re-recorded for the widened contested gate (RISE-0MY7JYPLR007U5Y6).
+  'docs/balance/rising-sweep-250-retire-advantage/confirmed-clock-cadence.json':
+    '12f64246017e101d522fd0fd03f629b8a6928d90cf86d5c733eec5c15fa74195',
+  'docs/balance/rising-sweep-250-retire-advantage-sensitivity/weight-sensitivity.json':
+    '7bee2791850c83ee36b675c318550ada63e1c6c5ece52f70fffb0019e35527a8',
+  // RISE-0MVXY5DBT008L75K: the contested-stack rule balance sweep — three
+  // fresh same-seed payloads (the post-rule `legacy-single` twin, its pre-rule
+  // `-batch-fix` replay on `ad4e0d7b`, and the stacking `strategic` profile
+  // that actually exercises the rule). Deliberate corpus growth, not a rewrite
+  // of a historical figure.
+  'docs/balance/rising-sweep-250-contested-stack-rule/confirmed-clock-cadence.json':
+    'ddf5f7c68efe0be414f207a8972b3fc2062729dec56296fc7691ac4974b33720',
+  'docs/balance/rising-sweep-250-contested-stack-rule-batch-fix/confirmed-clock-cadence.json':
+    '0ee99e307917d8179a670b199db342d4a4dd0b8244b32057015643da0e63bf91',
+  'docs/balance/rising-sweep-250-contested-stack-rule-strategic/confirmed-clock-cadence.json':
+    '01db20b71b748675fa57141c26ddc40beacc700ed9b93b979d577f07235a6edb',
+  // RISE-0MXDQLJRM005PFF3: the final-chance wall survival/break measurement —
+  // four fresh same-seed payloads (250/1,000 × armed/wall-off) recording the
+  // granted/broken/survived counters and rates. Deliberate corpus growth (new
+  // payloads, pinned here per the AC3 note above), not a rewrite of a
+  // historical figure.
+  // Re-recorded for the widened contested gate (RISE-0MY7JYPLR007U5Y6).
+  'docs/balance/rising-sweep-250-final-chance/confirmed-clock-cadence.json':
+    '05c1d7b23bb6943367ae77683ed469aa985782f2b079201eb904162f77cf08e6',
+  'docs/balance/rising-sweep-250-final-chance-wall-off/confirmed-clock-cadence.json':
+    '38acb902320c03f4ef496e394308de02dceefdf6f9b7e504177991a7464e22af',
+  'docs/balance/rising-sweep-1000-final-chance/confirmed-clock-cadence.json':
+    '7d9eace12824e54ae3e66bf66062b383a48415ebb87ac9bbb73849bccc30b503',
+  'docs/balance/rising-sweep-1000-final-chance-wall-off/confirmed-clock-cadence.json':
+    '9f9d16b8c7d1bcdb7fdc10beb191a11aad7758f2171df671a64f5aae25857dee',
+  // RISE-0MXVURZJ8006UWA7: the shipped reply-aware AI reading on the
+  // retuned 68-card deck — deliberate corpus growth (a new payload), not a
+  // rewrite of a historical figure.
+  'docs/balance/rising-sweep-250-ai-epoch-deck-68/confirmed-clock-cadence.json':
+    '697a10cc8e6738a83d41032059d8e79af75c8d95166248a70595ac2e357aaa9d',
 };
 
 /** The committed payload paths of every artefact (labelled or not). */

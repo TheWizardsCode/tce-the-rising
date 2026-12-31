@@ -26,7 +26,9 @@ import {
   type RisingState,
 } from '../../src/TheRisingState';
 import {
+  adversaryChooseMoment,
   scoreDenialAttack,
+  scoreMomentPlay,
   scoreTimelinePlacement,
 } from '../../src/TheRisingAdversary';
 import {
@@ -381,5 +383,50 @@ describe('The Rising — slot-0 contest weight gated on the shift flag (AC4)', (
 
     const score = scoreTimelinePlacement(state, CONTESTED_SLOT, 'king-john');
     expect(score!.slotZeroValue).toBe(0);
+  });
+});
+
+// ── Slot-aura alignment (RISE-0MX0J5VB7006NJHW) ─────────────
+
+describe('The Rising — the moment price reads the rules layer’s slot aura', () => {
+  it('prices a key-figure doubling through the same shared slot-aura arithmetic the resolver reads', () => {
+    // King John (authored strength 3) stands on slot 2 and the adversary holds
+    // his single-person moment (year 1210, window `[1210, 1210]`, overlapping
+    // his adult window). The key figure doubles `3 → 6`, so the adversary margin
+    // moves by the authored 3.
+    const state = policyState({
+      board: boardWith([[CONTESTED_SLOT, { adversary: ['king-john'] }]]),
+      hand: ['moment-king-john-1210'],
+    });
+
+    const before = stateBoardToLoopBoard(state);
+    const beforeCard = before.cards.find(
+      (card) => card.side === 'adversary' && card.cardId === 'king-john',
+    );
+    expect(beforeCard?.strength).toBe(adversary('king-john').strength);
+
+    // The rules layer's own projection of the moment bound to the slot.
+    const assumedState = {
+      ...state,
+      board: state.board.map((slot, index) =>
+        index === CONTESTED_SLOT ? { ...slot, adversaryMomentId: 'moment-king-john-1210' } : slot,
+      ),
+    };
+    const after = stateBoardToLoopBoard(assumedState);
+    const afterCard = after.cards.find(
+      (card) => card.side === 'adversary' && card.cardId === 'king-john',
+    );
+    expect(afterCard?.strength).toBe(adversary('king-john').strength * 2);
+    expect(afterCard?.momentStrength).toBe(adversary('king-john').strength);
+
+    const score = scoreMomentPlay(state, 'moment-king-john-1210', CONTESTED_SLOT);
+    expect(score).not.toBeNull();
+    expect(score?.keyFigureBonus).toBe(adversary('king-john').strength);
+    expect(score?.alliedBuff).toBe(adversary('king-john').strength);
+    expect(score?.strengthDelta).toBe(
+      (afterCard?.strength ?? 0) - (beforeCard?.strength ?? 0),
+    );
+    expect(score?.sweepPenalty).toBe(0);
+    expect(adversaryChooseMoment(state)?.slotIndex).toBe(CONTESTED_SLOT);
   });
 });

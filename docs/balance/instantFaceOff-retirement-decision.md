@@ -196,6 +196,16 @@ asserted as a shipped baseline**:
 - [`instantFaceOff-retune-candidates.md`](./instantFaceOff-retune-candidates.md)
   — the lever frontier, the screen and confirmation rows, and the verdict that
   no authorised lever genuinely clears.
+- [`rising-sweep-250-strategic-player-instantFaceOff/`](./rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.md)
+  — the strategic player's armed/disarmed cadence under the retired mechanic.
+- [`rising-sweep-250-strategic-player-sensitivity-instantFaceOff/`](./rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.md)
+  — the strategic player's weight-sensitivity grid under the retired mechanic.
+
+Both strategic-player `instantFaceOff` payloads are history at base `f243089`.
+They were briefly removed in `52bd8a0b` (RISE-0MX4ITRMY009I1GH) and **restored**
+by the same item on the producer's 2026-12-06 decision, with the live
+reproduction pin retired: the historical payloads stay, the assertions that
+re-ran them do not.
 
 Reproduce either payload (the build variable selects the mechanic; there is no
 `--mechanic` flag):

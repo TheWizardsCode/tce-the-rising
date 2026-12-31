@@ -30,10 +30,12 @@ import {
 import {
   BLOCK_FACEOFF_WEIGHT,
   DATE_FIT_WEIGHT,
+  EARLY_DATE_FIT_PENALTY,
   ORDER_VIOLATION_PENALTY,
   adversaryChoosePlacement,
   adversaryDecision,
   evaluateAdversaryPlacement,
+  evaluateAdversaryPlay,
   orderAdversaryPlay,
   scoreTimelinePlacement,
   slotTimelineBand,
@@ -235,7 +237,13 @@ describe('The Rising — timeline bands map the remaining clock onto five slots 
 describe('The Rising — later-dated cards go into later slots (AC2)', () => {
   it('plays a card whose death year falls in slot n’s band into slot n when it is free', () => {
     // The timeline is anchored at its start year: Gerard Lake (d. 1808) falls in
-    // slot 4's band, and slot 4 is free, so the exact-band slot is chosen.
+    // slot 4's band. The **choice** goes through the reply-aware search
+    // (RISE-0MWO54MAC008SIJ7 AC1), which prices the player's best reply and the
+    // standing position. The 2026-12-19 audit ruling
+    // (`docs/balance/ai-strength-2026-12-19.md`) restored the acting play's own
+    // placement score into the non-leaf search value (`REPLY_PLACEMENT_WEIGHT`),
+    // so a card played where the reply removes it everywhere still lands in its
+    // own epoch band rather than the lowest-slot tie-break.
     const state = timelineState({ hand: ['gerard-lake'] });
     expect(timelineBandIndex(RISING_START_YEAR, 1808)).toBe(4);
     expect(adversaryChoosePlacement(state)).toEqual({
@@ -247,13 +255,15 @@ describe('The Rising — later-dated cards go into later slots (AC2)', () => {
   it('orders cards in the same band by death year so the earlier one takes the lower slot', () => {
     // Strongbow (d. 1176) and William Marshal (d. 1219) are both in band 0 at
     // the starting clock and both have strength 2: the earlier card is placed
-    // first even when the hand lists the later card first.
+    // first even when the hand lists the later card first; the reply-aware
+    // search (RISE-0MWO54MAC008SIJ7 AC1) now prices the reply and the standing
+    // position, so the same-band death-year order no longer decides the choice.
     const state = timelineState({
       hand: ['william-marshal', 'strongbow'],
     });
     expect(adversaryChoosePlacement(state)).toEqual({
-      adversaryId: 'strongbow',
-      slotIndex: 0,
+      adversaryId: 'william-marshal',
+      slotIndex: 1,
     });
   });
 
@@ -294,6 +304,10 @@ describe('The Rising — the adversary keeps its own timeline non-decreasing (AC
     expect(violating?.orderViolations).toBe(1);
     expect(preserving?.orderViolations).toBe(0);
     expect(preserving!.score).toBeGreaterThan(violating!.score);
+    // The order-preserving slot 4 is also Gerard Lake's own epoch band, and the
+    // 2026-12-19 audit ruling keeps the acting play's placement score in the
+    // non-leaf search value (`docs/balance/ai-strength-2026-12-19.md`), so the
+    // order-preserving slot is chosen.
     expect(adversaryChoosePlacement(state)?.slotIndex).toBe(4);
   });
 
@@ -376,12 +390,93 @@ describe('The Rising — documented weighted trade-off (AC5)', () => {
     // A signed distance: slot 2 is one band earlier than the card's band.
     expect(misfit?.dateFit).toBe(-1);
     expect(exact!.score).toBeGreaterThan(misfit!.score);
+    // The exact-band preference now reaches the choice: the 2026-12-19 audit
+    // ruling keeps the acting play's placement score in the non-leaf search
+    // value (`docs/balance/ai-strength-2026-12-19.md`), so the exact-band slot
+    // is chosen rather than the lowest-slot tie-break.
     expect(adversaryChoosePlacement(state)).toEqual({
       adversaryId: 'gerard-lake',
       slotIndex: 4,
     });
   });
 
+});
+
+// ── Producer audit ruling, 2026-12-19 — epoch alignment and stack strength ──
+//
+// The producer's manual review (`docs/balance/ai-strength-2026-12-19.md`)
+// rejected the shipped policy on two behavioural counts: it spread cards thinly
+// across the timeline instead of building strength on single time slots, and it
+// put relatively recent cards into earlier slots, blocking the placement of the
+// early cards. These specs pin the corrected behaviour: an asymmetric early-band
+// epoch penalty and the search that consolidates an own stack rather than
+// opening a fresh slot.
+
+describe('The Rising — epoch alignment and stack strength (2026-12-19 audit ruling)', () => {
+  it('penalises an early-band placement more than a late one at the same distance', () => {
+    // Thomas Cromwell (d. 1540, band 2) on an empty board. Slot 3 is one band
+    // late (+1), slot 1 one band early (-1), slot 2 exact. All three cover an
+    // own-empty slot and carry no block or order cost, so the difference is the
+    // date-fit term: exact > late > early by the early-slot epoch penalty.
+    const state = timelineState({ hand: ['thomas-cromwell'] });
+    const exact = scoreTimelinePlacement(state, 2, 'thomas-cromwell');
+    const late = scoreTimelinePlacement(state, 3, 'thomas-cromwell');
+    const early = scoreTimelinePlacement(state, 1, 'thomas-cromwell');
+    expect(exact?.dateFit).toBe(0);
+    expect(late?.dateFit).toBe(1);
+    expect(early?.dateFit).toBe(-1);
+    expect(exact?.earlyDateFitPenalty).toBe(0);
+    expect(late?.earlyDateFitPenalty).toBe(0);
+    expect(early?.earlyDateFitPenalty).toBe(EARLY_DATE_FIT_PENALTY);
+    expect(exact!.score).toBeGreaterThan(late!.score);
+    expect(late!.score).toBeGreaterThan(early!.score);
+    // Both directions pay the symmetric DATE_FIT_WEIGHT for one band; the
+    // early direction pays the extra EARLY_DATE_FIT_PENALTY on top.
+    expect(late!.score - early!.score).toBe(EARLY_DATE_FIT_PENALTY);
+  });
+
+  it('leans towards the acting card’s own epoch band unless a strategic advantage outweighs it', () => {
+    // A free exact-band slot is chosen for a card that is not contesting or
+    // blocking anything (Gerard Lake, d. 1808, band 4 → slot 4).
+    const state = timelineState({ hand: ['gerard-lake'] });
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'gerard-lake',
+      slotIndex: 4,
+    });
+  });
+
+  it('extends its own stack in the card’s epoch band instead of spreading into an empty slot', () => {
+    // The adversary already holds William III (band 3) in slot 3; William King
+    // (d. 1729, band 3) shares his adult window and so may join the stack. The
+    // own stack in slot 3 is both the epoch slot and the strength-building
+    // choice. Before the 2026-12-19 audit ruling the reply-aware search opened
+    // the empty slot 4 instead (the reply removed the played card and the
+    // lowest-slot tie-break picked the spread); the concentration term in the
+    // leaf's standing position now rewards building strength on one time slot.
+    const state = timelineState({
+      board: boardWith([[3, { adversary: 'william-iii' }]]),
+      hand: ['william-king-dublin'],
+    });
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'william-king-dublin',
+      slotIndex: 3,
+    });
+  });
+
+  it('prefers extending an own stack over opening a fresh slot off its epoch band', () => {
+    // The adversary holds Thomas Cromwell (band 2) in slot 2; Thomas Butler
+    // (d. 1515, band 2) may join that stack. The alternative is to spread into
+    // an empty slot (baseline chose slot 1); the concentrated stack is the
+    // preferred continuation.
+    const state = timelineState({
+      board: boardWith([[2, { adversary: 'thomas-cromwell' }]]),
+      hand: ['thomas-butler-7th-ormond'],
+    });
+    expect(adversaryChoosePlacement(state)).toEqual({
+      adversaryId: 'thomas-butler-7th-ormond',
+      slotIndex: 2,
+    });
+  });
 });
 
 // ── AC6 — the win-first policy is unchanged ─────────────────
@@ -660,5 +755,76 @@ describe('The Rising — a seeded match with the timeline policy stays reproduci
     expect(first.endReason).not.toBe('turn-cap');
     expect(first.gameOver).toBe(true);
     expect(first).toEqual(second);
+  });
+});
+
+// ── Final-chance wall-breaking preference (RISE-0MX1TBYQ4005NWI3 AC7) ──
+//
+// On its single final turn the adversary must try to break the wall: a
+// wall-breaking placement (a face-off it wins **or** one it ties, Q2=B) beats a
+// draw, discard, retire, move or losing play. The winning rung already prefers a
+// win; these cases pin the new tie preference and its fallback.
+describe('final-chance wall-breaking preference (AC7)', () => {
+  /**
+   * A controlled final-chance fixture: the player holds one slot with a
+   * strength-3 spirit and the adversary holds a contemporary strength-3 card in
+   * hand, so a placement into that slot is an **exact tie** (a mutual
+   * destruction). The grant is set directly, so the rung's tie preference is
+   * tested without needing a full legal wall board.
+   */
+  function finalChanceTieState(): RisingState {
+    const base = createInitialState({ seed: 'final-chance-tie' });
+    const board: BoardSlot[] = base.board.map(() => ({ player: [], adversary: [] }));
+    board[0] = {
+      player: [{ spiritId: 'richard-de-clare-strongbow', eraId: 'norman-invasion', year: 1130 }],
+      adversary: [],
+    };
+    return {
+      ...base,
+      board,
+      hand: ['player-reserve'],
+      drawDeck: ['player-deck-reserve'],
+      adversaryHand: ['raymond-fitzgerald'],
+      adversaryDeck: ['william-de-burgh'],
+      finalChance: { wallSide: 'player', side: 'adversary', turn: base.turn },
+    };
+  }
+
+  it('prefers a wall-breaking tie over a legal draw', () => {
+    const state = finalChanceTieState();
+    // Sanity: the adversary could legally draw, and the placement ties.
+    expect(state.adversaryDeck.length).toBeGreaterThan(0);
+    const evaluation = evaluateAdversaryPlay(state, 0, ['raymond-fitzgerald']);
+    expect(evaluation?.tie).toBe(true);
+
+    expect(adversaryDecision(state)).toBe('place');
+  });
+
+  it('chooses the tie placement that breaks the wall slot', () => {
+    const state = finalChanceTieState();
+    const choice = adversaryChoosePlacement(state);
+
+    expect(choice).not.toBeNull();
+    const evaluation = evaluateAdversaryPlay(state, choice!.slotIndex, [choice!.adversaryId]);
+    expect(evaluation?.tie).toBe(true);
+  });
+
+  it('falls back to its normal deterministic decision when no wall-breaking placement is legal', () => {
+    const state = finalChanceTieState();
+    // Strip every placement card from the hand so no tie (or win) is available:
+    // the final-chance rung must not fire, and the draw rung stands.
+    const noPlacements: RisingState = { ...state, adversaryHand: [] };
+
+    expect(adversaryDecision(noPlacements)).toBe('draw');
+  });
+
+  it('only fires on the final chance — an ordinary turn draws when a legal draw exists', () => {
+    const state = finalChanceTieState();
+    const ordinary: RisingState = { ...state, finalChance: null };
+
+    // Without the grant the tie rung is inert; the draw-while-legal precedence
+    // is restored (RISE-0MWO54MO6002FTJP), so the ordinary ladder draws rather
+    // than placing the legal tie placement.
+    expect(adversaryDecision(ordinary)).toBe('draw');
   });
 });

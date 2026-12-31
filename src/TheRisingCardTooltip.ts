@@ -32,12 +32,13 @@
  *   Strength: <1|2|3>
  *   <description>
  *   <stack summary block, when the card sits in a stack>
+ *   <slot-moment block, when the card's slot bears a moment>
  *   <extra lines, e.g. portrait attribution>
  *
  * @module TheRisingCardTooltip
  */
 
-import type { Adversary, MomentCard, Spirit } from './TheRisingContent';
+import { momentParticipants, type Adversary, type MomentCard, type MomentSide, type Spirit } from './TheRisingContent';
 import { effectiveStrength } from './TheRisingState';
 import { formatSignedMomentValue, momentValuePhrase } from './scenes/TheRisingCardFace';
 
@@ -383,11 +384,16 @@ export function adversaryTooltipSource(
  *   @link stackSummaryLines}) placed directly after the description and before
  *   `extraLines`, so the hovered card's own details read first and the stack's
  *   membership follows them.
+ * @param attachedLines Optional description of the moment bound to this card's
+ *   slot ({@link attachedMomentLines}), placed after the stack summary and
+ *   before `extraLines`, so the card's own details, its stack and its slot's
+ *   moment all read in that order.
  */
 export function cardTooltipLines(
   source: CardTooltipSource,
   extraLines: readonly string[] = [],
   stackLines: readonly string[] = [],
+  attachedLines: readonly string[] = [],
 ): readonly string[] {
   const lines: string[] = [
     source.name,
@@ -396,9 +402,10 @@ export function cardTooltipLines(
     `Strength: ${describeStrength(source.strength, source.strengthReduction)}`,
     source.summary,
   ];
-  // A blank separator keeps an appended block (the stack summary, the portrait
-  // attribution) from reading as part of the description.
+  // A blank separator keeps an appended block (the stack summary, the attached
+  // card, the portrait attribution) from reading as part of the description.
   if (stackLines.length > 0) lines.push('', ...stackLines);
+  if (attachedLines.length > 0) lines.push('', ...attachedLines);
   if (extraLines.length > 0) lines.push('', ...extraLines);
   return lines;
 }
@@ -414,9 +421,10 @@ export function cardTooltipContent(
   source: CardTooltipSource,
   extraLines: readonly string[] = [],
   stackLines: readonly string[] = [],
+  attachedLines: readonly string[] = [],
   budget: TooltipWidthBudget = DEFAULT_TOOLTIP_WIDTH_BUDGET,
 ): string {
-  return cardTooltipLines(source, extraLines, stackLines)
+  return cardTooltipLines(source, extraLines, stackLines, attachedLines)
     .map((line) => wrapTooltipText(line, budget).join('\n'))
     .join('\n');
 }
@@ -443,6 +451,16 @@ export interface MomentTooltipSource {
   readonly value: number;
   /** Whether the moment is single-person or two-person. */
   readonly polarity: 'single' | 'two-person';
+  /**
+   * The deck side the card is authored on. The two-person polarity copy reads
+   * from this side (`RISE-0MXSTT9P7006MGNO` AC1/AC3), mirroring the rules
+   * layer's slot-aura read.
+   */
+  readonly side: MomentSide;
+  /** The key figure's display name (own-side participant whose strength doubles). */
+  readonly keyFigure?: string;
+  /** The named enemy's display name (opposing participant that loses `value`). */
+  readonly namedEnemy?: string;
 }
 
 /**
@@ -456,12 +474,23 @@ export function momentTooltipSource(
   moment: MomentCard,
   figureNames: readonly string[],
 ): MomentTooltipSource {
+  const roles = momentParticipants(moment);
+  const nameOf = (figureId: string | null): string | undefined => {
+    if (figureId === null) return undefined;
+    const index = moment.figures.indexOf(figureId);
+    return index >= 0 ? (figureNames[index] ?? figureId) : figureId;
+  };
+  const keyFigure = nameOf(roles.keyFigure);
+  const namedEnemy = nameOf(roles.namedEnemy);
   return {
     title: moment.title,
     text: moment.text,
     figures: figureNames,
     value: moment.value,
     polarity: moment.polarity,
+    side: moment.side,
+    ...(keyFigure === undefined ? {} : { keyFigure }),
+    ...(namedEnemy === undefined ? {} : { namedEnemy }),
   };
 }
 
@@ -471,26 +500,32 @@ export function momentTooltipSource(
  * This is the GDD's deferred "polarity rule" field, written from the same
  * {@link formatSignedMomentValue} helper the face badge and text use, so a
  * player reading the tooltip and looking at the badge can never see two
- * different values (`RISE-0MWJ74HD700475S1` AC2, AC5).
+ * different values (`RISE-0MWJ74HD700475S1` AC2, AC5). It restates the
+ * slot-aura rule: every allied character gains the authored value, the card's
+ * own-side key figure doubles its printed strength in place of that bonus,
+ * and a two-person card's opposing named enemy is reduced by the authored
+ * value (a single-person moment names no enemy).
+ *
+ * A two-person rule reads from the card's own side (`RISE-0MXSTT9P7006MGNO`
+ * AC1): the card's own participant is the doubled key figure and the opposing
+ * participant the reduced named enemy, so an adversary card mirrors the
+ * spirit wording.
  *
  * @param polarity Whether the moment is single-person or two-person.
- * @param value The moment's strength magnitude.
+ * @param value The moment's authored strength magnitude.
+ * @param side The deck side the card is authored on.
  */
 export function momentPolarityRule(
   polarity: 'single' | 'two-person',
   value: number,
+  side: MomentSide,
 ): string {
+  const signed = formatSignedMomentValue(value);
   if (polarity === 'single') {
-    return `Single-person: adds ${formatSignedMomentValue(
-      value,
-    )} strength to the figure it is played on (positive only).`;
+    return `Single-person: place on a timeline slot — every allied character on that slot adds ${signed} strength; its key figure doubles its printed strength in place of the bonus (positive only, no named enemy).`;
   }
-  return `Two-person: play on either participant — ${formatSignedMomentValue(
-    value,
-  )} strength on the spirit participant, ${formatSignedMomentValue(
-    value,
-    true,
-  )} on the adversary participant.`;
+  const opposing: MomentSide = side === 'spirit' ? 'adversary' : 'spirit';
+  return `Two-person: place on a timeline slot — every allied character on that slot adds ${signed} strength; the key figure (${side} participant) doubles its printed strength in place of the bonus, and the named enemy (${opposing} participant) is reduced by ${value} strength.`;
 }
 
 /**
@@ -507,14 +542,22 @@ export function momentPolarityRule(
  * @param source The moment facts (figure names already resolved).
  */
 export function momentTooltipLines(source: MomentTooltipSource): readonly string[] {
-  const figures = source.figures.length > 0 ? source.figures.join(', ') : 'unknown';
+  const roleParts: string[] = [];
+  if (source.keyFigure !== undefined) roleParts.push(`${source.keyFigure} (key figure)`);
+  if (source.namedEnemy !== undefined) roleParts.push(`${source.namedEnemy} (named enemy)`);
+  const figures =
+    roleParts.length > 0
+      ? roleParts.join(', ')
+      : source.figures.length > 0
+        ? source.figures.join(', ')
+        : 'unknown';
   return [
     source.title,
     `Figures: ${figures}`,
     `Value: ${momentValuePhrase(source)}`,
     source.text,
     '',
-    momentPolarityRule(source.polarity, source.value),
+    momentPolarityRule(source.polarity, source.value, source.side),
   ];
 }
 
@@ -532,4 +575,41 @@ export function momentTooltipContent(
   return momentTooltipLines(source)
     .map((line) => wrapTooltipText(line, budget).join('\n'))
     .join('\n');
+}
+
+// ── Slot-bound moment on the figures of its slot ────────────────────────────
+//
+// A moment is bound to a slot's owning side (`surfacing.momentId` on every
+// allied figure of that slot). The figure's tooltip already lists the figure's
+// own facts and, when it sits in a stack, the stack membership — but it said
+// nothing about the moment bound to its slot, so a player had to guess what the
+// moment does (RISE-0MWTXTO86004BKXJ). These helpers append the moment's
+// **full** details — its title, figures, value, historical text and polarity
+// rule — to the figure's tooltip, reusing the same width budget as every other
+// tooltip block.
+
+/**
+ * Compose the logical (pre-wrap) lines describing the moment bound to a figure's
+ * slot (RISE-0MWTXTO86004BKXJ).
+ *
+ * The block is the moment's own tooltip composition with a labelled header
+ * (`Moment on this slot: <title>`) in place of the bare title: when appended
+ * below a figure's own details, a bare title could be mistaken for the figure's,
+ * so the label makes clear that this is the moment bound to its slot. The rest
+ * of the block — figures, value, full historical text and polarity rule — is
+ * exactly {@link momentTooltipLines}'s output, so the slot moment's description
+ * can never drift from its own tooltip.
+ *
+ * @param source The slot moment's facts (figure names already resolved), or
+ *   `undefined` when the slot has no moment. An absent moment yields `[]`, which
+ *   keeps a moment-less card's tooltip byte-identical.
+ * @returns The slot-moment lines, or `[]` when there is no moment.
+ */
+export function attachedMomentLines(
+  source: MomentTooltipSource | undefined,
+): readonly string[] {
+  if (!source) return [];
+  // Drop the moment's bare title; the labelled header replaces it.
+  const [, ...facts] = momentTooltipLines(source);
+  return [`Moment on this slot: ${source.title}`, ...facts];
 }

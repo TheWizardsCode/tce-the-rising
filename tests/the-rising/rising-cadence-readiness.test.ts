@@ -147,8 +147,8 @@ describe('measurement readiness — the committed comparison batch and deck (F1)
     );
   });
 
-  it('measures the shipped 67-spirit and 67-adversary roster', () => {
-    expect(ROSTER.spirits).toHaveLength(67);
-    expect(ADVERSARIES).toHaveLength(67);
+  it('measures the shipped 68-spirit and 68-adversary roster', () => {
+    expect(ROSTER.spirits).toHaveLength(68);
+    expect(ADVERSARIES).toHaveLength(68);
   });
 });

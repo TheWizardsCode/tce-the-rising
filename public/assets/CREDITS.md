@@ -15,9 +15,9 @@ Every spirit and adversary card face reserves a dedicated portrait region and
 resolves its artwork from `src/data/portraits.json`, the single source of truth
 for asset paths and provenance. All artwork is authored at the project's
 canonical **140 × 190** portrait standard and is displayed **fit-inside**
-without cropping or distortion. The current deck holds 67 spirits and
-67 adversaries: 103 sourced public-domain likenesses and
-31 original in-house emblems.
+without cropping or distortion. The current deck holds 68 spirits and
+68 adversaries: 104 sourced public-domain likenesses and
+32 original in-house emblems.
 
 - **Sourced portraits** are **public domain**, verified at the listed archive or
   institution URL. They are normalised to 140 × 190 (letterboxed on the card
@@ -187,6 +187,8 @@ updates both.
 | `sir-basil-thomson` | adversary | portrait | `adversary-sir-basil-thomson.png` | Wikimedia Commons | Unknown | Public domain |
 | `sir-george-askwith` | adversary | portrait | `adversary-sir-george-askwith.png` | Wikimedia Commons | Bassano Ltd | Public domain |
 | `james-butler-1st-duke-ormond` | adversary | portrait | `adversary-james-butler-1st-duke-ormond.png` | Wikimedia Commons | Anonymous | Public domain |
+| `pat-nally` | spirit | emblem | `spirit-pat-nally.svg` | In-house (CC0 emblem) | Tableau Card Engine | CC0-1.0 |
+| `william-edward-forster` | adversary | portrait | `adversary-william-edward-forster.png` | Wikimedia Commons | Henry Tanworth Wells | Public domain |
 
 ## Application Icon — Tableau Emblem
 

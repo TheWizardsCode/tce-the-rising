@@ -25,6 +25,14 @@
 
 import { MOMENT_ID_PREFIX, isMomentId, type MomentCard } from '../../src/TheRisingContent';
 
+/**
+ * A fixture moment carrying the `year` the slot-bound contract
+ * (RISE-0MX0J5QPK006FPCE) requires. Once `MomentCard.year` ships this
+ * intersection is simply the card type; until then it keeps the fixtures
+ * type-checking while the new specs stay red-pinned with `it.fails`.
+ */
+export type ContractMomentCard = MomentCard & { readonly year: number };
+
 // The canonical moment id namespace (`moment-`) and its predicate live in
 // `src/TheRisingContent.ts`; re-exported here so the moment plumbing specs
 // reach them through this fixture module.
@@ -34,11 +42,12 @@ export { MOMENT_ID_PREFIX, isMomentId };
  * A single-person `+1` spirit-side moment played onto the boosted champion
  * {@link BOOST_TARGET}. Positive-only: it adds its value and never reduces.
  */
-export const BOOST_MOMENT: MomentCard = {
+export const BOOST_MOMENT: ContractMomentCard = {
   id: 'moment-fixture-boost',
   title: 'Fixture Boost',
   text: 'A fixture single-person moment that adds +1 to its figure.',
   figures: ['cathal-crobhdearg'],
+  year: 1200,
   value: 1,
   polarity: 'single',
   side: 'spirit',
@@ -49,11 +58,12 @@ export const BOOST_MOMENT: MomentCard = {
  * A second single-person `+1` spirit-side moment onto the **same** figure as
  * {@link BOOST_MOMENT}, so a cap test can try to play two moments on one figure.
  */
-export const SECOND_BOOST_MOMENT: MomentCard = {
+export const SECOND_BOOST_MOMENT: ContractMomentCard = {
   id: 'moment-fixture-second-boost',
   title: 'Fixture Second Boost',
   text: 'A second fixture single-person moment onto the same figure.',
   figures: ['cathal-crobhdearg'],
+  year: 1200,
   value: 1,
   polarity: 'single',
   side: 'spirit',
@@ -65,11 +75,12 @@ export const SECOND_BOOST_MOMENT: MomentCard = {
  * spirit participant (`cathal-crobhdearg`) it adds `+1`; played on the adversary
  * participant (`william-marshal`) it reduces that figure by `1`.
  */
-export const REDUCE_MOMENT: MomentCard = {
+export const REDUCE_MOMENT: ContractMomentCard = {
   id: 'moment-fixture-reduce',
   title: 'Fixture Reduction',
   text: 'A fixture two-person moment: +1 on the spirit, −1 on the adversary.',
   figures: ['cathal-crobhdearg', 'william-marshal'],
+  year: 1200,
   value: 1,
   polarity: 'two-person',
   side: 'spirit',
@@ -77,11 +88,12 @@ export const REDUCE_MOMENT: MomentCard = {
 };
 
 /** A single-person `+1` adversary-side moment played onto an adversary figure. */
-export const ADVERSARY_BOOST_MOMENT: MomentCard = {
+export const ADVERSARY_BOOST_MOMENT: ContractMomentCard = {
   id: 'moment-fixture-adversary-boost',
   title: 'Fixture Adversary Boost',
   text: 'A fixture single-person adversary moment that adds +1 to its figure.',
   figures: ['king-john'],
+  year: 1200,
   value: 1,
   polarity: 'single',
   side: 'adversary',
@@ -96,11 +108,12 @@ export const ADVERSARY_BOOST_MOMENT: MomentCard = {
  * the authored and the moment-inclusive base, where the old floor-before-moment
  * order and the correct moment-before-reduction order disagree.
  */
-export const ADVERSARY_BOOST2_MOMENT: MomentCard = {
+export const ADVERSARY_BOOST2_MOMENT: ContractMomentCard = {
   id: 'moment-fixture-adversary-boost2',
   title: 'Fixture Adversary Boost 2',
   text: 'A fixture single-person adversary moment that adds +2 to its figure.',
   figures: ['king-john'],
+  year: 1200,
   value: 2,
   polarity: 'single',
   side: 'adversary',
@@ -113,14 +126,74 @@ export const ADVERSARY_BOOST2_MOMENT: MomentCard = {
  * to zero, which leaves the board — the "reduced to zero" rule the play-moment
  * slice mirrors from loser attenuation (RISE-0MWJH85S0002N6J3).
  */
-export const REDUCE_TO_ZERO_MOMENT: MomentCard = {
+export const REDUCE_TO_ZERO_MOMENT: ContractMomentCard = {
   id: 'moment-fixture-reduce-to-zero',
   title: 'Fixture Reduce to Zero',
   text: 'A fixture two-person moment that reduces the adversary participant by 2.',
   figures: ['cathal-crobhdearg', 'william-marshal'],
+  year: 1200,
   value: 2,
   polarity: 'two-person',
   side: 'spirit',
+  primaryReference: { id: 'dib' },
+};
+
+/**
+ * A single-person `+1` spirit-side moment onto the supporting helper
+ * {@link HELPER_ID}, so the key-figure doubling can be read on a helper stack.
+ */
+export const HELPER_BOOST_MOMENT: ContractMomentCard = {
+  id: 'moment-fixture-helper-boost',
+  title: 'Fixture Helper Boost',
+  text: 'A fixture single-person moment onto the helper, adding +1.',
+  figures: ['john-de-courcy'],
+  year: 1200,
+  value: 1,
+  polarity: 'single',
+  side: 'spirit',
+  primaryReference: { id: 'dib' },
+};
+
+/** A spirit-side moment dated early enough to be outside a later slot's window. */
+export const EARLY_MOMENT: ContractMomentCard = {
+  id: 'moment-fixture-early',
+  title: 'Fixture Early Moment',
+  text: 'A fixture moment dated 1150, before the champion reaches adulthood.',
+  figures: ['cathal-crobhdearg'],
+  year: 1150,
+  value: 1,
+  polarity: 'single',
+  side: 'spirit',
+  primaryReference: { id: 'dib' },
+};
+
+/** A spirit-side moment dated late enough to break a slot's timeline order. */
+export const LATE_MOMENT: ContractMomentCard = {
+  id: 'moment-fixture-late',
+  title: 'Fixture Late Moment',
+  text: 'A fixture moment dated 1250, after the champion dies.',
+  figures: ['cathal-crobhdearg'],
+  year: 1250,
+  value: 1,
+  polarity: 'single',
+  side: 'spirit',
+  primaryReference: { id: 'dib' },
+};
+
+/**
+ * A two-person `+1` **adversary-side** moment: `+1` on its key figure
+ * ({@link ADVERSARY_REDUCE_KEY_FIGURE}) and `−1` on its named enemy
+ * ({@link ADVERSARY_REDUCE_NAMED_ENEMY}).
+ */
+export const ADVERSARY_REDUCE_MOMENT: ContractMomentCard = {
+  id: 'moment-fixture-adversary-reduce',
+  title: 'Fixture Adversary Reduction',
+  text: 'A fixture adversary two-person moment: +1 on the adversary key figure, −1 on the spirit.',
+  figures: ['cathal-crobhdearg', 'king-john'],
+  year: 1200,
+  value: 1,
+  polarity: 'two-person',
+  side: 'adversary',
   primaryReference: { id: 'dib' },
 };
 
@@ -158,3 +231,18 @@ export const REDUCED_ADVERSARY_ID = 'william-marshal';
 
 /** The adversary helper's shipped id (strength 3). */
 export const ADVERSARY_HELPER_ID = 'william-de-burgh';
+
+/** The two-person spirit fixture's key figure (its spirit participant). */
+export const REDUCE_MOMENT_KEY_FIGURE = CHAMPION_ID;
+
+/** The two-person spirit fixture's named enemy (its adversary participant). */
+export const REDUCE_MOMENT_NAMED_ENEMY = REDUCED_ADVERSARY_ID;
+
+/** The two-person adversary fixture's key figure (its adversary participant). */
+export const ADVERSARY_REDUCE_KEY_FIGURE = ADVERSARY_CHAMPION_ID;
+
+/** The two-person adversary fixture's named enemy (its spirit participant). */
+export const ADVERSARY_REDUCE_NAMED_ENEMY = CHAMPION_ID;
+
+/** A second spirit ally alive at the fixture year 1200 (`hugh-de-lacy`, strength 2). */
+export const SECOND_ALLY_ID = 'hugh-de-lacy';

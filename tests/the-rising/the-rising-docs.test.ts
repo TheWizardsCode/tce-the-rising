@@ -29,6 +29,7 @@ import {
   adversaryChooseMoment,
   scoreMomentPlay,
 } from '../../src/TheRisingAdversary';
+import { buildRisingHelpSections } from '../../src/TheRisingHelpContent';
 
 function readRepoFile(relativePath: string): string {
   return readFileSync(
@@ -117,7 +118,7 @@ describe('key-moments docs — the documented weights match the shipped constant
     expect(MOMENT_VERDICT_FLIP_WEIGHT).toBe(2);
     expect(MOMENT_STRENGTH_DELTA_WEIGHT).toBe(1);
     expect(MOMENT_DENIAL_VALUE_WEIGHT).toBe(1);
-    expect(MOMENT_NET_THRESHOLD).toBe(0);
+    expect(MOMENT_NET_THRESHOLD).toBe(1);
 
     // The design page quotes the same three-term formula and the shipped `0`
     // threshold, so a rebalance without a docs update fails here.
@@ -125,7 +126,7 @@ describe('key-moments docs — the documented weights match the shipped constant
     expect(section).toMatch(/verdict flip/i);
     expect(section).toMatch(/strength delta/i);
     expect(section).toMatch(/denial-like value/i);
-    expect(section).toMatch(/MOMENT_NET_THRESHOLD\s*`?,\s*shipped\s+`?0/i);
+    expect(section).toMatch(/MOMENT_NET_THRESHOLD\s*`?,\s*shipped\s+`?1/i);
   });
 
   it('the docs describe the two live exports the rule is built from', () => {
@@ -176,23 +177,33 @@ describe('key-moments docs — the confirmed rule invariants are pinned (AC4)', 
     // Playing a moment is the turn's single action, replacing the others.
     expect(section).toMatch(/single action/i);
     expect(section).toMatch(/replaces draw, play or\s+discard/i);
-    // Target: a figure already on the board, on either side.
-    expect(section).toMatch(/already on the board/i);
-    expect(section).toMatch(/either side/i);
-    // Base-strength addition — never a face-off modifier or support bonus.
-    expect(section).toMatch(/added to that figure's base\s+strength/i);
+    // Placement: a timeline slot under the single-year window, never a contest,
+    // one moment per slot.
+    expect(section).toMatch(/timeline slot/i);
+    expect(section).toMatch(/single-year window/i);
+    expect(section).toMatch(/\[year, year\]/i);
+    expect(section).toMatch(/moment cannot contest/i);
+    expect(section).toMatch(/one moment per slot/i);
+    // Effect: every allied character on the slot is lifted, the key figure's
+    // printed strength doubles and the named enemy loses the authored value.
+    expect(section).toMatch(/every allied character on that slot/i);
+    expect(section).toMatch(/key figure[\s\S]{0,160}double/i);
+    expect(section).toMatch(/named enemy[\s\S]{0,160}loses the authored value/i);
+    // Not a character (no wall credit, no support), not a face-off modifier.
+    expect(section).toMatch(/not a character/i);
+    expect(section).toMatch(/never counts towards the whole-timeline\s+wall/i);
+    expect(section).toMatch(/never lends support/i);
     expect(section).toMatch(/not a\s+face-off modifier/i);
     expect(section).toMatch(/never enters the support bonus/i);
-    // Single-person moments are positive-only.
+    // Single-person moments are positive-only; polarity is read from the card.
     expect(section).toMatch(/single-person\*\* moment is \*\*positive-only/i);
-    // Two-person moments sit on either participant, polarity as written.
-    expect(section).toMatch(
-      /two-person\*\* moment is played on \*\*either participant\*\*/i,
-    );
-    expect(section).toMatch(/`\+N` strength on the spirit participant/i);
-    expect(section).toMatch(/`−N` on the\s+adversary participant/i);
-    // Both sides play moments.
+    expect(section).toMatch(/polarity is read from the card's own side/i);
+    // An undefended moment is swept with no battle.
+    expect(section).toMatch(/swept from play[\s\S]{0,80}no battle/i);
+    // Both sides play moments; the adversary follows its weighted judgement.
     expect(section).toMatch(/The\s+adversary plays moments too/i);
+    expect(section).toMatch(/weighted-score judgement/i);
+    expect(section).toMatch(/mirrored polarity/i);
   });
 
   it('the design page § The rule states the same invariants', () => {
@@ -200,15 +211,24 @@ describe('key-moments docs — the confirmed rule invariants are pinned (AC4)', 
     expect(section).toMatch(/\*\*own moments deck\*\*/i);
     expect(section).toMatch(/either a figure or a moment/i);
     expect(section).toMatch(/single action/i);
-    expect(section).toMatch(/already on the board/i);
-    expect(section).toMatch(/either side/i);
-    expect(section).toMatch(/added to that\s+figure's base strength/i);
-    expect(section).toMatch(/not a face-off modifier/i);
-    expect(section).toMatch(/never enters\s+the support bonus/i);
+    // Placement under the single-year window, never a contest, one per slot.
+    expect(section).toMatch(/timeline slot/i);
+    expect(section).toMatch(/single-year window/i);
+    expect(section).toMatch(/\[year, year\]/i);
+    expect(section).toMatch(/cannot contest/i);
+    expect(section).toMatch(/one moment per slot/i);
+    // The allied aura, the key-figure doubling and the named-enemy debuff.
+    expect(section).toMatch(/allied/i);
+    expect(section).toMatch(/key figure[\s\S]{0,160}double/i);
+    expect(section).toMatch(/named enemy[\s\S]{0,160}loses/i);
+    // Not a character (no wall credit, no support), not a face-off modifier.
+    expect(section).toMatch(/not a character/i);
+    expect(section).toMatch(/not a\s+face-off modifier/i);
+    expect(section).toMatch(/never enters the support bonus/i);
     expect(section).toMatch(/positive-only/i);
-    expect(section).toMatch(/either participant/i);
-    expect(section).toMatch(/`\+N` strength on the spirit participant/i);
-    expect(section).toMatch(/`−N` on the adversary participant/i);
+    // The no-battle sweep.
+    expect(section).toMatch(/no battle/i);
+    expect(section).toMatch(/swept/i);
     // Both sides play moments.
     expect(section).toMatch(/The\s+adversary plays moments too/i);
   });
@@ -245,5 +265,110 @@ describe('key-moments docs — the turn driver names the shipped moment seam (AC
     // …and that seam really emits the transition, so the pointer cannot rot
     // silently into a second stale claim.
     expect(TURN_CONTROLLER).toContain("type: 'adversary-play-moment'");
+  });
+});
+
+// ── Slot-bound moment rule copy (RISE-0MX0J5QPK006FPCE contract slice) ─────
+//
+// The documentation sweep (RISE-0MX0J5WGE003P3L6) rewrote the README, the
+// design page and the in-game Help copy for the slot-bound moment rule
+// (RISE-0MV5QQZDD00112QN), so these contract assertions are live.
+
+describe('key-moments docs — the slot-bound moment rule is documented (contract)', () => {
+  it('the README Key moments copy states the slot-bound rule, aura, sweep and cap', () => {
+    const section = readmeKeyMoments();
+
+    // Placement: a moment is a slot card placed under the character year rules.
+    expect(section).toMatch(/timeline slot/i);
+    expect(section).toMatch(/year/i);
+    // Effect: every allied character on the slot is lifted.
+    expect(section).toMatch(
+      /all(?:ied| your)? characters on (?:that|the|its) slot|every allied character on (?:that|the|its) slot/i,
+    );
+    // Producer decision Q3(c): the key figure's printed strength is doubled.
+    expect(section).toMatch(/key figure[\s\S]{0,160}double|double[\s\S]{0,80}key figure/i);
+    // Producer decision Q1: the named enemy loses the authored value.
+    expect(section).toMatch(/named enemy[\s\S]{0,160}(?:loses|reduced|shav|−|minus)/i);
+    // No-battle sweep when the enemy takes an undefended moment slot.
+    expect(section).toMatch(/no battle|without (?:a )?battle/i);
+    expect(section).toMatch(/sweep|swept/i);
+    // One moment per slot.
+    expect(section).toMatch(
+      /one moment (?:per|may occupy|in) (?:a |each )?slot|at most one moment (?:per|in|on) (?:a |each )?slot|a slot (?:holds|may hold) at most one moment/i,
+    );
+  });
+
+  it('the design page rule section states the slot-bound rule and retires the figure-attached claims', () => {
+    const section = ruleSection();
+
+    expect(section).toMatch(
+      /single[- ]year|year of the moment|\[year, year\]|both (?:its )?birth and death year/i,
+    );
+    expect(section).toMatch(/allied/i);
+    expect(section).toMatch(/key figure[\s\S]{0,160}double|double[\s\S]{0,80}key figure/i);
+    expect(section).toMatch(/named enemy/i);
+    expect(section).toMatch(/no battle|without (?:a )?battle/i);
+    expect(section).toMatch(/sweep|swept/i);
+    expect(section).toMatch(
+      /one moment (?:per|may occupy|in) (?:a |each )?slot|at most one moment (?:per|in|on) (?:a |each )?slot|a slot (?:holds|may hold) at most one moment/i,
+    );
+
+    // The retired figure-attached wording must not survive the sweep.
+    expect(DESIGN).not.toMatch(/slots hold figures, not moments/i);
+    expect(DESIGN).not.toMatch(/never opens an empty slot/i);
+  });
+});
+
+/**
+ * The in-game Help → Key Moments copy and `src/help-content.json` must move
+ * together (RISE-0MX0J5WGE003P3L6 AC3): the JSON file is the authored copy and
+ * {@link buildRisingHelpSections} adapts it for the help panel, so both must
+ * state the slot-bound rule and the How to Play cross-reference must not keep
+ * the retired figure-attached wording.
+ */
+describe('key-moments docs — the in-game Help copy and help-content.json move together (AC3)', () => {
+  const HELP_JSON = readRepoFile('src/help-content.json');
+
+  it('the raw help-content.json Key Moments body states the slot-bound rule', () => {
+    const parsed = JSON.parse(HELP_JSON) as {
+      sections: readonly { heading: string; body: string }[];
+    };
+    const section = parsed.sections.find((candidate) => candidate.heading === 'Key Moments');
+    if (!section) {
+      throw new Error('help-content.json must carry a "Key Moments" section');
+    }
+
+    expect(section.body).toMatch(/timeline slot/i);
+    expect(section.body).toMatch(/single-year window/i);
+    expect(section.body).toMatch(/every allied character on that slot/i);
+    expect(section.body).toMatch(/key figure[\s\S]{0,160}doubl/i);
+    expect(section.body).toMatch(/named enemy[\s\S]{0,160}loses/i);
+    expect(section.body).toMatch(/at most one moment/i);
+    expect(section.body).toMatch(/no battle/i);
+    expect(section.body).toMatch(/not a character/i);
+    expect(section.body).toMatch(/never counts toward the whole-timeline wall/i);
+  });
+
+  it('the adapted Help → Key Moments section carries the same slot-bound wording', () => {
+    const sections = buildRisingHelpSections();
+    const adapted = sections.find((section) => section.heading === 'Key Moments');
+    if (!adapted?.body) {
+      throw new Error('the adapted help content must carry a "Key Moments" section');
+    }
+
+    expect(adapted.body).toMatch(/timeline slot/i);
+    expect(adapted.body).toMatch(/single-year window/i);
+    expect(adapted.body).toMatch(/every allied character on that slot/i);
+    expect(adapted.body).toMatch(/key figure[\s\S]{0,160}doubl/i);
+    expect(adapted.body).toMatch(/named enemy[\s\S]{0,160}loses/i);
+    expect(adapted.body).toMatch(/at most one moment/i);
+    expect(adapted.body).toMatch(/no battle/i);
+    expect(adapted.body).toMatch(/not a character/i);
+    expect(adapted.body).toMatch(/never counts toward the whole-timeline wall/i);
+
+    // The How to Play cross-reference names the slot-bound rule too.
+    const howTo = sections.find((section) => section.heading === 'How to Play');
+    expect(howTo?.body).toMatch(/placed onto a timeline slot and lifts every allied character/i);
+    expect(HELP_JSON).not.toMatch(/changes a figure's base strength/);
   });
 });

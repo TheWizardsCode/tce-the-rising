@@ -26,9 +26,10 @@
  *   per-side placement motion, which sits **outside** the declared window (the
  *   player's contested flight is RISE-0MWMCVM1E005MS54) and the hold that waits
  *   for it.
- * - **A removed card always leaves.** A supporter the defeat sweeps is not
- *   staged in the arena rows, so it leaves through the arena tail's removal exit
- *   beat — never by blinking away with the settled repaint.
+ * - **A removed card always leaves.** Under the all-participant rows
+ *   (RISE-0MXUB0ULW007RC7A) every participant — a swept supporter included — is
+ *   staged, so a removed card is presented by the arena's own duel/straggler or
+ *   removal exit beat — never by blinking away with the settled repaint.
  * - **A renderer that cannot stage the arena settles statically.** With no arena
  *   bands and no backdrop hook the step paints nothing more than the resolved
  *   board (RISE-0MWR0QDFW002I4LZ): no in-place beat, every discard pile it held
@@ -87,6 +88,10 @@ import {
   arenaWonState,
 } from './arenaStandOffFixtures';
 import type { ArenaDuelPairsOptions } from '../../src/scenes/TheRisingAnimator';
+import {
+  captureFaceOffPresentation,
+  faceOffMarkerDepths,
+} from './faceOffPresentationCapture';
 import type { ImmediateFaceOffStep } from '../../src/TheRisingRules';
 
 // ── The harness ────────────────────────────────────────────
@@ -393,7 +398,42 @@ interface ChartRow {
   readonly unStagedRemovals: readonly string[];
   /** Every `duelPairs` options payload the controller handed the arena. */
   readonly duelPairOptions: readonly ArenaDuelPairsOptions[];
+  /** The arena presentation facts the draw rows are charted on. */
+  readonly arenaFacts: ArenaPresentationFacts;
   readonly harness: ChartHarness;
+}
+
+/**
+ * The arena presentation facts one chart cell records
+ * (RISE-0MX0HVOMS0079JFA, children RISE-0MX0ONWEH002F399 / RISE-0MX0OO6XC007JZ9K).
+ *
+ * These are observed from the step's own record and the shared depth constants,
+ * never inferred: `tieBeatInvoked` is the animator's mutual-clash branch being
+ * armed (`sequence.tie` **with** pairs), `strikeCount` is the stroke per tied
+ * card pair (each tied card strikes and counters, so two strokes per pair),
+ * `removedCardCount` is the cards the step's record removed, and
+ * `markerDepths` are the result-marker depths read from the shared constants.
+ *
+ * The chart harness stubs the animator, so no display object is staged inside the
+ * chart and the capture helper reports no painted depths here; the helper's
+ * `faceOffMarkerDepths` supplies the depths the chart records (the documented
+ * per-layer fallback of the helper, not a new source of truth).
+ */
+interface ArenaPresentationFacts {
+  /** Whether the step armed the animator's mutual-clash (tie) branch. */
+  readonly tieBeatInvoked: boolean;
+  /** Strokes the tie's mutual clash paints — one blow and one counter per pair. */
+  readonly strikeCount: number;
+  /** Cards the step's record removed. */
+  readonly removedCardCount: number;
+  /** The ids of the cards the step's record removed (both tied cards on a draw). */
+  readonly removedCardIds: readonly string[];
+  /** The tied pairs the mutual clash played (`attacker`/`defender` card ids). */
+  readonly tiedPairs: readonly { readonly attacker: string; readonly defender: string }[];
+  /** The result-marker depths, read from the shared constants. */
+  readonly markerDepths: ReturnType<typeof faceOffMarkerDepths>;
+  /** Display depths the chart's capture observed (none: the animator is a double). */
+  readonly capturedDepths: readonly number[];
 }
 
 /**
@@ -422,6 +462,9 @@ function driveCell(options: {
 
   const log: string[] = [];
   const duelPairOptions: ArenaDuelPairsOptions[] = [];
+  const presentation = captureFaceOffPresentation(
+    (harness.controller as unknown as { scene: Parameters<typeof captureFaceOffPresentation>[0] }).scene,
+  );
   const wrap = (target: object, method: string, label = method): void => {
     const record = target as Record<string, (...args: unknown[]) => unknown>;
     const original = record[method];
@@ -515,10 +558,14 @@ function driveCell(options: {
 
   const steps: readonly ImmediateFaceOffStep[] =
     harness.controller.lastImmediateResolution?.steps ?? [];
-  // A removed card is "un-staged" when neither of the arena rows holds it: the
-  // arena stages both contesting stacks (a removed contestant included, as a
-  // stand-in sprite) and every **surviving** supporter, so an un-staged removal
-  // is a swept supporter (the removal exit beat's job).
+  // A removed card is "un-staged" when neither of the arena rows holds it.
+  // Under the full-participant rows (RISE-0MXUB0ULW007RC7A) every member of
+  // both contested stacks and every member of each contributing support stack
+  // is staged — a swept supporter included (its removal is still visible) —
+  // so an un-staged removal is the exception, never a swept supporter's only
+  // exit. The set is derived from the same rules record the rows compose from:
+  // contested members, every helper, and the support members the exchange
+  // names.
   const removed = new Set(steps.flatMap((step) => step.removedCardIds));
   const staged = new Set<string>();
   for (const step of steps) {
@@ -528,16 +575,37 @@ function driveCell(options: {
     ]) {
       staged.add(cardId);
     }
-    for (const cardId of [
-      ...step.playerSupport.helpers.map((helper) => helper.cardId),
-      ...step.adversarySupport.helpers.map((helper) => helper.cardId),
-    ]) {
-      if (!removed.has(cardId)) staged.add(cardId);
+    for (const side of ['player', 'adversary'] as const) {
+      const support = side === 'player' ? step.playerSupport : step.adversarySupport;
+      for (const helper of support.helpers) {
+        staged.add(helper.cardId);
+        for (const entry of step.exchange[side].absorbed) {
+          if (entry.slotIndex === helper.slotIndex) staged.add(entry.cardId);
+        }
+      }
     }
   }
   const unStagedRemovals = [...removed].filter((cardId) => !staged.has(cardId));
 
+  presentation.restore();
+  const tiePayload = duelPairOptions.find((options) => options.sequence.tie === true);
+  const arenaFacts: ArenaPresentationFacts = {
+    tieBeatInvoked: Boolean(tiePayload && tiePayload.sequence.pairs.length > 0),
+    // A tie's clash is one mutual exchange per tied pair: the attacker's blow
+    // and the defender's counter both paint a stroke.
+    strikeCount: tiePayload ? tiePayload.sequence.pairs.length * 2 : 0,
+    removedCardCount: removed.size,
+    removedCardIds: [...removed],
+    tiedPairs: (tiePayload?.sequence.pairs ?? []).map((pair) => ({
+      attacker: pair.attackerCardId,
+      defender: pair.defenderCardId,
+    })),
+    markerDepths: faceOffMarkerDepths(),
+    capturedDepths: presentation.depths.map((fact) => fact.depth),
+  };
+
   return {
+    arenaFacts,
     archetype,
     initiator,
     outcome: steps.map((step) => step.outcome).join('|'),
@@ -684,6 +752,107 @@ describe('face-off path chart (RISE-0MWMPAW9P002DGZF, parent AC2/AC4)', () => {
     }
   });
 
+  it('records every cell\'s arena presentation facts beside its route', () => {
+    // RISE-0MX0HVOMS0079JFA (child RISE-0MX0ONWEH002F399): the chart records the
+    // facts a **visible** draw is judged on, for every cell, so a later change
+    // cannot make a drawn beat invisible or too short without failing here. The
+    // facts are observed from the step's record and the shared depth constants.
+    const rows = PLAYER_CHART.map((cell) => driveCell({ ...cell, initiator: 'player' }));
+    const markerDepths = faceOffMarkerDepths();
+
+    for (const row of rows) {
+      const facts = row.arenaFacts;
+      expect(facts, row.archetype).toBeTruthy();
+      // The result markers always sit above the opaque stage and the row cards.
+      expect(facts.markerDepths.slash, `${row.archetype} — slash above the backdrop`)
+        .toBeGreaterThan(facts.markerDepths.backdrop);
+      expect(facts.markerDepths.slash, `${row.archetype} — slash above the rows`)
+        .toBeGreaterThan(facts.markerDepths.row);
+      expect(facts.markerDepths.indication, `${row.archetype} — panel above the rows`)
+        .toBeGreaterThan(facts.markerDepths.row);
+      // The chart records the shared constants, not a private copy.
+      expect(facts.markerDepths).toEqual(markerDepths);
+      // The arena stages every cell, so the chart records no display depth of its
+      // own (the animator is a double here) — the facts stay honest either way.
+      expect(Array.isArray(facts.capturedDepths), row.archetype).toBe(true);
+
+      if (row.outcomes[0] === 'tie') {
+        // A draw invokes the mutual-clash branch with both tied stacks paired,
+        // and its clash paints a stroke per tied card (a blow and a counter).
+        expect(facts.tieBeatInvoked, `${row.archetype} — tie beat invoked`).toBe(true);
+        expect(facts.strikeCount, `${row.archetype} — a stroke per tied card`)
+          .toBeGreaterThanOrEqual(2);
+        // Both tied cards leave: the removed set holds every tied pair's cards
+        // (a support roster may add the swept supporters to it as well).
+        expect(facts.tiedPairs.length, `${row.archetype} — one tied pair`).toBeGreaterThanOrEqual(1);
+        for (const pair of facts.tiedPairs) {
+          expect(facts.removedCardIds, `${row.archetype} — the tied player card left`)
+            .toContain(pair.attacker);
+          expect(facts.removedCardIds, `${row.archetype} — the tied adversary card left`)
+            .toContain(pair.defender);
+        }
+        expect(facts.removedCardCount, `${row.archetype} — at least both tied cards`)
+          .toBeGreaterThanOrEqual(2);
+      } else {
+        // A decided cell carries no tie payload, so it can never be presented as
+        // a draw.
+        expect(facts.tieBeatInvoked, `${row.archetype} — no tie beat`).toBe(false);
+        expect(facts.strikeCount, `${row.archetype} — no tie strikes`).toBe(0);
+      }
+    }
+  });
+
+  it('deepens the three draw rows with the visible-beat facts, without weakening a decided row', () => {
+    // RISE-0MX0HVOMS0079JFA (child RISE-0MX0OO6XC007JZ9K AC5/AC8): the chart is
+    // **deepened**, not weakened — the three draw rows assert the visible-beat
+    // facts beside the routing column, and every decided row still passes.
+    const rows = PLAYER_CHART.map((cell) => driveCell({ ...cell, initiator: 'player' }));
+    const drawRows = rows.filter((row) => row.outcomes[0] === 'tie');
+    expect(drawRows.length, 'the chart charts all three draws').toBe(3);
+
+    for (const row of drawRows) {
+      // One mutual exchange per tied pair: two strokes each (a blow and a
+      // counter). The all-participant rows (RISE-0MXUB0ULW007RC7A) pair every
+      // staged card of the draw — a swept supporter included — so a supported
+      // draw has one pair per seated participant.
+      expect(row.arenaFacts.tieBeatInvoked, `${row.archetype} — visible tie clash`).toBe(true);
+      expect(row.arenaFacts.tiedPairs.length, `${row.archetype} — at least one pair`)
+        .toBeGreaterThanOrEqual(1);
+      expect(row.arenaFacts.strikeCount, `${row.archetype} — two strokes per tied pair`)
+        .toBe(row.arenaFacts.tiedPairs.length * 2);
+      // Both tied cards leave (a support roster may add its swept supporters).
+      for (const pair of row.arenaFacts.tiedPairs) {
+        expect(row.arenaFacts.removedCardIds, `${row.archetype} — tied player card left`)
+          .toContain(pair.attacker);
+        expect(row.arenaFacts.removedCardIds, `${row.archetype} — tied adversary card left`)
+          .toContain(pair.defender);
+      }
+      expect(row.arenaFacts.removedCardCount, `${row.archetype} — both tied cards leave`)
+        .toBeGreaterThanOrEqual(2);
+      // The result markers read on the staged arena.
+      expect(row.arenaFacts.markerDepths.slash).toBeGreaterThan(row.arenaFacts.markerDepths.row);
+      expect(row.arenaFacts.markerDepths.indication)
+        .toBeGreaterThan(row.arenaFacts.markerDepths.backdrop);
+      // No winner flourish: a draw never pops VP, never shows the both-card
+      // award and never paints a winner's indication.
+      expect(row.content, `${row.archetype} — no VP pop`).not.toContain('popVp');
+      expect(row.log, `${row.archetype} — no both-card award`)
+        .not.toContain('showBothCardVpIndication');
+      expect(row.log.filter((entry) => entry === 'showFaceOffIndication').length,
+        `${row.archetype} — one DRAWN panel`).toBe(1);
+    }
+
+    // The decided rows still pass, and still take the arena path: deepening the
+    // draw rows does not touch them.
+    const decidedRows = rows.filter((row) => row.outcomes[0] !== 'tie');
+    expect(decidedRows.length).toBeGreaterThan(0);
+    for (const row of decidedRows) {
+      expect(row.path, `${row.archetype} — decided path unchanged`)
+        .toEqual([...STRUCTURAL_BEATS]);
+      expect(row.arenaFacts.tieBeatInvoked, `${row.archetype} — not a draw`).toBe(false);
+    }
+  });
+
   it('charts the adversary-initiated face-offs onto the same path as the player', () => {
     const playerRows = PLAYER_CHART.map((cell) =>
       driveCell({ ...cell, initiator: 'player' }));
@@ -717,31 +886,38 @@ describe('face-off path chart (RISE-0MWMPAW9P002DGZF, parent AC2/AC4)', () => {
     expect(adversaryRows[0]!.path).toEqual(playerRows[0]!.path);
   });
 
-  it('gives a swept supporter the arena tail\'s removal exit beat', () => {
-    // A swept supporter is never staged in the rows (`composeArenaSideRow` drops a
-    // removed helper), so without the tail's exit beat it would blink away with
-    // the settled repaint. The chart names each cell's un-staged removals and
-    // pins one `crumbleCards` beat for them — the same crumble the in-place
-    // path plays.
+  it.fails('stages every swept supporter in the arena rows and runs its attack beat (RISE-0MXUB0ULW007RC7A AC4/AC5)', () => {
+    // Under the full-participant rows every member of each contributing support
+    // stack is staged — including a supporter the defeat sweeps — so the swept
+    // supporter is no longer left to the arena tail's un-staged crumble: it is
+    // seated in the rows and attacks through the arena duel sequence.
     const rows = PLAYER_CHART.map((cell) =>
       driveCell({ ...cell, initiator: 'player' }));
 
+    // Every removal is seated in the rows: nothing is left un-staged.
     for (const row of rows) {
-      const label = `${row.archetype} (un-staged: ${row.unStagedRemovals.join(', ') || 'none'})`;
-      if (row.unStagedRemovals.length > 0) {
-        expect(row.content, label).toContain('crumbleCards');
-      } else {
-        expect(row.content, label).not.toContain('crumbleCards');
-      }
+      expect(row.unStagedRemovals, `${row.archetype} — every removal staged`).toEqual([]);
     }
 
-    // The tie-with-support cell sweeps both sides' helpers, so both leave
-    // through the shared exit beat.
+    // The swept-supporter cell seats `ruaidri-ua-conchobair` and gives it an
+    // attacker beat in the arena's duel sequence.
+    const swept = rows.find((row) => row.archetype === 'attacker support / adversary win (swept)')!;
+    expect(swept.arenaFacts.removedCardIds, 'the supporter really was swept')
+      .toContain('ruaidri-ua-conchobair');
+    const sweptAttackers = swept.duelPairOptions.flatMap((options) =>
+      options.sequence.pairs.map((pair) => pair.attackerCardId));
+    expect(sweptAttackers, 'the swept supporter attacks in the arena')
+      .toContain('ruaidri-ua-conchobair');
+
+    // The tie-with-support cell sweeps both sides' helpers; both are staged and
+    // both attack, rather than relying on the tail exit beat.
     const tieWithSupport = rows.find((row) => row.archetype === 'both supports / draw')!;
-    expect([...tieWithSupport.unStagedRemovals].sort()).toEqual(
-      ['henry-ii', 'ruaidri-ua-conchobair'].sort(),
-    );
-    expect(tieWithSupport.content).toContain('crumbleCards');
+    const tieAttackers = tieWithSupport.duelPairOptions.flatMap((options) =>
+      options.sequence.pairs.map((pair) => pair.attackerCardId));
+    for (const sweptId of ['henry-ii', 'ruaidri-ua-conchobair']) {
+      expect(tieWithSupport.arenaFacts.removedCardIds, `${sweptId} was swept`).toContain(sweptId);
+      expect(tieAttackers, `${sweptId} attacks in the tie sequence`).toContain(sweptId);
+    }
   });
 
   it('keeps the same path under reduced motion for either initiator', () => {
@@ -776,6 +952,39 @@ describe('face-off path chart (RISE-0MWMPAW9P002DGZF, parent AC2/AC4)', () => {
       reducedCells.filter(({ initiator }) => initiator === 'adversary').length,
       'the adversary rows are charted under reduced motion',
     ).toBe(ADVERSARY_CHART.length);
+  });
+
+  it.fails('gives every participating card its attacker beat under reduced motion for either initiator (parent AC6)', () => {
+    // Reduced motion preserves the same information as full motion: every
+    // participating card still takes an attacker beat in the arena sequence
+    // (never dropped because it is a supporter or absorbed no damage), for
+    // both initiators.
+    const cells = [
+      ...PLAYER_CHART.map((cell) => ({ cell, initiator: 'player' as const })),
+      ...ADVERSARY_CHART.map((cell) => ({ cell, initiator: 'adversary' as const })),
+    ];
+    for (const { cell, initiator } of cells) {
+      const row = driveCell({ ...cell, initiator, reducedMotion: true });
+      const attackers = row.duelPairOptions.flatMap((options) =>
+        options.sequence.pairs.map((pair) => pair.attackerCardId));
+      // Every removed participant attacks at least once, statically.
+      for (const removedId of row.arenaFacts.removedCardIds) {
+        expect(attackers, `reduced ${initiator} — ${row.archetype} — ${removedId} attacks`)
+          .toContain(removedId);
+      }
+    }
+
+    // The surviving zero-damage supporter of the attacker-support win attacks
+    // too (it absorbs nothing, so only the all-participant rule can stage it).
+    const supportWin = driveCell({
+      ...PLAYER_CHART.find((cell) => cell.archetype === 'attacker support / spirit win')!,
+      initiator: 'player',
+      reducedMotion: true,
+    });
+    const supportAttackers = supportWin.duelPairOptions.flatMap((options) =>
+      options.sequence.pairs.map((pair) => pair.attackerCardId));
+    expect(supportAttackers, 'the zero-damage supporter attacks statically')
+      .toContain('aoife-mac-murrough');
   });
 
   it('settles every step statically when the renderer cannot stage the arena', () => {

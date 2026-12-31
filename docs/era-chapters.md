@@ -17,8 +17,10 @@ each figure in `src/data/adversaries.json`. If an era changes, change it in
 `ERAS` (and the matching records in `adversaries.json`) and update this page to
 match — never introduce an era id or title here that does not exist in source.
 
-The roster ships **67 spirits and 67 adversaries** in total, split across the
-seven chapters. Two adjacent chapters can overlap in time by design (for
+The roster ships **68 spirits and 68 adversaries** in total, split across the
+seven chapters. The Fenians chapter holds 11 cards per side — one more than the
+base ±1 era-spread band at this deck size — under the authored one-card
+allowance documented in `src/TheRisingEraSpread.ts` (`ERA_SPREAD_ALLOWANCE`). Two adjacent chapters can overlap in time by design (for
 example, *Fenians, the Land War & Home Rule* begins in 1825 while *Union,
 Emancipation & the Famine* runs to 1870); the spans below are exactly as
 authored rather than a partitioned, non-overlapping timeline.
@@ -32,9 +34,9 @@ authored rather than a partitioned, non-overlapping timeline.
 | 3 | `plantation-cromwell` | Plantation, Rebellion & Cromwell | 1603–1691 | 10 | 10 |
 | 4 | `penal-united-irishmen` | Penal Laws & the United Irishmen | 1691–1798 | 9 | 9 |
 | 5 | `union-emancipation-famine` | Union, Emancipation & the Famine | 1801–1870 | 10 | 10 |
-| 6 | `fenians-land-war-home-rule` | Fenians, the Land War & Home Rule | 1825–1913 | 10 | 10 |
+| 6 | `fenians-land-war-home-rule` | Fenians, the Land War & Home Rule | 1825–1913 | 11 | 11 |
 | 7 | `road-to-the-rising` | The Road to the Rising | 1868–1916 | 9 | 9 |
-| | | **Total** | 1169–1916 | **67** | **67** |
+| | | **Total** | 1169–1916 | **68** | **68** |
 
 ## Chapters
 
@@ -76,7 +78,7 @@ authored rather than a partitioned, non-overlapping timeline.
 ### 6. Fenians, the Land War & Home Rule (`fenians-land-war-home-rule`)
 
 - **Timeline span:** 1825–1913
-- **Spirits:** 10 · **Adversaries:** 10
+- **Spirits:** 11 · **Adversaries:** 11
 - **Description:** The Fenian brotherhood, the Land War and the constitutional
   struggle for Home Rule.
 

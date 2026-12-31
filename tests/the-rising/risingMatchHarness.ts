@@ -73,10 +73,12 @@ import {
   scoreTimelinePlay,
   type AdversaryTurnOptions,
 } from '../../src/TheRisingAdversary';
+import { SEARCH_VISIT_BUDGET } from '../../src/TheRisingAdversarySearch';
 import {
   FACE_OFF_VP_PER_STRENGTH,
   canPlaceInOrder,
   evaluatePlacementGate,
+  evaluateFinalChanceSettlement,
   evaluateProgressiveEndCondition,
   evaluateSupportBonus,
   figureToBoardCard,
@@ -103,6 +105,14 @@ import {
   type ProgressionMechanic,
 } from '../../src/TheRisingProgression';
 import {
+  getDrawAndPlay,
+  setDrawAndPlayOverride,
+} from '../../src/TheRisingDrawAndPlay';
+import {
+  getTurnDraw,
+  setTurnDrawOverride,
+} from '../../src/TheRisingTurnDraw';
+import {
   evaluateConfirmedMatchOutcome,
   evaluateMatchOutcome,
   type ConfirmedMatchOutcome,
@@ -119,7 +129,7 @@ import {
   MOMENT_CARDS,
   findMomentById,
   isMomentId,
-  momentSignedValueForCard,
+  momentParticipants,
   type MomentDeck,
 } from '../../src/TheRisingContent';
 import { enumerateHandPlays, type HandPlay } from '../../src/TheRisingPlays';
@@ -580,6 +590,14 @@ export interface AdversaryPlacementRecord {
    */
   readonly playerStackDepth: number;
   /**
+   * How many of the **adversary's** own cards already stood in the slot before
+   * the play (`0` for an empty or player-held slot, `1`+ for an own-stack
+   * extension). Recorded so the sweep can measure whether the policy builds up
+   * strength on single time slots (the producer audit ruling of 2026-12-19) from
+   * the harness's own record rather than inferring it from the final board.
+   */
+  readonly ownStackDepth: number;
+  /**
    * Whether the two figures could have been alive at the same time, exactly as
    * {@link evaluateAdversaryPlacement} decides it (always `true` for an
    * uncontested slot — there is no opponent to meet).
@@ -818,7 +836,10 @@ export interface HarnessRetireRecord {
 export interface MomentPlayRecord {
   /** The moment card played. */
   readonly momentId: string;
-  /** The figure the moment landed on. */
+  /**
+   * The figure the moment landed on, or — for a slot-bound moment — the key
+   * figure when it stands on the slot, else the moment id itself.
+   */
   readonly targetFigureId: string;
   /** The card's polarity subtype (`single` or `two-person`). */
   readonly polarity: MomentPolarity;
@@ -834,6 +855,54 @@ export interface MomentPlayRecord {
    * removal rate of `-N` reductions without re-deriving it from board state.
    */
   readonly removedFigure: boolean;
+}
+
+/**
+ * The search cost one match's adversary policy incurred
+ * (RISE-0MWO54L3Z008CRAN AC1).
+ *
+ * The policy records one entry per **searched** decision, so a cadence report can
+ * fold nodes-per-decision, the cap and a mean/max summary from the harness's own
+ * records instead of timing the policy a second time. The record is **absent**
+ * on a match in which the policy took no searched decision — today's one-ply
+ * ladder records nothing, so the committed before baseline carries zeros and the
+ * same instrument measures the search once it lands.
+ */
+export interface MatchSearchCostRecord {
+  /**
+   * The hard per-decision node cap the policy ran with — the design record's
+   * `SEARCH_VISIT_BUDGET` (`docs/ai-adversary-design.md`).
+   */
+  readonly visitBudget: number;
+  /** How many decisions on this match ran the search. */
+  readonly decisions: number;
+  /**
+   * Nodes visited by each searched decision, in decision order. One node is one
+   * fully scored candidate action at any ply, so the budget is a node count and
+   * never a wall-clock deadline (determinism).
+   */
+  readonly visits: readonly number[];
+}
+
+/**
+ * One side's per-turn draw accounting under the turn-draw ruleset
+ * (RISE-0MXN5PCUM002CM9Y AC3).
+ *
+ * One entry per side turn: whether the shared draw gate (`canDraw`) was open
+ * when the turn opened, and how many cards the side actually drew during the
+ * turn, measured from the draw itself rather than assumed from the predicate.
+ * The sweep asserts `draws === (canDraw ? 1 : 0)` for every entry — exactly one
+ * automatic draw per player turn when the deck and hand allow it, zero at the
+ * hand cap or with an empty deck, and the adversary's single draw per round
+ * kept intact (parent AC6 parity).
+ */
+export interface TurnDrawAccount {
+  /** The rules `turn` number the side's turn opened on. */
+  readonly turn: number;
+  /** Whether `canDraw` allowed a draw when the turn opened. */
+  readonly canDraw: boolean;
+  /** Cards the side drew during the turn (0 or 1). */
+  readonly draws: number;
 }
 
 /** A complete, inspectable summary of one headless match. */
@@ -905,6 +974,22 @@ export interface HeadlessMatchSummary {
   readonly faceOffs: readonly HarnessFaceOffRecord[];
   /** Player turns taken (the state machine's `turn` counter). */
   readonly turns: number;
+  /**
+   * Per-turn draw accounting under the turn-draw ruleset
+   * (RISE-0MXN5PCUM002CM9Y AC3): one entry per player turn and one per
+   * adversary round, in play order. Both lists are empty when the turn-draw
+   * ruleset is off, so the historical flag-off sweep is unchanged.
+   */
+  readonly turnDraws: Readonly<{
+    readonly player: readonly TurnDrawAccount[];
+    readonly adversary: readonly TurnDrawAccount[];
+  }>;
+  /**
+   * How many player turns the harness settled through its explicit **pass**
+   * action — the `end-turn` transition (RISE-0MXN5PCUM002CM9Y AC1). Zero when
+   * the turn-draw ruleset is off and whenever no turn needed a pass.
+   */
+  readonly playerPasses: number;
   /** The player's accumulated victory points. */
   readonly playerVp: number;
   /** The adversary's accumulated victory points. */
@@ -959,6 +1044,16 @@ export interface HeadlessMatchSummary {
    */
   readonly maskedStalls: readonly MaskedStallRecord[];
   /**
+   * How many final chances were **granted** during the match
+   * (RISE-0MX1TBYQ4005NWI3 AC2): one per completed whole-timeline wall whose
+   * opponent could still act.
+   */
+  readonly finalChancesGranted: number;
+  /** How many granted final chances the opponent **broke** (a win or a tie). */
+  readonly finalChancesBroken: number;
+  /** How many granted final chances the wall **survived** (the match ended on timeline control). */
+  readonly finalChancesSurvived: number;
+  /**
    * How many times each side took the **discard** escape (the action that
    * replaced the harness's `pass` fudge, RISE-0MVLJDZ3H008G5VY AC1): the final
    * state's face-up discard piles, which never shrink (discards are never
@@ -998,6 +1093,13 @@ export interface HeadlessMatchSummary {
    * and the adversary-only moment measurement are unchanged.
    */
   readonly playerMomentPlays: readonly MomentPlayRecord[];
+  /**
+   * The search cost the adversary policy incurred on this match, or absent when
+   * it took no searched decision (RISE-0MWO54L3Z008CRAN). The cadence report
+   * folds this record into its payload's `searchCost` block, so the sweep's
+   * nodes-per-decision, cap and mean/max are the harness's own counts.
+   */
+  readonly searchCost?: MatchSearchCostRecord;
 }
 
 /**
@@ -1255,6 +1357,28 @@ export interface HeadlessMatchOptions {
    */
   readonly retire?: boolean;
   /**
+   * Whether the harness plays the draw-and-play two-step turn
+   * (RISE-0MX1TETZA009I0AG). Defaults to `false`: every committed headless
+   * baseline (cadence, evidence, legacy, weight sensitivity) was measured under
+   * the legacy one-action turn, so the historical reproduction keeps those
+   * baselines byte-for-byte stable until the two-step turn's cadence is
+   * re-measured by the separate re-balancing item (the feature item leaves
+   * match re-balancing out of scope). A future two-step sweep opts in here.
+   */
+  readonly drawAndPlay?: boolean;
+  /**
+   * Whether the harness models the turn-draw ruleset (RISE-0MXN5PCUM002CM9Y;
+   * `VITE_RISING_TURN_DRAW`): every player turn opens with one automatic draw
+   * when `canDraw` allows it, and the player may settle the turn through an
+   * explicit **pass** (the pure `end-turn` transition).
+   *
+   * Defaults to `false`: every committed headless baseline (cadence, evidence,
+   * legacy) was measured before the ruleset existed, so the historical
+   * reproduction pins it off and keeps those figures byte-for-byte stable. The
+   * turn-draw harness sweep opts in with `turnDraw: true`.
+   */
+  readonly turnDraw?: boolean;
+  /**
    * An optional transcript recorder the harness drives exactly as the turn
    * controller does (RISE-0MVPWP59I0039SCW, parent AC5): a `progressiveFaceOff`
    * cascade records its `immediate-face-off` steps (which carry the support
@@ -1407,6 +1531,63 @@ function playerDecision(
 }
 
 /**
+ * The harness's explicit player **pass** action (RISE-0MXN5PCUM002CM9Y AC1):
+ * settle the current turn through the pure `end-turn` transition.
+ *
+ * Under the turn-draw ruleset the player can decline to act; the pass changes
+ * only `phase` (back to `idle`) and `turn` (plus one), so it is one undo step
+ * — the same `end-turn` transition the controller's `EndTurnCommand` wraps.
+ * A rejected pass returns the input state and the rules' own refusal, exactly
+ * like {@link playHandCards}.
+ */
+export function passPlayerTurn(state: RisingState): TransitionResult {
+  return transition(state, { type: 'end-turn' });
+}
+
+/**
+ * The deterministic player decision under the turn-draw ruleset
+ * (RISE-0MXN5PCUM002CM9Y; `VITE_RISING_TURN_DRAW`), called **after** the
+ * automatic turn-start draw.
+ *
+ * The ruleset replaces the legacy "draw instead of acting" rung — the turn
+ * already drew once when `canDraw` allowed it — with act-or-pass:
+ *
+ * - a gate-legal placement is played immediately (the placement probe is the
+ *   policy's own, exactly as {@link playerDecision} receives it);
+ * - an unblocking own-stack retire is taken when the policy models retire;
+ * - otherwise the player **passes** while the next turn's automatic draw is
+ *   still available (hand below the cap, deck non-empty), keeping the held
+ *   cards instead of burning one to the discard pile;
+ * - at the hand cap or with an empty deck a pass would leave the hand and deck
+ *   unchanged, so the player takes the discard escape instead — the discard
+ *   opens a hand slot for the next automatic draw, and with an empty deck it
+ *   drains the hand to the immobility end;
+ * - an empty hand with an empty deck has no action left: the pass is legal from
+ *   `idle` under the flag (the general pass) and the progressive end check
+ *   settles the match as a rule-driven `deck-exhausted` end — never a `stuck`
+ *   outcome and never a masked stall.
+ */
+function turnDrawPlayerDecision(
+  state: RisingState,
+  hasLegalPlacement: boolean = hasOrderedLegalPlayerPlacement(state),
+  retireSlot: { readonly slotIndex: number } | null = null,
+): 'place' | 'discard' | 'retire' | 'pass' {
+  if (hasLegalPlacement) {
+    return 'place';
+  }
+  if (retireSlot !== null) {
+    return 'retire';
+  }
+  if (canDraw(state.hand, state.drawDeck).legal) {
+    return 'pass';
+  }
+  if (state.hand.length > 0) {
+    return 'discard';
+  }
+  return 'pass';
+}
+
+/**
  * Whether a player hand spirit may legally be placed at `slotIndex`, decided by
  * the **same** placement gate the rules layer, the state machine and the AI use
  * ({@link evaluatePlacementGate}, RISE-0MVPAAGM3008OJAB).
@@ -1428,17 +1609,18 @@ function playerPlacementLegal(
   if (!spirit) {
     return true;
   }
-  const adversaryId = topOfStack(state.board, slotIndex, 'adversary')?.adversaryId;
-  const opposing = adversaryId
-    ? ADVERSARIES.find((candidate) => candidate.id === adversaryId) ?? null
-    : null;
+  // Every resolvable member of the opposing (adversary) stack, bottom → top
+  // (RISE-0MY67343I006PUSX).
+  const opposingMembers = stackMembers(state.board, slotIndex, 'adversary')
+    .map((member) => ADVERSARIES.find((candidate) => candidate.id === member.adversaryId))
+    .filter((member): member is Adversary => member !== undefined);
   return evaluatePlacementGate({
     board,
     slotIndex,
     candidate: spirit,
-    contested: adversaryId !== undefined,
+    contested: stackDepth(state.board, slotIndex, 'adversary') > 0,
     ownOccupied: stackDepth(state.board, slotIndex, 'player') > 0,
-    opposing,
+    opposingMembers,
   }).legal;
 }
 
@@ -1661,17 +1843,18 @@ function playerPlayGateLegal(
   const ownMembers = stackMembers(state.board, slotIndex, 'player')
     .map((member) => ROSTER.spirits.find((candidate) => candidate.id === member.spiritId))
     .filter((member): member is Spirit => member !== undefined);
-  const adversaryId = topOfStack(state.board, slotIndex, 'adversary')?.adversaryId;
-  const opposing = adversaryId
-    ? ADVERSARIES.find((candidate) => candidate.id === adversaryId) ?? null
-    : null;
+  // Every resolvable member of the opposing (adversary) stack, bottom → top
+  // (RISE-0MY67343I006PUSX).
+  const opposingMembers = stackMembers(state.board, slotIndex, 'adversary')
+    .map((member) => ADVERSARIES.find((candidate) => candidate.id === member.adversaryId))
+    .filter((member): member is Adversary => member !== undefined);
   return evaluatePlacementGate({
     board,
     slotIndex,
     candidate: play[0]!,
-    contested: adversaryId !== undefined,
+    contested: stackDepth(state.board, slotIndex, 'adversary') > 0,
     ownOccupied: stackDepth(state.board, slotIndex, 'player') > 0,
-    opposing,
+    opposingMembers,
     playmates: play.slice(1),
     ownMembers,
   }).legal;
@@ -2020,21 +2203,18 @@ function playerMomentSlotTotals(
 }
 
 /**
- * Price one hypothetical **player** moment play — the player-perspective mirror
- * of the adversary's `scoreMomentPlay` (RISE-0MWJ74OJI001RR53).
+ * Price one hypothetical **player** moment play onto a board slot.
  *
- * The score is `2 × verdictSteps + marginDelta + denial`, all read from the
- * player's side: a verdict flip toward the player, the movement in the player's
- * margin across the slot, and the adversary base strength a two-person `-N`
- * reduction shaves. The moment must be in the player's hand, resolve through
- * `momentDeck`, target one of its own participants already on the board (either
- * side) and carry no existing moment (the one-per-figure cap). Pure and
- * deterministic; returns `null` for an illegal candidate.
+ * The score is `2 × verdictSteps + marginDelta`, read from the player's side:
+ * a verdict flip toward the player plus the movement in the player's margin
+ * across the slot. The candidate must be a moment in the player's hand and the
+ * `play-moment` transition must accept the slot (the shared gate owns the
+ * legality); illegal candidates return `null`.
  */
 export function scorePlayerMoment(
   state: RisingState,
   momentId: string,
-  targetFigureId: string,
+  slotIndex: number,
   momentDeck: MomentDeck = MOMENT_CARDS,
 ): PlayerMomentChoice | null {
   if (!state.hand.includes(momentId) || !isMomentId(momentId)) {
@@ -2044,80 +2224,36 @@ export function scorePlayerMoment(
   if (moment === undefined) {
     return null;
   }
-  let target:
-    | { readonly slotIndex: number; readonly side: 'player' | 'adversary'; readonly momentId?: string }
-    | null = null;
-  for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
-    const spirit = stackMembers(state.board, slot, 'player').find(
-      (member) => member.spiritId === targetFigureId,
-    );
-    if (spirit) {
-      target = { slotIndex: slot, side: 'player', momentId: spirit.momentId };
-      break;
-    }
-    const adversary = stackMembers(state.board, slot, 'adversary').find(
-      (member) => member.adversaryId === targetFigureId,
-    );
-    if (adversary) {
-      target = { slotIndex: slot, side: 'adversary', momentId: adversary.momentId };
-      break;
-    }
-  }
-  if (target === null) {
-    return null;
-  }
-  if (!moment.figures.includes(targetFigureId)) {
-    return null;
-  }
-  if (target.momentId !== undefined) {
-    return null;
-  }
-  const resolvedTarget = target;
-  const targetSide: MomentSide = resolvedTarget.side === 'player' ? 'spirit' : 'adversary';
-  const signedValue = momentSignedValueForCard(moment, targetSide);
-  const board = stateBoardToLoopBoard(state, undefined, undefined, momentDeck);
-  const targetCard = board.cards.find(
-    (card) => card.cardId === targetFigureId && card.slotIndex === resolvedTarget.slotIndex,
+  const played = transition(
+    state,
+    { type: 'play-moment', momentId, slotIndex },
+    momentDeck,
   );
-  if (targetCard === undefined) {
+  if (!played.result.legal) {
     return null;
   }
-  const before = playerMomentSlotTotals(board, resolvedTarget.slotIndex);
-  const removedFigure = targetCard.strength + signedValue <= 0;
-  const delta = removedFigure ? -targetCard.strength : signedValue;
-  const afterPlayerTotal = before.playerTotal + (resolvedTarget.side === 'player' ? delta : 0);
-  const afterAdversaryTotal = before.adversaryTotal + (resolvedTarget.side === 'adversary' ? delta : 0);
-  const playerCount =
-    board.cards.filter((card) => card.side === 'player' && card.slotIndex === resolvedTarget.slotIndex).length
-    - (removedFigure && resolvedTarget.side === 'player' ? 1 : 0);
-  const adversaryCount =
-    board.cards.filter((card) => card.side === 'adversary' && card.slotIndex === resolvedTarget.slotIndex).length
-    - (removedFigure && resolvedTarget.side === 'adversary' ? 1 : 0);
-  const afterOutcome: 'player' | 'adversary' | 'tie' | null =
-    playerCount === 0
-      ? (adversaryCount === 0 ? null : 'adversary')
-      : adversaryCount === 0
-        ? 'player'
-        : afterAdversaryTotal > afterPlayerTotal
-          ? 'adversary'
-          : afterAdversaryTotal < afterPlayerTotal
-            ? 'player'
-            : 'tie';
+  const board = stateBoardToLoopBoard(state, undefined, undefined, momentDeck);
+  const afterBoard = stateBoardToLoopBoard(played.state, undefined, undefined, momentDeck);
+  const before = playerMomentSlotTotals(board, slotIndex);
+  const after = playerMomentSlotTotals(afterBoard, slotIndex);
   const verdictSteps = Math.max(
     0,
-    playerVerdictRank(afterOutcome) - playerVerdictRank(before.outcome),
+    playerVerdictRank(after.outcome) - playerVerdictRank(before.outcome),
   );
   const marginDelta =
-    afterPlayerTotal - afterAdversaryTotal - (before.playerTotal - before.adversaryTotal);
-  const denial = Math.max(0, -signedValue);
-  const net = 2 * verdictSteps + marginDelta + denial;
+    after.playerTotal - after.adversaryTotal - (before.playerTotal - before.adversaryTotal);
+  const net = 2 * verdictSteps + marginDelta;
+  const firstAlly = stackMembers(state.board, slotIndex, 'player')[0];
   return {
     momentId,
-    targetFigureId,
+    targetFigureId:
+      firstAlly === undefined
+        ? momentId
+        : (firstAlly as SpiritPlacement).spiritId,
     polarity: moment.polarity,
-    signedValue,
-    slotIndex: resolvedTarget.slotIndex,
-    targetSide,
+    signedValue: moment.value,
+    slotIndex,
+    targetSide: 'spirit',
     net,
   };
 }
@@ -2154,21 +2290,17 @@ export function playerChooseMoment(
   let best: PlayerMomentChoice | null = null;
   let bestKey: readonly number[] | null = null;
   momentIds.forEach((momentId, handIndex) => {
-    const moment = findMomentById(momentId, momentDeck);
-    if (moment === undefined) {
-      return;
-    }
-    moment.figures.forEach((figureId, figureIndex) => {
-      const choice = scorePlayerMoment(state, momentId, figureId, momentDeck);
+    for (let slotIndex = 0; slotIndex < BOARD_SLOT_COUNT; slotIndex += 1) {
+      const choice = scorePlayerMoment(state, momentId, slotIndex, momentDeck);
       if (choice === null || choice.net <= 0) {
-        return;
+        continue;
       }
-      const key = [choice.net, -handIndex, -choice.slotIndex, -figureIndex];
+      const key = [choice.net, -handIndex, -choice.slotIndex];
       if (best === null || bestKey === null || comparePlayerMomentKey(key, bestKey) > 0) {
         best = choice;
         bestKey = key;
       }
-    });
+    }
   });
   return best;
 }
@@ -2234,14 +2366,51 @@ function settleProgressivePhase(
  * so the harness cannot disagree with the turn controller about when the
  * conveyor mechanic ends: either a side can make no legal action at all (empty
  * hand and empty deck — the `deck-exhausted` end) or a single side has
- * completed the whole-timeline wall (the `timeline-control` end, Q2=A,
- * RISE-0MW7V58ZP0058NMI). The retired last-slot trigger is gone.
+ * completed the whole-timeline wall **and the opponent cannot answer it** (the
+ * `timeline-control` end). A completed wall whose opponent can still act grants
+ * the opponent its single final chance instead, and the chance settles at the
+ * end of that turn (RISE-0MX1TBYQ4005NWI3). The retired last-slot trigger is
+ * gone.
+ *
+ * Exported for the final-chance flow suite
+ * (`TheRisingFinalChanceFlow.test.ts`, RISE-0MXM2152N007MH0G): this is the exact
+ * settle / break / grant decision every headless match takes, so a test can pin
+ * it on an explicit fixture instead of hunting a seed that reaches it.
  */
-function checkProgressiveEnd(state: RisingState): {
+export function checkProgressiveEnd(state: RisingState): {
   readonly state: RisingState;
   readonly over: boolean;
   readonly endReason: HeadlessEndReason | null;
+  readonly finalChanceEvent: 'granted' | 'broken' | 'survived' | null;
 } {
+  // A pending final chance settles at the **end** of the opponent's final turn
+  // (RISE-0MX1TBYQ4005NWI3): a win or an exact tie broke the wall → clear the
+  // grant and continue; the wall still stands → settle on timeline control.
+  if (state.finalChance !== null) {
+    const settlement = evaluateFinalChanceSettlement(state);
+    if (settlement.broken) {
+      const cleared = transition(state, { type: 'clear-final-chance' });
+      const next = cleared.result.legal ? cleared.state : state;
+      const after = evaluateProgressiveEndCondition(next);
+      if (after.over) {
+        return {
+          state: { ...next, phase: 'game-over', gameOver: true },
+          over: true,
+          endReason: after.wallEnded ? 'timeline-control' : 'deck-exhausted',
+          finalChanceEvent: 'broken',
+        };
+      }
+      return { state: next, over: false, endReason: null, finalChanceEvent: 'broken' };
+    }
+    if (settlement.settle) {
+      return {
+        state: { ...state, phase: 'game-over', gameOver: true },
+        over: true,
+        endReason: 'timeline-control',
+        finalChanceEvent: 'survived',
+      };
+    }
+  }
   const evaluation = evaluateProgressiveEndCondition(state);
   if (evaluation.over) {
     const endReason: HeadlessEndReason = evaluation.wallEnded
@@ -2251,9 +2420,20 @@ function checkProgressiveEnd(state: RisingState): {
       state: { ...state, phase: 'game-over', gameOver: true },
       over: true,
       endReason,
+      finalChanceEvent: null,
     };
   }
-  return { state, over: false, endReason: null };
+  // A completed wall with an opponent who can still act grants the single final
+  // turn instead of ending the match.
+  if (evaluation.finalChanceDue && evaluation.controllingSide !== null) {
+    const granted = transition(state, {
+      type: 'grant-final-chance',
+      wallSide: evaluation.controllingSide,
+    });
+    const next = granted.result.legal ? granted.state : state;
+    return { state: next, over: false, endReason: null, finalChanceEvent: 'granted' };
+  }
+  return { state, over: false, endReason: null, finalChanceEvent: null };
 }
 
 /**
@@ -2283,6 +2463,11 @@ function runProgressiveMatch(
   // a typo can never silently measure a different opponent.
   const policy = resolvePlayerPolicy(options.playerPolicy);
   const weights = resolvePlayerWeights(options.playerWeights);
+  // The turn-draw ruleset (RISE-0MXN5PCUM002CM9Y): `runHeadlessMatch` pins the
+  // resolver to the caller's `turnDraw` option (off by default so the committed
+  // baselines reproduce byte-for-byte), so this single read is the ruleset
+  // switch for the whole match.
+  const turnDraw = getTurnDraw();
   // Measurement-only retune overrides (RISE-0MWXFK94X0035KEA child 2). They
   // are threaded into every resolver call and every strategic-player
   // simulation, so the match and the chooser judge plays under the same rules.
@@ -2312,6 +2497,18 @@ function runProgressiveMatch(
   });
   const illegalTransitions: string[] = [];
   const maskedStalls: MaskedStallRecord[] = [];
+  // Turn-draw draw accounting (RISE-0MXN5PCUM002CM9Y AC3): one entry per player
+  // turn and one per adversary round, in play order. Both stay empty under the
+  // flag-off legacy policy so those figures are unchanged.
+  const playerTurnDraws: TurnDrawAccount[] = [];
+  const adversaryRoundDraws: TurnDrawAccount[] = [];
+  let playerPasses = 0;
+  // Final-chance outcome counters (RISE-0MX1TBYQ4005NWI3): how many chances were
+  // granted, how many the opponent broke, and how many the wall survived.
+  const finalChanceCounts = { granted: 0, broken: 0, survived: 0 };
+  const noteFinalChance = (event: 'granted' | 'broken' | 'survived' | null): void => {
+    if (event !== null) finalChanceCounts[event] += 1;
+  };
   const adversaryPlacements: AdversaryPlacementRecord[] = [];
   const playerPlacements: PlayerPlacementRecord[] = [];
   const retireRecords: HarnessRetireRecord[] = [];
@@ -2320,6 +2517,12 @@ function runProgressiveMatch(
   const momentPlays: MomentPlayRecord[] = [];
   /** The player's moment plays (RISE-0MWJ74OJI001RR53); empty unless `playerMoments` is on. */
   const playerMomentPlays: MomentPlayRecord[] = [];
+  /**
+   * The per-decision node counts the adversary's searched fallback placements
+   * spent (RISE-0MWO54MO6002FTJP AC4). One entry per searched decision, in
+   * decision order; folded into the summary's `searchCost` record.
+   */
+  const searchVisits: number[] = [];
   /**
    * The `instantFaceOff` winners currently sitting at the bottom of their
    * owner's draw deck, keyed `<side>:<cardId>` and mapped to the index of the
@@ -2419,6 +2622,32 @@ function runProgressiveMatch(
       state = options.checkpoint(state);
     }
 
+    // ── Turn-draw automatic draw (RISE-0MXN5PCUM002CM9Y AC1/AC3) ──
+    // Under the turn-draw ruleset a player turn opens with the front card of the
+    // deck already in hand when `canDraw` allows it — the controller's
+    // `autoDrawForTurn` gate, once per turn and zero at the hand cap or with an
+    // empty deck. The account records what actually moved (the draw's own
+    // result), so the sweep audits an observation rather than the predicate.
+    if (turnDraw && state.phase === 'idle') {
+      const turnAtStart = state.turn;
+      const canDrawAtStart = canDraw(state.hand, state.drawDeck).legal;
+      let drew = 0;
+      if (canDrawAtStart) {
+        const drawn = drawCard(state);
+        if (!drawn.result.legal || drawn.drawnId === null) {
+          const reason = drawn.result.legal
+            ? 'no card returned'
+            : drawn.result.reason ?? 'unknown';
+          illegalTransitions.push(`player turn-start draw rejected: ${reason}`);
+          endReason = 'stuck';
+          break;
+        }
+        state = drawn.state;
+        drew = 1;
+      }
+      playerTurnDraws.push({ turn: turnAtStart, canDraw: canDrawAtStart, draws: drew });
+    }
+
     // ── Player action: draw, place or discard (one action) ──
     // The placement probe is the active policy's own candidate space
     // (computed once per turn and reused by the placement branch), so the
@@ -2430,11 +2659,17 @@ function runProgressiveMatch(
     // the shipped policies take the symmetric escape exactly where they used to
     // discard.
     const retireChoice = retireParity ? playerChooseRetire(state) : null;
-    const decision = playerDecision(
-      state,
-      candidates === null ? undefined : candidates.length > 0,
-      retireChoice,
-    );
+    const decision = turnDraw
+      ? turnDrawPlayerDecision(
+          state,
+          candidates === null ? undefined : candidates.length > 0,
+          retireChoice,
+        )
+      : playerDecision(
+          state,
+          candidates === null ? undefined : candidates.length > 0,
+          retireChoice,
+        );
     // Gated reference player moment play (RISE-0MWJ74OJI001RR53). Off by
     // default; only the strategic policy plays moments, and only when no
     // placement wins its slot's VP (win-first, mirroring the adversary rung).
@@ -2464,7 +2699,7 @@ function runProgressiveMatch(
       const played = transition(state, {
         type: 'play-moment',
         momentId: momentToPlay.momentId,
-        targetFigureId: momentToPlay.targetFigureId,
+        slotIndex: momentToPlay.slotIndex,
       });
       if (!played.result.legal) {
         illegalTransitions.push(
@@ -2473,13 +2708,6 @@ function runProgressiveMatch(
         endReason = 'stuck';
         break;
       }
-      const removedFigure = !played.state.board.some(
-        (slot) =>
-          slot.player.some((member) => member.spiritId === momentToPlay.targetFigureId)
-          || slot.adversary.some(
-            (member) => member.adversaryId === momentToPlay.targetFigureId,
-          ),
-      );
       playerMomentPlays.push({
         momentId: momentToPlay.momentId,
         targetFigureId: momentToPlay.targetFigureId,
@@ -2487,7 +2715,7 @@ function runProgressiveMatch(
         signedValue: momentToPlay.signedValue,
         slotIndex: momentToPlay.slotIndex,
         targetSide: momentToPlay.targetSide,
-        removedFigure,
+        removedFigure: false,
       });
       state = played.state;
     } else if (decision === 'draw') {
@@ -2533,6 +2761,19 @@ function runProgressiveMatch(
         break;
       }
       state = discarded.state;
+    } else if (decision === 'pass') {
+      // The explicit turn-draw pass (RISE-0MXN5PCUM002CM9Y AC1): settle the turn
+      // through `end-turn`. It never draws or moves a card, and the progressive
+      // end check below still runs after every action, so an empty hand with an
+      // empty deck settles as a rule-driven `deck-exhausted` end.
+      const passed = passPlayerTurn(state);
+      if (!passed.result.legal) {
+        illegalTransitions.push(`player pass rejected: ${passed.result.reason ?? 'unknown'}`);
+        endReason = 'stuck';
+        break;
+      }
+      playerPasses += 1;
+      state = passed.state;
     } else if (policy === 'legacy-single') {
       // Today's constructive player, byte for byte: earliest-dated card into the
       // lowest gate-legal player-free slot, one card through the single-card
@@ -2598,6 +2839,7 @@ function runProgressiveMatch(
 
     // The end condition is evaluated after **every** action (parent AC5).
     const checked = checkProgressiveEnd(state);
+    noteFinalChance(checked.finalChanceEvent);
     state = checked.state;
     if (checked.over) {
       endReason = checked.endReason ?? 'deck-exhausted';
@@ -2612,6 +2854,20 @@ function runProgressiveMatch(
 
     // ── Adversary round: one deterministic draw, place or discard ──
     const adversaryTurnState = state;
+    const adversaryDeckAtStart = state.adversaryDeck.length;
+    const adversaryCanDrawAtStart = canDraw(state.adversaryHand, state.adversaryDeck).legal;
+    // Record the round's draw with the same observation discipline as the
+    // player account: the deck shrinks by the cards the round actually drew
+    // (at most one; nothing returns to the deck inside `playAdversaryRound`, so
+    // this is measured before the caller's cascade runs).
+    const recordAdversaryDraw = (after: RisingState): void => {
+      if (!turnDraw) return;
+      adversaryRoundDraws.push({
+        turn: adversaryTurnState.turn,
+        canDraw: adversaryCanDrawAtStart,
+        draws: Math.max(0, adversaryDeckAtStart - after.adversaryDeck.length),
+      });
+    };
     // The retire rung is part of the harness's parity with the shipped adversary
     // (PD7, RISE-0MWKLL5IN007W3M1): both sides model the action, so the sweep's
     // statistics count it instead of hiding it inside a discard pile. The
@@ -2622,6 +2878,9 @@ function runProgressiveMatch(
       retire: retireParity,
       ...options.adversaryOptions,
     });
+    if (round.searchCost !== undefined) {
+      searchVisits.push(round.searchCost.visits);
+    }
     if (!round.result.legal) {
       if (adversarySideFull(round.state)) {
         // A full adversary side has no placement; drawing or discarding is the
@@ -2652,7 +2911,9 @@ function runProgressiveMatch(
           break;
         }
         const roundEnd = checkProgressiveEnd(state);
+        noteFinalChance(roundEnd.finalChanceEvent);
         state = roundEnd.state;
+        recordAdversaryDraw(state);
         if (roundEnd.over) {
           endReason = roundEnd.endReason ?? 'deck-exhausted';
           break;
@@ -2674,6 +2935,7 @@ function runProgressiveMatch(
       break;
     }
     state = round.state;
+    recordAdversaryDraw(state);
 
     // Record the retire — the whole stack it moved — for the adversary side, so
     // the summary's per-side retire counter is read off the action rather than a
@@ -2718,6 +2980,7 @@ function runProgressiveMatch(
         spiritId,
         contested: spiritId !== null,
         playerStackDepth: stackDepth(adversaryTurnState.board, slotIndex, 'player'),
+        ownStackDepth: stackDepth(adversaryTurnState.board, slotIndex, 'adversary'),
         coexisting: evaluation?.coexisting ?? false,
         ordered:
           placedAdversary === undefined
@@ -2772,7 +3035,7 @@ function runProgressiveMatch(
       const played = transition(state, {
         type: 'adversary-play-moment',
         momentId: round.moment.momentId,
-        targetFigureId: round.moment.targetFigureId,
+        slotIndex: round.moment.slotIndex,
       });
       if (!played.result.legal) {
         illegalTransitions.push(
@@ -2781,26 +3044,29 @@ function runProgressiveMatch(
         endReason = 'stuck';
         break;
       }
-      const removedFigure = !played.state.board.some(
-        (slot) =>
-          slot.player.some((member) => member.spiritId === round.moment!.targetFigureId)
-          || slot.adversary.some(
-            (member) => member.adversaryId === round.moment!.targetFigureId,
-          ),
-      );
+      const playedCard = findMomentById(round.moment.momentId);
+      const keyFigure = playedCard
+        ? momentParticipants(playedCard).keyFigure
+        : null;
+      const keyFigureOnSlot =
+        keyFigure !== null &&
+        stackMembers(state.board, round.moment.slotIndex, 'adversary').some(
+          (member) => member.adversaryId === keyFigure,
+        );
       momentPlays.push({
         momentId: round.moment.momentId,
-        targetFigureId: round.moment.targetFigureId,
+        targetFigureId: keyFigureOnSlot && keyFigure !== null ? keyFigure : round.moment.momentId,
         polarity: round.moment.polarity,
-        signedValue: round.moment.signedValue,
+        signedValue: playedCard?.value ?? 0,
         slotIndex: round.moment.slotIndex,
-        targetSide: round.moment.targetSide,
-        removedFigure,
+        targetSide: 'adversary',
+        removedFigure: false,
       });
       state = played.state;
     }
 
     const roundEnd = checkProgressiveEnd(state);
+    noteFinalChance(roundEnd.finalChanceEvent);
     state = roundEnd.state;
     if (roundEnd.over) {
       endReason = roundEnd.endReason ?? 'deck-exhausted';
@@ -2831,6 +3097,11 @@ function runProgressiveMatch(
     endReason,
     boardsResolved: 0,
     turns: state.turn,
+    turnDraws: {
+      player: playerTurnDraws,
+      adversary: adversaryRoundDraws,
+    },
+    playerPasses,
     playerVp: state.playerVp,
     adversaryVp: state.adversaryVp,
     cardsRemoved,
@@ -2838,6 +3109,9 @@ function runProgressiveMatch(
     matchOutcome: evaluateMatchOutcome(state),
     illegalTransitions,
     maskedStalls,
+    finalChancesGranted: finalChanceCounts.granted,
+    finalChancesBroken: finalChanceCounts.broken,
+    finalChancesSurvived: finalChanceCounts.survived,
     adversaryPlacements,
     playerPlacements,
     denialRungFires: adversaryPlacements.filter((placement) => placement.denial).length,
@@ -2859,6 +3133,12 @@ function runProgressiveMatch(
     playerMomentPlays,
     immediateFaceOffs,
     timelineShifts,
+    // The search cost record is present whenever the match ran at least one
+    // searched fallback placement; absent (undefined) on a one-ply match, so
+    // the report's `configured` folds stay honest (RISE-0MWO54MO6002FTJP AC4).
+    ...(searchVisits.length > 0
+      ? { searchCost: { visitBudget: SEARCH_VISIT_BUDGET, decisions: searchVisits.length, visits: searchVisits } }
+      : {}),
   };
 }
 
@@ -2883,10 +3163,30 @@ export function runHeadlessMatch(
   // resolver for the duration of the match. Restore whatever the caller had
   // pinned, never unconditionally clear it.
   const previous = getProgressionMechanic();
+  // The committed cadence/evidence batches in `docs/balance/` were measured
+  // under the legacy one-action turn, so the headless measurement harness pins
+  // that turn unless the caller explicitly asks for the two-step turn. The
+  // shipped default stays flag-on (the interactive controller reads the
+  // resolver directly); only this historical-reproduction harness opts out
+  // (RISE-0MX1TETZA009I0AG; re-measuring the two-step cadence is the separate
+  // re-balancing item recorded on that work item).
+  const requestedDrawAndPlay = options.drawAndPlay ?? false;
+  const previousDrawAndPlay = getDrawAndPlay();
+  // The committed cadence/evidence/legacy baselines were measured before the
+  // turn-draw ruleset existed, so this historical-reproduction harness pins the
+  // turn-draw resolver off unless the caller opts in with `turnDraw: true`
+  // (RISE-0MXN5PCUM002CM9Y). Restore whatever the caller had pinned, never
+  // unconditionally clear it.
+  const requestedTurnDraw = options.turnDraw ?? false;
+  const previousTurnDraw = getTurnDraw();
   setProgressionMechanicOverride(requested);
+  setDrawAndPlayOverride(requestedDrawAndPlay);
+  setTurnDrawOverride(requestedTurnDraw);
   try {
     return runProgressiveMatch(seed, options, requested);
   } finally {
+    setTurnDrawOverride(previousTurnDraw);
+    setDrawAndPlayOverride(previousDrawAndPlay);
     setProgressionMechanicOverride(previous);
   }
 }
@@ -3076,6 +3376,88 @@ export function summariseStacking(
   };
 }
 
+/**
+ * A batch's final-chance outcome and the wall/break/rebuild loop evidence
+ * (RISE-0MXDQLJRM005PFF3).
+ *
+ * A completed whole-timeline wall is no longer an instant match end
+ * (RISE-0MX1TBYQ4005NWI3): the opponent gets one final turn, which either
+ * **breaks** the wall (a win or a tie) or leaves it **survived**. These figures
+ * fold the harness's own per-match counters — they are never re-derived from
+ * board state or the end-reason split, and a surviving `timeline-control` end
+ * need not be a survived final chance (an immobile opponent also ends there).
+ */
+export interface FinalChanceSummary {
+  /** How many final chances were granted across the batch. */
+  readonly granted: number;
+  /** How many granted chances the opponent broke (a win or a tie). */
+  readonly broken: number;
+  /** How many granted chances the wall survived. */
+  readonly survived: number;
+  /** `broken / granted`, or `0` when nothing was granted (the wall-off arm). */
+  readonly breakRate: number;
+  /** `survived / granted`, or `0` when nothing was granted (the wall-off arm). */
+  readonly survivalRate: number;
+  /**
+   * Matches by number of final chances granted, descending by count then
+   * ascending by value (`[grants, matches]` entries) — the per-match
+   * distribution, including the zero-grant matches.
+   */
+  readonly distribution: ReadonlyArray<readonly [number, number]>;
+  /** The largest number of final chances granted in any one match. */
+  readonly maxPerMatch: number;
+  /** Matches granted **more than one** final chance. */
+  readonly multiGrantMatches: number;
+  /** The seeds of {@link multiGrantMatches}, in sweep order. */
+  readonly multiGrantSeeds: readonly Seed[];
+}
+
+/**
+ * Fold the per-match final-chance counters into a batch summary
+ * (RISE-0MXDQLJRM005PFF3).
+ *
+ * Pure measurement over the harness's own `finalChancesGranted` / `Broken` /
+ * `Survived` records: the rates are `broken/granted` and `survived/granted`, and
+ * a batch that granted nothing (the timeline-victory flag off) reports `0`
+ * rates rather than dividing by zero — the caller labels that arm.
+ *
+ * @param summaries The per-match summaries to aggregate.
+ * @returns The folded final-chance summary.
+ */
+export function summariseFinalChances(
+  summaries: readonly HeadlessMatchSummary[],
+): FinalChanceSummary {
+  let granted = 0;
+  let broken = 0;
+  let survived = 0;
+  const grants: number[] = [];
+  const multiGrantSeeds: Seed[] = [];
+  for (const summary of summaries) {
+    granted += summary.finalChancesGranted;
+    broken += summary.finalChancesBroken;
+    survived += summary.finalChancesSurvived;
+    grants.push(summary.finalChancesGranted);
+    if (summary.finalChancesGranted > 1) {
+      multiGrantSeeds.push(summary.seed);
+    }
+  }
+  const counts = new Map<number, number>();
+  for (const value of grants) {
+    counts.set(value, (counts.get(value) ?? 0) + 1);
+  }
+  return {
+    granted,
+    broken,
+    survived,
+    breakRate: granted === 0 ? 0 : round(broken / granted),
+    survivalRate: granted === 0 ? 0 : round(survived / granted),
+    distribution: [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0]),
+    maxPerMatch: grants.length === 0 ? 0 : Math.max(...grants),
+    multiGrantMatches: multiGrantSeeds.length,
+    multiGrantSeeds,
+  };
+}
+
 /** The seed prefix the committed sweeps use (`rising-sweep-0`, `rising-sweep-1`, …). */
 export const DEFAULT_SWEEP_SEED_PREFIX = 'rising-sweep';
 
@@ -3157,6 +3539,16 @@ export interface HeadlessSweepSummary {
    * counts, folded from the per-match records (RISE-0MW3N3K65002K7EB AC4/AC6).
    */
   readonly stacking: StackingSummary;
+  /**
+   * The final-chance outcome fold (RISE-0MXDQLJRM005PFF3): how many completed
+   * walls were answered (`broken`) versus held (`survived`), the per-match grant
+   * distribution and the matches granted more than one chance — the
+   * wall/break/rebuild loop evidence. Folded from the per-match
+   * `finalChancesGranted` / `Broken` / `Survived` counters
+   * (RISE-0MX1TBYQ4005NWI3), never re-derived from board state or the end-reason
+   * split. Zero grants with the timeline-victory flag off is structural.
+   */
+  readonly finalChances: FinalChanceSummary;
 }
 
 /**
@@ -3168,11 +3560,10 @@ export interface HeadlessSweepSummary {
  * path are named in {@link HeadlessSweepSummary.maskedStallSeeds}, which is what
  * makes the pre-ordered-placement baseline provable (AC2/AC3/AC4).
  */
-export function runHeadlessSweep(
-  seeds: readonly Seed[],
+export function summariseSweepSummaries(
+  summaries: readonly HeadlessMatchSummary[],
   options: HeadlessMatchOptions = {},
 ): HeadlessSweepSummary {
-  const summaries = seeds.map((seed) => runHeadlessMatch(seed, options));
   const cadence = summariseCadence(summaries);
   const stacking = summariseStacking(
     summaries,
@@ -3238,7 +3629,25 @@ export function runHeadlessSweep(
       ties: summaries.filter((summary) => summary.outcome.tie).length,
     },
     stacking,
+    finalChances: summariseFinalChances(summaries),
   };
+}
+
+/**
+ * Run a batch of headless matches and aggregate the cadence **and** the
+ * dead-end (masked-stall) counts.
+ *
+ * Pure measurement: every match goes through {@link runHeadlessMatch}, so the
+ * same seeds always yield the same summary. Seeds that took the masked-stall
+ * path are named in {@link HeadlessSweepSummary.maskedStallSeeds}, which is what
+ * makes the pre-ordered-placement baseline provable (AC2/AC3/AC4).
+ */
+export function runHeadlessSweep(
+  seeds: readonly Seed[],
+  options: HeadlessMatchOptions = {},
+): HeadlessSweepSummary {
+  const summaries = seeds.map((seed) => runHeadlessMatch(seed, options));
+  return summariseSweepSummaries(summaries, options);
 }
 
 // ── Zone audit (RISE-0MVPXOACP002W94Z, AC4) ─────────────────
@@ -3274,12 +3683,20 @@ export function zoneCensus(state: RisingState): ReadonlyMap<CardZoneKey, readonl
     }
   };
 
-  state.board.forEach((_slot, slotIndex) => {
+  state.board.forEach((slot, slotIndex) => {
     for (const member of stackMembers(state.board, slotIndex, 'player')) {
       record('player', member.spiritId, 'board');
     }
     for (const member of stackMembers(state.board, slotIndex, 'adversary')) {
       record('adversary', member.adversaryId, 'board');
+    }
+    // A slot-bound moment is a board-zone card owned by the side that played
+    // it (RISE-0MX0J5U5Y001ZI8G), so the census sees it leave play on a sweep.
+    if (slot.playerMomentId !== undefined) {
+      record('player', slot.playerMomentId, 'board');
+    }
+    if (slot.adversaryMomentId !== undefined) {
+      record('adversary', slot.adversaryMomentId, 'board');
     }
   });
   for (const cardId of state.hand) record('player', cardId, 'hand');

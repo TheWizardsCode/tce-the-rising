@@ -61,7 +61,7 @@ import {
 const SWEEP_SEEDS = sweepSeeds(250);
 
 /** The committed strategic-opponent baseline directory per mechanic. */
-const STRATEGIC_BASELINE_DIRS: Readonly<Record<ProgressionMechanic, string>> = {
+const STRATEGIC_BASELINE_DIRS: Readonly<Partial<Record<ProgressionMechanic, string>>> = {
   // Re-pointed to the **symmetric damage-exchange** regeneration
   // (RISE-0MWT9SM3M0003GC3): the face-off rules replacement retired the passive
   // capped support and winner-pays attrition, so the pre-change payloads stayed
@@ -69,8 +69,14 @@ const STRATEGIC_BASELINE_DIRS: Readonly<Record<ProgressionMechanic, string>> = {
   // compares the cadence aggregates, follows the regenerated committed sweep.
   // `docs/balance/face-off-damage-exchange-decision.md` records the before/after
   // figures and the re-record.
-  progressiveFaceOff: 'rising-sweep-250-strategic-player',
-  instantFaceOff: 'rising-sweep-250-strategic-player-instantFaceOff',
+  //
+  // Re-pointed again to the retire-advantage twin (RISE-0MX0IGODG009WP74): the
+  // retire rung now requires a reachable refill, so the progressive cadence was
+  // re-measured into `rising-sweep-250-retire-advantage` and
+  // `docs/balance/retire-advantage-decision.md` records the accepted re-baseline.
+  progressiveFaceOff: 'rising-sweep-250-retire-advantage',
+  // `instantFaceOff` is retired and its cadence payload was removed
+  // (RISE-0MX4ITRMY009I1GH), so there is no instant baseline to compare.
 };
 
 /** The committed figures this suite's sweeps are re-pointed to (AC4). */
@@ -113,6 +119,9 @@ interface CommittedStrategicBaseline {
  */
 function committedStrategicBaseline(mechanic: ProgressionMechanic): CommittedStrategicBaseline {
   const dir = STRATEGIC_BASELINE_DIRS[mechanic];
+  if (dir === undefined) {
+    throw new Error(`No committed strategic baseline for the "${mechanic}" mechanic.`);
+  }
   return JSON.parse(
     readFileSync(
       fileURLToPath(
@@ -171,14 +180,19 @@ const TERMINAL_END_REASONS = {
   instantFaceOff: ['deck-exhausted', 'timeline-control'],
 } as const;
 
-// Measured sweep cost is ~0.4–0.5 s/seed on the shared host (250 seeds ≈
-// 100–135 s; the progressive conveyor mechanic is the more expensive of the
-// two), so the per-test budget is set well above it. The timeout still guards
-// the CI host without masking a deadlock: deadlocks are bounded by the
-// harness's own turn cap, not by this value. Raised to match the project
-// ceiling (RISE-0MW6MIT3K006ODLN) so a host running several agent sessions'
-// suites cannot fail this green batch on a timeout artifact.
-const SWEEP_TIMEOUT = 1_200_000;
+// Measured sweep cost on the shared 16-vCPU host (RISE-0MXHPHO4T00641J8,
+// 2026-12-10, load ~6–10 with a sibling full unit suite running): this 250-seed
+// progressive sweep took 434.7 s — 1.74 s/seed, 2.8x inside the retired
+// 1_200_000 ms budget and 5.5x inside the unit project's `testTimeout` ceiling
+// (2_400_000 ms in `vite.config.ts`), which this spec inherits. All 250 seeds
+// passed, so a 1_200_000 ms abort on this spec is a host-contention artifact
+// (the recorded failure ran at load 31.4), never an assertion. The comparison
+// against the committed evidence is recorded in `docs/dev/unit-test-timings.md`.
+//
+// A per-test sweep budget must never sit below the unit ceiling
+// (RISE-0MXHND0V5004I7CN): the stale 1_200_000 ms override did, and aborted a
+// contended run on a timeout artifact. The harness's own turn cap, not this
+// budget, bounds a genuine deadlock.
 
 /**
  * The AC1 whole-batch verdict: a clean sweep of the full committed seed batch.
@@ -212,6 +226,9 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
     const sweep = runHeadlessSweep(SWEEP_SEEDS, {
       mechanic: 'progressiveFaceOff',
       playerPolicy: 'strategic',
+      // Frozen before-baseline reproduction (RISE-0MWO54MAC008SIJ7): the
+      // committed cadence figures were measured with the one-ply fallback.
+      adversaryOptions: { searched: false, drawWhileLegal: true },
     });
     assertCleanSweep(sweep);
     expectMatchesCommittedBaseline('progressiveFaceOff', sweep);
@@ -243,41 +260,7 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
     for (const summary of sweep.summaries) {
       expect(summary.boardsResolved, `seed ${summary.seed} resolved a board`).toBe(0);
     }
-  }, SWEEP_TIMEOUT);
-
-  it('instantFaceOff: 250 seeds all reach a terminal end with no deadlock, no illegal transition and no masked stall (AC1)', () => {
-    const sweep = runHeadlessSweep(SWEEP_SEEDS, { mechanic: 'instantFaceOff', playerPolicy: 'strategic' });
-    assertCleanSweep(sweep);
-    expectMatchesCommittedBaseline('instantFaceOff', sweep);
-    expect(sweep.cadence.mechanic).toBe('instantFaceOff');
-    // Every end is one of the two rule-driven ends. The disposal recycles
-    // winners back into their deck, so a deck can recycle rather than empty; a
-    // match that exhausts both a hand and a deck still ends on immobility, and
-    // a match that completes the whole-timeline wall ends on it (Q2=A).
-    for (const summary of sweep.summaries) {
-      expect(
-        TERMINAL_END_REASONS.instantFaceOff,
-        `seed ${summary.seed} ended as "${summary.endReason}"`,
-      ).toContain(summary.endReason);
-    }
-    // The disposal does not stall the match: every resolved slot empties, yet
-    // the batch still reaches the immobility end.
-    expect(sweep.cadence.deckExhaustedMatches, 'immobility ends').toBeGreaterThan(0);
-    // The conveyor cadence is measured in immediate face-offs, timeline shifts
-    // and the resolved face-off count — the same metrics as
-    // `progressiveFaceOff`, so the two disposal policies are compared
-    // like-for-like. The timeline shift is the disabled slot-0 shift mechanic,
-    // so under the shipped default (flag off) the count is zero.
-    expect(sweep.cadence.averageBoards).toBe(0);
-    expect(sweep.cadence.averageImmediateFaceOffs, 'immediate face-offs per match').toBeGreaterThan(0);
-    expect(sweep.cadence.averageTimelineShifts, 'timeline shifts per match').toBe(0);
-    // The disposal still resolves a material number of face-offs (the
-    // reclaim-rate denominator survives as a neutral count).
-    expect(sweep.cadence.faceOffs, 'resolved face-offs').toBeGreaterThan(0);
-    for (const summary of sweep.summaries) {
-      expect(summary.boardsResolved, `seed ${summary.seed} resolved a board`).toBe(0);
-    }
-  }, SWEEP_TIMEOUT);
+  });
 
   it('is deterministic under progressiveFaceOff: the same seed yields the same match', () => {
     // Clock-era determinism is pinned by the historical sweep suite; the
@@ -286,16 +269,6 @@ describe('The Rising — per-mechanic end-to-end verification sweep (RISE-0MVM8C
     for (const seed of SWEEP_SEEDS.slice(0, 20)) {
       expect(runHeadlessMatch(seed, { mechanic: 'progressiveFaceOff' })).toEqual(
         runHeadlessMatch(seed, { mechanic: 'progressiveFaceOff' }),
-      );
-    }
-  });
-
-  it('is deterministic under instantFaceOff: the same seed yields the same match', () => {
-    // The disposal policy adds zones to the fold, so determinism is re-pinned
-    // for the third mechanic — the committed cadence evidence depends on it.
-    for (const seed of SWEEP_SEEDS.slice(0, 20)) {
-      expect(runHeadlessMatch(seed, { mechanic: 'instantFaceOff', playerPolicy: 'strategic' })).toEqual(
-        runHeadlessMatch(seed, { mechanic: 'instantFaceOff', playerPolicy: 'strategic' }),
       );
     }
   });

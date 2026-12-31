@@ -217,9 +217,11 @@ describe('portraitAttribution — emblem cards (AC2)', () => {
   it('shows the explicit in-house CC0 credit for every emblem card', () => {
     const emblems = ENTRIES.filter((entry) => entry.kind === 'emblem');
     // The deck is emblems-as-the-exception after the RISE-0MVN327BK0037UST
-    // sourcing sweep (it began at 91 emblems and now holds 31), so pin the
-    // post-sweep count and keep the per-card credit assertions below.
-    expect(emblems.length).toBe(31);
+    // sourcing sweep (it began at 91 emblems and now holds 32: the 31 the
+    // sweep left, plus the Pat Nally spirit added by RISE-0MXVURZJ8006UWA7
+    // with no public-domain likeness known), so pin the current count and
+    // keep the per-card credit assertions below.
+    expect(emblems.length).toBe(32);
     for (const entry of emblems) {
       const attribution = attributionOf(entry);
       expect(attribution.kind, `${entry.cardId} kind`).toBe('emblem');

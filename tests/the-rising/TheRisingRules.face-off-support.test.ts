@@ -196,6 +196,23 @@ function exactTieBoard(): AttritionStack[] {
   ];
 }
 
+/**
+ * RISE-0MYAKPLLV00642HQ — the reported board: attacker 2 vs champion 2 + supporter 1.
+ *
+ * The player contests with a lone strength-2 champion; the defender's champion
+ * is strength 2 with a strength-1 adjacent supporter, so the defender wins the
+ * total 3 > 2 while its champion's effective strength is exactly the attacker's
+ * 2 dealt damage — the documented exchange removes **both** champions and
+ * leaves the untouched supporter standing in its own adjacent slot.
+ */
+function reportedSupportBoard(): AttritionStack[] {
+  return [
+    stack('player', CONTESTED_SLOT, [member('p-champ', 2)]),
+    stack('adversary', CONTESTED_SLOT, [member('a-champ', 2)]),
+    stack('adversary', CONTESTED_SLOT + 1, [member('a-sup', 1)]),
+  ];
+}
+
 // ── Green fixtures: the red pins can only fail on an assertion ──
 
 describe('face-off arithmetic — fixture sanity (green)', () => {
@@ -402,6 +419,43 @@ describe('face-off arithmetic — mutual wipe scores nothing (AC2, Q8)', () => {
     // The adversary also lost its own champion to the losing side's damage, so
     // its win is a mutual wipe and it scores nothing either (Q8).
     expect(faceOff.adversaryVp).toBe(0);
+  });
+});
+
+// ── RISE-0MYAKPLLV00642HQ: attack 2 vs champion 2 + supporter 1 ──
+
+describe('face-off arithmetic — attack 2 vs champion 2 + supporter 1 (RISE-0MYAKPLLV00642HQ)', () => {
+  it('removes both contested champions and leaves the supporter standing, on both paths', () => {
+    const { faceOff, step, immediate } = resolveBoth(reportedSupportBoard());
+
+    // The defender wins the total 3 > 2, but the attacker's 2 damage exactly
+    // removes the defending champion, so the win is a mutual wipe.
+    expect(faceOff.playerTotal).toBe(2);
+    expect(faceOff.adversaryTotal).toBe(3);
+    expect(faceOff.outcome).toBe('adversary');
+    expect(faceOff.exchange.player.dealt).toBe(2);
+    expect(faceOff.exchange.adversary.dealt).toBe(3);
+
+    // The exchange's own removals: the defending champion absorbs 2 and leaves,
+    // the attacker's stack leaves whole with 1 discarded; the supporter takes
+    // no damage and is not swept (only the losing side is swept).
+    expect(faceOff.exchange.player.discarded).toBe(1);
+    expect(faceOff.exchange.adversary.discarded).toBe(0);
+    expect(
+      faceOff.exchange.adversary.absorbed.map((entry) =>
+        `${entry.cardId}:${entry.strengthBefore}->${entry.strengthAfter}`),
+    ).toEqual(['a-champ:2->0']);
+
+    // Both champions leave, the supporter stays in its own adjacent slot.
+    expect([...faceOff.removedCardIds].sort()).toEqual(['a-champ', 'p-champ']);
+    expect([...step.removedCardIds].sort()).toEqual(['a-champ', 'p-champ']);
+    expect(boardShape(immediate.board.cards)).toEqual(['a-sup:1']);
+
+    // A mutual wipe awards nothing to either side.
+    expect(faceOff.playerVp).toBe(0);
+    expect(faceOff.adversaryVp).toBe(0);
+    expect(step.playerVp).toBe(0);
+    expect(step.adversaryVp).toBe(0);
   });
 });
 

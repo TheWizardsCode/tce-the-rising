@@ -26,12 +26,13 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { ADVERSARIES, ROSTER, deathYear } from '../../src/TheRisingContent';
+import * as contentModule from '../../src/TheRisingContent';
+import { ADVERSARIES, MOMENT_CARDS, ROSTER, deathYear } from '../../src/TheRisingContent';
 import {
   BOARD_SLOT_COUNT,
   createInitialState,
   stackDepth,
-  topOfStack,
+  stackMembers,
   transition,
   type BoardSlot,
   type RisingState,
@@ -47,6 +48,16 @@ import {
   orderSpiritPlay,
   stateBoardToLoopBoard,
 } from '../../src/TheRisingRules';
+import {
+  ADVERSARY_CHAMPION_ID,
+  BOOST_MOMENT,
+  CHAMPION_ID,
+  EARLY_MOMENT,
+  LATE_MOMENT,
+  REDUCE_MOMENT,
+  REDUCED_ADVERSARY_ID,
+  type ContractMomentCard,
+} from './momentFixtures';
 
 /** Anna Parnell (1852–1911, adult window 1872–1911). */
 const ANNA = 'anna-parnell';
@@ -120,27 +131,29 @@ function boardState(options: {
 
 /** The gate verdict the player gate must reproduce for `spiritId`@`slotIndex`. */
 function playerGate(state: RisingState, spiritId: string, slotIndex: number) {
-  const opposingId = topOfStack(state.board, slotIndex, 'adversary')?.adversaryId;
+  const opposingMembers = stackMembers(state.board, slotIndex, 'adversary')
+    .map((member) => adversary(member.adversaryId));
   return evaluatePlacementGate({
     board: stateBoardToLoopBoard(state),
     slotIndex,
     candidate: spirit(spiritId),
-    contested: opposingId !== undefined,
+    contested: stackDepth(state.board, slotIndex, 'adversary') > 0,
     ownOccupied: stackDepth(state.board, slotIndex, 'player') > 0,
-    opposing: opposingId ? adversary(opposingId) : null,
+    opposingMembers,
   });
 }
 
 /** The gate verdict the adversary transition must reproduce for `adversaryId`@`slotIndex`. */
 function adversaryGate(state: RisingState, adversaryId: string, slotIndex: number) {
-  const opposingId = topOfStack(state.board, slotIndex, 'player')?.spiritId;
+  const opposingMembers = stackMembers(state.board, slotIndex, 'player')
+    .map((member) => spirit(member.spiritId));
   return evaluatePlacementGate({
     board: stateBoardToLoopBoard(state),
     slotIndex,
     candidate: adversary(adversaryId),
-    contested: opposingId !== undefined,
+    contested: stackDepth(state.board, slotIndex, 'player') > 0,
     ownOccupied: stackDepth(state.board, slotIndex, 'adversary') > 0,
-    opposing: opposingId ? spirit(opposingId) : null,
+    opposingMembers,
   });
 }
 
@@ -279,7 +292,7 @@ describe('TheRisingPlacementGate — the helper validates a whole play (RISE-0MV
       candidate: spirit(DAVITT),
       contested: false,
       ownOccupied: false,
-      opposing: null,
+      opposingMembers: [],
       playmates: [spirit('maud-gonne')],
       ownMembers: [],
     });
@@ -301,7 +314,7 @@ describe('TheRisingPlacementGate — the helper validates a whole play (RISE-0MV
       candidate: spirit(DAVITT),
       contested: false,
       ownOccupied: true,
-      opposing: null,
+      opposingMembers: [],
       playmates: [spirit('thomas-francis-meagher')],
       ownMembers: [spirit(ANNA)],
     });
@@ -340,7 +353,7 @@ describe('TheRisingPlacementGate — contested-slot stacking (RISE-0MVXY2465002G
         candidate: spirit(MEAGHER),
         contested: true,
         ownOccupied: false,
-        opposing: adversary(occupantId),
+        opposingMembers: [adversary(occupantId)],
         playmates: [spirit(ANNA)],
       });
       expect(gate.legal).toBe(true);
@@ -374,7 +387,7 @@ describe('TheRisingPlacementGate — contested-slot stacking (RISE-0MVXY2465002G
       candidate: spirit(MEAGHER),
       contested: true,
       ownOccupied: false,
-      opposing: null,
+      opposingMembers: [],
       playmates: [spirit(ANNA)],
     });
     expect(multi.legal).toBe(true);
@@ -386,7 +399,7 @@ describe('TheRisingPlacementGate — contested-slot stacking (RISE-0MVXY2465002G
           candidate: spirit(id),
           contested: true,
           ownOccupied: false,
-          opposing: null,
+          opposingMembers: [],
         }).legal,
         id,
       ).toBe(true);
@@ -399,7 +412,7 @@ describe('TheRisingPlacementGate — contested-slot stacking (RISE-0MVXY2465002G
     // shipped contest copy naming both figures.
     const contest = findPlayCoexistenceConflict({
       play: [spirit(MEAGHER), spirit(ANNA)],
-      opposing: adversary(CARSON),
+      opposingMembers: [adversary(CARSON)],
       contested: true,
     });
     expect(contest).toEqual({
@@ -412,7 +425,7 @@ describe('TheRisingPlacementGate — contested-slot stacking (RISE-0MVXY2465002G
     const stack = findPlayCoexistenceConflict({
       play: [spirit('james-butler-ormond')],
       members: [spirit(ANNA)],
-      opposing: adversary(CARSON),
+      opposingMembers: [adversary(CARSON)],
       contested: true,
     });
     expect(stack?.scope).toBe('stack');
@@ -437,7 +450,7 @@ describe('TheRisingPlacementGate — contested-slot stacking (RISE-0MVXY2465002G
         candidate: figure,
         contested: true,
         ownOccupied: false,
-        opposing: carson,
+        opposingMembers: [carson],
       });
       expect(gate.legal, figure.id).toBe(mayContestFigures(figure, carson));
     }
@@ -452,7 +465,7 @@ describe('TheRisingPlacementGate — contested-slot stacking (RISE-0MVXY2465002G
         candidate: figure,
         contested: true,
         ownOccupied: false,
-        opposing: anna,
+        opposingMembers: [anna],
       });
       expect(gate.legal, figure.id).toBe(mayContestFigures(figure, anna));
     }
@@ -631,3 +644,334 @@ describe('own-stack additions are gated by coexistence alone (RISE-0MW6M3LBD001P
 function rangeYearsSubset(years: readonly number[], slots: readonly number[]): readonly number[] {
   return slots.map((slot) => years[slot]);
 }
+
+// ── Moment candidates through the single placement gate ────────────────────
+//
+// Red-pinned with `it.fails` for the slot-bound moment contract
+// (RISE-0MX0J5QPK006FPCE). A moment is presented to the one gate through
+// `momentGateFigure` with the single-year window `[year, year]`; the gate
+// refuses it in an enemy-held slot (a moment cannot contest), allows it to open
+// an empty slot in timeline order or join its owner's slot, and reads the
+// moment's year in the combined ordering.
+
+interface MomentGateFigureShape {
+  readonly name: string;
+  readonly dateRange: { readonly from: number; readonly to: number };
+}
+
+function momentGateFigure(moment: ContractMomentCard): MomentGateFigureShape {
+  const helper = (
+    contentModule as unknown as {
+      readonly momentGateFigure?: (card: unknown) => MomentGateFigureShape;
+    }
+  ).momentGateFigure;
+  if (typeof helper !== 'function') {
+    throw new Error('momentGateFigure is not exported from TheRisingContent yet.');
+  }
+  return helper(moment);
+}
+
+function momentYear(card: (typeof MOMENT_CARDS)[number]): number {
+  const year = (card as unknown as { readonly year?: unknown }).year;
+  if (typeof year !== 'number') {
+    throw new Error(`Moment "${card.id}" does not carry a numeric year yet.`);
+  }
+  return year;
+}
+
+describe('TheRisingPlacementGate — moment candidates (AC2)', () => {
+  it('refuses a moment in an enemy-held slot and allows its owner’s slot', () => {
+    const enemyHeld = boardState({ cards: { 2: { adversary: ADVERSARY_CHAMPION_ID } } });
+    const enemyBoard = stateBoardToLoopBoard(enemyHeld);
+    expect(
+      evaluatePlacementGate({
+        board: enemyBoard,
+        slotIndex: 2,
+        candidate: momentGateFigure(BOOST_MOMENT) as never,
+        contested: true,
+        ownOccupied: false,
+        opposingMembers: [adversary(ADVERSARY_CHAMPION_ID)],
+      }).legal,
+    ).toBe(false);
+
+    const ownSlot = boardState({ cards: { 2: { player: CHAMPION_ID } } });
+    const ownBoard = stateBoardToLoopBoard(ownSlot);
+    expect(
+      evaluatePlacementGate({
+        board: ownBoard,
+        slotIndex: 2,
+        candidate: momentGateFigure(BOOST_MOMENT) as never,
+        contested: false,
+        ownOccupied: true,
+        opposingMembers: [],
+        ownMembers: [spirit(CHAMPION_ID)],
+      }).legal,
+    ).toBe(true);
+
+    // A contested slot the owner already holds may be joined (the named-enemy
+    // debuff applies there).
+    const contestedOwner = boardState({
+      cards: { 2: { player: CHAMPION_ID, adversary: REDUCED_ADVERSARY_ID } },
+    });
+    const contestedBoard = stateBoardToLoopBoard(contestedOwner);
+    expect(
+      evaluatePlacementGate({
+        board: contestedBoard,
+        slotIndex: 2,
+        candidate: momentGateFigure(REDUCE_MOMENT) as never,
+        contested: true,
+        ownOccupied: true,
+        opposingMembers: [adversary(REDUCED_ADVERSARY_ID)],
+        ownMembers: [spirit(CHAMPION_ID)],
+      }).legal,
+    ).toBe(true);
+  });
+
+  it('gates a moment’s own-slot join on its single-year window', () => {
+    const state = boardState({ cards: { 2: { player: CHAMPION_ID } } });
+    const board = stateBoardToLoopBoard(state);
+    // Champion's adult window is [1173, 1224]; a 1150 moment cannot join.
+    expect(
+      evaluatePlacementGate({
+        board,
+        slotIndex: 2,
+        candidate: momentGateFigure(EARLY_MOMENT) as never,
+        contested: false,
+        ownOccupied: true,
+        opposingMembers: [],
+        ownMembers: [spirit(CHAMPION_ID)],
+      }).legal,
+    ).toBe(false);
+  });
+
+  it('reads the moment’s year in the combined timeline ordering', () => {
+    // Champion dies 1224 in slot 3: a 1250 moment in slot 1 is out of order,
+    // a 1150 moment in slot 1 is in order.
+    const rightBoard = stateBoardToLoopBoard(
+      boardState({ cards: { 3: { player: CHAMPION_ID } } }),
+    );
+    expect(
+      evaluatePlacementGate({
+        board: rightBoard,
+        slotIndex: 1,
+        candidate: momentGateFigure(LATE_MOMENT) as never,
+        contested: false,
+        ownOccupied: false,
+        opposingMembers: [],
+      }).legal,
+    ).toBe(false);
+    expect(
+      evaluatePlacementGate({
+        board: rightBoard,
+        slotIndex: 1,
+        candidate: momentGateFigure(EARLY_MOMENT) as never,
+        contested: false,
+        ownOccupied: false,
+        opposingMembers: [],
+      }).legal,
+    ).toBe(true);
+
+    // A 1150 moment right of the 1224 champion breaks left → right order.
+    const leftBoard = stateBoardToLoopBoard(
+      boardState({ cards: { 0: { player: CHAMPION_ID } } }),
+    );
+    expect(
+      evaluatePlacementGate({
+        board: leftBoard,
+        slotIndex: 2,
+        candidate: momentGateFigure(EARLY_MOMENT) as never,
+        contested: false,
+        ownOccupied: false,
+        opposingMembers: [],
+      }).legal,
+    ).toBe(false);
+  });
+
+  it('routes canPlaceFromHand for a moment to the same gate verdicts', () => {
+    const moment = MOMENT_CARDS.find((card) => card.id === 'moment-strongbow-waterford')!;
+    const year = momentYear(moment);
+    const ally = ROSTER.spirits.find(
+      (figure) => figure.dateRange.from + 20 <= year && year <= figure.dateRange.to,
+    );
+    const enemy = ADVERSARIES.find(
+      (figure) => figure.dateRange.from + 20 <= year && year <= figure.dateRange.to,
+    );
+    expect(ally, `no spirit is alive at the moment year ${year}`).toBeDefined();
+    expect(enemy, `no adversary is alive at the moment year ${year}`).toBeDefined();
+
+    const ownState = boardState({
+      cards: { 2: { player: ally!.id } },
+      hand: [moment.id],
+    });
+    expect(canPlaceFromHand(ownState, moment.id, 2).legal).toBe(true);
+
+    const enemyState = boardState({
+      cards: { 2: { adversary: enemy!.id } },
+      hand: [moment.id],
+    });
+    expect(canPlaceFromHand(enemyState, moment.id, 2).legal).toBe(false);
+  });
+});
+
+// ── The contested gate reads the whole opposing stack (RISE-0MY67343I006PUSX) ──
+//
+// A contested slot is a face-off against the opposing **stack**, so a play must
+// coexist with every resolvable member of it — not just the top card. A card
+// that meets only the top of a stacked opposing slot could never form a face-off
+// the resolver accepts (`stacksCannotCoexist` voids it), which is the reported
+// "Face-Off failed" defect (parent RISE-0MVWXDQ16003427T's follow-up,
+// RISE-0MY64VLOY006PHWN AC1/AC4).
+
+describe('TheRisingPlacementGate — the contested gate reads the whole opposing stack (RISE-0MY67343I006PUSX)', () => {
+  /** Henry II of England (adult 1153–1189) — the **buried** adversary member. */
+  const HENRY_II = 'henry-ii';
+  /** John, King of England (adult 1186–1216) — the adversary **top** card. */
+  const KING_JOHN = 'king-john';
+  /** Hugh de Lacy (adult 1196–1243) — meets King John but not the buried Henry II. */
+  const HUGH_DE_LACY = 'hugh-de-lacy';
+
+  /** A state whose slot 2 carries the named stacks, in bottom → top order. */
+  function stateWithStacks(options: {
+    readonly adversaryIds?: readonly string[];
+    readonly playerIds?: readonly string[];
+    readonly hand?: readonly string[];
+  }): RisingState {
+    const base = createInitialState({
+      drawDeck: [],
+      adversaryDeck: [],
+      startingHand: [...(options.hand ?? [])],
+    });
+    const board = base.board.map((slot, index) =>
+      index === 2
+        ? {
+            ...slot,
+            player: (options.playerIds ?? []).map((id) => {
+              const figure = spirit(id);
+              return { spiritId: figure.id, eraId: figure.eraId, year: figure.dateRange.from };
+            }),
+            adversary: (options.adversaryIds ?? []).map((id) => {
+              const figure = adversary(id);
+              return { adversaryId: figure.id, eraId: figure.eraId };
+            }),
+          }
+        : slot,
+    );
+    return { ...base, board, phase: 'place' };
+  }
+
+  it('names the buried opposing member through findPlayCoexistenceConflict', () => {
+    const conflict = findPlayCoexistenceConflict({
+      play: [spirit(HUGH_DE_LACY)],
+      opposingMembers: [adversary(HENRY_II), adversary(KING_JOHN)],
+      contested: true,
+    });
+    expect(conflict).toEqual({
+      card: spirit(HUGH_DE_LACY),
+      other: adversary(HENRY_II),
+      scope: 'contest',
+    });
+  });
+
+  it('scans the opposing stack bottom → top, so the blocking member is deterministic', () => {
+    // Máire Rua O'Brien (adult 1635–1686) meets neither Robert Devereux
+    // (1585–1601) nor Edward Carson (1874–1916); the first member in the
+    // supplied bottom → top order is the one named.
+    const bottomFirst = findPlayCoexistenceConflict({
+      play: [spirit('maire-rua-obrien')],
+      opposingMembers: [adversary('robert-devereux-essex'), adversary(CARSON)],
+      contested: true,
+    });
+    expect(bottomFirst?.other).toEqual(adversary('robert-devereux-essex'));
+    const reversed = findPlayCoexistenceConflict({
+      play: [spirit('maire-rua-obrien')],
+      opposingMembers: [adversary(CARSON), adversary('robert-devereux-essex')],
+      contested: true,
+    });
+    expect(reversed?.other).toEqual(adversary(CARSON));
+  });
+
+  it('refuses a card that meets the top card but not a buried opposing member', () => {
+    const state = stateWithStacks({
+      adversaryIds: [HENRY_II, KING_JOHN],
+      hand: [HUGH_DE_LACY],
+    });
+    // The top card alone admits the play — the buried member is the blocker.
+    const topOnly = evaluatePlacementGate({
+      board: stateBoardToLoopBoard(state),
+      slotIndex: 2,
+      candidate: spirit(HUGH_DE_LACY),
+      contested: true,
+      ownOccupied: false,
+      opposingMembers: [adversary(KING_JOHN)],
+    });
+    expect(topOnly.legal).toBe(true);
+
+    const played = applyPlay(state, HUGH_DE_LACY, 2);
+    expect(played.result.legal).toBe(false);
+    if (played.result.legal) throw new Error('expected the widened gate to refuse the play');
+    expect(played.result.reason).toContain('Henry II');
+    expect(played.result.reason).toContain('Hugh de Lacy');
+    expect(canPlaceFromHand(state, HUGH_DE_LACY, 2)).toEqual(played.result);
+    // Nothing is placed.
+    expect(played.state).toBe(state);
+    expect(stackMembers(played.state.board, 2, 'player')).toEqual([]);
+  });
+
+  it('refuses a play whose playmate meets only the top card of the opposing stack', () => {
+    // Aodh Mór Ó Néill (adult 1570–1616) and Máire Rua O'Brien (1635–1686)
+    // need not coexist with each other in a face-off (RISE-0MVXY2465002GQP8),
+    // but each must coexist with every opposing member. The buried Robert
+    // Devereux (1585–1601) blocks Máire while the top James Ussher admits both.
+    const state = stateWithStacks({
+      adversaryIds: ['robert-devereux-essex', 'james-ussher'],
+      hand: ['hugh-oneill', 'maire-rua-obrien'],
+    });
+    const result = canPlaceFromHand(state, ['hugh-oneill', 'maire-rua-obrien'], 2);
+    expect(result.legal).toBe(false);
+    if (result.legal) throw new Error('expected the buried member to refuse the play');
+    expect(result.reason).toContain('Robert Devereux');
+  });
+
+  it('reads every resolvable member while an unresolvable opposing id stays contestable', () => {
+    // A legacy unresolvable top over a resolvable buried non-contemporary: the
+    // buried member still refuses the play, and the unknown occupant adds no
+    // conflict of its own.
+    const mixed = stateWithStacks({ hand: [HUGH_DE_LACY] });
+    const withLegacyTop: RisingState = {
+      ...mixed,
+      board: mixed.board.map((slot, index) =>
+        index === 2
+          ? {
+              ...slot,
+              adversary: [
+                { adversaryId: HENRY_II, eraId: 'norman-lordship' },
+                { adversaryId: 'legacy-unknown-foe', eraId: 'norman-lordship' },
+              ],
+            }
+          : slot,
+      ),
+    };
+    const refused = canPlaceFromHand(withLegacyTop, HUGH_DE_LACY, 2);
+    expect(refused.legal).toBe(false);
+    if (refused.legal) throw new Error('expected the resolvable buried member to refuse');
+    expect(refused.reason).toContain('Henry II');
+
+    // Only unresolvable opposing ids: nothing can be proven impossible, so the
+    // slot stays contestable (the defensive convention).
+    const unknownOnly: RisingState = {
+      ...mixed,
+      board: mixed.board.map((slot, index) =>
+        index === 2
+          ? {
+              ...slot,
+              adversary: [
+                { adversaryId: 'legacy-unknown-a', eraId: 'norman-lordship' },
+                { adversaryId: 'legacy-unknown-b', eraId: 'norman-lordship' },
+              ],
+            }
+          : slot,
+      ),
+    };
+    expect(canPlaceFromHand(unknownOnly, HUGH_DE_LACY, 2).legal).toBe(true);
+  });
+});

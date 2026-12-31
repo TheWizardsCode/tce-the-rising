@@ -188,6 +188,8 @@ describe('moment-adversary evidence — the reproduction sub-batch re-runs exact
       const summary = runHeadlessMatch(committed.seed, {
         playerPolicy: REPORT.player.policy as 'strategic',
         adversaryDeck: composeAdversaryMomentDeck(committed.seed),
+        // Frozen before-baseline reproduction (RISE-0MWO54MAC008SIJ7).
+        adversaryOptions: { searched: false, drawWhileLegal: true },
       });
       expect(momentMatchDigest(summary)).toEqual(committed);
     }

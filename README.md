@@ -7,28 +7,45 @@ history. This repository builds a launcher that contains exactly one playable
 example game — **1916: The Rising** — alongside the core-owned **Gym** (always
 present in the engine's game selector).
 
+A playable web build is published automatically to:
+
+**https://thewizardscode.github.io/tce-the-rising/**
+
+See [DEPLOYMENT.md](DEPLOYMENT.md) for how the Pages site is built, released and
+verified.
+
 You are a *seanchaí* — a keeper of memory. The spirits of Ireland's past will
 speak to someone who listens, but you do not face the Rising alone. An active
 **adversary**, drawn from the same 1169–1916 history, contests a **shared
 five-slot board** with you. Both sides begin with a **hand of three** cards
-(cap five) and take a single **draw, play, discard or retire** action each turn;
-placement splits on the slot you aim at: an **empty slot** must be **opened in
-order** — the card's death year keeps the **whole shared timeline**, player
+(cap five); with the shipped **turn-draw** default each turn opens with the
+front card already drawn (when the hand is below the cap and the deck is not
+empty), and a turn is settled by a **play, discard, retire or End turn**
+action — though a discard leaves the turn open, so you may discard again
+before ending it; placement splits on the slot you aim at: an **empty slot** must be **opened
+in order** — the card's death year keeps the **whole shared timeline**, player
 **and** adversary cards together, in **non-decreasing order left → right** —
 while a slot the **other side already holds** is a **face-off**, legal whenever
-the two figures' adult lifetimes overlap, even when that leaves the combined row
-out of date order. The **discard** action is the escape hatch when no card in
-hand can be legally placed: **selecting several cards and discarding discards
-them all as the turn's single action**, via a pile click or by dragging any
+every card of the play and every member of the opposing stack are contemporaries
+— their adult lifetimes overlap — even when that leaves the combined row out of
+date order. Every **occupied slot** shows, in its **empty half**, the
+years every one of its occupants shares as an adult — `YYYY–YYYY`, or
+`No contemporaries` when a legal contest leaves no single common year. The **discard** action is the escape hatch
+when no card in hand can be legally placed: **selecting several cards and
+discarding discards them all as one action**, via a pile click or by dragging any
 selected card onto the pile — the drag carries the selection exactly as it does
-for a play. A contested slot resolves **the moment it is formed**, inside the same action:
+for a play — and
+you may discard again (spirits or moments) before ending your turn. A contested slot resolves **the moment it is formed**, inside the same action:
 both sides deal damage equal to their total strength, incoming damage is
 absorbed champion-first and then by the contributing supporters, and the higher
 total wins. The winner's side scores the summed base strength of the opposing
 cards the resolution removed in **victory points**, while the losing side scores
 nothing and a **mutual wipe** scores nothing either; an **exact tie** is a
 **mutual destruction** — **both cards leave the board** and **neither side
-scores**. **Slot 0** scores exactly like every other slot, with no own-card
+scores**. A drawn stand-off is **presented as a visible mutual clash** on the
+arena — both tied cards strike each other and leave together, with the `DRAWN`
+read-out painted above the stage — so an exact tie reads as a fight rather than
+a silent removal. **Slot 0** scores exactly like every other slot, with no own-card
 award; when a build enables the slot-0 shift ruleset, a resolution whose
 exchange cleared both slot-0 stacks also compacts the surviving row to the
 front — every remaining card shifts to the first occupied slot, closing the
@@ -45,7 +62,7 @@ match-level rule, see
 
 ### The adversary
 
-`src/data/adversaries.json` ships **67 adversaries** — one per spirit, grouped
+`src/data/adversaries.json` ships **68 adversaries** — one per spirit, grouped
 across the same seven era chapters in chronological order (see
 [`docs/era-chapters.md`](docs/era-chapters.md)) — each with a
 **strength** of 1–3 and a documented date range
@@ -64,8 +81,9 @@ rather than a figure who fought alongside it. In play the adversary holds a
 hand under the same five-card cap, draws for free from its own seeded deck,
 and places by a documented deterministic policy under the same
 **contested-vs-empty** placement gate as the player: a face-off answers to the
-**contemporary-only contest** rule — it never plays into a slot whose occupant
-it could never have met, even when its strength would win the face-off — while
+**contemporary-only contest** rule — it never plays into a slot whose opposing
+stack contains a member it could never have met, even when its strength would
+win the face-off — while
 its empty-slot placements stay in shared-timeline order. Inside that limit it
 prefers a slot it would win against a contemporary, then an empty (uncontested)
 slot, and only when nothing better is legal a slot it would lose against a
@@ -93,7 +111,12 @@ its face-off — giving up a card it can never field first, with the
 lowest-strength card as the tie-break). Between the draw rung and the discard
 rung it may **retire** one of its own **uncontested** timeline stacks to its
 discard pile when that retirement unblocks a hand card with no legal ordered
-placement. Inside that rule it reads the five slots as a timeline running
+placement **and** the freed slot is likely to be refilled within a short,
+documented horizon — a deterministic retake estimate over the remaining deck
+(the wall is a win condition, so giving up a slot it cannot replace is worse
+than discarding a card it could never play). When the freed slot cannot be
+replenished the AI keeps its wall and takes the discard instead. Inside that
+rule it reads the five slots as a timeline running
 towards 1916: a card whose death year falls in a
 slot's date band goes there, its own adjacent death years stay non-decreasing
 (support-readable adjacency — the retired +1 chronological bonus is gone), and it treats blocking as a
@@ -101,6 +124,25 @@ weighted objective — a winning card whose death date would sweep your placed
 cards away outranks a win that merely denies one of them, which in turn
 outranks an unblocking placement. The four weights are exported, documented
 constants that balance tooling can override without touching policy code.
+
+Where none of the win-first, moment, denial or `instantFaceOff` sacrifice rungs
+applies, the adversary no longer settles for a one-ply static ranking: its
+fallback placement is chosen by a **bounded, deterministic, reply-aware search**
+(`src/TheRisingAdversarySearch.ts`) that walks the adversary's play, the
+player's best reply and the adversary's follow-up under a hard per-decision
+visit budget, pricing the reply before it commits. It leans towards the card's
+own timeline epoch band (an early-slot placement pays an extra epoch penalty,
+because a recent card parked early blocks the early cards to its right) and
+towards building strength on an own stack (a convex force-concentration term
+rewards stacking strength on one slot over spreading cards thin), while the
+acting play's placement score enters the search at every ply. The search sees
+only public information (it never reads the player's hand or either deck
+order), stays pure and deterministic (no `Math.random()`), and reuses the shared
+face-off arithmetic and placement gate, so the rules themselves are unchanged.
+The design record — analysis, algorithm, cost and fairness contract — lives in
+[`docs/ai-adversary-design.md`](docs/ai-adversary-design.md), with the
+before/after figures recorded in
+[`docs/balance/ai-strength-2026-12-19.md`](docs/balance/ai-strength-2026-12-19.md).
 
 ### Core loop
 
@@ -114,12 +156,34 @@ no saved preference (see
 turn and no end-of-board resolution. The
 [Progression mechanics](#progression-mechanics) section below states its rules.
 
-Each turn is a single decision — **draw**, **play**, **discard** or **retire**:
+Under the shipped **turn-draw** default (`VITE_RISING_TURN_DRAW`, on) a turn
+opens with the front card of the draw deck **already drawn** into your hand,
+whenever your hand is below the cap of five and the deck is not empty. The
+automatic draw parks the turn for your whole action window — every action that
+was legal at the start of a turn stays legal, including **moving a timeline
+stack** and **playing a moment** — and a drawn turn is settled by a **play**, a
+**discard**, a **retire**, a **timeline move** or **End turn** (the
+**End turn** pass that hands the round to the adversary without acting), so a turn is
+never stuck after the draw and never spent clicking the deck. The turn-draw
+flag composes with — without depending on — the **draw-and-play** default
+(`VITE_RISING_DRAW_AND_PLAY`, on): each flag resolves independently, and the
+End turn pass is a general pass that always settles a live turn. The **legacy
+build** (`VITE_RISING_TURN_DRAW=false`) keeps the **manual deck click** and has
+no End turn button: the draw is a manual action again — under draw-and-play it
+does not end the turn, and with that flag off it settles the turn. The actions
+are:
 
-1. **Draw** — click the **draw deck** to draw the front card into your hand for
-   free. Drawing is gated only by the deck holding a card and your hand being
-   below the cap of five (a hand at five must play or discard before it can
-   draw again).
+1. **Draw** — under the shipped turn-draw default the front card is drawn into
+   your hand automatically when your turn opens, gated only by the deck holding
+   a card and your hand being below the cap of five (a hand at five must play
+   or discard before it can draw again; an empty deck draws nothing and the
+   turn opens normally). The deck click is superseded: after the automatic draw
+   a second draw in the same turn is refused with the reason that you have
+   already drawn this turn. The **legacy build** (`VITE_RISING_TURN_DRAW=false`)
+   keeps the **manual deck click** as the draw path: clicking the **draw deck**
+   draws the front card into your hand for free, and under the draw-and-play
+   default the draw does not end the turn so you may still play or discard
+   (with draw-and-play off the draw settles the turn as before).
 2. **Play** — select a hand card and click (or drag it onto) a **highlighted
    slot** on the shared board — an empty slot or one that already holds a card.
    What the slot accepts depends on what is already there:
@@ -135,11 +199,14 @@ Each turn is a single decision — **draw**, **play**, **discard** or **retire**
    - **Contested slot (the other side already holds it)** — this is a
      **face-off**, gated by the
      [contemporary rule](#who-may-contest-a-slot) **alone**: you may contest it
-     whenever the two figures could have been alive at the same time, win or
+     whenever each card you lay there could have been alive at the same time as
+     every member of the opposing stack, win or
      lose, **even when the row around it is out of date order**. A legal
      contemporary contest may therefore leave the combined timeline
      non-monotonic — that is intended (the operator's rule), and it is the one
-     case where the row is allowed to read out of order.
+     case where the row is allowed to read out of order. A contest **you start** is
+     confirmed before it resolves and can be cancelled for nothing — see
+     [Confirming a contested placement](#confirming-a-contested-placement).
    - **Stacking and combined plays** — a slot you already hold is not closed to
      you: you may lay one card onto your own stack, or lay **several hand cards
      together** into the same slot as the turn's **single action**, whenever
@@ -149,9 +216,10 @@ Each turn is a single decision — **draw**, **play**, **discard** or **retire**
      death years of cards in other slots never veto the addition — a legal one
      may leave the row out of date order, exactly as a legal contest may (see
      [Stacking and combined plays](#stacking-and-combined-plays)). A **contested**
-     slot relaxes only that play-internal pair: each card must still overlap the
-     opposing figure and your own stack there, but the cards of the play need
-     not overlap each other. A multi-card play must land in **one** slot; cards
+     slot relaxes only that play-internal pair: each card must still overlap
+     **every member of the opposing stack** and your own stack there, but the
+     cards of the play need not overlap each other, and a play that cannot meet
+     any opposing member is refused before it lands. A multi-card play must land in **one** slot; cards
      spread across different slots cost one action each.
 
    Existing cards are never re-sorted.
@@ -182,15 +250,16 @@ Each turn is a single decision — **draw**, **play**, **discard** or **retire**
    moment the selection does; it is presentation only and never changes where
    a play is legal.
 3. **Discard** — select one or more hand cards and click your **discard pile**
-   (beside your deck), or drag **any selected card** onto it: **selecting several
-   cards and discarding discards them all as the turn's single action**, and the
-   drag carries the selection exactly as it does for a play. Discarding
-   **consumes your turn**: the cards move face-up to your discard pile, where
-   they stay — never reshuffled into the deck and never counted towards deck
+   (to the right of your hand), or drag **any selected card** onto it: **selecting
+   several cards and discarding discards them all as one action**, and the drag
+   carries the selection exactly as it does for a play. A discard does **not**
+   consume your turn: the cards move face-up to your discard pile, where they
+   stay — never reshuffled into the deck and never counted towards deck
    exhaustion — so your next turn can draw normally, including after discarding
-   from the hand cap. The discard is the escape hatch when no card in hand can
-   be legally placed; a single-card discard is the one-card case of the same
-   action, and each card is **animated** to the pile (see
+   from the hand cap. After each discard you may discard again (spirits or
+   moments) before ending your turn. The discard is the escape hatch when no card
+   in hand can be legally placed; a single-card discard is the one-card case of
+   the same action, and each card is **animated** to the pile (see
    [Card animations](#card-animations)), so the discard is seen and heard.
 4. **Retire** — with no hand card selected, click the **card face** of one of
    your own timeline stacks to select the **whole** stack, then click your
@@ -204,12 +273,20 @@ Each turn is a single decision — **draw**, **play**, **discard** or **retire**
    there; the hand selection and the timeline selection are mutually exclusive
    (see
    [Moving or retiring a stack on the timeline](#moving-or-retiring-a-stack-on-the-timeline)).
-5. **Adversary turn** — after your action settles, the adversary draws, plays or
+5. **End turn** — the **End turn** button (above your discard pile) exists
+   when the turn-draw ruleset is on. It is a **general pass**: press it when
+   nothing in hand is worth placing and you do not want to discard a card you
+   want to keep, and your turn settles and the round passes to the adversary
+   without drawing or moving a card (one undo step restores the previous turn).
+   It is enabled whenever it is your turn and no draw, discard, retire or
+   face-off presentation is in flight, and a press while one of those is still
+   playing is refused with the reason. The legacy build has no End turn button.
+6. **Adversary turn** — after your action settles, the adversary draws, plays or
    discards by its deterministic policy, obeying the same hand cap and the same
    contested-vs-empty placement gate; it discards when no hand card has a legal
    placement and no draw is legal, or while it cannot draw and the best legal
    placement would lose its face-off.
-6. **Immediate resolution** — a contested slot resolves **the moment it is
+7. **Immediate resolution** — a contested slot resolves **the moment it is
    formed**, inside the same action and with no grace turn and no end-of-round
    beat: each side's **stack** compares **total strength** — the **summed base
    strength** of its members plus the **full base strength** of every
@@ -257,8 +334,11 @@ same `birth + 20` → `death` windows as the
 [contemporary rule](#who-may-contest-a-slot)). A **contested** slot (one the
 other side already holds) is a face-off, and there only the **play-internal
 pair** is relaxed: every card of the play must still share an adult year with
-the **opposing figure** and with **every member of your own stack** in that
-slot, but the cards laid together need not share one with each other. The rule
+**every member of the opposing stack** and with **every member of your own
+stack** in that slot, but the cards laid together need not share one with each
+other. The gate checks the **whole opposing stack**, not just its top card, so a
+play that cannot meet a buried member is refused before it lands and an
+**impossible contest can no longer be formed**. The rule
 is **symmetric** — the adversary plays by the same gate — and an uncontested
 stack still reads as figures who could all have been alive at the same time.
 There is **no depth cap** — only the hand, the deck and the five-slot board
@@ -322,7 +402,7 @@ card reads as its own contributor instead of part of a summed blob. The stack's
 year) and in the **face-off panel**, which states each side's total, its `×N`
 member count and its **support read-out** — the per-member form `+5 (3+1+1)`
 when a 3/3/1 neighbour stack lends +2, naming each contributing card exactly
-as the single representative card the arena stages for it — so dropping the
+as the arena stages every member of that stack — so dropping the
 face total loses no face-off information.
 At rest every overlapping grouping follows one pinned **z-order contract**:
 **left → right = back → front** — a hand row (either side) steps its depth by
@@ -381,8 +461,9 @@ that card's details and offers only the actions the rules allow, so reading and
 acting on a card no longer needs a remembered gesture. It is the pointer route
 to the same facts the card tooltip carries and the same transitions the click
 and drag paths commit: the model is `src/TheRisingContextMenu.ts` and the
-overlay is `src/scenes/TheRisingContextMenuView.ts`, so neither re-implements a
-rule.
+overlay, placement, focus, dismissal and teardown are the engine's shared
+`ui/ContextMenu` component (`ContextMenuView` / `ContextMenuSceneController`), so
+neither re-implements a rule.
 
 - **Hand card** — the menu repeats the tooltip's facts (name, dates, era,
   strength, description) and lists one **Play to Slot N** entry for each slot
@@ -394,18 +475,21 @@ rule.
   summary (every member's strength, the summed total and the representative
   year) and lists **Move up** and/or **Move down** when the adjacent slot is a
   legal destination, plus **Discard** (retire) when the uncontested stack may
-  retire. **Move up** steps the stack to the next **higher-numbered** slot (a
-  stack in Slot 3 moves up into Slot 4) and **Move down** to the next
-  lower-numbered one; the whole stack is the unit, whichever member is
-  right-clicked.
+  retire. **Move up** moves the stack one slot to the **right** on the
+  timeline — the next **higher-numbered** slot, a later time period (a stack in
+  Slot 3 moves up into Slot 4) — and **Move down** moves it one slot to the
+  **left**, the next lower-numbered one (an earlier time period); the whole
+  stack is the unit, whichever member is right-clicked.
 
 Choosing an entry applies exactly the same state transition, undo step,
 transcript entry, animation and settle as the equivalent click or drag, then
 closes the menu; a rejected action surfaces the existing reason above the board
-and leaves state unchanged. The overlay consumes its own mouse press and
-release, so the press on an entry never reaches the game input layer beneath it:
-the card behind the menu is not selected and the choice is never lost to a
-pass-through repaint. The menu dismisses **without changing state** on
+and leaves state unchanged. The game consumes its own mouse press and
+release inside an open menu (`src/scenes/TheRisingContextMenuPressGuard.ts`,
+an interim guard until the engine's component does it), so the press on an entry
+never reaches the game input layer beneath it: the card behind the menu is not
+selected and the choice is never lost to a pass-through repaint. The menu
+dismisses **without changing state** on
 **Escape**, a left- or right-click outside it, a right-click on another card
 (which re-opens for that card), a board repaint or the card leaving play, and
 window blur or a hidden tab. It is always clamped fully inside the viewport —
@@ -461,32 +545,37 @@ Exchange** pages state the same rules with the live constants of the build.
 
 ### Who may contest a slot
 
-A slot may only be **contested** by two figures who could have been alive at
-the same time. Each figure's **adult lifetime** is the inclusive window from
-`birth + 20` to `death` — from the year the figure turns twenty until its death
-year, with no upper age cap (RISE-0MVXW2HRT000GO5E) — and two lifetimes count as
-overlapping when they share even a single year, the `birth + 20` and `death`
-boundary years included. A figure who died before turning twenty has an empty
-window and can never contest a slot.
+A slot may only be **contested** by figures that could have been alive at the
+same time: each card of the contesting play and **every member of the opposing
+stack** must share an adult year. Each figure's **adult lifetime** is the
+inclusive window from `birth + 20` to `death` — from the year the figure turns
+twenty until its death year, with no upper age cap (RISE-0MVXW2HRT000GO5E) — and
+two lifetimes count as overlapping when they share even a single year, the
+`birth + 20` and `death` boundary years included. A figure who died before
+turning twenty has an empty window and can never contest a slot.
 
 **Contested placements answer to this rule alone** (RISE-0MVPAAGM3008OJAB): a
-face-off is legal whenever the two lifetimes overlap, whatever the death years
-of the cards in other slots — so a contemporary contest may leave the combined
-row reading out of date order (Anna Parnell d. 1911, Michael Davitt d. 1906
-contesting the slot beside her, Edward Carson d. 1916 beyond). The death-year
-ordering rule binds **empty** slots only: the row you *open* is the timeline the
-reader follows, and a face-off is decided by whether the two figures could have
-met. See [Core loop](#core-loop) for the placement rules themselves.
+face-off is legal whenever each contested card's lifetime overlaps **every
+member of the opposing stack**, whatever the death years of the cards in other
+slots — so a contemporary contest may leave the combined row reading out of date
+order (Anna Parnell d. 1911, Michael Davitt d. 1906 contesting the slot beside
+her, Edward Carson d. 1916 beyond). The death-year ordering rule binds
+**empty** slots only: the row you *open* is the timeline the reader follows, and
+a face-off is decided by whether the contested cards and every member of the
+opposing stack could have met. Because the gate reads the whole opposing stack,
+an **impossible contest can no longer be formed**. See [Core loop](#core-loop)
+for the placement rules themselves.
 
 The rule is **symmetric**: it gates the player's `canPlaceFromHand` and the
 adversary's `adversary-play` transition alike, and both sides refuse an
 impossible contest with the same reader-facing reason. It decides only whether
-the pair could have met, never who would win — the player may contest any slot
-whose occupant they could have met, win or lose. The adversary additionally
-never plays into a slot whose occupant it could never have met, even when its
-strength would win the face-off; inside that limit it prefers a slot it would
-win against a contemporary, then an empty (uncontested) slot, and only when
-nothing better is legal a slot it would lose against a contemporary.
+they could have met, never who would win — the player may contest any slot whose
+opposing stack they could have met in full, win or lose. The adversary
+additionally never plays into a slot whose opposing stack contains a member it
+could never have met, even when its strength would win the face-off; inside that
+limit it prefers a slot it would win against a contemporary, then an empty
+(uncontested) slot, and only when nothing better is legal a slot it would lose
+against a contemporary.
 
 **Stacks and coexistence.** A stack accepts a new card only when the
 coexistence gate passes **member against member**: the candidate must overlap
@@ -547,13 +636,17 @@ Worked examples (pinned by the rules tests): a champion of strength 3 with two
 strength-1 helpers totals **5** and deals 5 damage; an adversary champion of
 strength 4 with one strength-3 helper totals **7** and deals 7 damage back. A
 champion of 3 with a single strength-3 helper totals **6** — the full helper
-strength, not the retired `ceil(3 / 2) = 2`.
+strength, not the retired `ceil(3 / 2) = 2`. A strength-2 attacker facing a
+strength-2 champion with a strength-1 helper is a **mutual wipe**: the defender
+totals 3 and wins, yet the attacker's 2 damage takes the defending champion to
+zero, so **both champions leave**, the untouched helper stays in its own slot,
+and neither side scores.
 
 **How the read-out names a helper.** The face-off panel's support line and the
 events log name each contributing helper's **per-member** strengths in stack
 order — `+5 (3+1+1)` for a 3/1/1 neighbour stack — rather than one summed figure,
-so the help shown matches the single **representative card** the arena stages
-for it (RISE-0MWJPCUQY001WV1G). A stacked neighbour still contributes
+so the help shown matches the arena, which stages every member of that stack
+(RISE-0MWJPCUQY001WV1G). A stacked neighbour still contributes
 **once** with its **summed base strength**, and a one-member helper still reads
 exactly its own strength. The read-out is presentation only — the totals, the
 victory points and every removal rule are unchanged.
@@ -577,11 +670,65 @@ tables and
 [`docs/balance/face-off-damage-exchange-decision.md`](docs/balance/face-off-damage-exchange-decision.md)
 for the ruleset replacement itself.
 
+### Confirming a contested placement
+
+A face-off **you start** is confirmed before it happens
+(RISE-0MXUB0TD90093OOV, parent RISE-0MXU9ZQ8Q004QFNP). When the play you drop is
+a **prospective** contest — the target slot already holds adversary cards and
+your play joins them — `TheRisingTurnController` applies the play to a
+**provisional** state, reads both sides' contributing support through the rules
+layer's own `evaluateSupportBonus`, and only then decides. An uncontested
+placement commits straight through `commitLegalPlay` exactly as before; a
+contested one opens the gate **before any state, transcript, undo or
+presentation work**.
+
+- **Staging preview** — every member of both sides' contributing support stacks
+  (`SupportBonus.helpers`, expanded bottom → top) slides from its own slot to the
+  contested slot, **fanned per side around the slot centre** through the shared
+  stack-fan geometry (`stackFanSpreads`, budgeted by `supportPreviewFanBudget`
+  against the viewport edge), so each supporting card reads as its own card —
+  its sliver, its top-left strength badge and the fan's tilt — instead of
+  stacking behind its neighbours. The staged cards are raised above the board
+  in fan order while staged; the preview is rules-sourced: the staged set **is**
+  the set the resolution will read, never a reading of the display list. The
+  dialog opens only once the staging slide has settled
+  (`stageSupportPreview`'s completion hook), so every staged card is in place
+  when the question appears.
+- **The dialog** — `Initiate Face-Off?` is a compact, scrim-free confirmation
+  surface (RISE-0MY64FNEJ002XHLK) rather than a full-screen modal: one
+  HUD-parented container holding a small opaque box
+  (`RISING_FACE_OFF_DIALOG_WIDTH` × `RISING_FACE_OFF_DIALOG_HEIGHT`, ≈ 400×116)
+  anchored in the lower band below the staged support fan, with **no**
+  full-screen scrim, so every staged support card at the contested slot stays
+  visible while you answer. It carries exactly `[ Yes ]` and `[ No ]` actions,
+  its box stays interactive so pointer input inside it never leaks to the
+  board, and it is destroyed as a unit on either choice and on scene shutdown.
+  Board, hand and drag input is refused while it is open.
+- **`Yes`** stops the preview tweens and continues through the existing
+  `presentContestedPlacement` sequencer unchanged — the same beats, transcript,
+  VP, damage, removals and autosave behaviour.
+- **`No`** plays the return beats (`returnSupportPreview`): every staged card goes
+  back to the slot it came from, the played card stays at its hand position and
+  the gate is released. Board, hand, deck, VP, turn state, undo stack and
+  transcript are unchanged, no undo command is created, no `placement` or
+  `face-off` transcript event is recorded and there is **no autosave write**.
+  Cancelling costs nothing, so the turn can be spent differently.
+- **The adversary does not ask.** The gate is conditional on player initiation; an
+  adversary-initiated face-off keeps its existing direct sequence and the
+  sequencer's initiator parity still holds.
+- **Reduced motion** keeps the dialog and both actions fully operable with no
+  scheduled animation timers, and stages the same participant set statically, so
+  no information depends on motion (RISE-0MXUB0VTY000H4T8).
+
+The headless harness installs no `onFaceOffConfirmation` hook and so keeps the
+direct sequence: the gate asks a question about spending the turn, and is never a
+rule.
+
 ### Key moments
 
 A **moment** is a second card type that records *something a figure did* — a
 point in time at which a spirit or an adversary acted — and is played onto a
-figure that is **already on the board** to change its strength. Each side has
+**timeline slot**, where it strengthens the characters there. Each side has
 its **own moments deck**, and drawing from your deck may yield **either a
 figure or a moment** (see
 [`docs/key-moments-design.md`](docs/key-moments-design.md) for the mechanic's
@@ -589,38 +736,68 @@ full design, its card anatomy, the worked arithmetic and the adversary's
 moment judgement).
 
 Playing a moment is the turn's **single action** — it replaces draw, play or
-discard — and it may target a figure on **either side** of the board. A figure
-carries at most **one** moment; a second moment cannot be played onto a figure
-that already has one. A moment's strength is **added to that figure's base
-strength**: it raises the
-victory points a losing card concedes, exactly as authored base strength does,
-and it is consumed by the symmetric damage exchange on the same terms (a
-figure reduced to zero by a moment leaves the board). A moment is **not a
-face-off modifier** and never enters the support bonus (see
-[Supporting actors](#supporting-actors)); it is a change to a card's **base
-strength**, in the same way stacking sums its members' base strengths. A
-**single-person** moment is **positive-only** — it can only raise the figure it
-is played on. A **two-person** moment is played on **either participant** at
-the player's choice — `+N` strength on the spirit participant, `−N` on the
-adversary participant — so the same moment can help one side of a face-off or
-hurt the other. The adversary plays moments too, under its existing win-first
-deterministic policy: it never passes over a winning placement to play a
-moment, and otherwise it plays the moment its **weighted-score judgement**
-prices highest, with the moment's **mirrored polarity** read from the card as
-written (`+N` on the adversary participant, `−N` on the spirit participant of
-a two-person moment, positive-only for a single-person moment).
+discard. A moment is placed under the same **year** rules as a character: its
+authored year is a **single-year window** (`[year, year]`, with no maturity
+offset), so it may open an empty **timeline slot** in shared timeline order or
+join a slot its owner already holds, but it may **not** be placed into a slot
+held by the enemy — a moment cannot contest a face-off. A moment occupies its
+owner's side of the slot, and at most **one moment per slot** may stand
+(across both sides).
+
+**A moment on a slot lifts every allied character there.** Its authored value
+is added to **every allied character on that slot** — including characters
+played there later — and the bonus is recomputed from the slot's current
+occupants. The moment's **key figure** — its named participant on the card's
+own side — has its own printed base strength **doubled** in place of that
+bonus, and a two-person moment's **named enemy** — the other participant —
+loses the authored value from its base strength when it stands on that slot's
+opposing side. A **single-person** moment is **positive-only**: every allied
+character on its slot gains its value and never loses strength, and a
+single-person moment names no enemy, so it debuffs no one.
+
+**A moment is not a character.** It never counts towards the whole-timeline
+wall victory and it never lends support. It is **not a face-off modifier** and
+never enters the support bonus (see [Supporting actors](#supporting-actors));
+its adjustment is a change to the affected figures' **base strength**, in the
+same way stacking sums its members' base strengths, so it raises the victory
+points a losing card concedes and is consumed by the symmetric damage exchange
+on the same terms (a figure reduced to zero leaves the board).
+
+**An undefended moment is swept when the enemy takes the slot.** When an enemy
+character is placed onto a slot that holds a moment and **no allied
+characters** of the moment's owner, the moment is **swept from play to its
+owner's face-up discard pile with no battle** — no face-off is resolved and no
+victory points are awarded. A moment on a slot where an allied character
+stands is not swept: the enemy placement resolves as a normal face-off. A
+moment whose last allied character leaves through a face-off stays on its
+slot (inert) until the next placement.
+
+**Polarity is read from the card's own side.** A two-person moment's own-side
+participant is the **key figure**, whose printed strength is doubled in place
+of the bonus, and the opposing participant is the **named enemy**, which
+loses the authored value when it stands on the slot's opposing side — so a
+**spirit card** reads key figure spirit doubled / named enemy adversary `−N`
+and an **adversary card** mirrors it key figure adversary doubled / named
+enemy spirit `−N`.
+
+The adversary plays moments too, under its existing win-first deterministic
+policy: it never passes over a winning placement to play a moment, and
+otherwise it plays the moment its **weighted-score judgement** prices highest
+(slot-targeted: the allied aura swing, the key-figure doubling, the
+named-enemy debuff and a sweep penalty on an undefended slot), with the
+moment's **mirrored polarity** read from the card as written.
 
 **The shipped decks.** Each side's moments deck ships a curated 10–15 sourced
 moment cards (24 in total) spanning all seven era chapters — see
 `src/data/moments.json`, mirrored as `MOMENT_CARDS` in `src/TheRisingContent.ts`
 and validated by `validateMomentCards`. The deck is deliberately scarcer than
-the 67 figures per side: mostly single-person `+1` boosts, with a minority of
+the 68 figures per side: mostly single-person `+1` boosts, with a minority of
 `+2` and a few two-person `+N`/`−N` cards, and no figure appears on more than
 one card.
 
 **In play.** A session's deck is a composed draw stream: a side's seeded figure
 shuffle with that side's moments interleaved at deterministic seeded positions
-(`composeDrawStream`). Because the deck is 67 figures plus 12 moments per side,
+(`composeDrawStream`). Because the deck is 68 figures plus 12 moments per side,
 roughly **one draw in six** yields a moment, so the second card type is a real
 presence in every match rather than a rules-only concept. The same seed
 reproduces the same composed deck, and filtering the moments out restores the
@@ -638,9 +815,23 @@ touch) shows the card tooltip after the shared hover-intent dwell — 1 s with a
 mouse, 0.5 s for a touch hold, so sweeping across faces never flashes tooltip
 text (RISE-0MWNEACUU009KOTH): the full historical text, the figures involved and
 the polarity rule. Once it is up, the tooltip keeps following the pointer across
-the same card while the pointer stays on it. The
-shared metrics live in `src/scenes/TheRisingCardFace.ts` and the tooltip
-composition in `src/TheRisingCardTooltip.ts`.
+the same card while the pointer stays on it. Once a moment is played onto a
+slot, it stands on that slot **as a card face in its side's stack/fan** — below
+the slot centre for the player and above it for the adversary, in the same fan
+order and z-order as every other card there — rather than as an attachment chip
+on a figure (RISE-0MX2DW63R0026YEP). Every allied figure on that slot still
+carries the moment's details in its own tooltip — appended after the figure's
+facts and, in a stack, after the stack summary — so a player can read what the
+slot's moment does without a separate surface (RISE-0MWTXTO86004BKXJ). Each
+figure a slot-bound moment affects also paints a small signed `+N`/`−N` bonus
+icon directly below its strength badge, listing the value the rules-layer aura
+contributes to **that specific character** (the plain allied `+value`, a key
+figure's doubled printed strength, or a two-person moment's named-enemy `−value`
+on the opposing side), for both the player and the adversary; the main badge
+keeps the figure's own base strength (`authored − attrition damage`, the moment
+not folded in). The shared metrics live in `src/scenes/TheRisingCardFace.ts`,
+the aura read in `src/TheRisingRules.ts` (`slotMomentContributionForFigure`)
+and the tooltip composition in `src/TheRisingCardTooltip.ts`.
 
 The in-game **Help → Key Moments** page states the same rule in player-facing
 language (RISE-0MWJ74O1E009NYXW).
@@ -652,7 +843,12 @@ How a match ends is part of the shipped `progressiveFaceOff` rules (see
 action at all** — no card to place, draw or discard, so it has an empty hand
 and an empty deck — or a single side completes the **whole-timeline wall** (a
 character in every slot; RISE-0MW7V58ZP0058NMI). The old last-slot trigger is
-gone; the wall both ends and decides the match.
+gone. A completed wall no longer ends the match on the action that builds it:
+the opponent is granted **exactly one final turn** to break it (the *final
+chance*, RISE-0MX1TBYQ4005NWI3). A face-off **win or an exact tie** into a wall
+slot breaks the wall and play continues; a loss, or any turn that leaves the
+wall standing, forfeits and the match settles at the end of that turn — the wall
+both ends and decides the match only once it is unanswered.
 
 Victory points come from **won face-offs**: a won face-off scores the summed
 base strength of the opposing cards the resolution removed (each member 1–3 —
@@ -674,10 +870,12 @@ A build can also play the **timeline-victory** ruleset
 (`VITE_RISING_TIMELINE_VICTORY`, on by default — see
 [Build-time gameplay configuration](#build-time-gameplay-configuration)). A
 side that holds **at least one of its own characters in every slot** then wins
-the match **regardless of the victory-point balance**. It **ends the match**: a
-wall completed by one side is an end trigger on its own (RISE-0MW7V58ZP0058NMI,
-Q2=A), so building the whole timeline (“a wall across history”) wins the Match
-immediately. When both sides control the timeline, or
+the match **regardless of the victory-point balance**. A completed wall grants
+the opponent **one final turn** to break it (RISE-0MX1TBYQ4005NWI3): a face-off
+**win or an exact tie** into a wall slot breaks the wall and play continues,
+while a turn that leaves the wall standing ends the match at its end — building
+the whole timeline (“a wall across history”) is a near-win the opponent can
+still answer, not an instant result. When both sides control the timeline, or
 neither does, the victory-point rule above decides — including the level
 standing as a player win — while a timeline-control win is decisive even with
 level totals.
@@ -698,7 +896,8 @@ Gaelic, Old English and Anglo-Irish figures across communities.
 ### End-of-match dialog
 
 When the match ends — a side can make no legal action at all (an empty hand
-and an empty deck), or a single side completes the whole-timeline wall — the
+and an empty deck), or a completed whole-timeline wall that survived the
+opponent's single final chance — the
 result is presented in a **dialog centred on the game
 viewport**. The dialog appears only after the deciding face-off beats finish, so
 the face-offs stay readable first (see
@@ -806,11 +1005,12 @@ git submodule update --init --recursive
 ## Install, test and build
 
 ```bash
-npm install       # install the dependency tree
-npm test          # full unit suite (vitest run --project unit, ~8 min: 250-seed evidence sweeps)
-npm run test:dev  # fast feedback profile (vitest run --project fast, ~25 s)
+npm install        # install the dependency tree
+npm test           # full unit suite (vitest run --project unit, ~8 min: 250-seed evidence sweeps)
+npm run test:dev   # fast feedback profile (vitest run --project fast, ~25 s)
+npm run test:smoke # browser smoke spec only (headless Chromium, retry-once, ~30 s)
 npx tsx core/scripts/vitest-run-with-retry.ts --project browser --timeout-ms 2400000  # browser suite (headless Chromium, retry-once)
-npm run build     # type-check (tsc --noEmit) + production bundle into dist/
+npm run build      # type-check (tsc --noEmit) + production bundle into dist/
 ```
 
 The unit and browser suites are separate vitest **projects** defined in
@@ -828,10 +1028,39 @@ test file selects **only that file**
 the whole suite), while the pinned `suiteCommands` stay the dev-push
 full-suite gate (see [docs/dev/pre-push-hook.md](docs/dev/pre-push-hook.md)).
 Typed runs go through `run_tests.py --type unit|smoke|fast`; only
-`--scope full --type full` (the dev-push gate) is release evidence — a fast
-or unit run never counts as one. `npm run test:smoke` is not wired in this
-repository (it points at a missing `scripts/run-smoke-tests.sh`; tracked
-separately).
+`--scope full --type full` (the dev-push gate) is release evidence — a fast,
+smoke or unit run never counts as one.
+
+`npm test` is the `test:unit` script (the same `vitest run --project unit`
+command, so `npm test` and `npm run test:unit` are interchangeable). Every
+`package.json` script and repo-local script capability is documented in
+[docs/dev/npm-scripts-reference.md](docs/dev/npm-scripts-reference.md).
+
+`npm run test:smoke` runs `scripts/run-smoke-tests.sh`, a thin repo-local
+wrapper around the browser smoke spec
+(`tests/the-rising/the-rising-smoke.browser.test.ts`) — the same command as
+`/skill:test --type smoke`, pinned together by
+`tests/the-rising/smoke-script-wiring.test.ts`. It is *not* the engine's
+`core/scripts/run-smoke-tests.sh`: that script needs a `smoke` vitest project
+and repo-root helper scripts this repository does not have. Reach for it for a
+~30 s behavioural check of the scene shell, decks, board, hands and HUD.
+
+**Browser specs drive pointer drags through the shared completion-driven
+helper** `tests/the-rising/dragGestures.ts` (`dragGesture` / `startDragGesture` /
+`moveDragPointer` / `releaseDragGesture`) — never a fixed sleep per beat. A
+drag is a *frame-loop* event (the 5 px `DRAG_THRESHOLD` for `dragstart`, the
+200 ms snap-back and 240 ms reorder tweens for the outcome), so on a
+CPU-starved host a `setTimeout` beat races the loop and the same spec passes
+on an idle machine and fails on a loaded one
+(RISE-0MXHG3T32005V1FY, RISE-0MX7O0XGD004UTIA). The helper waits for the
+gesture's own observable progress (`TheRisingTurnController.isCardDragInFlight`,
+then the pressed card's tweens), fails loudly when a drag never starts, and
+spends **one** 30 s budget per gesture so a wedged loop fails as an assertion
+instead of hanging to the browser project's 240 s `testTimeout` — and the
+browser project's teardown hooks carry an explicit 300 s `hookTimeout` (above
+the test budget) so host contention cannot fail them on Vitest's 30 s
+browser-mode default — see
+[docs/dev/unit-test-timings.md](docs/dev/unit-test-timings.md#browser-suite-pointer-drags).
 
 Run the game locally in watch mode:
 
@@ -874,6 +1103,14 @@ submodule tracks the engine's `dev` branch explicitly (`branch = dev` in
 `.gitmodules`), so `--remote` resolves `dev` rather than whatever the remote's
 default `HEAD` happens to be.
 
+If `core/node_modules` is ever left broken (an `npm install` run inside a
+worktree's `core` leaves a self-referential `core/node_modules/node_modules`
+tree), `npm run core:deps` runs `scripts/bootstrap-core-deps.mjs` — the
+`bootstrap-core-deps` repair command. It rebuilds the tree from an existing
+engine install, verifies every declared dependency, is a no-op on a healthy
+tree, and refuses to build inside a worktree; see
+[docs/dev/npm-scripts-reference.md](docs/dev/npm-scripts-reference.md#core-deps-and-bootstrap-core-deps).
+
 Serve the production bundle locally:
 
 ```bash
@@ -902,8 +1139,8 @@ audit.
 
 ### Balance tooling
 
-The 67-spirit roster and 67-adversary deck must stay balanced: equal strength
-points per deck (138 each), a bell-shaped 1/2/3 distribution in every era
+The 68-spirit roster and 68-adversary deck must stay balanced: equal strength
+points per deck (140 each), a bell-shaped 1/2/3 distribution in every era
 chapter on both sides, a per-era Spirit-vs-Adversary point difference of at
 most 1, and a women's mean strength slightly above the men's
 (`0 < difference <= 0.5`). The solver and its invariants live in
@@ -945,6 +1182,11 @@ Exit codes:
 When a roster grows, run the dry run first: it names every era chapter that is
 no longer bell-shaped and the exact cards the re-assignment would move.
 
+`npm run balance:drift-report` (shared with the sibling main-street tooling)
+prints the balance drift report for the current data; the full script surface
+is indexed in
+[docs/dev/npm-scripts-reference.md](docs/dev/npm-scripts-reference.md#balance-and-measurement).
+
 ### Spread tooling
 
 The two figure decks must also stay evenly spread across the seven era
@@ -953,6 +1195,12 @@ chapters: each chapter should hold within ±1 card of that deck's derived mean
 counts straight from `ERAS`, `SPIRITS` and `ADVERSARIES` (no literal deck size
 or per-chapter count anywhere), and `npm run balance:spread` is the
 designer-facing command that reports the current spread.
+
+A chapter named in the authored `ERA_SPREAD_ALLOWANCE` table (also in
+`src/TheRisingEraSpread.ts`) gets that many cards of extra headroom on top of
+the base band. `fenians-land-war-home-rule` carries a one-card allowance so the
+11-card Pat Nally / W. E. Forster chapter passes at the 68-card mean of 9.71;
+every other chapter is still held to the base ±1 band.
 
 ```bash
 npm run balance:spread            # human-readable report
@@ -972,7 +1220,7 @@ Exit codes:
 
 | Code | Meaning |
 |------|---------|
-| `0` | Every chapter of every deck is within ±1 of its deck's mean. |
+| `0` | Every chapter of every deck is within its tolerance (base ±1 plus any authored chapter allowance). |
 | `1` | At least one chapter is out of tolerance (safe to use as a CI gate). |
 | `3` | A usage or input error (unknown flag). |
 
@@ -996,6 +1244,8 @@ changing one requires a new build:
 | `VITE_RISING_FACE_OFF_SUPPORT_SWEEP` | `true`, `false` | `true` (on) |
 | `VITE_RISING_TIMELINE_VICTORY` | `true`, `false` | `true` (on) |
 | `VITE_RISING_SLOT0_SHIFT` | `true`, `false` | `false` (off) |
+| `VITE_RISING_DRAW_AND_PLAY` | `true`, `false` | `true` (on) |
+| `VITE_RISING_TURN_DRAW` | `true`, `false` | `true` (on) |
 
 `progressiveFaceOff` resolves contested slots immediately; slot 0
 plays as an ordinary slot unless the **slot-0 shift** flag
@@ -1047,9 +1297,11 @@ timeline wins the match **regardless of the victory-point balance**. An opposing
 character in a slot does not break control; only the side's own coverage counts.
 
 It adds **one new end trigger**: the immobility end (a side can make no legal
-action) and — when a single side completes it — the whole-timeline **wall**
-(RISE-0MW7V58ZP0058NMI, Q2=A: a side that controls the whole timeline ends the
-match immediately). When **both** sides
+action) and — when a single side completes it and the opponent's one final
+chance fails to break it — the whole-timeline **wall**
+(RISE-0MW7V58ZP0058NMI, extended by the final chance RISE-0MX1TBYQ4005NWI3: a
+completed wall grants the opponent one turn to break it with a face-off win or
+an exact tie; an unanswered wall ends the match on timeline control). When **both** sides
 control the timeline, or **neither** does, the canonical victory-point rule
 decides (most VP wins; a level standing is a player win, decision D2), while a
 timeline-control win is reported as **decisive** even when the VP totals are
@@ -1111,6 +1363,87 @@ VITE_RISING_SLOT0_SHIFT=true \
   VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff npm run build
 ```
 
+**Draw and play (`VITE_RISING_DRAW_AND_PLAY`).** An independent boolean
+build-time flag — **on by default** — selects whether a side may **draw a card
+and then act** in the same turn. With the flag **on** a drawn turn may be
+followed by a play or by one or more discards: the manual draw remains a legal
+action, but a drawn turn must be followed by a play or a discard (a draw is
+never a standalone turn), and a side cannot draw twice. It composes with the
+shipped **turn-draw** default (`VITE_RISING_TURN_DRAW`, on): with both on, the
+turn opens with the draw already done and the drawn turn is settled by a play,
+a discard, a retire or **End turn** (the general pass that always settles a
+live turn).
+The existing draw legality is unchanged — a draw is refused while the hand is at
+the five-card cap or the deck is empty, so at the cap the turn is play or
+discard only. The adversary follows the same two-step turn: it draws first when
+the draw is legal, then plays its best placement or discards (at the cap or with
+an empty deck it acts without drawing). With the flag **off** the legacy
+one-action turn is kept: draw, play, or retire is the turn, a draw ends the
+turn, and the drawn card stays inert until the next turn; discard remains the
+exception, since each discard leaves the turn open so you may discard again
+before ending it. The adversary's one-action decision ladder is unchanged.
+
+The flag is **orthogonal** to every other `VITE_RISING_*` variable. Accepted
+values are `true` and `false` (trimmed, case-insensitive); unset, blank and
+anything else resolve to **on** (the default) with one diagnostic and never
+throw, so a build that says nothing ships draw-and-play. There is no Settings
+Panel entry and no saved preference — changing it requires a new build. It is
+parsed by `src/TheRisingDrawAndPlay.ts` only (`getDrawAndPlay()` is the single
+read point, with `parseDrawAndPlay` for the pure parse); the rules, adversary
+and turn controller read it through that resolver, so a flag-off build restores
+the legacy turn byte-for-byte (pinned by a regression suite behind the
+override).
+
+```bash
+# Build the legacy one-action turn:
+VITE_RISING_DRAW_AND_PLAY=false npm run build
+# It composes with the shipped mechanic and the other flags:
+VITE_RISING_DRAW_AND_PLAY=false \
+  VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff npm run build
+```
+
+**Turn draw (`VITE_RISING_TURN_DRAW`).** An independent boolean build-time flag
+— **on by default** — decides how a turn opens. Both of its behaviours are
+gated by the one flag, never separately:
+
+- **On (the shipped default)** — the turn-draw ruleset. Your turn opens with
+the front card of the draw deck **already drawn** into your hand whenever your
+hand is below the cap of five and the deck is not empty (at the cap or with an
+empty deck the turn opens normally with no draw and no refusal), and an **End turn**
+button (above your discard pile) is available as a **general pass** so you can settle a drawn
+turn without acting — the escape hatch for when nothing in hand is worth
+placing and you do not want to discard a card you want to keep. End turn never
+draws and never moves a card; it is one undo step. The manual deck click is
+superseded: no second draw is possible in a turn.
+- **Off (`VITE_RISING_TURN_DRAW=false`)** — the legacy **manual-draw** ruleset.
+The player clicks the draw deck to draw, no card is drawn automatically at the
+turn start, and **no End turn button exists**, so a turn settles only through
+a play, discard, retire or legacy draw.
+
+The flag is **orthogonal** to every other `VITE_RISING_*` variable and composes
+with — without depending on — the **draw-and-play** flag
+(`VITE_RISING_DRAW_AND_PLAY`): each resolves independently, so either flag can
+be set without the other (both on is the shipped default; `turn-draw` on with
+`draw-and-play` off still opens each turn with the automatic draw and the End
+turn pass, while `turn-draw` off restores the manual deck click whatever
+draw-and-play says). Accepted values are `true` and `false` (trimmed,
+case-insensitive); unset, blank and anything else resolve to **on** (the
+default) with one diagnostic and never throw, so a build that says nothing
+ships the turn-draw ruleset. There is no Settings Panel entry and no saved
+preference — changing it requires a new build. It is parsed by
+`src/TheRisingTurnDraw.ts` only (`getTurnDraw()` is the single read point, with
+`parseTurnDraw` for the pure parse); the rules, adversary and turn controller
+read it through that resolver, and a flag-off build restores the legacy
+manual-draw behaviour (pinned by a regression suite behind the override).
+
+```bash
+# Build the legacy manual-draw turn (manual deck click, no End turn button):
+VITE_RISING_TURN_DRAW=false npm run build
+# It composes with the other flags without depending on draw-and-play:
+VITE_RISING_TURN_DRAW=false \
+  VITE_RISING_PROGRESSION_MECHANIC=progressiveFaceOff npm run build
+```
+
 ## Project layout
 
 | Path | Purpose |
@@ -1120,12 +1453,14 @@ VITE_RISING_SLOT0_SHIFT=true \
 | `src/` | Game code: content, rules, economy, adversary turn, scene, renderer, animator and turn controller. |
 | `src/TheRisingAdversary.ts` | The pure, deterministic adversary turn (hand, free draw, contested-vs-empty placement gate and unplayable-first discard). |
 | `src/TheRisingProgression.ts` | The build-time progression-mechanic resolver: reads `VITE_RISING_PROGRESSION_MECHANIC` once and exposes `getProgressionMechanic()` as the single source of truth (see "Build-time gameplay configuration"). |
-| `src/TheRisingTimelineVictory.ts` | The build-time timeline-victory resolver: reads `VITE_RISING_TIMELINE_VICTORY` once and exposes `getTimelineVictory()` as the single source of truth for the second win condition (a completed whole-timeline wall ends the match in that side's victory; see "Build-time gameplay configuration"). |
+| `src/TheRisingTimelineVictory.ts` | The build-time timeline-victory resolver: reads `VITE_RISING_TIMELINE_VICTORY` once and exposes `getTimelineVictory()` as the single source of truth for the second win condition (a completed whole-timeline wall grants the opponent one final turn; an unanswered wall wins the match on timeline control; see "Build-time gameplay configuration"). |
+| `src/TheRisingDrawAndPlay.ts` | The build-time draw-and-play resolver: reads `VITE_RISING_DRAW_AND_PLAY` once and exposes `getDrawAndPlay()` as the single source of truth for the two-step turn (a draw followed by a play or a discard; on by default — see "Build-time gameplay configuration"). |
+| `src/TheRisingTurnDraw.ts` | The build-time turn-draw resolver: reads `VITE_RISING_TURN_DRAW` once and exposes `getTurnDraw()` as the single source of truth for the turn-draw ruleset (the turn opens with the draw already done and the HUD End turn pass is available; off keeps the manual deck click and has no End turn button; on by default — see "Build-time gameplay configuration"). |
 | `src/TheRisingSlot0Shift.ts` | The build-time slot-0 shift resolver: reads `VITE_RISING_SLOT0_SHIFT` once and exposes `getSlot0Shift()` as the single source of truth for the legacy slot-0 "shift left" mechanic (both-stack removal, the left shift and the cascade; the award stays damage-based; off by default — see "Build-time gameplay configuration"). |
 | `src/TheRisingSupportSweep.ts` | The build-time support-sweep resolver: reads `VITE_RISING_FACE_OFF_SUPPORT_SWEEP` once and exposes `getFaceOffSupportSweep()` as the single source of truth for whether a defeat sweeps the losing side's contributing supporters (on by default — see "Build-time gameplay configuration"). |
-| `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row spread across the board band with a reserved end margin at each side (so an end slot's fanned, tilted stack stays clear of the band edge), a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands and both VP totals. The board band is centred on the viewport (its `left`/`center`/`right` anchors are 0.1125/0.5/0.8875), so the timeline row's envelope midpoint sits at the viewport midpoint (RISE-0MW0UUYAT008JYDD). |
+| `src/layouts/rising.layout.json` | The SLL layout document that positions the whole board: the shared five-slot board row spread across the board band with a reserved end margin at each side (so an end slot's fanned, tilted stack stays clear of the band edge), a single left-hand deck column (the player's deck in the bottom-left corner, level with the player hand; the adversary's deck at the left edge, level with the adversary hand), both full-width centred hands and both VP totals. The `endTurn` zone sits directly above the player's discard pile and carries the `endTurn.center` anchor (normalised `x` 0.94, `y` 0.7065 — horizontally centred on the discard pile's column, vertically centred in the gap below the timeline row), which positions the **End turn** button above your discard pile when `VITE_RISING_TURN_DRAW` is on (RISE-0MXN5P81T0097O33; producer review 2026-12-28). Each side's face-up discard pile sits to the **right** of its own hand in the far-right margin of its row (anchor `x` 0.94, the mirror of the `x` 0.06 deck column, so a pile is the same distance from the right screen edge as its row's draw deck is from the left edge), so each row reads `deck → hand → discard` (RISE-0MX5UZAX4001TQ8K; producer review 2026-12-28, RISE-0MXN027SG002QVJ9). The board band is centred on the viewport (its `left`/`center`/`right` anchors are 0.1125/0.5/0.8875), so the timeline row's envelope midpoint sits at the viewport midpoint (RISE-0MW0UUYAT008JYDD). |
 | `src/data/sources.json` | Machine-readable historical source citations. |
-| `src/data/adversaries.json` | Machine-readable adversary deck (67 cards, 1:1 with the spirits). |
+| `src/data/adversaries.json` | Machine-readable adversary deck (68 cards, 1:1 with the spirits). |
 | `src/help-content.json` | In-game help copy. |
 | `tests/` | Vitest unit and browser suites. |
 | `public/assets/` | Audio and thumbnail assets bundled into the build. |
@@ -1206,7 +1541,11 @@ game-specific notes:
   indication panel lands instantly carrying every strength value and outcome
   (each side's base strength, support bonus and total, plus the result), the
   decided combats still play their slash and VP-pop audio beats, and the
-  settled repaint paints the removals, so nothing is lost.
+  settled repaint paints the removals, so nothing is lost. The crumple's
+  defeat sound is the one deliberate audio exception: because the crumple never
+  runs under reduced motion, its `sfx-crumble-defeat` sting is **not** played
+  at all (RISE-0MX0NRLXB007DVJJ, parent AC4) — a crumple sound would announce a
+  motion that never happens — while the other beats keep their audio.
 - **Discard flights** — a discard is **seen and heard**: the discarded card
   flies from where the player saw it — its hand position is captured **before**
   the repaint destroys the sprite — to its owner's discard pile centre, and the
@@ -1335,7 +1674,9 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   the pointer (or pressing and holding, on touch) **anywhere on the card face**
   — the portrait art, the accent band, the name, the dates,
   the strength badge or the border — shows a tooltip with all the information
-  about that card: name, dates, era, strength and description, via the engine's
+  about that card: name, dates, era, strength and description — plus, on the
+  board, the stack summary when the card sits in a stack and the full details
+  of any key moment bound to its slot — via the engine's
   shared tooltip (`core/src/ui/Tooltip.ts`; the tooltip can be disabled with the
   Tooltips toggle in Settings). The tooltip is gated on **hover intent**
   (RISE-0MWNEACUU009KOTH): it appears only once the pointer has rested on the
@@ -1375,11 +1716,15 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
   SFX (including `sfx-card-discard`'s `card-discard.wav`) are copies of the
   shared default set; the four face-off SFX
   (`sfx-slash-impact`, `sfx-face-off-reveal`, `sfx-float-in-whoosh`,
-  `sfx-land-tick`) are ToneForge-generated and committed as WAV assets. The
+  `sfx-land-tick`) and the defeat `sfx-crumble-defeat`
+  (`crumble-defeat.wav`, `tf generate --recipe card-combo-break --seed 48`)
+  are ToneForge-generated and committed as WAV assets. The
   immediate-resolution presentation schedules `sfx-slash-impact` (the attack
-  beat); the other three stay in the catalogue — loaded by the scene and
-  playable through `SoundManager` — but are no longer scheduled, because the
-  board-end sequence that played them is gone (RISE-0MVPY83CA00335W3).
+  beat) and `sfx-crumble-defeat` (the crumple's start, once per defeated card,
+  silent under reduced motion); the other three stay in the catalogue — loaded
+  by the scene and playable through `SoundManager` — but are no longer
+  scheduled, because the board-end sequence that played them is gone
+  (RISE-0MVPY83CA00335W3).
 
   A face-off plays the same **face-off key sequence** whichever side starts it
   (RISE-0MWMPAW9P002DGZF): `sfx-card-swap` on the placement,
@@ -1403,9 +1748,9 @@ and `sfx-illegal-move`. The copy is never re-worded at the UI layer: it lives in
 
 ### Regenerating the face-off SFX
 
-The four face-off resolution sounds are generated deterministically with the
-ToneForge CLI (`tf generate`, pinned recipes and seeds) so the committed WAVs
-are reproducible:
+The face-off resolution sounds and the defeat sting are generated
+deterministically with the ToneForge CLI (`tf generate`, pinned recipes and
+seeds) so the committed WAVs are reproducible:
 
 ```bash
 # Slash/impact — played when the winning card's slash lands on the loser
@@ -1424,6 +1769,12 @@ tf generate --recipe whoosh-air-swish --seed 43 \
 # Card-landing tick (catalogue asset; not currently scheduled)
 tf generate --recipe card-timer-tick --seed 44 \
   --output public/assets/audio/the-rising/land-tick.wav
+
+# Defeat sting — played once at the start of a defeated card's crumple phase
+# (silent under reduced motion). A descending dissonant tone plus a noise
+# burst — the card-combo-break interruption signature for a card destroyed.
+tf generate --recipe card-combo-break --seed 48 \
+  --output public/assets/audio/the-rising/crumble-defeat.wav
 ```
 
 The keys live in `THERISING_SFX_KEYS` (`src/scenes/TheRisingConstants.ts`),
@@ -1486,9 +1837,17 @@ enough that each stage can be followed:
   and draws a slash across the loser, the loser counter-strikes, both cards'
   strength badges repaint to their **truthful** reduced values, a readable
   pause separates exchanges, and the exchange that takes a card to zero
-  **crumbles** it out (scales down and fades over `RISING_CRUMBLE_DURATION`,
-  500 ms) before the beat settles. The duel is **derived from the resolution
-  record** (`duelExchangePlan`): the loser falls one point per exchange to
+  **crumples** it out (scales down and fades over `RISING_CRUMBLE_DURATION`,
+  1,500 ms) and then **throws** it clear of the screen over
+  `RISING_THROW_DURATION` (1,000 ms) before the beat settles. That is the one
+  exit contract, `RISING_DEFEAT_EXIT_MS` (2,500 ms): a 1.5 s crumple followed
+  by a 1 s throw of `RISING_THROW_DISTANCE` — the canonical viewport height
+  plus one card height, so the card always ends fully off screen — away from the
+  board in the defeated card's own direction (player → down, adversary → up).
+  The contested
+  step budget charges that whole exit for every card it removes. The duel is
+  **derived from the resolution record** (`duelExchangePlan`): the loser falls
+  one point per exchange to
   zero, the winner falls only by the damage it actually absorbed, and the
   exchange count is the loser's point swing — so the animation can never
   disagree with the rules. The cadence is a named, tested schedule, not
@@ -1497,9 +1856,13 @@ enough that each stage can be followed:
   floored at `RISING_EXCHANGE_DURATION_MIN` (200 ms) so a long duel
   accelerates without blurring, with `RISING_EXCHANGE_PAUSE` (150 ms) between
   exchanges; the step's total is asserted against `RISING_FACEOFF_STEP_BUDGET`
-  (3,500 ms) via `duelStepFitsBudget` **before** any tween runs, so a future
-  re-tune fails loudly instead of silently lengthening the face-off. Both
-  sides' support helpers are staged in the arena rows beside their champions
+  (7,000 ms) via `duelStepFitsBudget` **before** any tween runs, so a future
+  re-tune fails loudly instead of silently lengthening the face-off. The
+  recorded budget derives from the cadence itself: the four exchanges the
+  shrinking schedule produces (600 + 420 + 294 + 205.8 ms), their three 150 ms
+  pauses, and two full 2,500 ms defeat exits for a mutual wipe total 6,969.8 ms,
+  recorded as 7,000 ms. Both sides' support helpers are staged in the arena
+  rows beside their champions
   for the duel, so their base strength reads throughout, and the survivors
   return home with the clear. Presentation only: the settled board,
   the VP award, the transcript and the end-condition evaluation are exactly
@@ -1508,17 +1871,30 @@ enough that each stage can be followed:
 
 - **Exit beat** (RISE-0MWOW7KL1003UFAW) — every card a face-off removes leaves
   with the same visible exit a paired duel defender plays, so no card ever just
-  blinks away. A card struck down in an exchange already **crumbles** (see
-  *The duel*); this beat covers the cards an exchange never reaches.
+  blinks away. A card struck down in an exchange already **crumples and is
+  thrown** (see *The duel*); this beat covers the cards an exchange never
+  reaches.
   `fadeFlightlessRemovedCards` fades each removed card that has no disposal
-  flight where it stood — notably a supporter the support-sweep ruleset takes
-  with the lost contest — through the shipped `crumbleCards` /
-  `RISING_CRUMBLE_DURATION` (500 ms), matching a duelled defender exactly. It
+  flight where it stood — a removed card the all-participant arena rows could
+  not seat (the rows stage every participant, so this is the fallback for a
+  record with no participant to stage) — through the same `crumbleCards`
+  two-phase exit (`RISING_CRUMBLE_DURATION` crumple then
+  `RISING_THROW_DURATION` throw, 2,500 ms in all), matching a duelled defender
+  exactly. Every card carries its
+  own side into the batch, so two rows' cards are thrown in opposite
+  directions. It
   runs on the arena tail (`presentArenaStep`'s stage clear), which skips the
-  cards the arena already staged so a swept supporter still leaves visibly. A
+  cards the arena already staged — under the all-participant rows
+  (RISE-0MXUB0ULW007RC7A) a swept supporter is staged and leaves through the
+  arena's own duel/straggler exit, so this beat is the fallback rather than a
+  swept supporter's only exit.
+  Its start is audible: `sfx-crumble-defeat` (a ToneForge `card-combo-break`
+  sting, recipe seed 48) plays once per card as its crumple begins, through the
+  animator's `playSfx` path so mute/failure handling is unchanged — and it is
+  silent under reduced motion, where there is no crumple. A
   `discard`-destined disposal flight keeps its own pile exit, a tie's own
-  contesting cards keep the mutual-destruction beat (while a helper that same
-  tie sweeps leaves through the exit beat), survivors are never faded, a card
+  contesting cards keep the mutual-destruction beat (a swept helper is staged
+  and paired too), survivors are never faded, a card
   whose sprite cannot be resolved is skipped gracefully, and under reduced
   motion the settled repaint still paints the removal with no new travel.
   Presentation only: the VP award, the damage exchange, the settled board, the
@@ -1539,14 +1915,20 @@ enough that each stage can be followed:
   `RISING_ARENA_ROW_DEPTH` 40).
   - **Reveal** — `stageReveal` fades the backdrop in over
     `RISING_ARENA_REVEAL_FADE_DURATION` (500 ms) while every staged card lifts
-    into its row seat over `RISING_ARENA_CARD_LIFT_DURATION` (700 ms); the two
-    run in parallel and settle on `RISING_ARENA_STAGE_REVEAL_MS` (700 ms), a
-    derived constant asserted against the stage budget
-    (`stageRevealFitsBudget`) at module load.
+    into its row seat over `RISING_ARENA_CARD_LIFT_DURATION` (700 ms) and
+    **straightens upright** — the lift tweens the card's `rotation` to 0, and
+    the reduced-motion snap seats it at 0 — so a card lifted out of a fanned
+    stack (up to the 19° fan tilt) faces off in a straight rank rather than at a
+    lean; the two motions run in parallel and settle on
+    `RISING_ARENA_STAGE_REVEAL_MS` (700 ms), a derived constant asserted against
+    the stage budget (`stageRevealFitsBudget`) at module load.
+    (RISE-0MX0I0IIQ001I4Z7)
   - **Rows** — `composeArenaRows` derives both rows from the resolution record
     (never from visual state), ordered **weakest → strongest with the weakest at
-    the left**; a supporter the contest removed is not staged, and unequal-width
-    rows centre on the same row band.
+    the left**; every participant is staged — every member of both contested
+    stacks and every member of each contributing support stack on both sides,
+    including the supporters the resolution removes (flagged so their removal
+    still plays visibly) — and unequal-width rows centre on the same row band.
   - **Duels follow the record** — `arenaDuelSequence` stages the fight the record
     describes: a decided step is derived from the exchange's `absorbed` lists,
     one exchange per absorbed damage point in absorption order, so every hit
@@ -1556,34 +1938,72 @@ enough that each stage can be followed:
     1, and no card is ever staged as a stand-in for another. A record with no
     exchange (a tie, or a pre-exchange fixture) falls back to pairing each row's
     left-most cards, weakest pair first.
-    `duelPairs` plays each pair with the existing exchange/crumble beat (no new
-    fight motion), counting each card down from the point's recorded
+    `duelPairs` plays each pair with the existing exchange beat (no new fight
+    motion), counting each card down from the point's recorded
     `strengthBefore` to its `strengthAfter` (`arenaRowFinalStrength` reads the
-    record's reduction; nothing is invented).
+    record's reduction; nothing is invented), and the loser leaves through the
+    two-phase crumple-and-throw exit.
     Once the last pair resolves, every removed **straggler** — a card the record
-    removes that no exchange stages — is consumed with that same crumble beat
-    where it stood, so it leaves exactly like a paired defender instead of
+    removes that no exchange stages — is consumed with that same
+    crumple-and-throw exit where it stood, thrown away from its own row, so it
+    leaves exactly like a paired defender instead of
     vanishing when the stage clears; a straggler the record keeps is never
     faded, and one whose sprite cannot be resolved is skipped gracefully. A
     **draw** presents here too: `arenaDuelSequence` reports `tie: true` **with
     pairs** — a tie destroys both stacks, so both tied cards end on zero — and
     `duelPairs` plays each tied pair as one **mutual clash** through the same
     exchange beat: both sides lunge and strike (the attack slash sounds) and
-    **both** cards crumble together. A draw is therefore never a second, quieter
+    **both** cards crumple and are thrown together. A draw is therefore never a
+    second, quieter
     class of face-off, and its single clash keeps it inside
     `RISING_FACEOFF_STEP_BUDGET` however strong the tied cards are.
+  - **Everyone attacks** (RISE-0MXUB0V7M0068KB9) — once the last recorded pair
+    resolves, **every remaining participant** — a supporting member, a card the
+    exchange absorbs no damage on, a survivor — plays one **support attack beat**
+    (`playSupportAttackBeat`): a lunge
+    (`RISING_SUPPORT_ATTACK_LUNGE_DURATION`, 240 ms), a readable hold
+    (`RISING_SUPPORT_ATTACK_HOLD_DURATION`, 120 ms), a slash stroke with the
+    impact SFX (`RISING_SUPPORT_ATTACK_SLASH_DURATION`, 200 ms) and the withdrawal
+    (`RISING_SUPPORT_ATTACK_RETURN_DURATION`, 240 ms) — one named beat
+    (`RISING_SUPPORT_ATTACK_BEAT_MS`, 800 ms) per participant, ordered after the
+    absorbed exchanges and before a removed straggler's own exit. A participant the
+    record removes attacks before it leaves, and with no standing foe the beat
+    still plays towards the opposite row's anchor, so **every card staged in the
+    arena rows attacks at least once** per face-off. `arenaSequenceFitsBudget`
+    bounds the whole sequence before a single tween runs: each recorded pair is
+    still charged to `RISING_FACEOFF_STEP_BUDGET` on its own, and the support
+    beats to the participant-derived `RISING_FACEOFF_SUPPORT_BUDGET_MS`
+    (`RISING_MAX_ARENA_PARTICIPANTS` 10, derived from the two sides' five-card
+    cap), so an over-budget sequence fails loudly instead of silently stretching
+    the cadence. A support beat repaints no strength and removes nothing: the
+    resolution record stays the only authority on damage, strengths and outcomes,
+    and under reduced motion the beats simply do not travel — the settled paint
+    already carries the same information.
   - **Clear** — `stageClear` fades the backdrop out over
     `RISING_ARENA_CLEAR_FADE_DURATION` (500 ms) while the **surviving** cards fly
     home to their timeline slots and depths over
-    `RISING_ARENA_CARD_RETURN_DURATION` (600 ms), settling on
-    `RISING_ARENA_STAGE_CLEAR_MS` (600 ms). Only the survivors fly home — a card
+    `RISING_ARENA_CARD_RETURN_DURATION` (600 ms), **regaining the rotation they
+    held before the lift** (tweened home in full motion, snapped under reduced
+    motion) and landing on their **fanned resting positions** — the stack
+    member's own fan offset, not the slot centre (RISE-0MXC9YP6L0019ZAL): the
+    controller captures each card's pre-lift fan position and supplies it as
+    the return target, while the animator keeps each card's resting rotation
+    from the lift and consumes it on the return, so the arena never leaves the
+    timeline fan flattened or overlapping — settling on
+    `RISING_ARENA_STAGE_CLEAR_MS` (600 ms). Only the
+    survivors fly home — a card
     the record removed never returns. It has already left with its exit beat
-    (the crumble above, or a disposal flight), so the clear reveals a tableau
+    (the crumple and throw above, or a disposal flight), so the clear reveals a
+    tableau
     with no silently-discarded card.
   - **Reduced motion** — the arena is still shown, statically: reveal, outcome,
     every strength value and the audio beats all present, with **no** fade,
-    lift, slash, crumble or flight (`RISING_ARENA_REDUCED_MOTION_TRAVEL_MS` is 0
-    by contract), so the whole sequence lands on one tick.
+    lift, slash, crumple, throw or flight (`RISING_ARENA_REDUCED_MOTION_TRAVEL_MS` is 0
+    by contract), so the whole sequence lands on one tick. The one audio
+    exception is the crumple's own defeat sting (`sfx-crumble-defeat`), which
+    does not play at all under reduced motion — there is no crumple to sound
+    (RISE-0MX0NRLXB007DVJJ, parent AC4); the slash/impact and VP-pop beats still
+    play.
   - **Presentation only** — the sequence is choreography derived from the
     resolution record; the settled board, VP, transcript and end-condition
     evaluation are byte-identical to the un-staged resolution, and undo/redo
@@ -1593,9 +2013,10 @@ enough that each stage can be followed:
 
 With **reduced motion** enabled the resolution is instantaneous — no lunge and
 no slash stroke: the winner does not move, each loser disappears immediately
-with no crumble/fade tween (the settled repaint paints the removal on the commit
-tick, exactly as for every other reduced-motion beat) and the beat completes at
-once, while the slash/impact SFX still plays so the outcome is never lost. All
+with no crumple or throw tween (the settled repaint paints the removal on the
+commit tick, exactly as for every other reduced-motion beat) and the beat
+completes at once, while the slash/impact SFX still plays so the outcome is
+never lost. All
 presentation is fire-and-forget on `SoundManager`/`safePlaySound` paths and
 never mutates rules state, so undo/redo (`ResolveBoardCommand`) replays
 deterministically.

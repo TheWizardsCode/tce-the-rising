@@ -22,7 +22,11 @@ grep -rlI \
 
 At the time of writing that finds **945 occurrences in 151 files**. They fall
 into five classes, and only the first class is *prose that must not call the
-mechanic current*:
+mechanic current*. The scan is a snapshot; the table below is the **executable
+inventory** the spec pins, and it is re-scanned on every suite run. A re-scan at
+the reply-aware planner's design record (RISE-0MWO54KBZ0042Y50) finds **972
+occurrences in 163 files** — the two files that record cites the retired
+mechanic as history are listed below.
 
 | Class | Where | Rule |
 | --- | --- | --- |
@@ -43,23 +47,50 @@ measurement.
 
 | File | Occurrences | Historical justification |
 | --- | ---: | --- |
+| `docs/ai-adversary-design.md` | 21 | Design record for the reply-aware planner (RISE-0MWNER7RZ0052BCO) — names the retired mechanic only as measurement-only history and as the priced split the plan stays mechanic-aware for; never as selectable. |
 | `docs/balance/ai-contest-stacking-decision.md` | 44 | Historical decision record of its own era — figures kept; framing annotated. |
+| `docs/balance/ai-strength-retune-decision.md` | 2 | AI-strength retune decision record (RISE-0MWO54MO6002FTJP) — names the retired mechanic only as the superseded acceptance target and its recorded breach, never as selectable. |
+| `docs/balance/ai-strength-2026-12-17.md` | 5 | AI-strength re-baseline decision note (RISE-0MWO54N2P001MV2D) — records the retired mechanic as retired history (not a re-baseline) and never as selectable. |
+| `docs/balance/ai-strength-2026-12-19.md` | 1 | AI-strength audit revision decision note (RISE-0MWNER7RZ0052BCO) — records the retired mechanic as history, never re-baselined and never selectable. |
 | `docs/balance/coexistence-discard-cadence-decision.md` | 4 | Historical decision record of its own era — figures kept; framing annotated. |
 | `docs/balance/contested-slot-gate-cadence-decision.md` | 20 | Historical decision record of its own era — figures kept; framing annotated. |
 | `docs/balance/face-off-damage-exchange-decision.md` | 4 | Historical decision record of its own era — figures kept; framing annotated. |
 | `docs/balance/instantFaceOff-retirement-decision.md` | 31 | Retirement decision record — names the retired mechanic by design; links this sweep. |
 | `docs/balance/instantFaceOff-retune-candidates.md` | 18 | Measurement-only lever frontier — history showing why retuning was abandoned. |
-| `docs/balance/README.md` | 68 | Balance index — quotes the breach as retired history; states the value is not selectable. |
+| `docs/balance/README.md` | 70 | Balance index — quotes the breach as retired history; states the value is not selectable. |
 | `docs/balance/retire-cadence-decision.md` | 15 | Historical decision record of its own era — figures kept; framing annotated. |
+| `docs/balance/retire-advantage-decision.md` | 5 | Retire-advantage decision record — names the retired mechanic only to state that its evidence was removed as retired history (RISE-0MX0IGODG009WP74). |
 | `docs/dev/unit-test-timings.json` | 2 | Per-file unit-suite timing measurement (RISE-0MX1XWSN8006SR3A) — the literal appears only inside the two measured test-file paths in the file list; measurement-only, never a selectable mechanic. |
+| `docs/balance/rising-sweep-1000-final-chance/confirmed-clock-cadence.json` | 3 | Generated cadence payload — the literal appears only in the report's fixed traceability list; committed as-is, not regenerable (final-chance measurement, RISE-0MXDQLJRM005PFF3). |
+| `docs/balance/rising-sweep-1000-final-chance/confirmed-clock-cadence.md` | 2 | Generated cadence payload — the literal appears only in the report's fixed traceability list; committed as-is, not regenerable (final-chance measurement, RISE-0MXDQLJRM005PFF3). |
+| `docs/balance/rising-sweep-1000-final-chance-wall-off/confirmed-clock-cadence.json` | 3 | Generated cadence payload — the literal appears only in the report's fixed traceability list; committed as-is, not regenerable (final-chance wall-free baseline, RISE-0MXDQLJRM005PFF3). |
+| `docs/balance/rising-sweep-1000-final-chance-wall-off/confirmed-clock-cadence.md` | 2 | Generated cadence payload — the literal appears only in the report's fixed traceability list; committed as-is, not regenerable (final-chance wall-free baseline, RISE-0MXDQLJRM005PFF3). |
 | `docs/balance/rising-sweep-1000-post-coexistence/confirmed-clock-cadence.json` | 3 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-1000-post-coexistence/confirmed-clock-cadence.md` | 3 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-1000-progressiveFaceOff-tie-neutral.json` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-1000-progressiveFaceOff-tie-neutral.md` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
+| `docs/balance/rising-sweep-250-ai-before/confirmed-clock-cadence.json` | 3 | Generated cadence payload — the shipped `progressiveFaceOff` AI-strength "before" baseline (RISE-0MWO54L3Z008CRAN); the literal appears only in the shipped `instantFaceOffContestLossWeight` weight name and the report's fixed traceability list. |
+| `docs/balance/rising-sweep-250-ai-before/confirmed-clock-cadence.md` | 2 | Generated cadence payload — the shipped `progressiveFaceOff` AI-strength "before" baseline (RISE-0MWO54L3Z008CRAN); the literal appears only in the report's fixed traceability list. |
+| `docs/balance/rising-sweep-250-ai-retune/confirmed-clock-cadence.json` | 3 | Generated cadence payload — the accepted `progressiveFaceOff` AI-strength retune sweep (RISE-0MWO54MO6002FTJP); the literal appears only in the shipped `instantFaceOffContestLossWeight` weight name and the report's fixed traceability list. |
+| `docs/balance/rising-sweep-250-ai-retune/confirmed-clock-cadence.md` | 2 | Generated cadence payload — the accepted `progressiveFaceOff` AI-strength retune sweep (RISE-0MWO54MO6002FTJP); the literal appears only in the report's fixed traceability list. |
+| `docs/balance/rising-sweep-250-ai-epoch/confirmed-clock-cadence.json` | 3 | Generated cadence payload — the accepted `progressiveFaceOff` epoch-alignment and stack-strength sweep (RISE-0MWNER7RZ0052BCO); the literal appears only in the shipped `instantFaceOffContestLossWeight` weight name and the report's fixed traceability list. |
+| `docs/balance/rising-sweep-250-ai-epoch/confirmed-clock-cadence.md` | 2 | Generated cadence payload — the accepted `progressiveFaceOff` epoch-alignment and stack-strength sweep (RISE-0MWNER7RZ0052BCO); the literal appears only in the report's fixed traceability list. |
+| `docs/balance/rising-sweep-250-ai-epoch-deck-68/confirmed-clock-cadence.json` | 3 | Generated cadence payload — the shipped reply-aware AI reading on the retuned 68-card deck (RISE-0MXVURZJ8006UWA7); the literal appears only in the shipped `instantFaceOffContestLossWeight` weight name and the report's fixed traceability list. |
+| `docs/balance/rising-sweep-250-ai-epoch-deck-68/confirmed-clock-cadence.md` | 2 | Generated cadence payload — the shipped reply-aware AI reading on the retuned 68-card deck (RISE-0MXVURZJ8006UWA7); the literal appears only in the report's fixed traceability list. |
 | `docs/balance/rising-sweep-250-attrition/confirmed-clock-cadence.json` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-attrition/confirmed-clock-cadence.md` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-attrition-first-occupied-shift/confirmed-clock-cadence.json` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-attrition-first-occupied-shift/confirmed-clock-cadence.md` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
+| `docs/balance/rising-sweep-250-final-chance/confirmed-clock-cadence.json` | 3 | Generated cadence payload — the literal appears only in the report's fixed traceability list; committed as-is, not regenerable (final-chance measurement, RISE-0MXDQLJRM005PFF3). |
+| `docs/balance/rising-sweep-250-final-chance/confirmed-clock-cadence.md` | 2 | Generated cadence payload — the literal appears only in the report's fixed traceability list; committed as-is, not regenerable (final-chance measurement, RISE-0MXDQLJRM005PFF3). |
+| `docs/balance/rising-sweep-250-final-chance-wall-off/confirmed-clock-cadence.json` | 3 | Generated cadence payload — the literal appears only in the report's fixed traceability list; committed as-is, not regenerable (final-chance wall-free baseline, RISE-0MXDQLJRM005PFF3). |
+| `docs/balance/rising-sweep-250-final-chance-wall-off/confirmed-clock-cadence.md` | 2 | Generated cadence payload — the literal appears only in the report's fixed traceability list; committed as-is, not regenerable (final-chance wall-free baseline, RISE-0MXDQLJRM005PFF3). |
+| `docs/balance/rising-sweep-250-contested-stack-rule/confirmed-clock-cadence.json` | 3 | Generated cadence payload — the literal appears only in the shipped `instantFaceOffContestLossWeight` weight name and the report's fixed traceability list; committed as-is, not regenerable. |
+| `docs/balance/rising-sweep-250-contested-stack-rule/confirmed-clock-cadence.md` | 2 | Generated cadence payload — the literal appears only in the report's fixed traceability list; committed as-is, not regenerable. |
+| `docs/balance/rising-sweep-250-contested-stack-rule-batch-fix/confirmed-clock-cadence.json` | 2 | Generated cadence payload — the literal appears only in the report's fixed traceability list; committed as-is, not regenerable. |
+| `docs/balance/rising-sweep-250-contested-stack-rule-batch-fix/confirmed-clock-cadence.md` | 2 | Generated cadence payload — the literal appears only in the report's fixed traceability list; committed as-is, not regenerable. |
+| `docs/balance/rising-sweep-250-contested-stack-rule-strategic/confirmed-clock-cadence.json` | 3 | Generated cadence payload — the literal appears only in the shipped `instantFaceOffContestLossWeight` weight name and the report's fixed traceability list; committed as-is, not regenerable. |
+| `docs/balance/rising-sweep-250-contested-stack-rule-strategic/confirmed-clock-cadence.md` | 2 | Generated cadence payload — the literal appears only in the report's fixed traceability list; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-instantFaceOff-ai-contest/confirmed-clock-cadence.json` | 5 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-instantFaceOff-ai-contest/confirmed-clock-cadence.md` | 5 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-instantFaceOff-ai-contest/pre-change-baseline-4476026.json` | 5 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
@@ -134,12 +165,14 @@ measurement.
 | `docs/balance/rising-sweep-250-strategic-baseline/confirmed-clock-cadence.md` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-strategic-player-calibrated/confirmed-clock-cadence.json` | 3 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-strategic-player-calibrated/confirmed-clock-cadence.md` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
+| `docs/balance/rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.json` | 9 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. Restored as annotated history by RISE-0MX4ITRMY009I1GH. |
+| `docs/balance/rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.md` | 7 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. Restored as annotated history by RISE-0MX4ITRMY009I1GH. |
+| `docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.json` | 5 | Generated weight-sensitivity payload — that mechanic's era history; committed as-is, not regenerable. Restored as annotated history by RISE-0MX4ITRMY009I1GH. |
+| `docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.md` | 5 | Generated weight-sensitivity payload — that mechanic's era history; committed as-is, not regenerable. Restored as annotated history by RISE-0MX4ITRMY009I1GH. |
 | `docs/balance/rising-sweep-250-strategic-player/confirmed-clock-cadence.json` | 3 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-strategic-player/confirmed-clock-cadence.md` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
-| `docs/balance/rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.json` | 9 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
-| `docs/balance/rising-sweep-250-strategic-player-instantFaceOff/confirmed-clock-cadence.md` | 7 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
-| `docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.json` | 5 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
-| `docs/balance/rising-sweep-250-strategic-player-sensitivity-instantFaceOff/weight-sensitivity.md` | 5 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
+| `docs/balance/rising-sweep-250-retire-advantage/confirmed-clock-cadence.json` | 3 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
+| `docs/balance/rising-sweep-250-retire-advantage/confirmed-clock-cadence.md` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-strength-pass/confirmed-clock-cadence.json` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-strength-pass/confirmed-clock-cadence.md` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
 | `docs/balance/rising-sweep-250-strength-pass/pre-balance-baseline-45dd97d.json` | 2 | Generated cadence payload — that mechanic's era history; committed as-is, not regenerable. |
@@ -149,7 +182,7 @@ measurement.
 | `docs/card-stacking-design.md` | 10 | Design arithmetic — annotated as the retired mechanic's measurement-only path. |
 | `docs/story-arc-design.md` | 10 | Design proposal — reproduction command and follow-up annotated as retired history. |
 | `env.d.ts` | 1 | Build-config type — marks the value retired and documents the fallback to the default. |
-| `README.md` | 13 | Player/build documentation — names the retirement and the measurement-only path. |
+| `README.md` | 14 | Player/build documentation — names the retirement and the measurement-only path. |
 | `scripts/rising-cadence-report.ts` | 17 | Measurement tooling — can still measure the retained disposal path for evidence. |
 | `src/scenes/TheRisingAnimator.ts` | 6 | Retained internal measurement-only code — not reachable from a shipped build (module docs + decision record). |
 | `src/scenes/TheRisingRenderer.ts` | 4 | Retained internal measurement-only code — not reachable from a shipped build (module docs + decision record). |
@@ -165,11 +198,13 @@ measurement.
 | `src/TheRisingTranscript.ts` | 8 | Retained internal measurement-only code — not reachable from a shipped build (module docs + decision record). |
 | `standups/2026_10_28.md` | 3 | Historical standup log — not rewritten. |
 | `standups/2026_11_02.md` | 4 | Historical standup log — not rewritten. |
+| `tests/the-rising/ai-adversary-design-docs.test.ts` | 3 | Pins the reply-aware planner's design record to the committed evidence — names the retired mechanic only by its committed history payload, never as shipped. |
 | `tests/the-rising/contested-slot-gate-decision-docs.test.ts` | 2 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/end-of-match-docs.test.ts` | 9 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/instantFaceOff-retirement-decision-docs.test.ts` | 6 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/instantFaceOff-retirement-sweep.test.ts` | 13 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/rising-cadence-evidence.test.ts` | 9 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
+| `tests/the-rising/retire-advantage-decision-docs.test.ts` | 1 | Test coverage of the retire-advantage decision record — names the retired mechanic only in provenance comments, never as shipped. |
 | `tests/the-rising/rising-cadence-readiness.test.ts` | 8 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/rising-cadence-report-cli.test.ts` | 7 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/rising-cadence-report-reentry-narrative.test.ts` | 10 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
@@ -183,7 +218,7 @@ measurement.
 | `tests/the-rising/TheRisingDeepStackTrigger.test.ts` | 3 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/TheRisingFaceOffPathChart.test.ts` | 2 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/TheRisingImmediateResolution.test.ts` | 5 | Initiator parity matrix — crosses both resolution policies against one shared resolver; measurement-only coverage of the retained path, never a selectable value. |
-| `tests/the-rising/TheRisingInstantFaceOffReentry.test.ts` | 14 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
+| `tests/the-rising/TheRisingInstantFaceOffReentry.test.ts` | 12 | Measurement-only re-entry proof of the retained disposal path; its live reproduction pin was retired by RISE-0MX4ITRMY009I1GH (payloads retained as history). |
 | `tests/the-rising/the-rising-interaction.browser.test.ts` | 9 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/TheRisingLegacyPlayer.test.ts` | 9 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |
 | `tests/the-rising/TheRisingMechanicCadence.test.ts` | 15 | Test coverage of the retirement gate and the retained measurement-only path — no test asserts it as shipped. |

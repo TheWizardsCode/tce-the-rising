@@ -14,9 +14,13 @@
  * RISE-0MWBX68GF0066W77), discarding a card onto its owner's discard
  * pile (the adversary's flying its back and revealing on landing,
  * RISE-0MW3MG6H30017F24), per-slot face-off VP pops, the per-pair
- * attack beat that accompanies an immediate face-off, the mutual-destruction
- * beat of a **tied** face-off (both tied cards struck down, no winner
- * flourish), the cascade that follows a slot-0 resolution, the timeline shift,
+ * attack beat that accompanies an immediate face-off, the two-phase
+ * crumple-and-throw exit of a card the face-off defeats or removes (the one
+ * exit contract: 1.5 s crumple then a 1 s throw clear of the viewport, thrown
+ * away from the card's own row — RISE-0MX0NRL240020YQF), the
+ * mutual-destruction beat of a **tied** face-off (both tied cards struck down,
+ * no winner flourish), the cascade that follows a slot-0 resolution, the
+ * timeline shift,
  * and the final game-result sting.
  * The old end-of-round presentation — death sweep, per-slot reveal timeline,
  * winning-card VP fly-in and split/dissolve — is **gone** with the retired
@@ -42,12 +46,12 @@ import Phaser from 'phaser';
 import { dealCard, discardCard, placeCard, popTextOrIcon, shakeIllegalMove } from '@ui';
 import type { DiscardCardOptions } from '@ui';
 import { safePlaySound, type SoundManager } from '@core-engine';
-import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_DEPTH, RISING_HAND_TURN_DEPTH, RISING_ARENA_CARD_LIFT_DURATION, RISING_ARENA_CARD_RETURN_DURATION, RISING_ARENA_ROW_DEPTH } from './TheRisingConstants';
+import { THERISING_SFX_KEYS, RISING_CARD_H, RISING_CARD_W, RISING_FACE_OFF_RESULT_DEPTH, RISING_HAND_TURN_DEPTH, RISING_ARENA_CARD_LIFT_DURATION, RISING_ARENA_CARD_RETURN_DURATION, RISING_ARENA_ROW_DEPTH, RISING_ARENA_ADVERSARY_ROW_Y, RISING_ARENA_PLAYER_ROW_Y, RISING_SUPPORT_ATTACK_BEAT_MS, RISING_SUPPORT_ATTACK_LUNGE_DURATION, RISING_SUPPORT_ATTACK_HOLD_DURATION, RISING_SUPPORT_ATTACK_SLASH_DURATION, RISING_SUPPORT_ATTACK_RETURN_DURATION, supportAttackBeatsFitBudget } from './TheRisingConstants';
 import { risingSfxAssetKey } from './TheRisingSfx';
 import type { BoardSide } from '../TheRisingOrdering';
 import { getProgressionMechanic, isImmediateFaceOffMechanic } from '../TheRisingProgression';
-import type { DamageAbsorption, FaceOffStackMember, ImmediateFaceOffStep, SupportBonus } from '../TheRisingRules';
-import { arenaRowCentres } from './TheRisingLayoutAdapter';
+import type { DamageAbsorption, FaceOffStackMember, ImmediateFaceOffStep, SupportBonus, SupportHelper } from '../TheRisingRules';
+import { arenaRowCentres, THE_RISING_VIEWPORT } from './TheRisingLayoutAdapter';
 import type { RisingBandLayout } from './TheRisingLayoutAdapter';
 
 /** Duration (ms) of the deal/place animations. */
@@ -66,13 +70,41 @@ export const RISING_ANIM_DURATION = 380;
 export const RISING_FLIP_DURATION = 260;
 
 /**
+ * Speed factor of the player's draw animation relative to the shared
+ * placement lead-in: **0.5x** = half speed, so every draw phase takes twice as
+ * long (producer review 2026-12-19, RISE-0MXN027SG002QVJ9).
+ *
+ * One constant: a different draw pace is re-tuned here without touching the
+ * placement, discard or adversary timings.
+ */
+export const RISING_DRAW_SPEED_FACTOR = 0.5;
+
+/**
+ * Duration (ms) of the player's draw deal flight at the slowed draw speed:
+ * the shared deal lead-in halved in speed (`380 / 0.5 = 760` ms).
+ *
+ * Only the player's draw uses this; placements, discards and the adversary's
+ * deal keep {@link RISING_ANIM_DURATION}.
+ */
+export const RISING_DRAW_DEAL_DURATION =
+  RISING_ANIM_DURATION / RISING_DRAW_SPEED_FACTOR;
+
+/**
+ * Duration (ms) of the player draw's in-place reveal flip at the slowed draw
+ * speed: the shared flip halved in speed (`260 / 0.5 = 520` ms).
+ */
+export const RISING_DRAW_FLIP_DURATION =
+  RISING_FLIP_DURATION / RISING_DRAW_SPEED_FACTOR;
+
+/**
  * Total (ms) of the animated player draw: the deal flight plus the in-place
- * reveal flip (AC4).
+ * reveal flip (AC4), both at the 0.5x draw speed (1280 ms).
  *
  * Browser and unit tests await this one derived constant instead of a
  * hardcoded window, so re-pacing the draw is a one-constant change.
  */
-export const RISING_DEAL_FLIP_MS = RISING_ANIM_DURATION + RISING_FLIP_DURATION;
+export const RISING_DEAL_FLIP_MS =
+  RISING_DRAW_DEAL_DURATION + RISING_DRAW_FLIP_DURATION;
 
 /**
  * Total (ms) of an animated adversary placement: the in-hand turn-over flip
@@ -345,12 +377,16 @@ export function cascadeShiftOffset(stepCount: number): number {
 }
 
 /**
- * Total (ms) of a cascade presentation — the controller's gate-release offset.
+ * Total (ms) of a cascade presentation — the **static-settlement** gate-release
+ * offset.
  *
- * Measured from the settled repaint, so together with the placement flight
- * (`RISING_ANIM_DURATION`) and the pre-repaint hold (`RISING_CASCADE_HOLD`) it
- * is the derived whole-beat offset the presentation tests await, never a
- * hardcoded window (RISE-0MWMCVM1E005MS54).
+ * An arena renderer releases the gate on the last step's stage clear instead
+ * (RISE-0MXAV59A5008X14P); a renderer that cannot stage the arena has no tail
+ * to wait for, so it releases on this derived offset. Measured from the settled
+ * repaint, so together with the placement flight (`RISING_ANIM_DURATION`) and
+ * the pre-repaint hold (`RISING_CASCADE_HOLD`) it is the derived whole-beat
+ * offset the presentation tests await, never a hardcoded window
+ * (RISE-0MWMCVM1E005MS54).
  */
 export function cascadeReleaseOffset(stepCount: number): number {
   return (
@@ -359,9 +395,6 @@ export function cascadeReleaseOffset(stepCount: number): number {
     + RISING_CASCADE_HOLD
   );
 }
-
-/** Duration (ms) of the arena draw's mutual clash (see {@link TheRisingAnimator.duelExchange}). */
-export const RISING_TIE_CLASH_DURATION = RISING_ATTACK_SLASH_DURATION;
 
 // ── Face-off duel cadence (RISE-0MWBX02H2005S77V, AC4) ──────────────
 //
@@ -394,6 +427,20 @@ export const RISING_TIE_CLASH_DURATION = RISING_ATTACK_SLASH_DURATION;
 export const RISING_EXCHANGE_DURATION_FIRST = 600;
 
 /**
+ * Duration (ms) of the arena draw's mutual clash — the one exchange a tie plays
+ * (see {@link TheRisingAnimator.duelExchange}).
+ *
+ * Deliberately the same length as the **first decided duel exchange**
+ * ({@link RISING_EXCHANGE_DURATION_FIRST}): a draw is a mutual destruction of
+ * two matched cards, so its clash must read with the same weight as the opening
+ * exchange of a decided duel rather than as a sub-second flicker
+ * (RISE-0MX0HVOMS0079JFA AC1/AC3). It also matches the per-exchange proxy the
+ * beat budget ({@link duelStepFitsBudget}) reserves for the tie's single
+ * exchange, so the stated budget is never under-estimated.
+ */
+export const RISING_TIE_CLASH_DURATION = RISING_EXCHANGE_DURATION_FIRST;
+
+/**
  * Per-exchange shrink factor for the face-off duel cadence.
  *
  * Each exchange after the first is `previousDuration × RISING_EXCHANGE_SHRINK_FACTOR`
@@ -422,14 +469,56 @@ export const RISING_EXCHANGE_DURATION_MIN = 200;
 export const RISING_EXCHANGE_PAUSE = 150;
 
 /**
- * Duration (ms) of a card's crumble animation.
+ * Duration (ms) of a defeated card's crumple phase.
  *
- * When a card's displayed strength reaches zero, it crumbles — scales/shrinks
- * and fades — over this window, then exits the duel entirely. The crumble
- * plays after the exchange that took it to zero and before the next exchange
- * (if any) begins.
+ * When a card's displayed strength reaches zero it is defeated: it first
+ * crumples — scales/shrinks and fades — over this window, then is thrown clear
+ * of the viewport over {@link RISING_THROW_DURATION}. The two phases are the
+ * recorded two-phase defeat exit ({@link RISING_DEFEAT_EXIT_MS}), which the
+ * contested-step budget charges in full for every removed card.
+ *
+ * The crumple plays after the exchange that took the card to zero and before
+ * the next exchange (if any) begins.
  */
-export const RISING_CRUMBLE_DURATION = 500;
+export const RISING_CRUMBLE_DURATION = 1500;
+
+/**
+ * Duration (ms) of a defeated card's throw phase.
+ *
+ * After the crumple ({@link RISING_CRUMBLE_DURATION}) the defeated card travels
+ * {@link RISING_THROW_DISTANCE} off screen in its own side's direction, so the
+ * removal reads as a decisive exit rather than a fade in place.
+ */
+export const RISING_THROW_DURATION = 1000;
+
+/**
+ * Total (ms) of the two-phase defeat exit: crumple plus throw.
+ *
+ * The single named contract for how long a defeated card takes to leave the
+ * screen (2,500 ms), derived from its two phases so a re-tune of either keeps
+ * the total honest. The contested-step budget charges this whole exit per
+ * removed card, never the crumple phase alone.
+ */
+export const RISING_DEFEAT_EXIT_MS =
+  RISING_CRUMBLE_DURATION + RISING_THROW_DURATION;
+
+/**
+ * Distance (logical px) a defeated card is thrown — always clears the viewport.
+ *
+ * The throw phase ({@link RISING_THROW_DURATION}) carries the card this far
+ * away from its arena seat, in its own side's direction (player → down,
+ * adversary → up), so the card leaves the screen entirely.
+ *
+ * The distance is **derived from named values rather than a magic pixel
+ * count**: the canonical viewport height plus one card height
+ * ({@link THE_RISING_VIEWPORT} + {@link RISING_CARD_H}). An arena row is
+ * anchored at `0.3 × height` (adversary) or `0.7 × height` (player), so the
+ * farthest a seated card can be from the edge it is thrown towards is
+ * `0.7 × height` plus its own half-height — comfortably less than the viewport
+ * height alone. Adding a card height therefore guarantees the card always
+ * clears the viewport from every row on both sides, at any supported layout.
+ */
+export const RISING_THROW_DISTANCE = THE_RISING_VIEWPORT.height + RISING_CARD_H;
 
 /**
  * Computed duration of a duel exchange at index `i` (zero-based).
@@ -449,20 +538,21 @@ export function duelExchangeDuration(i: number): number {
 }
 
 /**
- * Total (ms) of a duel step: all exchanges, inter-exchange pauses, and crumble.
+ * Total (ms) of a duel step: all exchanges, inter-exchange pauses, and exits.
  *
  * The step comprises:
  * - N exchanges, each with its own {@link duelExchangeDuration},
  * - (N - 1) inter-exchange pauses of {@link RISING_EXCHANGE_PAUSE} ms,
- * - One crumble animation of {@link RISING_CRUMBLE_DURATION} ms (played after
- *   whichever exchange reduced a card to zero, if any).
+ * - The **full two-phase defeat exit** ({@link RISING_DEFEAT_EXIT_MS}) for
+ *   every card the step removes — never just its crumple phase.
  *
  * The budget assertion ({@link duelStepFitsBudget}) fires if the total exceeds
  * {@link RISING_FACEOFF_STEP_BUDGET}. This is the single named budget that
  * the scheduler checks before advancing to the next cascade step.
  *
  * @param exchangeCount - number of exchanges in the duel (≥ 1).
- * @param crumbleCount - number of cards that crumble during the step (≥ 0).
+ * @param crumbleCount - number of cards removed (and so crumpled and thrown)
+ *        during the step (≥ 0).
  */
 export function duelStepTotal(exchangeCount: number, crumbleCount: number): number {
   let total = 0;
@@ -473,8 +563,8 @@ export function duelStepTotal(exchangeCount: number, crumbleCount: number): numb
   if (exchangeCount > 1) {
     total += (exchangeCount - 1) * RISING_EXCHANGE_PAUSE;
   }
-  // Crumble: each card that reaches zero crumbles.
-  total += crumbleCount * RISING_CRUMBLE_DURATION;
+  // Each removed card plays the whole defeat exit: crumple, then throw.
+  total += crumbleCount * RISING_DEFEAT_EXIT_MS;
   return total;
 }
 
@@ -482,29 +572,43 @@ export function duelStepTotal(exchangeCount: number, crumbleCount: number): numb
  * Contested-step beat budget (ms) for a single face-off duel step.
  *
  * This is the maximum total time a single face-off duel step may consume
- * (exchanges + pauses + crumble) before the scheduler advances to the next
- * cascade step or the settled repaint. It is deliberately larger than
- * the old per-slot interval ({@link RISING_CASCADE_STEP_INTERVAL}) because a
- * multi-exchange duel must accommodate multiple blows with readable pacing.
+ * (exchanges + pauses + the full two-phase defeat exit per removed card)
+ * before the scheduler advances to the next cascade step or the settled
+ * repaint. It is deliberately larger than the old per-slot interval
+ * ({@link RISING_CASCADE_STEP_INTERVAL}) because a multi-exchange duel must
+ * accommodate multiple blows with readable pacing, and each removed card now
+ * leaves through a 2.5-second crumple-and-throw exit.
  *
  * The budget is asserted by {@link duelStepFitsBudget} — if a computed step
  * total exceeds this value, the assertion fires with a message naming the
  * constants involved, so a future re-tune cannot silently break the cadence.
  *
- * Default: 3,500 ms. A three-exchange duel with crumble totals
- * 600 + 420 + 294 + 150 + 150 + 500 = 2,114 ms, well within budget.
- * Even a four-exchange duel (600 + 420 + 294 + 200 + 150×3 + 500 = 2,664 ms)
- * fits comfortably.
+ * **Derivation.** The shrinking exchange cadence is 600 → 420 → 294 → 205.8 ms;
+ * from the fifth exchange onward every exchange sits at its
+ * {@link RISING_EXCHANGE_DURATION_MIN} floor, so four exchanges is the longest
+ * schedule the cadence actually shrinks over. The recorded worst-case reachable
+ * step is therefore that schedule with **two** cards removed (a mutual wipe):
+ *
+ * - 4 exchanges: 600 + 420 + 294 + 205.8 = 1,519.8 ms
+ * - 3 inter-exchange pauses: 3 × 150 = 450 ms
+ * - 2 defeat exits: 2 × 2,500 = 5,000 ms
+ * - total 6,969.8 ms, recorded as **7,000 ms** (rounded up for headroom).
+ *
+ * Every reachable duel shape fits: the shipped arena stages one absorbed damage
+ * point per pair, and a row card carries an authored strength of at most 3, so
+ * a staged pair runs at most three exchanges. A step that grows past the
+ * recorded shape (for example five exchanges with two exits, 7,319.8 ms) fails
+ * loudly rather than silently stretching the face-off.
  */
-export const RISING_FACEOFF_STEP_BUDGET = 3500;
+export const RISING_FACEOFF_STEP_BUDGET = 7000;
 
 /**
  * Whether a duel step's total fits within the step budget.
  *
  * `exchangeCount` is the number of exchanges; `crumbleCount` is the number of
- * cards that crumble during the step. If the computed total exceeds
- * {@link RISING_FACEOFF_STEP_BUDGET}, the assertion fires with a clear message
- * naming the constants and the offending total.
+ * cards removed (and so crumpled and thrown) during the step. If the computed
+ * total exceeds {@link RISING_FACEOFF_STEP_BUDGET}, the assertion fires with a
+ * clear message naming the constants and the offending total.
  *
  * Presentation only: this function reads constants and performs no animation.
  */
@@ -516,7 +620,8 @@ export function duelStepFitsBudget(exchangeCount: number, crumbleCount: number):
       `(exchanges=${exchangeCount}, crumbleCount=${crumbleCount}, ` +
       `first=${RISING_EXCHANGE_DURATION_FIRST}ms, ` +
       `shrink=${RISING_EXCHANGE_SHRINK_FACTOR}, min=${RISING_EXCHANGE_DURATION_MIN}ms, ` +
-      `pause=${RISING_EXCHANGE_PAUSE}ms, crumble=${RISING_CRUMBLE_DURATION}ms)`,
+      `pause=${RISING_EXCHANGE_PAUSE}ms, crumble=${RISING_CRUMBLE_DURATION}ms, ` +
+      `throw=${RISING_THROW_DURATION}ms, exit=${RISING_DEFEAT_EXIT_MS}ms)`,
     );
   }
   return total <= RISING_FACEOFF_STEP_BUDGET;
@@ -525,6 +630,33 @@ export function duelStepFitsBudget(exchangeCount: number, crumbleCount: number):
 /** A transformable card display object (a sprite or container). */
 export type RisingCardTarget = Phaser.GameObjects.Components.Transform &
   Phaser.GameObjects.GameObject;
+
+/**
+ * A card leaving the board, paired with the side it fought on.
+ *
+ * The side decides the throw direction — away from the board for the card's own
+ * row: player → down, adversary → up. The caller supplies it because it already
+ * holds each card's owner (the duel's combatant record, the step record's
+ * seat); the animator never re-derives ownership from a sprite.
+ */
+export interface CardExitTarget {
+  /** The card display object to crumple and throw. */
+  readonly target: RisingCardTarget;
+  /** The side whose row the card leaves; sets the throw direction. */
+  readonly side: BoardSide;
+}
+
+/**
+ * Vertical travel (logical px) a defeated card's throw phase applies.
+ *
+ * Negative for the adversary (thrown **up**, away from the board) and positive
+ * for the player (thrown **down**). The magnitude is
+ * {@link RISING_THROW_DISTANCE}, which is derived from the viewport and card
+ * heights so the card always clears the screen — never a hardcoded offset.
+ */
+export function throwOffsetForSide(side: BoardSide): number {
+  return side === 'player' ? RISING_THROW_DISTANCE : -RISING_THROW_DISTANCE;
+}
 
 /** Options for dealing a drawn spirit into the hand. */
 export interface DealFromMarketOptions {
@@ -695,6 +827,28 @@ export interface DiscardToPileOptions {
 }
 
 /**
+ * Options for the no-battle moment sweep beat (RISE-0MX0J5U5Y001ZI8G AC2).
+ *
+ * A swept moment leaves its slot face-up for its owner's discard pile. The
+ * beat is the discard flight idiom — no reveal flip — so the sweep reads as
+ * the card leaving play rather than vanishing.
+ */
+export interface SweepMomentOptions {
+  /** The moment display object to animate (the flight ghost at the slot). */
+  readonly target: RisingCardTarget;
+  /** Where the moment left the board (the slot's card position). */
+  readonly source: { x: number; y: number };
+  /** The owner's discard pile centre from the layout document. */
+  readonly destination: { x: number; y: number };
+  /** Flight depth, above the board and hand. */
+  readonly depth: number;
+  /** Destroy the flight ghost on landing (defaults to `true`). */
+  readonly destroyAfter?: boolean;
+  /** Called once the sweep flight has landed. */
+  readonly onComplete?: () => void;
+}
+
+/**
  * The handle a discard flight returns (AC1).
  *
  * `tween` is the shared helper's tween, kept for symmetry with the other
@@ -730,6 +884,12 @@ export interface AttackCardOptions {
  * its board slot (`from`) and its arena row target (`to`, derived from the
  * layout anchors via {@link arenaRowCentres}), so the animator re-derives
  * neither the card nor the geometry (RISE-0MWGQKRP9001R7PW AC2).
+ *
+ * Only the position is supplied: the animator reads the card's current
+ * rotation off the display object as the lift starts, zeroes it so the card is
+ * seated upright in its row, and keeps it to restore on the clear
+ * (RISE-0MX0I0IIQ001I4Z7 AC1/AC3). A board card carries its stack fan's tilt,
+ * so a face-off staged from a multi-member stack would otherwise lean.
  */
 export interface ArenaRowLift {
   /** The contesting card's display object (a board card container). */
@@ -747,8 +907,9 @@ export interface ArenaRowLift {
  *
  * The reveal is the arena's opening beat: the backdrop fades in
  * ({@link TheRisingRenderer.revealArenaBackdrop}) while every contesting card
- * lifts from its board slot to its row target, so the two run **in parallel**
- * and the beat settles on the longer of the two
+ * lifts from its board slot to its row target **and straightens upright**
+ * (`rotation` tweened to 0; snapped under reduced motion), so the two run **in
+ * parallel** and the beat settles on the longer of the two
  * ({@link RISING_ARENA_STAGE_REVEAL_MS}). The rest of the tableau stays
  * behind the obscured screen for the duration of the stage (AC3) because the
  * backdrop container (at {@link RISING_ARENA_BACKDROP_DEPTH}) covers it once
@@ -773,16 +934,19 @@ export interface StageRevealOptions {
   readonly onComplete?: () => void;
 }
 
-// ── Arena row composition (RISE-0MWGQLV5R009KMA3, parent AC2) ──
+// ── Arena row composition (RISE-0MWGQLV5R009KMA3, parent AC2;
+//    all-participant rows, RISE-0MXUB0ULW007RC7A, parent AC4) ──
 //
-// The two rows hold each side's **entire** contesting stack plus the supporting
-// cards that contributed to it, ordered weakest → strongest with the weakest
-// card at the left. Every card is derived from the resolution record (the
-// {@link ImmediateFaceOffStep}) — never from visual state — so a staged row can
-// never disagree with the outcome the rules layer already settled: a supporter
-// the contest removed (swept by the support-sweep ruleset) is not staged, and a
-// contesting member the record removes is flagged so the survivor return leaves
-// it behind.
+// The two rows hold **every participant** of the face-off: each side's entire
+// contesting stack plus **every member** of each contributing support stack on
+// both sides — including supporters the resolution removes — ordered weakest →
+// strongest with the weakest card at the left. Every card is derived from the
+// resolution record (the {@link ImmediateFaceOffStep}) — never from visual
+// state — so a staged row can never disagree with the outcome the rules layer
+// already settled: a removed card (contesting member or supporter) is staged
+// too, flagged so its removal still plays visibly (the ghost/exit path seats a
+// card the settled board no longer holds), and the survivor return leaves it
+// behind.
 
 /** Whether an arena-row card contests the face-off or supports it (parent AC2). */
 export type ArenaRowRole = 'contesting' | 'supporter';
@@ -803,8 +967,12 @@ export interface ArenaRowCard {
   /**
    * Whether the recorded resolution removes the card, so it never returns.
    *
-   * A removed card still leaves visibly: it plays the shared crumble exit beat
-   * where it stood, never a silent drop (RISE-0MWOW7KL1003UFAW AC2/AC3).
+   * A removed card is staged like any participant and still leaves visibly: it
+   * plays the shared two-phase crumple-and-throw exit beat where it stood,
+   * never a silent drop (RISE-0MWOW7KL1003UFAW AC2/AC3). A supporter the
+   * settled board no longer holds is seated through the controller's
+   * ghost/exit path, so the arena shows the card that took part
+   * (RISE-0MXUB0ULW007RC7A AC4).
    */
   readonly removed: boolean;
   /** The arena row seat the card lifts to (from the layout anchors). */
@@ -828,19 +996,80 @@ interface ArenaRowCandidate {
 }
 
 /**
- * Compose one side's arena row from the resolution record (parent AC1/AC2/AC3/AC4).
+ * One member of a supporting helper's stack, expanded for the arena row.
+ *
+ * The card id is the helper's representative for its **top** member; a lower
+ * member of a multi-card stack carries the derived id described in
+ * {@link supporterStackMembers} — the record sums the stack but names no ids
+ * beyond the representative, so the derivation is the row's only way to seat
+ * every participant.
+ */
+interface SupportStackMember {
+  readonly cardId: string;
+  readonly strength: number;
+}
+
+/**
+ * Expand one supporting helper into the members of its stack (bottom → top),
+ * each with the strength the record gives it (RISE-0MXUB0ULW007RC7A AC4).
+ *
+ * A one-member helper (or a record without {@link SupportHelper.memberStrengths})
+ * expands to exactly what it did before stacks existed: the representative at
+ * the summed strength. A multi-member stack expands to **every** member, so a
+ * band helper seats each card that took part rather than one representative:
+ * the top member is the representative itself (the helper's latest-dying card),
+ * and the members below take ids derived from it — the bottom member the
+ * `-low` form of a `-top` representative id, deeper members indexed `-low-<n>`
+ * — so every seat keeps a distinct, deterministic handle. The derived ids are
+ * a presentation-only naming fallback: the record's strengths stay
+ * authoritative, and the ids never feed the rules layer.
+ */
+function supporterStackMembers(
+  helper: SupportHelper,
+  resolveCardId?: (index: number, fallbackId: string) => string,
+): readonly SupportStackMember[] {
+  const strengths = helper.memberStrengths && helper.memberStrengths.length > 0
+    ? helper.memberStrengths
+    : [helper.strength];
+  if (strengths.length === 1) {
+    return [{
+      cardId: resolveCardId ? resolveCardId(0, helper.cardId) : helper.cardId,
+      strength: strengths[0]!,
+    }];
+  }
+  const base = helper.cardId.replace(/-top$/, '');
+  return strengths.map((strength, index) => {
+    // Stack order is bottom → top; the top member is the representative.
+    const fallback = index === strengths.length - 1
+      ? helper.cardId
+      : index === 0
+        ? `${base}-low`
+        : `${base}-low-${index}`;
+    return {
+      cardId: resolveCardId ? resolveCardId(index, fallback) : fallback,
+      strength,
+    };
+  });
+}
+
+/**
+ * Compose one side's arena row from the resolution record (parent AC1/AC2/AC3;
+ * RISE-0MXUB0ULW007RC7A AC4).
  *
  * The row holds the side's **entire** contesting stack (both the winning and the
- * losing stack — the row *is* the contest) plus the supporting cards that
- * contributed, minus any supporter the contest removed (parent AC4: a swept
- * supporter does not return, so it is not staged — the arena-tail exit beat
- * fades it where it stood instead, RISE-0MWOW7KL1003UFAW AC2/AC3). The cards
- * are ordered
+ * losing stack — the row *is* the contest) plus **every member** of each
+ * contributing support stack, supporters the resolution removes included: the
+ * arena shows the cards that took part, and a removed supporter's exit still
+ * plays visibly (the controller seats a card the settled board no longer holds
+ * through its ghost/exit path). The cards are ordered
  * weakest → strongest, weakest at the left; the record's own order (contest
- * stack bottom → top, then supporters left → right) breaks equal-strength ties,
- * keeping the row deterministic. Seats come from the row band's anchors
- * ({@link arenaRowCentres}), so each row is centred on the band and unequal-width
- * rows still line up on the same centre line (parent AC5).
+ * stack bottom → top, then supporters left → right and within each support
+ * stack bottom → top) breaks equal-strength ties, keeping the row deterministic.
+ * Seats come from the row band's anchors ({@link arenaRowCentres}), so each row
+ * is centred on the band and unequal-width rows still line up on the same
+ * centre line (parent AC5); a deeper row simply divides the same envelope
+ * tighter — every seat stays inside the band's anchors, so a deep stack never
+ * overlaps the contested slot or the hand.
  */
 function composeArenaSideRow(
   side: BoardSide,
@@ -849,6 +1078,11 @@ function composeArenaSideRow(
   contestedSlotIndex: number,
   removed: ReadonlySet<string>,
   band: RisingBandLayout,
+  resolveSupporterCardId?: (
+    helper: SupportHelper,
+    index: number,
+    fallbackId: string,
+  ) => string,
 ): readonly ArenaRowCard[] {
   const candidates: ArenaRowCandidate[] = [];
   // The entire contesting stack is staged — both stacks, every member, because
@@ -861,20 +1095,25 @@ function composeArenaSideRow(
       slotIndex: contestedSlotIndex,
     });
   }
-  // Supporting cards: only the survivors are staged. A supporter the record
-  // removed (a support-sweep sweep, or a reduction to zero) is presented by the
-  // arena-tail exit beat instead, so it neither appears in the row nor returns
-  // (parent AC4, RISE-0MWOW7KL1003UFAW AC2/AC3).
+  // Supporting cards: **every member** of every contributing stack is staged —
+  // including the members the record removes (a support sweep, or a reduction
+  // to zero): the arena shows the card that took part, and its removal still
+  // plays through the removed flag's exit path (RISE-0MXUB0ULW007RC7A AC4).
+  // The record's removal filter is deliberately gone; the `removed` flag
+  // carries the removal from here, never an omission from the row.
   for (const helper of support.helpers) {
-    if (removed.has(helper.cardId)) {
-      continue;
+    const members = resolveSupporterCardId
+      ? supporterStackMembers(helper, (index, fallback) =>
+          resolveSupporterCardId(helper, index, fallback))
+      : supporterStackMembers(helper);
+    for (const member of members) {
+      candidates.push({
+        cardId: member.cardId,
+        strength: member.strength,
+        role: 'supporter',
+        slotIndex: helper.slotIndex,
+      });
     }
-    candidates.push({
-      cardId: helper.cardId,
-      strength: helper.strength,
-      role: 'supporter',
-      slotIndex: helper.slotIndex,
-    });
   }
   // Weakest → strongest, weakest at the left. The candidate's collected order
   // breaks equal-strength ties, so the row is deterministic for any record.
@@ -895,13 +1134,32 @@ function composeArenaSideRow(
 }
 
 /**
+ * Optional rules-state context for {@link composeArenaRows}: resolves a
+ * supporting stack member's real card id when the record itself carries no id
+ * for it (an undamaged lower member, which has no exchange absorption entry).
+ *
+ * The callback reads the caller's pre-resolution mechanics state (the stack at
+ * that side/slot/index) — never the visual display list — so a composed row
+ * always names the real card the board holds.
+ */
+export interface ArenaRowCompositionContext {
+  readonly supporterCardId?: (
+    side: BoardSide,
+    slotIndex: number,
+    stackIndex: number,
+  ) => string | undefined;
+}
+
+/**
  * Compose the two arena rows for one face-off resolution step (parent AC2,
- * RISE-0MWGQLV5R009KMA3).
+ * RISE-0MWGQLV5R009KMA3; all-participant rows, RISE-0MXUB0ULW007RC7A).
  *
  * Pure and presentation-only, so a unit test can pin the composition, the
- * weakest-first ordering and the supporter filtering without a live scene. The
- * caller maps each row card's `cardId` to its live display object and lifts it to
- * its {@link ArenaRowCard.seat}.
+ * weakest-first ordering and the full-participant staging (contested members
+ * and every supporting-stack member, removals flagged, never omitted) without a
+ * live scene. The caller maps each row card's `cardId` to its live display
+ * object — or a ghost where the card has already left the board — and lifts it
+ * to its {@link ArenaRowCard.seat}.
  *
  * @param step  The resolution record whose stacks, supporters and removals the
  *              rows are composed from.
@@ -914,8 +1172,32 @@ export function composeArenaRows(
     readonly adversaryRow: RisingBandLayout;
     readonly playerRow: RisingBandLayout;
   },
+  context?: ArenaRowCompositionContext,
 ): ArenaRows {
   const removed = new Set(step.removedCardIds);
+  // The absorption record names every card the exchange damaged, by its real
+  // card id, side, slot and stack index — the authoritative source for a
+  // multi-member supporting stack's lower member ids. The context fills the
+  // remaining undamaged members from the pre-resolution mechanics state; only
+  // a record with neither falls back to the presentation-only derived id.
+  const exchangeMemberIds = new Map<string, string>();
+  for (const side of ['player', 'adversary'] as const) {
+    for (const entry of step.exchange?.[side]?.absorbed ?? []) {
+      exchangeMemberIds.set(
+        `${side}:${entry.slotIndex}:${entry.stackIndex}`,
+        entry.cardId,
+      );
+    }
+  }
+  const resolveSupporterCardId = (
+    side: BoardSide,
+    helper: SupportHelper,
+    index: number,
+    fallbackId: string,
+  ): string =>
+    exchangeMemberIds.get(`${side}:${helper.slotIndex}:${index}`)
+    ?? context?.supporterCardId?.(side, helper.slotIndex, index)
+    ?? fallbackId;
   return {
     adversary: composeArenaSideRow(
       'adversary',
@@ -924,6 +1206,8 @@ export function composeArenaRows(
       step.slotIndex,
       removed,
       rows.adversaryRow,
+      (helper, index, fallback) =>
+        resolveSupporterCardId('adversary', helper, index, fallback),
     ),
     player: composeArenaSideRow(
       'player',
@@ -932,6 +1216,8 @@ export function composeArenaRows(
       step.slotIndex,
       removed,
       rows.playerRow,
+      (helper, index, fallback) =>
+        resolveSupporterCardId('player', helper, index, fallback),
     ),
   };
 }
@@ -1047,7 +1333,15 @@ export interface ArenaDuelSequence {
    * weakest-first on a row-paired fallback or a tie).
    */
   readonly pairs: readonly ArenaDuelPair[];
-  /** Cards the pairs never stage; they settle without a duel. */
+  /**
+   * Cards the pairs never stage — the participants the absorption record
+   * leaves unpaired (supporting members, cards it absorbs no damage on).
+   *
+   * Each still performs **one support attack beat**, ordered after the
+   * absorbed exchanges (RISE-0MXUB0V7M0068KB9 AC1): every staged participant
+   * shows an attack, while the record-driven pairs stay untouched. A removed
+   * straggler plays its beat before its exit beat.
+   */
   readonly stragglers: readonly ArenaDuelStraggler[];
 }
 
@@ -1201,11 +1495,12 @@ export function arenaDuelSequence(
   // exchange existed falls back to the row pairing below.
   const winnerPoints = absorptionPoints(step.exchange?.[winnerSide]?.absorbed);
   const loserPoints = absorptionPoints(step.exchange?.[loserSide]?.absorbed);
-  // A point whose card the arena cannot stage (a supporter the damage removed
-  // is never lifted into the row) cannot be shown. Filtering it out — rather
-  // than pairing the rows by raw index — keeps every **staged** point landing
-  // on its own recorded card, so no recorded removal is lost to an unstageable
-  // neighbour.
+  // A point the arena cannot stage cannot be shown. Since the
+  // all-participant rows (RISE-0MXUB0ULW007RC7A) every participant is staged,
+  // so this only guards a record whose damage names a card the rows have no
+  // seat for; filtering it out — rather than pairing the rows by raw index —
+  // keeps every **staged** point landing on its own recorded card, so no
+  // recorded removal is lost to an unstageable neighbour.
   const isStaged = (row: readonly ArenaRowCard[], cardId: string): boolean =>
     row.some((card) => card.cardId === cardId);
   const stagedWinnerPoints = winnerPoints.filter((point) =>
@@ -1254,7 +1549,14 @@ export function arenaDuelSequence(
       defenderCardId: defender.cardId,
       attackerSide: winnerSide,
       defenderSide: loserSide,
-      attackerFinalStrength: arenaRowFinalStrength(attacker, step),
+      // A removed winner is destroyed as surely as the loser: the record wiped
+      // its own contested stack out (a mutual wipe), so its final strength is
+      // zero and it crumbles out beside the loser — never its composed
+      // pre-resolution strength (RISE-0MX4X34EN009SCCL). A surviving winner
+      // keeps its recorded reduced strength.
+      attackerFinalStrength: attacker.removed
+        ? 0
+        : arenaRowFinalStrength(attacker, step),
       defenderFinalStrength: 0,
       attackerSlotIndex: attacker.slotIndex,
       defenderSlotIndex: defender.slotIndex,
@@ -1311,6 +1613,56 @@ function arenaRowStragglers(
 }
 
 /**
+ * Whether an arena duel sequence fits its derived step budget
+ * (RISE-0MXUB0V7M0068KB9 AC2).
+ *
+ * The sequence is **two** independently budgeted parts, and neither may drift
+ * silently:
+ *
+ * - **The recorded duel.** Each pair plays its own contested exchange and
+ *   pays the full two-phase defeat exit for every card it removes (a tie
+ *   pays its single clash and two exits). Pairs play one after another, so
+ *   the pinned contested-step cadence ({@link RISING_FACEOFF_STEP_BUDGET}) is
+ *   charged **per pair** — the same budget {@link duelStepFitsBudget} asserts
+ *   when the pair's beat plays, never summed across the sequence, which
+ *   would reject the shipped multi-removal shapes.
+ * - **The support attack beats.** Every straggler (a participant the
+ *   absorption record never paired) plays one beat of
+ *   {@link RISING_SUPPORT_ATTACK_BEAT_MS}, asserted against its own
+ *   participant-derived budget ({@link supportAttackBeatsFitBudget}), so an
+ *   all-participant face-off carries its beats inside an explicit, documented
+ *   budget and an over-budget beat count fails loudly instead of stretching
+ *   the cadence.
+ *
+ * Presentation only: this function reads constants and performs no animation.
+ */
+export function arenaSequenceFitsBudget(sequence: ArenaDuelSequence): boolean {
+  // The support beats are asserted against their own participant-derived
+  // budget first, so an over-budget beat count names the support constants.
+  supportAttackBeatsFitBudget(sequence.stragglers.length);
+
+  // Each recorded pair must fit the existing contested-step cadence on its
+  // own: one exchange at the pair's opening cadence (a tie's single clash)
+  // plus the full defeat exit for each card the pair removes.
+  for (const pair of sequence.pairs) {
+    const removed =
+      (pair.attackerFinalStrength <= 0 ? 1 : 0) + (pair.defenderFinalStrength <= 0 ? 1 : 0);
+    const exchangeMs = sequence.tie
+      ? RISING_TIE_CLASH_DURATION
+      : RISING_EXCHANGE_DURATION_FIRST;
+    const pairMs = exchangeMs + removed * RISING_DEFEAT_EXIT_MS;
+    if (pairMs > RISING_FACEOFF_STEP_BUDGET) {
+      throw new Error(
+        `Arena duel sequence exceeds budget: pair ${pair.attackerCardId}/` +
+        `${pair.defenderCardId} costs ${pairMs}ms > ${RISING_FACEOFF_STEP_BUDGET}ms ` +
+        `(removed=${removed}, exchange=${exchangeMs}ms, exit=${RISING_DEFEAT_EXIT_MS}ms)`,
+      );
+    }
+  }
+  return true;
+}
+
+/**
  * The arena duel sequence over the live arena (parent AC3,
  * RISE-0MWGQM0BY0029RK1 AC1–AC5).
  *
@@ -1330,6 +1682,15 @@ function arenaRowStragglers(
  * pair onto its live combatants (its own sprite lookup); a pair with no live
  * sprites is skipped rather than invented, so a card the board no longer holds
  * cannot produce motion.
+ *
+ * **All-participant choreography** (RISE-0MXUB0V7M0068KB9): after the last
+ * pair resolves, every straggler — every staged participant the absorption
+ * record never paired — plays one support attack beat
+ * ({@link TheRisingAnimator.playSupportAttackBeat}), ordered after the
+ * absorbed exchanges and before the removed stragglers' exit beats. The
+ * record-driven pairs are untouched, and the whole sequence is asserted
+ * against its derived budget by {@link arenaSequenceFitsBudget} before a
+ * single tween runs.
  */
 export interface ArenaDuelPairsOptions {
   /** The planned sequence (from {@link arenaDuelSequence}). */
@@ -1347,12 +1708,27 @@ export interface ArenaDuelPairsOptions {
    *
    * Optional: a caller that cannot stage stragglers (or holds none) skips them
    * gracefully. A resolved removed straggler plays the paired defender's exit
-   * beat — the shipped {@link TheRisingAnimator.crumbleCard} crumble — where it
-   * stands, while a straggler the record keeps is never faded (parent AC1/AC2).
+   * beat — the two-phase crumple-and-throw exit
+   * ({@link TheRisingAnimator.crumbleAndThrowCard}) — where it stands, thrown
+   * away from its own side's row, while a straggler the record keeps is never
+   * faded (parent AC1/AC2).
    */
   readonly resolveStraggler?: (
     straggler: ArenaDuelStraggler,
   ) => RisingCardTarget | undefined;
+  /**
+   * Resolve the point a support attack beat strikes, or `undefined` when no
+   * opposing card stands (RISE-0MXUB0V7M0068KB9 AC1).
+   *
+   * The controller resolves a standing card on the opposite row — its card
+   * centre — so the beat strikes where the record left the foe. When no point
+   * resolves (a degenerate total wipe), the beat still plays: the attacker
+   * lunges towards the opposite row's anchor and returns, so every staged
+   * participant performs a visible attack beat.
+   */
+  readonly resolveSupportTarget?: (
+    straggler: ArenaDuelStraggler,
+  ) => { readonly x: number; readonly y: number } | undefined;
   /**
    * Repaint hook, forwarded to every pair's {@link DuelExchangeOptions}.
    */
@@ -1373,16 +1749,26 @@ export interface ArenaDuelPairsOptions {
  * RISE-0MWGQM4OP00977W7).
  *
  * The caller delivers the card's display object and both positions — the arena
- * seat it stands on and the timeline slot it returns to — plus the board depth
+ * seat it stands on and the timeline resting position it returns to (the slot
+ * centre, or the member's fanned offset within a stack) — plus the board depth
  * it regains, so the animator re-derives neither the card nor the geometry.
  * Cards the resolution removed never get one: they do not return (AC3).
+ *
+ * The resting **rotation** is not supplied: the animator captured it when this
+ * card was lifted and restores it here (tweened in full motion, snapped under
+ * reduced motion), so the timeline fan's tilt survives the stage
+ * (RISE-0MX0I0IIQ001I4Z7 AC3).
  */
 export interface ArenaReturnMove {
   /** The surviving card's display object. */
   readonly target: RisingCardTarget;
   /** The arena seat the card stands on when the clear starts. */
   readonly from: { readonly x: number; readonly y: number };
-  /** The timeline slot the card returns to. */
+  /**
+   * The timeline resting position the card returns to: the slot centre, or the
+   * stack member's fanned resting offset the caller captured before the lift
+   * (RISE-0MXC9YP6L0019ZAL).
+   */
   readonly to: { readonly x: number; readonly y: number };
   /** The board depth the card regains on landing (it rode the row depth). */
   readonly depth: number;
@@ -1396,8 +1782,9 @@ export interface ArenaReturnMove {
  * This is the arena's closing beat, played once the weakest-first duels have
  * repeated until the recorded resolution is complete: the backdrop fades out
  * (<FileRef file='src/scenes/TheRisingRenderer.ts' />'s `hideArenaBackdrop`)
- * while every surviving card returns from its row seat to its slot and depth,
- * so the two run **in parallel** and the beat settles on the longer of the two
+ * while every surviving card returns from its row seat to its slot and depth
+ * **and regains the rotation it held before the lift**, so the two run **in
+ * parallel** and the beat settles on the longer of the two
  * ({@link RISING_ARENA_STAGE_CLEAR_MS}). The tableau is revealed as the backdrop
  * leaves, and only the survivors fly — a card the record removed never gets an
  * {@link ArenaReturnMove} (AC3).
@@ -1413,7 +1800,7 @@ export interface StageClearOptions {
    * `hideArenaBackdrop` completion.
    */
   readonly hideBackdrop: (onCleared: () => void) => void;
-  /** One flight home per surviving card, from its row seat to its slot. */
+  /** One flight home per surviving card, from its row seat to its resting position. */
   readonly returns: readonly ArenaReturnMove[];
   /** Called once the fade and every return have settled. */
   readonly onComplete?: () => void;
@@ -1427,6 +1814,25 @@ export interface TimelineShiftCardMove {
   readonly from: { x: number; y: number };
   /** The card's post-shift resting position. */
   readonly to: { x: number; y: number };
+  /**
+   * Optional rotation (radians) the card rests at before the slide. Omitted
+   * when the slide leaves the rotation alone (the slot-0 shift does).
+   */
+  readonly fromRotation?: number;
+  /**
+   * Optional rotation (radians) the card settles at. The support staging
+   * preview fans its cards with the shared stack-fan tilt; the return beat
+   * swaps `from`/`to` so the resting tilt comes back exactly.
+   */
+  readonly toRotation?: number;
+  /** Optional resting paint depth before the slide. */
+  readonly fromDepth?: number;
+  /**
+   * Optional paint depth the card sits at while it moves (applied at the start
+   * of the slide and snapped under reduced motion). The support staging preview
+   * raises its cards above the board in fan order so the fan is visible.
+   */
+  readonly toDepth?: number;
 }
 
 /**
@@ -1473,7 +1879,9 @@ export interface DuelExchangeStep {
  * The defender (the loser) falls from its displayed strength to its final value
  * (zero on a decided step) **one point per exchange**; the attacker (the
  * winner) falls only by the damage it actually absorbed, spread evenly across
- * the same exchanges. The number of exchanges is the defender's point swing
+ * the same exchanges and landing on its final value on the last exchange (a
+ * wiped-out winner lands on zero with the defender, never early). The number
+ * of exchanges is the defender's point swing
  * (at least one), and each exchange's duration comes from the named shrinking
  * cadence ({@link duelExchangeDuration}).
  *
@@ -1503,9 +1911,19 @@ export function duelExchangePlan(
     const defenderStrength = isLast
       ? defenderTo
       : Math.round(defenderFrom + (defenderTo - defenderFrom) * progress);
+    // A non-final exchange never lands the attacker on its final value: the
+    // defender falls one point per exchange, and a pair that destroys both
+    // cards (a mutual wipe) must land both on zero on the last exchange
+    // together rather than stranding the defender when the attacker arrives at
+    // zero early (RISE-0MX4X34EN009SCCL).
     const attackerStrength = isLast
       ? attackerTo
-      : Math.round(attackerFrom + (attackerTo - attackerFrom) * progress);
+      : attackerFrom > attackerTo
+        ? Math.max(
+            attackerTo + 1,
+            Math.round(attackerFrom + (attackerTo - attackerFrom) * progress),
+          )
+        : Math.round(attackerFrom + (attackerTo - attackerFrom) * progress);
     plan.push({
       index,
       duration: duelExchangeDuration(index),
@@ -1549,7 +1967,7 @@ export interface DuelExchangeOptions {
    * their final strengths and crumbles **both** of them, instead of a
    * strength-long series that ends by crumbling only the defender. The one-clash
    * plan is what keeps a draw inside {@link RISING_FACEOFF_STEP_BUDGET}: a
-   * strength-driven series would break the budget (and throw) from strength 6.
+   * strength-driven series would break the budget (and throw) from strength 5.
    */
   readonly mutualDestruction?: boolean;
   /**
@@ -1594,11 +2012,15 @@ export class TheRisingAnimator {
    * @param onMidpoint called at the edge-on moment (scaleX reaches 0), so the
    *        caller can swap the visible face.
    * @param onComplete called once the open tween restores the resting scaleX.
+   * @param duration total flip duration in ms (defaults to the shared
+   *        {@link RISING_FLIP_DURATION}; the draw passes its slowed draw flip
+   *        duration).
    */
   flipCard(
     target: RisingCardTarget,
     onMidpoint?: () => void,
     onComplete?: () => void,
+    duration: number = RISING_FLIP_DURATION,
   ): Phaser.Tweens.Tween | undefined {
     if (this.reducedMotion) {
       onMidpoint?.();
@@ -1606,7 +2028,7 @@ export class TheRisingAnimator {
       return undefined;
     }
     const restingScaleX = (target as unknown as { scaleX?: number }).scaleX ?? 1;
-    const half = RISING_FLIP_DURATION / 2;
+    const half = duration / 2;
     return this.scene.tweens.add({
       targets: target as unknown as object,
       scaleX: 0,
@@ -1639,6 +2061,10 @@ export class TheRisingAnimator {
    */
   dealFromMarket(options: DealFromMarketOptions): Phaser.Tweens.Tween {
     const reveal = options.reveal ?? false;
+    // The player's draw (`reveal`) is the one slowed draw animation (0.5x
+    // speed, producer review 2026-12-19); a non-reveal deal keeps the shared
+    // deal lead-in.
+    const dealDuration = reveal ? RISING_DRAW_DEAL_DURATION : RISING_ANIM_DURATION;
     // When revealing, the reveal sound moves to the flip; otherwise it stays
     // on the deal's `end` (the existing non-reveal contract).
     const sfx = reveal
@@ -1652,7 +2078,7 @@ export class TheRisingAnimator {
       sourceY: options.source.y,
       destX: options.destination.x,
       destY: options.destination.y,
-      duration: RISING_ANIM_DURATION,
+      duration: dealDuration,
       reducedMotion: this.reducedMotion,
       soundManager: this.soundManager,
       sfx,
@@ -1664,21 +2090,27 @@ export class TheRisingAnimator {
       this.playSfx(THERISING_SFX_KEYS.SPIRIT_DEAL);
       options.onReveal?.();
       this.playSfx(THERISING_SFX_KEYS.SPIRIT_REVEAL);
-      this.scheduleCompletion(options.onComplete, RISING_ANIM_DURATION);
+      this.scheduleCompletion(options.onComplete, dealDuration);
       return tween;
     }
 
     if (reveal) {
       // Flight then flip: the flip (and its reveal beat) starts only after
-      // the deal duration has elapsed.
+      // the draw's deal duration has elapsed, and the flip runs at the same
+      // slowed draw pace.
       this.scheduleCompletion(() => {
         this.playSfx(THERISING_SFX_KEYS.SPIRIT_REVEAL);
-        this.flipCard(options.target, options.onReveal, options.onComplete);
-      }, RISING_ANIM_DURATION);
+        this.flipCard(
+          options.target,
+          options.onReveal,
+          options.onComplete,
+          RISING_DRAW_FLIP_DURATION,
+        );
+      }, dealDuration);
       return tween;
     }
 
-    this.scheduleCompletion(options.onComplete, RISING_ANIM_DURATION);
+    this.scheduleCompletion(options.onComplete, dealDuration);
     return tween;
   }
 
@@ -1974,6 +2406,25 @@ export class TheRisingAnimator {
   }
 
   /**
+   * Present the no-battle moment sweep: a moment leaving its slot face-up for
+   * its owner's discard pile (RISE-0MX0J5U5Y001ZI8G AC2).
+   *
+   * Reuses the shared discard flight idiom (`discardToPile`) so pacing, audio
+   * and reduced-motion handling match every other card-to-pile move; the
+   * moment's face is public, so no landing reveal flip is forced.
+   */
+  sweepMomentFromSlot(options: SweepMomentOptions): DiscardFlight {
+    return this.discardToPile({
+      target: options.target,
+      source: options.source,
+      destination: options.destination,
+      depth: options.depth,
+      destroyAfter: options.destroyAfter ?? true,
+      onComplete: options.onComplete,
+    });
+  }
+
+  /**
    * Play rejection feedback for an illegal placement.
    *
    * Uses the shared `shakeIllegalMove` helper (which plays `sfx-illegal-move`
@@ -2209,20 +2660,23 @@ export class TheRisingAnimator {
    * defender counter-strikes, then both badges repaint to their truthful
    * reduced values (AC1). A readable pause separates exchanges (AC2), and the
    * sequence repeats while the defender still holds strength; the exchange
-   * that takes it to zero crumbles it out (AC3/AC4) and completes the beat.
+   * that takes it to zero plays the card's two-phase defeat exit — crumple,
+   * then a throw clear of the viewport in its own side's direction
+   * ({@link TheRisingAnimator.crumbleAndThrowCard}) — and only then does the
+   * beat settle (AC3/AC4).
    *
    * A **draw** passes {@link DuelExchangeOptions.mutualDestruction}: the beat is
    * then one clash — both sides lunge, strike and sound, both badges land on
-   * zero and **both** cards crumble — because a tie destroys both stacks
-   * (RISE-0MX4UV16W0088AC6). One clash also keeps a strong draw inside the step
-   * budget that a strength-long series would exceed.
+   * zero and **both** cards crumple and are thrown — because a tie destroys
+   * both stacks (RISE-0MX4UV16W0088AC6). One clash also keeps a strong draw
+   * inside the step budget that a strength-long series would exceed.
    *
-   * Whenever a single exchange leaves **both** combatants at zero, both crumble
+   * Whenever a single exchange leaves **both** combatants at zero, both leave
    * together: a mutual wipe removes both cards, never just the defender.
    *
-   * Under reduced motion there is no travel, slash or crumble: the beat snaps
-   * and the completion callback fires immediately (AC7) — the face-off panel
-   * and settled repaint carry the same information.
+   * Under reduced motion there is no travel, slash, crumple or throw: the beat
+   * snaps and the completion callback fires immediately (AC7) — the face-off
+   * panel and settled repaint carry the same information.
    */
   duelExchange(options: DuelExchangeOptions): void {
     const { attacker, defender } = options;
@@ -2345,22 +2799,34 @@ export class TheRisingAnimator {
               const attackerDone = step.attackerStrength <= 0;
               if (defenderDone && attackerDone) {
                 // A mutual destruction (a draw): both cards leave together, so
-                // the beat settles once the last of the two crumbles lands.
+                // the beat settles once the last of the two throws lands.
                 let remaining = 2;
                 const bothSettled = (): void => {
                   remaining -= 1;
                   if (remaining === 0) options.onComplete?.();
                 };
-                this.crumbleCard(defender.sprite, bothSettled);
-                this.crumbleCard(attacker.sprite, bothSettled);
+                this.crumbleAndThrowCard(
+                  { target: defender.sprite, side: defender.side },
+                  bothSettled,
+                );
+                this.crumbleAndThrowCard(
+                  { target: attacker.sprite, side: attacker.side },
+                  bothSettled,
+                );
                 return;
               }
               if (defenderDone) {
-                this.crumbleCard(defender.sprite, () => options.onComplete?.());
+                this.crumbleAndThrowCard(
+                  { target: defender.sprite, side: defender.side },
+                  () => options.onComplete?.(),
+                );
                 return;
               }
               if (attackerDone) {
-                this.crumbleCard(attacker.sprite, () => options.onComplete?.());
+                this.crumbleAndThrowCard(
+                  { target: attacker.sprite, side: attacker.side },
+                  () => options.onComplete?.(),
+                );
                 return;
               }
               // A readable pause, then the next (shorter) exchange (AC2/AC4).
@@ -2377,17 +2843,17 @@ export class TheRisingAnimator {
   }
 
   /**
-   * Crumble a batch of cards the record removed **without** a disposal flight,
-   * where they stand (RISE-0MWOW79BQ009FSCQ, parent AC1/AC2).
+   * Play the two-phase defeat exit for every card a batch removal takes, in
+   * parallel, where each card stands (RISE-0MWOW79BQ009FSCQ, parent AC1/AC2;
+   * two-phase beat RISE-0MX0NRL240020YQF, parent AC1/AC5).
    *
-   * Every card plays the **shipped** {@link TheRisingAnimator.crumbleCard}
-   * beat — the same scale + alpha fall over {@link RISING_CRUMBLE_DURATION} with
-   * the same ease a paired duel defender already plays — so a card removed by
-   * the face-off's exit beat leaves with exactly the exit a duelled defender has.
-   * The beat settles once after the last card has landed (never per card), which
-   * lets the caller run its own tail on the same cadence as the existing
-   * disposal flights; the cascade's per-step budget is untouched because no new
-   * beat is scheduled.
+   * Every card plays the same {@link TheRisingAnimator.crumbleAndThrowCard} beat
+   * a duelled defender plays — crumple, then a throw clear of the viewport — so
+   * a card removed by the face-off's exit beat leaves with exactly the exit a
+   * duelled defender has. Each entry carries its own side, so the cards of two
+   * rows are thrown in opposite directions. The beat settles once after the
+   * **last** card's throw lands (never per card), which lets the caller run its
+   * own tail on the same cadence as the existing disposal flights.
    *
    * Under reduced motion nothing travels: each card is hidden outright on the
    * commit tick (the settled repaint already paints the removal), with no tween
@@ -2397,19 +2863,14 @@ export class TheRisingAnimator {
    * Presentation only: the rules layer already removed every card; this method
    * re-derives nothing and writes no state.
    */
-  crumbleCards(cards: readonly RisingCardTarget[], onComplete?: () => void): void {
+  crumbleCards(cards: readonly CardExitTarget[], onComplete?: () => void): void {
     if (cards.length === 0) {
       onComplete?.();
       return;
     }
     if (this.reducedMotion) {
       for (const card of cards) {
-        const target = card as unknown as {
-          alpha?: number;
-          setVisible?: (value: boolean) => void;
-        };
-        target.alpha = 0;
-        target.setVisible?.(false);
+        this.hideExitTarget(card.target);
       }
       onComplete?.();
       return;
@@ -2420,40 +2881,91 @@ export class TheRisingAnimator {
       if (remaining === 0) onComplete?.();
     };
     for (const card of cards) {
-      this.crumbleCard(card, settled);
+      this.crumbleAndThrowCard(card, settled);
     }
   }
 
   /**
-   * Crumble a card out of the duel: scale it down and fade it out over
-   * {@link RISING_CRUMBLE_DURATION}, then run the completion callback
-   * (RISE-0MWBX02H2005S77V, parent AC5).
+   * The one exit entry point for a card the board has lost: crumple, then throw
+   * it clear of the viewport (RISE-0MX0NRL240020YQF, parent AC1/AC2/AC3/AC4/AC6).
    *
-   * Presentation only: the rules layer already removed the loser; the crumble
-   * is the visible exit. It is a no-op beyond an immediate callback under
-   * reduced motion, where the settled repaint already paints the removal.
+   * Phase 1 — **crumple** (RISE-0MWBX02H2005S77V, parent AC5): scale and alpha
+   * fall to zero over {@link RISING_CRUMBLE_DURATION} on a `Sine.in` ease, the
+   * card pinned at zero scale when the tween lands so a re-render cannot flicker
+   * it back.
+   *
+   * Phase 2 — **throw**: the (now crumpled) card travels
+   * {@link RISING_THROW_DISTANCE} away from the board over
+   * {@link RISING_THROW_DURATION}. The direction comes from the exit target's
+   * own side — player → down, adversary → up
+   * ({@link throwOffsetForSide}) — so a card always leaves its own row, never
+   * through the board. The distance is derived from the viewport and card
+   * heights, so the card ends fully off screen at any supported layout.
+   *
+   * The defeat SFX ({@link THERISING_SFX_KEYS.CRUMBLE_DEFEAT}) plays **once per
+   * defeated card at the start of the crumple phase** — not on the throw —
+   * through {@link playSfx} (`SoundManager`/`safePlaySound`), so the shared
+   * mute/failure handling is honoured (AC3). Under reduced motion it does
+   * **not** play at all, even though the other beats keep their audio: the exit
+   * is instantaneous there, so a crumple sound would announce a motion that
+   * never happens (parent AC4). That deliberate exception is recorded with the
+   * animator docs and the README reduced-motion section.
+   *
+   * The completion callback fires **exactly once**, after the throw lands. Under
+   * reduced motion the card is hidden on the commit tick — no crumple tween, no
+   * throw tween, no added delay — and the callback still fires (parent AC6): the
+   * settled repaint already carries the same information.
+   *
+   * Presentation only: the rules layer already removed the card; this method
+   * writes no state.
    */
-  private crumbleCard(card: RisingCardTarget, onComplete?: () => void): void {
+  crumbleAndThrowCard(exit: CardExitTarget, onComplete?: () => void): void {
     if (this.reducedMotion) {
+      this.hideExitTarget(exit.target);
       onComplete?.();
       return;
     }
-    const target = card as unknown as {
+    // The crumple's start is the card's defeat moment: sound it once per card,
+    // before any tween runs (reduced motion returned above and stays silent).
+    this.playSfx(THERISING_SFX_KEYS.CRUMBLE_DEFEAT);
+    const target = exit.target as unknown as {
       scale?: number;
       alpha?: number;
       setScale?: (value: number) => void;
     };
     this.scene.tweens.add({
-      targets: card as unknown as object,
+      targets: exit.target as unknown as object,
       scale: 0,
       alpha: 0,
       duration: RISING_CRUMBLE_DURATION,
       ease: 'Sine.in',
       onComplete: () => {
         target.setScale?.(0);
-        onComplete?.();
+        this.scene.tweens.add({
+          targets: exit.target as unknown as object,
+          y: exit.target.y + throwOffsetForSide(exit.side),
+          duration: RISING_THROW_DURATION,
+          ease: 'Sine.in',
+          onComplete: () => onComplete?.(),
+        });
       },
     });
+  }
+
+  /**
+   * Hide a card outright on the commit tick (the reduced-motion exit).
+   *
+   * The settled repaint has already painted the removal, so nothing may travel:
+   * alpha drops to zero and the display object is made invisible, with no tween
+   * and no delay.
+   */
+  private hideExitTarget(card: RisingCardTarget): void {
+    const target = card as unknown as {
+      alpha?: number;
+      setVisible?: (value: boolean) => void;
+    };
+    target.alpha = 0;
+    target.setVisible?.(false);
   }
 
   /**
@@ -2511,20 +3023,86 @@ export class TheRisingAnimator {
   }
 
   /**
+   * Stage the contributing supporting cards at the contested slot for the
+   * face-off confirmation preview (RISE-0MXUB0TD90093OOV).
+   *
+   * Presentation only: the caller supplies each card's captured home and
+   * contested-slot target; this is the existing slot-to-slot slide beat, which
+   * snaps under reduced motion so the staged information never depends on
+   * motion.
+   *
+   * @param onComplete fired once every staged card has landed (synchronously
+   *        under reduced motion or for an empty move list), so the caller can
+   *        open the confirmation only after the preview is fully in place
+   *        (RISE-0MY6R2TXW000ALCD AC4).
+   */
+  stageSupportPreview(
+    moves: readonly TimelineShiftCardMove[],
+    onComplete?: () => void,
+  ): void {
+    this.slideTimelineCards(moves, onComplete);
+  }
+
+  /**
+   * Return every staged supporting card to its captured home slot after the
+   * player chooses `No` (or the confirmation is cancelled).
+   *
+   * Stops any in-flight preview tween on the same target first, so a quick
+   * cancel cannot leave two tweens fighting over one sprite. The completion
+   * callback runs once every card is home (synchronously under reduced
+   * motion).
+   */
+  returnSupportPreview(
+    moves: readonly TimelineShiftCardMove[],
+    onComplete?: () => void,
+  ): void {
+    this.cancelSupportPreview(moves);
+    this.slideTimelineCards(moves, onComplete);
+  }
+
+  /**
+   * Stop any in-flight staged-preview tweens for these targets (the player
+   * confirmed `Yes`, so the upcoming repaint destroys the staged sprites; a
+   * tween left running would update a destroyed target).
+   */
+  cancelSupportPreview(moves: readonly TimelineShiftCardMove[]): void {
+    const tweens = (this.scene as unknown as {
+      tweens?: { killTweensOf?: (target: object) => void };
+    }).tweens;
+    if (!tweens?.killTweensOf) return;
+    for (const move of moves) {
+      tweens.killTweensOf(move.target as unknown as object);
+    }
+  }
+
+  /**
    * Slide the surviving cards, for the mechanic that owns the shift.
    *
    * Split out of {@link TheRisingAnimator.shiftTimelineCards} so the owning
    * mechanic is named positively at the fork: the caller decides whether the
-   * shift plays, this method plays it.
+   * shift plays, this method plays it. A move that carries `toRotation` /
+   * `fromRotation` tweens the rotation alongside the position and a `toDepth`
+   * raises the card into its seat's paint band at the start (the support
+   * staging preview fans its cards above the board); both snap under reduced
+   * motion so the settled pose loses no information.
    */
   private slideTimelineCards(
     moves: readonly TimelineShiftCardMove[],
     onComplete?: () => void,
   ): void {
+    if (moves.length === 0) {
+      onComplete?.();
+      return;
+    }
     if (this.reducedMotion) {
       for (const move of moves) {
         move.target.x = move.to.x;
         move.target.y = move.to.y;
+        if (move.toRotation !== undefined) move.target.rotation = move.toRotation;
+        if (move.toDepth !== undefined) {
+          (move.target as unknown as { setDepth?: (depth: number) => void })
+            .setDepth?.(move.toDepth);
+        }
       }
       onComplete?.();
       return;
@@ -2533,10 +3111,16 @@ export class TheRisingAnimator {
     for (const move of moves) {
       move.target.x = move.from.x;
       move.target.y = move.from.y;
+      if (move.fromRotation !== undefined) move.target.rotation = move.fromRotation;
+      if (move.toDepth !== undefined) {
+        (move.target as unknown as { setDepth?: (depth: number) => void })
+          .setDepth?.(move.toDepth);
+      }
       this.scene.tweens.add({
         targets: move.target as unknown as object,
         x: move.to.x,
         y: move.to.y,
+        ...(move.toRotation === undefined ? {} : { rotation: move.toRotation }),
         duration: RISING_TIMELINE_SHIFT_DURATION,
         ease: 'Sine.inOut',
         onComplete: () => {
@@ -2550,22 +3134,41 @@ export class TheRisingAnimator {
   }
 
   /**
+   * Resting rotations captured when a card was lifted into an arena row, keyed
+   * by the card's display object (RISE-0MX0I0IIQ001I4Z7 AC3).
+   *
+   * The lift seats a card upright (rotation 0) for the face-off, but the pose
+   * it must regain on the clear is the one it held before the lift — the stack
+   * fan's tilt (`TheRisingRenderer.rebuildBoard` paints it from
+   * `stackFanSpreads`). The animator captures it per target because it cannot
+   * re-derive the fan geometry, and removes the entry once the card flies home
+   * so a later stage captures the pose the card holds then rather than a stale
+   * tilt (a repaint between lift and clear would invalidate what is stored; no
+   * repaint happens inside the arena window, and the clear always consumes the
+   * entry). Transient presentation state — never read by a rule.
+   */
+  private readonly arenaRestRotations = new WeakMap<object, number>();
+
+  /**
    * Present the arena stage reveal (parent AC1, RISE-0MWGQKRP9001R7PW
    * AC1–AC5).
    *
    * The reveal runs the backdrop fade-in and every card lift **in parallel**:
    * the renderer's `revealBackdrop` hook starts the fade, each contesting card
    * lifts from its board slot to its row target over
-   * {@link RISING_ARENA_CARD_LIFT_DURATION}, and the beat settles once the
-   * last of the two motions lands ({@link RISING_ARENA_STAGE_REVEAL_MS}). The
-   * lifted cards are raised to {@link RISING_ARENA_ROW_DEPTH} for the lift so
-   * they ride above the backdrop — which itself sits above the rest of the
-   * tableau at {@link RISING_ARENA_BACKDROP_DEPTH}, obscuring it for the
-   * duration of the stage (AC3).
+   * {@link RISING_ARENA_CARD_LIFT_DURATION}, **straightening the card upright**
+   * (`rotation` tweened to 0) so a stack member never faces off at a lean
+   * (RISE-0MX0I0IIQ001I4Z7 AC1), and the beat settles once the last of the two
+   * motions lands ({@link RISING_ARENA_STAGE_REVEAL_MS}). The lifted cards are
+   * raised to {@link RISING_ARENA_ROW_DEPTH} for the lift so they ride above
+   * the backdrop — which itself sits above the rest of the tableau at
+   * {@link RISING_ARENA_BACKDROP_DEPTH}, obscuring it for the duration of the
+   * stage (AC3).
    *
    * Under reduced motion there is no travel: every card snaps to its row
-   * target, the backdrop hook still fires (its reduced-motion branch shows the
-   * stage statically), and the beat settles on the same tick (parent AC5).
+   * target upright (rotation 0), the backdrop hook still fires (its
+   * reduced-motion branch shows the stage statically), and the beat settles on
+   * the same tick (parent AC5).
    *
    * Presentation only (parent Q1: A): no rules state is read or written, so
    * the reveal — like the other presentation beats — is undo/redo-safe (AC5).
@@ -2599,7 +3202,9 @@ export class TheRisingAnimator {
 
   /**
    * Set a contesting card into its arena row: teleport it to `to` at the row
-   * depth (the reduced-motion reveal, and the card's resting stage pose).
+   * depth, seated **upright** (the reduced-motion reveal, and the card's resting
+   * stage pose). Its pre-lift rotation is captured first so the clear can
+   * restore the board fan's tilt (RISE-0MX0I0IIQ001I4Z7 AC1/AC3).
    */
   private raiseToArenaRow(
     target: RisingCardTarget,
@@ -2608,16 +3213,24 @@ export class TheRisingAnimator {
     const card = target as unknown as {
       x: number;
       y: number;
+      rotation: number;
       setDepth?: (depth: number) => void;
     };
+    this.arenaRestRotations.set(target, card.rotation);
     card.x = to.x;
     card.y = to.y;
+    card.rotation = 0;
     card.setDepth?.(RISING_ARENA_ROW_DEPTH);
   }
 
   /**
    * Lift one contesting card from its board slot into its arena row over the
    * named lift duration, raising it to the row depth for the travel.
+   *
+   * The same tween straightens the card: a stack member arrives with its fan's
+   * tilt, and the face-off rows read as two clean ranks only if the lift zeroes
+   * the rotation as it rises (RISE-0MX0I0IIQ001I4Z7 AC1). The pre-lift tilt is
+   * captured first so the clear can restore the resting pose (AC3).
    */
   private liftToArenaRow(
     target: RisingCardTarget,
@@ -2628,15 +3241,18 @@ export class TheRisingAnimator {
     const card = target as unknown as {
       x: number;
       y: number;
+      rotation: number;
       setDepth?: (depth: number) => void;
     };
     card.x = from.x;
     card.y = from.y;
+    this.arenaRestRotations.set(target, card.rotation);
     card.setDepth?.(RISING_ARENA_ROW_DEPTH);
     this.scene.tweens.add({
       targets: card as object,
       x: to.x,
       y: to.y,
+      rotation: 0,
       duration: RISING_ARENA_CARD_LIFT_DURATION,
       ease: 'Sine.inOut',
       onComplete,
@@ -2675,11 +3291,19 @@ export class TheRisingAnimator {
    */
   duelPairs(options: ArenaDuelPairsOptions): void {
     const { sequence } = options;
+    // Bound the whole sequence before a single tween runs — the recorded
+    // exchanges and the support attack beats together (RISE-0MXUB0V7M0068KB9
+    // AC2). A sequence that exceeds its derived budget fails loudly here,
+    // on every path, rather than stretching the face-off silently.
+    arenaSequenceFitsBudget(sequence);
     if (this.reducedMotion) {
       // Static arena (parent AC5, producer Q3: B): no strokes, no lunge, no
       // counter-strike, no flights. The outcome is painted straight onto the
       // stage, on the commit tick — so nothing the fight would have shown is
-      // lost, and the audio beats belong to the caller's presentation. Removed
+      // lost, and the audio beats belong to the caller's presentation. The
+      // support attack beats snap with it (RISE-0MXUB0V7M0068KB9 AC4): they
+      // repaint nothing and remove nothing, so the settled paint already
+      // carries the same information. Removed
       // stragglers are hidden the same way, with no crumble/fade tween
       // (parent AC3): nothing new travels under reduced motion.
       if (sequence.tie) {
@@ -2746,6 +3370,18 @@ export class TheRisingAnimator {
           pair.defenderFinalStrength,
         );
       }
+      // An unpaired survivor settles at its recorded final strength too: it
+      // performs its support attack beat statically on the same tick, so its
+      // badge must show the record's value rather than an earlier composition.
+      for (const straggler of sequence.stragglers) {
+        if (straggler.removed) continue;
+        settle(
+          straggler.cardId,
+          straggler.side,
+          straggler.slotIndex ?? 0,
+          straggler.finalStrength,
+        );
+      }
       for (const entry of settlement.values()) {
         if (entry.removed) {
           options.onRemove?.(entry.cardId, entry.side, entry.slotIndex);
@@ -2761,39 +3397,58 @@ export class TheRisingAnimator {
       return;
     }
     // The stragglers settle after the last pair: only a removed straggler is
-    // consumed, and each plays the same crumble a paired defender already plays
-    // where it stands. A straggler with no resolvable sprite is skipped (no
-    // tween, no error) and the sequence still settles once every staged crumble
-    // has landed.
+    // consumed, and each plays the same two-phase crumple-and-throw exit a
+    // paired defender already plays where it stands, thrown away from its own
+    // row. A straggler with no resolvable sprite is skipped (no tween, no error)
+    // and the sequence still settles once every staged throw has landed.
     const fadeStragglers = (): void => {
       const resolveStraggler = options.resolveStraggler;
       if (!resolveStraggler) {
         options.onComplete?.();
         return;
       }
-      const targets: RisingCardTarget[] = [];
+      const exits: CardExitTarget[] = [];
       for (const straggler of sequence.stragglers) {
         if (!straggler.removed) continue;
         const target = resolveStraggler(straggler);
-        if (target) targets.push(target);
+        if (target) exits.push({ target, side: straggler.side });
       }
-      if (targets.length === 0) {
+      if (exits.length === 0) {
         options.onComplete?.();
         return;
       }
-      let remaining = targets.length;
-      const settled = (): void => {
-        remaining -= 1;
-        if (remaining === 0) options.onComplete?.();
-      };
-      for (const target of targets) {
-        this.crumbleCard(target, settled);
+      this.crumbleCards(exits, options.onComplete);
+    };
+    // Every straggler — every staged participant the absorption record never
+    // paired — plays one support attack beat, ordered after the absorbed
+    // exchanges and before the removed stragglers' exit beats
+    // (RISE-0MXUB0V7M0068KB9 AC1). A straggler whose sprite cannot be
+    // resolved is skipped without stalling the sequence, exactly as an
+    // unstageable pair is.
+    const playSupport = (index: number): void => {
+      if (index >= sequence.stragglers.length) {
+        fadeStragglers();
+        return;
       }
+      const straggler = sequence.stragglers[index]!;
+      const attacker = options.resolveStraggler?.(straggler);
+      if (!attacker) {
+        playSupport(index + 1);
+        return;
+      }
+      // The beat strikes where the record left the foe; with no standing
+      // target it still plays, lunging towards the opposite row's anchor so
+      // every staged participant performs a visible attack beat.
+      const target = options.resolveSupportTarget?.(straggler)
+        ?? (straggler.side === 'player'
+          ? { x: attacker.x, y: RISING_ARENA_ADVERSARY_ROW_Y * THE_RISING_VIEWPORT.height }
+          : { x: attacker.x, y: RISING_ARENA_PLAYER_ROW_Y * THE_RISING_VIEWPORT.height });
+      this.playSupportAttackBeat(attacker, target, () => playSupport(index + 1));
     };
     const pairs = sequence.pairs;
     const playPair = (index: number): void => {
       if (index >= pairs.length) {
-        fadeStragglers();
+        playSupport(0);
         return;
       }
       const pair = pairs[index]!;
@@ -2829,20 +3484,90 @@ export class TheRisingAnimator {
   }
 
   /**
+   * Play one support attack beat (RISE-0MXUB0V7M0068KB9 AC1).
+   *
+   * A staged participant the absorption record never paired still shows an
+   * attack: the card lunges towards its target, holds for the beat's readable
+   * stage, draws its slash stroke across the target with the impact SFX, and
+   * withdraws to rest while the stroke fades. The sub-stages are the named
+   * support constants ({@link RISING_SUPPORT_ATTACK_LUNGE_DURATION},
+   * {@link RISING_SUPPORT_ATTACK_HOLD_DURATION},
+   * {@link RISING_SUPPORT_ATTACK_SLASH_DURATION},
+   * {@link RISING_SUPPORT_ATTACK_RETURN_DURATION}) so the choreography and
+   * the derived budget cannot drift.
+   *
+   * No strength is repainted and nothing is removed: the beat is a show of
+   * force ordered after the recorded exchanges, and the resolution record
+   * stays the only authority on damage, strengths and outcomes.
+   *
+   * Presentation only: no rules state is read or written.
+   */
+  private playSupportAttackBeat(
+    attacker: RisingCardTarget,
+    target: { readonly x: number; readonly y: number },
+    onComplete?: () => void,
+  ): void {
+    const rest = { x: attacker.x, y: attacker.y };
+    const lunge = {
+      x: rest.x + (target.x - rest.x) * RISING_ATTACK_LUNGE_FRACTION,
+      y: rest.y + (target.y - rest.y) * RISING_ATTACK_LUNGE_FRACTION,
+    };
+    this.scene.tweens.add({
+      targets: attacker as unknown as object,
+      x: lunge.x,
+      y: lunge.y,
+      duration: RISING_SUPPORT_ATTACK_LUNGE_DURATION,
+      ease: 'Sine.in',
+      onComplete: () => {
+        // The lunge lands and the beat *holds*, so it reads as its own stage
+        // before the hit.
+        this.scene.time.delayedCall(RISING_SUPPORT_ATTACK_HOLD_DURATION, () => {
+          this.playSfx(THERISING_SFX_KEYS.ATTACK_SLASH);
+          const stroke = this.drawSlashStroke(target);
+          this.scene.tweens.add({
+            targets: stroke as unknown as object,
+            alpha: 0,
+            duration: RISING_SUPPORT_ATTACK_SLASH_DURATION,
+            ease: 'Sine.out',
+            onComplete: () => {
+              stroke.destroy();
+            },
+          });
+          // Withdraw while the stroke fades; the beat settles once the card
+          // is back at rest.
+          this.scene.tweens.add({
+            targets: attacker as unknown as object,
+            x: rest.x,
+            y: rest.y,
+            delay: RISING_SUPPORT_ATTACK_SLASH_DURATION,
+            duration: RISING_SUPPORT_ATTACK_RETURN_DURATION,
+            ease: 'Sine.out',
+            onComplete: () => {
+              onComplete?.();
+            },
+          });
+        });
+      },
+    });
+  }
+
+  /**
    * Clear the arena stage (parent AC4, RISE-0MWGQM4OP00977W7 AC1–AC4).
    *
    * The clear runs the backdrop fade-out and every survivor's flight home **in
    * parallel**: the renderer's `hideBackdrop` hook starts the fade, each
    * surviving card returns from its row seat to its timeline slot over
-   * {@link RISING_ARENA_CARD_RETURN_DURATION} and regains its board depth on
-   * landing, and the beat settles once the last of the two motions lands
-   * ({@link RISING_ARENA_STAGE_CLEAR_MS}) — revealing the tableau (AC1/AC2).
+   * {@link RISING_ARENA_CARD_RETURN_DURATION}, regaining its board depth on
+   * landing **and the rotation it held before the lift** (a fanned stack
+   * member must not stay upright), and the beat settles once the last of the
+   * two motions lands ({@link RISING_ARENA_STAGE_CLEAR_MS}) — revealing the
+   * tableau (AC1/AC2; RISE-0MX0I0IIQ001I4Z7 AC3).
    *
    * Only survivors are passed in a `returns` entry, so a card the record
    * removed never flies home (AC3). Under reduced motion there is no travel:
-   * every card snaps to its slot and depth while the backdrop hook still fires
-   * (its reduced-motion branch hides the stage instantly), so the clear lands on
-   * the same tick.
+   * every card snaps to its slot, depth and resting rotation while the backdrop
+   * hook still fires (its reduced-motion branch hides the stage instantly), so
+   * the clear lands on the same tick.
    *
    * Presentation only: no rules state is read or written, so the clear — like
    * the reveal — is undo/redo-safe (AC4).
@@ -2873,34 +3598,44 @@ export class TheRisingAnimator {
   /**
    * Put a surviving card straight back on its timeline slot: the
    * reduced-motion clear and the card's resting pose after the stage.
+   *
+   * The pose includes the rotation the card held before the lift, restored from
+   * the captured resting rotation, so the arena never leaves the timeline fan
+   * flattened (RISE-0MX0I0IIQ001I4Z7 AC3).
    */
   private returnFromArenaRow(move: ArenaReturnMove): void {
     const card = move.target as unknown as {
       x: number;
       y: number;
+      rotation: number;
       setDepth?: (depth: number) => void;
     };
     card.x = move.to.x;
     card.y = move.to.y;
+    card.rotation = this.takeArenaRestRotation(move.target, card.rotation);
     card.setDepth?.(move.depth);
   }
 
   /**
    * Fly one surviving card from its arena seat back to its timeline slot over
-   * the named return duration, restoring its board depth on landing.
+   * the named return duration, restoring its board depth and its pre-lift
+   * rotation on landing (RISE-0MX0I0IIQ001I4Z7 AC3).
    */
   private flyFromArenaRow(move: ArenaReturnMove, onComplete?: () => void): void {
     const card = move.target as unknown as {
       x: number;
       y: number;
+      rotation: number;
       setDepth?: (depth: number) => void;
     };
     card.x = move.from.x;
     card.y = move.from.y;
+    const rotation = this.takeArenaRestRotation(move.target, card.rotation);
     this.scene.tweens.add({
       targets: card as object,
       x: move.to.x,
       y: move.to.y,
+      rotation,
       duration: RISING_ARENA_CARD_RETURN_DURATION,
       ease: 'Sine.inOut',
       onComplete: () => {
@@ -2908,6 +3643,21 @@ export class TheRisingAnimator {
         onComplete?.();
       },
     });
+  }
+
+  /**
+   * Consume the resting rotation captured for a card's lift, falling back to
+   * the rotation it holds now when it was never lifted (defensive: a caller's
+   * return without a matching lift must not invent a pose).
+   *
+   * Removing the entry on return is what lets a second stage re-capture the
+   * pose the card holds then, rather than restoring a stale tilt from the
+   * earlier face-off (RISE-0MX0I0IIQ001I4Z7 AC3).
+   */
+  private takeArenaRestRotation(target: RisingCardTarget, fallback: number): number {
+    const rotation = this.arenaRestRotations.get(target);
+    this.arenaRestRotations.delete(target);
+    return rotation === undefined ? fallback : rotation;
   }
 
   /**
@@ -2921,7 +3671,10 @@ export class TheRisingAnimator {
    */
   private drawSlashStroke(centre: { x: number; y: number }): Phaser.GameObjects.Graphics {
     const graphics = this.scene.add.graphics();
-    graphics.setDepth(RISING_FACE_OFF_DEPTH);
+    // Above the arena backdrop and row cards so a strike stays visible on the
+    // stage — a draw's mutual clash is no longer hidden behind the opaque
+    // backdrop (RISE-0MX0HVOMS0079JFA AC2).
+    graphics.setDepth(RISING_FACE_OFF_RESULT_DEPTH);
     graphics.lineStyle(RISING_SLASH_STROKE_WIDTH, RISING_SLASH_COLOUR, 1);
     const halfWidth = RISING_CARD_W / 2;
     const halfHeight = RISING_CARD_H / 2;

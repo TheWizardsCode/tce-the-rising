@@ -96,16 +96,16 @@ describe('TheRisingAdversary — one deterministic play per round (AC1/AC2)', ()
     });
     const round = playAdversaryRound(initial);
     expect(round.result.legal).toBe(true);
-    // The ladder draws while henry-ii (strength 1 since the balance pass,
-    // RISE-0MVPZ33MJ002CRJC) offers no winning play, then places the strongest
-    // card it holds — strongbow (2).
-    expect(round.play.adversaryId).toBe('strongbow');
+    // The reply-aware search (RISE-0MWO54MAC008SIJ7 AC1) holds the strongest
+    // card back from the player's reply and plays henry-ii first, instead of
+    // the retired draw-then-strongest fallback.
+    expect(round.play.adversaryId).toBe('henry-ii');
     expect(round.play.slotIndex).not.toBeNull();
     // The adversary played onto the shared board.
     expect(
       round.state.board.some((_slot, index) =>
         stackMembers(round.state.board, index, 'adversary').some(
-          (member) => member.adversaryId === 'strongbow',
+          (member) => member.adversaryId === 'henry-ii',
         ),
       ),
     ).toBe(true);

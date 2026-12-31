@@ -6,10 +6,10 @@
  * truth for every UI position in the game: the HUD (both victory-point totals),
  * the adversary draw deck and hand, the shared 5-slot
  * board, the player draw deck, the player hand and — the discard slice
- * (RISE-0MVLJDY46000S9I7 AC1) — each side's face-up discard pile
- * (player `discard` beside the player draw deck, `adversaryDiscard` beside
- * the adversary draw deck). Nothing in the scene/renderer layer hard-codes
- * pixel positions.
+ * (RISE-0MVLJDY46000S9I7 AC1) — each side's face-up discard pile to the
+ * **right** of its own hand (player `discard`, `adversaryDiscard`), so the
+ * rows read `deck → hand → discard` (RISE-0MX5UZAX4001TQ8K AC1/AC3). Nothing
+ * in the scene/renderer layer hard-codes pixel positions.
  *
  * The document is parsed and validated **at module load**; an invalid layout
  * throws immediately (fail-fast), so a broken layout can never reach a scene.
@@ -36,9 +36,22 @@
  * The two draw decks share a single left-hand deck column
  * (RISE-0MVHAMUKD004NWQY): the player deck sits in the bottom-left corner,
  * level with the player hand, and the adversary deck sits at the left edge,
- * level with the adversary hand. The timeline row is centred equidistant
+ * level with the adversary hand. The face-up discard piles sit at the far
+ * right of their own rows in the far-right margin (anchor `x` 0.94 — the
+ * mirror of the `x` 0.06 deck column), level with their hands: each row reads
+ * deck → hand → discard, with ≈145 px of clear space between a full five-card
+ * hand and the pile and a ≈11 px margin to the screen edge at 1280×720 — the
+ * same margin the draw deck keeps from the left edge (RISE-0MX5UZAX4001TQ8K;
+ * producer review 2026-12-28, RISE-0MXN027SG002QVJ9).
+ * The timeline row is centred equidistant
  * between the two hand centre lines, and the four band captions are gone
  * (their `label` anchors were removed with them).
+ *
+ * The `endTurn` zone sits directly above the player's discard pile, in the gap
+ * between the timeline (board) row's bottom edge and the discard pile's top
+ * edge: its `center` anchor positions the **End turn** button
+ * (producer review 2026-12-28, RISE-0MXN027SG002QVJ9) horizontally centred on
+ * the pile's column (`x` 0.94) and vertically centred in that gap (`y` 0.7065).
  *
  * @module src/scenes/TheRisingLayoutAdapter
  */
@@ -99,6 +112,9 @@ const FALLBACK_ANCHORS: Readonly<Record<string, Readonly<Record<string, PixelPoi
     adversaryVp: { x: 0.68, y: 0.05 },
     right: { x: 0.98, y: 0.05 },
   },
+  endTurn: {
+    center: { x: 0.94, y: 0.7065 },
+  },
   adversaryDeck: {
     center: { x: 0.06, y: 0.1861 },
   },
@@ -118,7 +134,7 @@ const FALLBACK_ANCHORS: Readonly<Record<string, Readonly<Record<string, PixelPoi
     right: { x: 0.1, y: 0.88 },
   },
   discard: {
-    center: { x: 0.17, y: 0.88 },
+    center: { x: 0.94, y: 0.88 },
   },
   hand: {
     left: { x: 0.2265625, y: 0.88 },
@@ -126,7 +142,7 @@ const FALLBACK_ANCHORS: Readonly<Record<string, Readonly<Record<string, PixelPoi
     right: { x: 0.7734375, y: 0.88 },
   },
   adversaryDiscard: {
-    center: { x: 0.17, y: 0.1861 },
+    center: { x: 0.94, y: 0.1861 },
   },
   arena: {
     backdrop: { x: 0.5, y: 0.5 },
@@ -216,7 +232,12 @@ export function resolveDrawDeckAnchor(
   return resolveAnchor('drawDeck', anchor, viewport);
 }
 
-/** Resolve an anchor in the player discard pile zone (default: `center`). */
+/**
+ * Resolve an anchor in the player discard pile zone (default: `center`).
+ *
+ * The pile sits at the far right of the player row, right of the hand
+ * (RISE-0MX5UZAX4001TQ8K AC1).
+ */
 export function resolveDiscardAnchor(
   anchor: string = 'center',
   viewport: RisingViewport = THE_RISING_VIEWPORT,
@@ -232,7 +253,12 @@ export function resolveAdversaryDeckAnchor(
   return resolveAnchor('adversaryDeck', anchor, viewport);
 }
 
-/** Resolve an anchor in the adversary discard pile zone (default: `center`). */
+/**
+ * Resolve an anchor in the adversary discard pile zone (default: `center`).
+ *
+ * The pile sits at the far right of the adversary row, right of the hand
+ * (RISE-0MX5UZAX4001TQ8K AC3).
+ */
 export function resolveAdversaryDiscardAnchor(
   anchor: string = 'center',
   viewport: RisingViewport = THE_RISING_VIEWPORT,
@@ -262,6 +288,20 @@ export function resolveHandAnchor(
   viewport: RisingViewport = THE_RISING_VIEWPORT,
 ): PixelPoint {
   return resolveAnchor('hand', anchor, viewport);
+}
+
+/**
+ * Resolve an anchor in the End turn zone (default: `center`).
+ *
+ * The zone sits directly above the player's discard pile, in the gap between
+ * the timeline row and the hand row; its `center` anchor positions the End turn
+ * button (producer review 2026-12-28, RISE-0MXN027SG002QVJ9).
+ */
+export function resolveEndTurnAnchor(
+  anchor: string = 'center',
+  viewport: RisingViewport = THE_RISING_VIEWPORT,
+): PixelPoint {
+  return resolveAnchor('endTurn', anchor, viewport);
 }
 
 /** Resolve an anchor in the arena backdrop zone (default: `backdrop`). */
@@ -308,6 +348,18 @@ export interface TheRisingLayout {
     readonly playerVp: PixelPoint;
     readonly adversaryVp: PixelPoint;
     readonly right: PixelPoint;
+  };
+  /**
+   * The band directly above the player's discard pile.
+   *
+   * Its `center` anchor positions the **End turn** button (producer review
+   * 2026-12-28, RISE-0MXN027SG002QVJ9): horizontally centred on the discard
+   * pile's column, vertically centred in the gap below the timeline cards and
+   * above the discard pile.
+   */
+  readonly endTurn: {
+    readonly center: PixelPoint;
+    readonly bounds: PixelRect;
   };
   readonly adversaryDeck: {
     readonly center: PixelPoint;
@@ -485,6 +537,10 @@ export function createTheRisingLayout(
       playerVp: resolveAnchor('hud', 'playerVp', viewport, layout),
       adversaryVp: resolveAnchor('hud', 'adversaryVp', viewport, layout),
       right: resolveAnchor('hud', 'right', viewport, layout),
+    },
+    endTurn: {
+      center: resolveAnchor('endTurn', 'center', viewport, layout),
+      bounds: resolveZoneBounds('endTurn', viewport, layout),
     },
     adversaryDeck: {
       center: resolveAnchor('adversaryDeck', 'center', viewport, layout),
@@ -826,6 +882,38 @@ export function tiltedCardHalfWidth(
 const TILTED_FAN_HALF_WIDTH_PX = tiltedCardHalfWidth(
   RISING_STACK_TILT_MAX_DEGREES * DEGREES_TO_RADIANS,
 );
+
+/**
+ * The horizontal budget the pre-face-off support staging fan may spend on each
+ * side of the contested slot centre (RISE-0MXUB0TD90093OOV, parent
+ * RISE-0MXU9ZQ8Q004QFNP).
+ *
+ * The staged supporters fan out around the contested slot through
+ * {@link stackFanSpreads} so every contributing card reads as its own card
+ * (a sliver and its top-left strength badge) rather than stacking behind its
+ * neighbours. A board stack's fan is bounded by its own slot cell; the staged
+ * cards are only shown over the slots their own supporters vacated, so their
+ * bound is the **viewport edge**: the outermost tilted corner stays a margin
+ * inside it. The budget only compresses deeper fans — a shallow one reaches
+ * the stack fan's own preferred step (twice the badge step).
+ *
+ * @param slotCentreX The x of the contested slot's centre.
+ * @param viewportWidth The resolved viewport width (defaults to the shipped 1280).
+ * @param maxAngleDegrees The fan's tilt cap (defaults to the stack fan's 19°).
+ * @param margin Gap kept between the fan's outermost tilted corner and the edge.
+ */
+export function supportPreviewFanBudget(
+  slotCentreX: number,
+  viewportWidth: number = THE_RISING_VIEWPORT.width,
+  maxAngleDegrees: number = RISING_STACK_TILT_MAX_DEGREES,
+  margin: number = RISING_STACK_FAN_BAND_MARGIN_PX,
+): number {
+  const halfExtent = maxAngleDegrees === RISING_STACK_TILT_MAX_DEGREES
+    ? TILTED_FAN_HALF_WIDTH_PX
+    : tiltedCardHalfWidth(Math.max(0, maxAngleDegrees) * DEGREES_TO_RADIANS);
+  const sideRoom = Math.min(slotCentreX, Math.max(0, viewportWidth - slotCentreX));
+  return Math.max(0, sideRoom - halfExtent - margin);
+}
 
 /**
  * The horizontal extent of the top-left strength badge from the card's left

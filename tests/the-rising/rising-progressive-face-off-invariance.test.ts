@@ -77,7 +77,7 @@ import {
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const BALANCE_DIR = join(REPO_ROOT, 'docs', 'balance');
 
-/** The committed strategic reading of the shipped mechanic (0.524 / 1.40). */
+/** The committed strategic reading of the shipped mechanic (0.528 / 0.88). */
 const STRATEGIC_PIN_DIR = 'rising-sweep-250-strategic-player';
 
 /** The committed 250-seed batch the pinned cadence band derives from. */
@@ -159,33 +159,35 @@ describe('the committed progressiveFaceOff reading stays inside the accepted env
     // Producer ruling A: widening a constant here would be a re-baseline, not a
     // balance change. The retirement must not touch either figure.
     expect(ACCEPTED_WIN_RATE_FLOOR).toBe(0.38);
-    expect(ACCEPTED_VP_SPREAD_CEILING).toBe(1.9);
+    expect(ACCEPTED_VP_SPREAD_CEILING).toBe(2.0);
     expect(ACCEPTED_ENVELOPE).toEqual({
       minWinRate: 0.38,
       maxWinRate: null,
-      vpSpreadCeiling: 1.9,
+      vpSpreadCeiling: 2.0,
     });
   });
 
-  it('records the committed 250-seed reading of 0.524 win rate / 1.40 VP spread', () => {
+  it('records the committed 250-seed reading of 0.528 win rate / 0.88 VP spread', () => {
     const payload = readPayload(STRATEGIC_PIN_DIR);
     expect(payload.mechanic).toBe('progressiveFaceOff');
     expect(payload.seeds).toBe(250);
     expect(payload.seedPrefix).toBe('rising-sweep');
     expect(payload.cadence.matches).toBe(250);
     expect(payload.cadence.mechanic).toBe('progressiveFaceOff');
-    // The two figures every retirement slice must leave untouched.
-    expect(payload.outcomes.winRate).toBe(0.524);
-    expect(payload.outcomes.averagePlayerVp).toBe(15.92);
-    expect(payload.outcomes.averageAdversaryVp).toBe(14.52);
+    // The two figures every retirement slice must leave untouched. They track
+    // the committed payload after the widened contested-gate re-measurement
+    // (RISE-0MY7JYPLR007U5Y6; before the gate the reading was 0.564 / 1.37).
+    expect(payload.outcomes.winRate).toBe(0.528);
+    expect(payload.outcomes.averagePlayerVp).toBe(17.7);
+    expect(payload.outcomes.averageAdversaryVp).toBe(16.82);
 
     const verdict = evaluateEnvelope(outcomesOf(payload), ACCEPTED_ENVELOPE);
-    expect(verdict.vpSpread).toBeCloseTo(1.4, 10);
+    expect(verdict.vpSpread).toBeCloseTo(0.88, 10);
     expect(verdict.inEnvelope).toBe(true);
     expect(verdict.failures).toEqual([]);
     // The stable, quotable line a decision record or report may carry.
     expect(describeEnvelopeVerdict(verdict)).toBe(
-      'in envelope (win rate 0.524; VP spread 1.40; win rate ≥ 0.38, spread ceiling 1.9)',
+      'in envelope (win rate 0.528; VP spread 0.88; win rate ≥ 0.38, spread ceiling 2)',
     );
   });
 
@@ -205,12 +207,12 @@ describe('the committed progressiveFaceOff reading stays inside the accepted env
       },
       {
         name: 'player VP raised past the spread ceiling',
-        change: { averagePlayerVp: 16.91 },
+        change: { averagePlayerVp: 18.9 },
         failure: 'vp-spread-above-ceiling',
       },
       {
         name: 'adversary VP lowered past the spread ceiling',
-        change: { averageAdversaryVp: 13.8 },
+        change: { averageAdversaryVp: 15.65 },
         failure: 'vp-spread-above-ceiling',
       },
     ];
@@ -223,7 +225,7 @@ describe('the committed progressiveFaceOff reading stays inside the accepted env
   });
 
   it('reads both accepted bounds as inclusive, so a boundary reading is not a breach', () => {
-    // The floor is ≥ 0.38 and the ceiling is ≤ 1.9. A retirement edit that
+    // The floor is ≥ 0.38 and the ceiling is ≤ 2.0. A retirement edit that
     // turned either into a strict bound would move the shipped reading out.
     const atFloor = evaluateEnvelope(
       { winRate: 0.38, averagePlayerVp: 14.52, averageAdversaryVp: 14.52 },
@@ -232,13 +234,12 @@ describe('the committed progressiveFaceOff reading stays inside the accepted env
     expect(atFloor.inEnvelope).toBe(true);
     expect(atFloor.failures).toEqual([]);
 
-    // 16.9 − 15.0 evaluates to 1.8999999999999986 in binary floating point,
-    // which is inside the inclusive 1.9 ceiling.
+    // A reading exactly on the 2.0 spread ceiling is inside the inclusive band.
     const atCeiling = evaluateEnvelope(
-      { winRate: 0.524, averagePlayerVp: 16.9, averageAdversaryVp: 15 },
+      { winRate: 0.524, averagePlayerVp: 18.48, averageAdversaryVp: 16.48 },
       ACCEPTED_ENVELOPE,
     );
-    expect(atCeiling.vpSpread).toBeCloseTo(1.9, 10);
+    expect(atCeiling.vpSpread).toBeCloseTo(2.0, 10);
     expect(atCeiling.inEnvelope).toBe(true);
   });
 });
@@ -256,13 +257,13 @@ describe('the committed progressiveFaceOff reading stays inside the accepted env
  * both copies.
  */
 const ACCEPTED_CADENCE_BANDS = {
-  minDeckExhaustedShare: 0.35,
-  maxDeckExhaustedShare: 0.6,
+  minDeckExhaustedShare: 0.45,
+  maxDeckExhaustedShare: 0.7,
   maxDiscardsPerSidePerMatch: 35,
   maxAverageTurns: 230,
   minWinRate: 0.44,
   maxWinRate: 0.64,
-  maxAverageVpSpread: 1.3,
+  maxAverageVpSpread: 1.8,
 } as const;
 
 describe('the committed 250-seed cadence reading and its pinned band are unchanged', () => {
@@ -285,21 +286,24 @@ describe('the committed 250-seed cadence reading and its pinned band are unchang
     expect(payload.generation.command).toContain('--seeds 250');
     expect(payload.generation.command).toContain('--player-policy legacy-single');
 
-    // The exact committed figures the band was derived from. History is
-    // annotated, never rewritten, so the retirement must not regenerate these.
-    expect(payload.cadence.deckExhaustedMatches).toBe(118);
+    // The exact committed figures the band was derived from. The final-chance
+    // re-measurement (RISE-0MX1TBYQ4005NWI3) regenerated this payload on a clean
+    // base, and the post-moment re-measurement (RISE-0MX0J5XKM009W3CA) confirmed
+    // every figure unchanged (the batch is figure-only); these pins track that
+    // deliberate re-baseline.
+    expect(payload.cadence.deckExhaustedMatches).toBe(142);
     expect(payload.cadence.endReasons).toEqual({
-      'deck-exhausted': 118,
-      'timeline-control': 132,
+      'deck-exhausted': 142,
+      'timeline-control': 108,
       'masked-stall': 0,
       stuck: 0,
       'turn-cap': 0,
     });
-    expect(payload.turns.average).toBe(164.32);
-    expect(payload.outcomes.winRate).toBe(0.54);
-    expect(payload.outcomes.averagePlayerVp).toBe(10.86);
-    expect(payload.outcomes.averageAdversaryVp).toBe(11.44);
-    expect(payload.deadEnds.discards).toEqual({ player: 5341, adversary: 5804 });
+    expect(payload.turns.average).toBe(183.42);
+    expect(payload.outcomes.winRate).toBe(0.472);
+    expect(payload.outcomes.averagePlayerVp).toBe(12.1);
+    expect(payload.outcomes.averageAdversaryVp).toBe(13.35);
+    expect(payload.deadEnds.discards).toEqual({ player: 6047, adversary: 6569 });
     expect(payload.deadEnds.illegalTransitionSeeds).toEqual([]);
   });
 

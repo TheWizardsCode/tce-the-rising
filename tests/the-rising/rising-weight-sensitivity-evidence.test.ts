@@ -71,13 +71,8 @@ interface EvidenceCase {
 const EVIDENCE: readonly EvidenceCase[] = [
   {
     mechanic: 'progressiveFaceOff',
-    dir: 'rising-sweep-250-strategic-player-sensitivity',
-    baselineDir: 'rising-sweep-250-strategic-player',
-  },
-  {
-    mechanic: 'instantFaceOff',
-    dir: 'rising-sweep-250-strategic-player-sensitivity-instantFaceOff',
-    baselineDir: 'rising-sweep-250-strategic-player-instantFaceOff',
+    dir: 'rising-sweep-250-retire-advantage-sensitivity',
+    baselineDir: 'rising-sweep-250-retire-advantage',
   },
 ];
 
@@ -271,6 +266,8 @@ describe('committed weight sensitivity evidence (RISE-0MW3N3N95008SJ0O)', () => 
               adversaryOptions: {
                 deepStackThreshold: report.deepStackThreshold,
                 slotZeroContestWeight: report.slotZeroContestWeight,
+                // Frozen before-baseline reproduction (RISE-0MWO54MAC008SIJ7).
+                searched: false, drawWhileLegal: true,
               },
             });
             expect(
@@ -283,8 +280,8 @@ describe('committed weight sensitivity evidence (RISE-0MW3N3N95008SJ0O)', () => 
     });
   }
 
-  it('commits a sensitivity table for both shipped mechanics', () => {
+  it('commits a sensitivity table for the shipped mechanic', () => {
     const mechanics = EVIDENCE.map(({ dir }) => readReport(dir).mechanic);
-    expect(mechanics.sort()).toEqual(['instantFaceOff', 'progressiveFaceOff']);
+    expect(mechanics.sort()).toEqual(['progressiveFaceOff']);
   });
 });

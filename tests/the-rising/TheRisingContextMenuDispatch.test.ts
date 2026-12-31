@@ -266,9 +266,10 @@ describe('context-menu dispatch — routes through the gesture seams (AC1–AC4)
       .spyOn(harness.controller, 'handleBoardStackDrop')
       .mockReturnValue({ legal: true });
 
-    // *Move up* is the next higher-numbered slot (index 2 → 3) and *Move down*
-    // the next lower one (index 2 → 1), per the producer's correction on
-    // RISE-0MWJNMYZ4002CK5V.
+    // *Move up* is the next higher-numbered slot (index 2 → 3), drawn to the
+    // right / a later time period, and *Move down* the next lower one (index
+    // 2 → 1), drawn to the left / an earlier time period, per the producer's
+    // correction on RISE-0MWJNMYZ4002CK5V.
     harness.controller.dispatchStackMove('player', 2, 'up');
     harness.controller.dispatchStackMove('player', 2, 'down');
 

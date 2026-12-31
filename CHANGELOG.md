@@ -1,5 +1,37 @@
 # Changelog
 
+## v0.4.0 (2026-12-31)
+> **Release focus:** This release focuses on deepening the face-off experience, with a more anticipatory adversary, smoother turn flow, pre-commit previews and clearer moment bonuses, alongside a new Fenians chapter featuring Pat Nally and W. E. Forster.
+### Features
+- Upgraded the adversary's planning so it anticipates your best reply, making matches genuinely contested. (RISE-0MWNER7RZ0052BCO)
+- Turns now open with your card drawn automatically, and an End turn button lets you pass without discarding. (RISE-0MXN027SG002QVJ9)
+- Preview face-offs before committing, cancel without losing your turn, and watch every participating card attack. (RISE-0MXU9ZQ8Q004QFNP)
+- Key moments can now be played on any slot, boosting every allied character there. (RISE-0MX0HMVWT002YPMC)
+- Recruit Pat Nally as a spirit card, facing W. E. Forster as his rival in the Fenians chapter. (RISE-0MXVURZJ8006UWA7)
+- Show each figure's moment bonus as a signed bubble beside its strength, so face-offs read at a glance. (RISE-0MXN08L9B000GJVM)
+- Compact face-off prompt so staged support cards stay visible while you confirm. (RISE-0MY64FNEJ002XHLK)
+### Bug Fixes
+- Hardened the finish process so a duplicate finish can't falsely flag a completed child as an infrastructure failure. (RISE-0MWP3N5OJ006U660)
+- Smoke test command now runs the browser smoke suite, giving a quick check of the scene, decks, board, hands and HUD. (RISE-0MX1XGL5H007UG73)
+- Hardened core dependency setup so core's own tests run reliably in every worktree. (RISE-0MXHFB4M2003POUI)
+- Hardened browser test timing so face-off disposal animations are checked reliably under heavy load. (RISE-0MY3Z5C4Y0083GEE)
+- Retry truncated AI responses in place so large-slice work isn't lost, and flag the model's output budget. (RISE-0MXZYBWG00002MAO)
+- Extended the browser test run budget so busy test runs no longer fail during cleanup, keeping automated checks reliable. (RISE-0MY3LB4K9005BH84)
+- Hardened the production build checks so the 404 guard stays reliable under heavy load. (RISE-0MY3W69LV007QTIS)
+- Allow driven sessions to edit files inside declared submodules of their worktree. (RISE-0MXP20IR8002IUK8)
+- Hardened the balance command's checks so a stalled run fails fast with a clear message instead of hanging. (RISE-0MY3W6C0B00759L2)
+- Hardened timeline stack selection so tapping your own stack reliably highlights the adjacent empty slots. (RISE-0MY3W6EDO003B3IB)
+- Dev sessions now save play transcripts to disk, keeping the console clear of 404 noise. (RISE-0MY7KI8FX0092DF5)
+- Hardened stacked face-offs so confirming one can't freeze the match, with clear reasons when a contest can't form. (RISE-0MY64VLOY006PHWN)
+- Corrected face-off resolution so supported defenders are removed as the rules intend. (RISE-0MYAKPLLV00642HQ)
+- Corrected adversary moment cards so their printed values match the effects they actually have. (RISE-0MXSTT9P7006MGNO)
+- Arena face-offs now crumble both cards on a mutual wipe, so the winner no longer vanishes silently. (RISE-0MX4X34EN009SCCL)
+- Restore a surviving stack's fanned layout as it returns from the face-off, so cards settle home without overlapping. (RISE-0MXC9YP6L0019ZAL)
+- Clarified Key Moments help text so two-person polarity reads from the card's own side. (RISE-0MXZYW8B1004KPUH)
+### Other
+- Hardened drag interactions so busy machines no longer cause false test failures. (RISE-0MX7O0XGD004UTIA)
+- Hardened the game's build tooling to clear security alerts, keeping the shipped game unchanged and fully re-tested. (RISE-0MXTPG89H0050JMS)
+
 ## v0.3.0 (2026-12-04)
 > **Release focus:** This release focuses on making face-offs fair and consistent, with the AI following the same win-first rules, all contests playing out with full visuals and sounds, and correct damage and strength tracking. It also introduces key-moment cards that can boost spirit or weaken rivals, a right-click card menu, and clearer win conditions based on building a wall across the timeline. Alongside these gameplay changes, developer tooling is improved with faster test feedback and more reliable browser test runs.
 ### Features

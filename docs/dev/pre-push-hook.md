@@ -114,7 +114,7 @@ python3 "<runner>" --scope full --strict-git-env --project-root "<pushed tree>" 
   pushed tree, so the run (and its cache) describes that checkout rather than
   wherever the runner happens to be installed.
 - **No timeout and no concurrency mechanism of our own.** `run_tests.py`
-  applies `.pi/test-config.json`'s `timeoutPerCommand` (5400 s in this
+  applies `.pi/test-config.json`'s `timeoutPerCommand` (9000 s in this
   repository) to each command and takes the shared host `test` semaphore, so a
   gate run serialises with other agent test runs instead of saturating the
   host. Do not add a shorter cap to the hook.
@@ -140,7 +140,7 @@ consults the `groups` declared in `.pi/test-config.json` first
 (RISE-0MVZINRVC002TSWW):
 
 - `browser` — `paths: tests/the-rising/*.browser.test.ts`, command
-  `npx tsx core/scripts/vitest-run-with-retry.ts --project browser --timeout-ms 2400000`.
+  `npx tsx core/scripts/vitest-run-with-retry.ts --project browser --timeout-ms 4800000`.
   This repository's browser suite is a
   vitest **project** (`--project browser` in `vite.config.ts`), so a bare
   `vitest run <file>` convention command started the wrong project and died
@@ -206,12 +206,16 @@ test failure to mask.
 wall-clock bound, so the value matters: this repository's browser stage measured
 **774 s** green under load, and an earlier `--timeout-ms 1200000` bound aborted
 it at 1200 s *while it was still working* (load 10.3, after the 98-file unit
-suite). The browser commands therefore pin `--timeout-ms 2400000` (~3x the
-measured green stage) for the whole `--project browser` suite and
-`--timeout-ms 1200000` for the single-file `smoke` profile — both inside the
-gate's `timeoutPerCommand` budget. A `[hang-timeout]` abort is never retried
-(it is reported as a hang), so the bound must be sized for contention, not for
-an idle host.
+suite). The whole `--project browser` suite has since grown (three files,
+279 tests) and measures **~1,650 s** green when it has the machine — so the
+previous `--timeout-ms 2400000` bound (only ~1.5x that runtime) aborted a
+contended-but-progressing run at 2,400 s (`[hang-timeout]`, exit 124) and made
+the gate unreachable on a shared host (RISE-0MX0HVOMS0079JFA). The browser
+commands therefore pin `--timeout-ms 4800000` (~2.9x the measured green stage)
+for the whole `--project browser` suite and `--timeout-ms 1200000` for the
+single-file `smoke` profile — both inside the gate's `timeoutPerCommand` budget.
+A `[hang-timeout]` abort is never retried (it is reported as a hang), so the
+bound must be sized for contention, not for an idle host.
 
 What the gate then reports:
 
@@ -317,7 +321,7 @@ checkout); retire the bridge when it lands.
   checkout while the gate runs can fail the gate. Retry once the other session
   is idle.
 - **Push timeout.** `implement.py` sizes the `git push` timeout from the same
-  `timeoutPerCommand` (5400 s). The suite has two commands, so a slow run can
+  `timeoutPerCommand` (9000 s). The suite has two commands, so a slow run can
   outlast the push timeout even though each command is within its own limit. If
   that is observed repeatedly, raise the push-timeout headroom in a follow-up
   rather than weakening the gate.

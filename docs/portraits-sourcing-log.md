@@ -146,6 +146,8 @@ records the reason from the accepted set (AC4): *no PD likeness known*;
 | `sir-william-harcourt` | adversary | Sir William Harcourt | Sourced | Wikimedia Commons - Unknown, Public domain; <https://commons.wikimedia.org/wiki/File:Sir_William_Harcourt.jpg> |
 | `duke-devonshire-8th` | adversary | Spencer Cavendish, 8th Duke of Devonshire | Sourced | Wikimedia Commons - Alexander Bassano, Public domain; <https://commons.wikimedia.org/wiki/File:Spencer_Cavendish,_8th_Duke_of_Devonshire.jpg> |
 | `arthur-balfour` | adversary | Arthur Balfour | Sourced | Wikimedia Commons - Bain News Service, publisher, Public domain; <https://commons.wikimedia.org/wiki/File:A.J._Balfour_LCCN2014682753_(cropped).jpg> |
+| `pat-nally` | spirit | Pat Nally | Emblem | Emblem kept (no PD likeness known); in-house CC0 emblem |
+| `william-edward-forster` | adversary | W. E. Forster | Sourced | Wikimedia Commons - Henry Tanworth Wells, Public domain; <https://commons.wikimedia.org/wiki/File:William_Edward_Forster_by_Henry_Tanworth_Wells.jpg> |
 
 ## Road to the Rising (1912-1916)
 
@@ -178,3 +180,9 @@ records the reason from the accepted set (AC4): *no PD likeness known*;
   `tom-clarke` (spirit) and `matthew-nathan` (adversary) — postdate the
   sweep; both were sourced to public-domain photographs on Wikimedia Commons
   (rows above) and normalised to 140×190.
+- The Pat Nally pair (RISE-0MXVURZJ8006UWA7) — `pat-nally` (spirit) and
+  `william-edward-forster` (adversary) — likewise postdate the sweep. Forster
+  was sourced from the public-domain Henry Tanworth Wells portrait on
+  Wikimedia Commons and normalised to 140×190; no public-domain portrait of
+  Nally is known (Wikimedia Commons and his Wikipedia article carry none), so
+  the spirit card keeps the in-house CC0 emblem.

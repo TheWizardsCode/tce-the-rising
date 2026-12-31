@@ -1,6 +1,6 @@
 {
   "name": "tce-the-rising",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Single-game Tableau Card Engine launcher for \"the-rising\". Composes the engine checkout at ./core and builds web + Electron renderer bundles.",
   "type": "module",
@@ -14,6 +14,7 @@
     "verify:runtime-plugin": "node scripts/verify-runtime-plugin-e2e.mjs",
     "preview": "vite preview --host",
     "test": "vitest run --project unit",
+    "core:deps": "node scripts/bootstrap-core-deps.mjs",
     "test:smoke": "bash scripts/run-smoke-tests.sh",
     "test:dev": "vitest run --project fast",
     "context:check": "bash scripts/refresh-context-thresholds.sh --check",
@@ -71,5 +72,16 @@
     "vite": "^6.1.0",
     "vitest": "^4.1.11"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "overrides": {
+    "plist": "^5.2.2",
+    "tar": "^8.1.12",
+    "app-builder-lib": {
+      "minimatch": "^11.0.22",
+      "semver": "^7.8.6"
+    },
+    "@electron/universal": {
+      "minimatch": "^11.0.22"
+    }
+  }
 }
