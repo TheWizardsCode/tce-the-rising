@@ -1031,6 +1031,11 @@ Typed runs go through `run_tests.py --type unit|smoke|fast`; only
 `--scope full --type full` (the dev-push gate) is release evidence — a fast,
 smoke or unit run never counts as one.
 
+`npm test` is the `test:unit` script (the same `vitest run --project unit`
+command, so `npm test` and `npm run test:unit` are interchangeable). Every
+`package.json` script and repo-local script capability is documented in
+[docs/dev/npm-scripts-reference.md](docs/dev/npm-scripts-reference.md).
+
 `npm run test:smoke` runs `scripts/run-smoke-tests.sh`, a thin repo-local
 wrapper around the browser smoke spec
 (`tests/the-rising/the-rising-smoke.browser.test.ts`) — the same command as
@@ -1097,6 +1102,14 @@ against a stale engine.
 submodule tracks the engine's `dev` branch explicitly (`branch = dev` in
 `.gitmodules`), so `--remote` resolves `dev` rather than whatever the remote's
 default `HEAD` happens to be.
+
+If `core/node_modules` is ever left broken (an `npm install` run inside a
+worktree's `core` leaves a self-referential `core/node_modules/node_modules`
+tree), `npm run core:deps` runs `scripts/bootstrap-core-deps.mjs` — the
+`bootstrap-core-deps` repair command. It rebuilds the tree from an existing
+engine install, verifies every declared dependency, is a no-op on a healthy
+tree, and refuses to build inside a worktree; see
+[docs/dev/npm-scripts-reference.md](docs/dev/npm-scripts-reference.md#core-deps-and-bootstrap-core-deps).
 
 Serve the production bundle locally:
 
@@ -1168,6 +1181,11 @@ Exit codes:
 
 When a roster grows, run the dry run first: it names every era chapter that is
 no longer bell-shaped and the exact cards the re-assignment would move.
+
+`npm run balance:drift-report` (shared with the sibling main-street tooling)
+prints the balance drift report for the current data; the full script surface
+is indexed in
+[docs/dev/npm-scripts-reference.md](docs/dev/npm-scripts-reference.md#balance-and-measurement).
 
 ### Spread tooling
 
