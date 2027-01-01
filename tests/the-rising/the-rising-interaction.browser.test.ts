@@ -3653,6 +3653,10 @@ describe('TheRisingScene retire interaction (RISE-0MWKLL251002V7K8)', () => {
     expect(retireGesture(scene).selectedTimelineSlot).toBeNull();
     expect(retirePaint(scene).getTimelineSelectionSlot()).toBeNull();
     expect(scene.turnController.undoRedo.undoSize).toBe(undoBefore + 1);
+    // The adversary round is offered exactly once — after the gap-filling
+    // thinking pause at the settle → adversary seam
+    // (RISE-0MY63WWQP004FUXQ), so wait for the pause to elapse.
+    expect(await waitUntil(() => adversaryRound.mock.calls.length === 1)).toBe(true);
     expect(adversaryRound).toHaveBeenCalledTimes(1);
   });
 
@@ -3679,6 +3683,10 @@ describe('TheRisingScene retire interaction (RISE-0MWKLL251002V7K8)', () => {
     expect(scene.risingState.playerDiscard).toEqual([EARLIEST, LATEST]);
     expect(await waitUntil(() => pile.getCountText().text === '2')).toBe(true);
     expect(scene.turnController.undoRedo.undoSize).toBe(undoBefore + 1);
+    // The adversary round is offered exactly once — after the gap-filling
+    // thinking pause at the settle → adversary seam
+    // (RISE-0MY63WWQP004FUXQ), so wait for the pause to elapse.
+    expect(await waitUntil(() => adversaryRound.mock.calls.length === 1)).toBe(true);
     expect(adversaryRound).toHaveBeenCalledTimes(1);
   });
 

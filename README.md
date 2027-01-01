@@ -1530,6 +1530,21 @@ game-specific notes:
   slot with no travel and the hold collapses — the settled outcome and the
   face-off beats land on the same tick, with no added delay.
   (RISE-0MVXBSR4I008N0PF, RISE-0MVXBSRH4005HTCD.)
+- **Adversary thinking pause** — every adversary turn is visibly paced to last
+  at least **two seconds** from the player's action settling to the adversary's
+  card movement becoming visible (RISE-0MY63WWQP004FUXQ). A gap-filling
+  "thinking" pause is inserted at the settle → adversary seam, sized as
+  `max(0, RISING_ADVERSARY_TURN_MIN_DURATION_MS − elapsed)` — the floor is the
+  exported `RISING_ADVERSARY_TURN_MIN_DURATION_MS` (2000 ms) constant beside
+  the other pacing constants in `src/scenes/TheRisingAnimator.ts`. Existing
+  animation that already reaches the floor (a gated end-of-round or cascade
+  presentation) adds no extra wait, and the pause never stretches the pinned
+  `RISING_END_ROUND_*` / `RISING_CASCADE_*` cadence budgets: it is additive at
+  the seam only. The seam inspects no decision, so draw, play, discard, retire
+  and moment rounds all get the same pacing; it is presentation only — the
+  rules state settles first, so no rules outcome is gated. Under reduced
+  motion the pause collapses to zero, so a reduced-motion turn is never
+  artificially delayed.
 - **Reduced motion** — the draw, the reveal, the placement and the discard
   settle instantly
   (the card lands painted correctly with no overlay, no travel and no added

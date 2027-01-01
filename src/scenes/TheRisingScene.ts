@@ -51,7 +51,10 @@ import {
   risingEndStateCopy,
   risingEndStateTitle,
 } from './TheRisingRenderer';
-import { TheRisingAnimator } from './TheRisingAnimator';
+import {
+  scheduleAdversaryTurnStart,
+  TheRisingAnimator,
+} from './TheRisingAnimator';
 import {
   THE_RISING_LAYOUT,
   createTheRisingLayout,
@@ -163,6 +166,13 @@ export class TheRisingScene extends CardGameScene {
   public animator!: TheRisingAnimator;
   /** The interactive turn controller (clicks, drag-and-drop, undo/redo). */
   public turnController!: TheRisingTurnController;
+  /**
+   * Epoch ms when the rules last settled (RISE-0MY63WWQP004FUXQ AC2). The
+   * adversary turn's visible clock starts when the player's action settles;
+   * the gap-filling thinking pause is sized against this stamp so motion
+   * already shown between settle and the adversary seam adds no extra wait.
+   */
+  private playerActionSettledAtMs: number | null = null;
   /**
    * The single card tooltip manager every card face shares
    * (RISE-0MVN2CN56000P3BO). The renderer attaches it to each card; the
@@ -454,6 +464,9 @@ export class TheRisingScene extends CardGameScene {
   private startSession(state: RisingState): void {
     this.teardownSession();
     this.risingState = state;
+    // A new/resumed session starts its own visible-turn clock
+    // (RISE-0MY63WWQP004FUXQ).
+    this.playerActionSettledAtMs = null;
 
     // Transcript recording (AC2): auto-saved to browser storage on every key
     // event. Skipped in replay mode, which renders silently.
@@ -499,6 +512,10 @@ export class TheRisingScene extends CardGameScene {
       // significant action without a second logger.
       gameEvents: this.gameEvents,
       onStateSettled: (turn) => {
+        // AC1/AC2 (RISE-0MY63WWQP004FUXQ): the adversary turn's visible clock
+        // starts when the player's action settles — the gap-filling thinking
+        // pause at the settle → adversary seam is measured from this stamp.
+        this.playerActionSettledAtMs = Date.now();
         // AC3 (Q2A): the end-of-round checkpoint autosave fires on settle
         // (immediately), never on the delayed `onRoundCompleted`, so a quit
         // during the gated ~3-4s window never loses the resolved state. The
@@ -728,6 +745,14 @@ export class TheRisingScene extends CardGameScene {
    * gated end-of-round presentation completes. Skipped in replay mode, when
    * the adversary side is out of cards, or when the gate is still holding
    * (belt-and-braces — the controller itself refuses mid-sequence calls).
+   *
+   * AC1–AC4 (RISE-0MY63WWQP004FUXQ): the seam is paced by a gap-filling
+   * "thinking" pause — `max(0, floor − elapsed)` since the player's action
+   * settled — so every adversary turn lasts at least
+   * {@link RISING_ADVERSARY_TURN_MIN_DURATION_MS} end-to-end without stacking
+   * on existing motion; reduced motion collapses the pause to zero. The seam
+   * is decision-agnostic and presentation-only: the rules state has already
+   * settled, so no rules outcome is gated.
    */
   private startAdversaryTurn(): void {
     if (this.replayMode) return;
@@ -735,7 +760,21 @@ export class TheRisingScene extends CardGameScene {
     const state = this.risingState;
     if (state.gameOver) return;
     if (state.adversaryDeck.length === 0 && state.adversaryHand.length === 0) return;
-    this.turnController.startAdversaryTurn();
+    const controller = this.turnController;
+    scheduleAdversaryTurnStart({
+      elapsedMs:
+        this.playerActionSettledAtMs === null
+          ? null
+          : Date.now() - this.playerActionSettledAtMs,
+      reducedMotion: this.animator.reducedMotion,
+      delayedCall: (delayMs, fn) => this.time.delayedCall(delayMs, fn),
+      startAdversaryTurn: () => {
+        // The pause is presentation only: drop it if the session was rebuilt
+        // (new match / resume) while the timer was in flight.
+        if (this.turnController !== controller) return;
+        controller.startAdversaryTurn();
+      },
+    });
   }
 
   /**

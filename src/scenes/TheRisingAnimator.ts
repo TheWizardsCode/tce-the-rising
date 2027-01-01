@@ -118,6 +118,78 @@ export const RISING_DEAL_FLIP_MS =
  */
 export const RISING_PLACE_REVEAL_MS = RISING_ANIM_DURATION + RISING_FLIP_DURATION;
 
+// ── Adversary thinking pause (RISE-0MY63WWQP004FUXQ, AC1–AC4) ──
+//
+// Every adversary turn is visibly paced to last at least two seconds
+// end-to-end: a "thinking" pause fills the gap between the player's action
+// settling and the adversary's move, so the AI reads as an opponent
+// considering its reply rather than an instant board diff. The pause is
+// additive at the settle → adversary seam only — it never feeds the pinned
+// end-of-round / cascade cadence budgets declared below.
+
+/**
+ * Minimum visible duration (ms) of an adversary turn: from the player's
+ * action settling to the adversary's card movement becoming visible.
+ *
+ * The gap-filling thinking pause ({@link adversaryThinkingPauseMs}) is sized
+ * to bring the total visible turn duration up to this floor, so existing
+ * animation time that already reaches the floor adds no extra wait. It is a
+ * single documented constant, so re-pacing the turn is a one-constant
+ * change.
+ */
+export const RISING_ADVERSARY_TURN_MIN_DURATION_MS = 2000;
+
+/**
+ * The gap-filling thinking pause (ms) for the settle → adversary seam
+ * (RISE-0MY63WWQP004FUXQ AC2/AC4).
+ *
+ * `max(0, floor − elapsed)`: motion that already reaches
+ * {@link RISING_ADVERSARY_TURN_MIN_DURATION_MS} adds no extra wait, and the
+ * pause never goes negative. Under reduced motion the pause collapses to
+ * zero, so a reduced-motion turn is never artificially delayed. An unknown
+ * settle time (`elapsedMs: null`) fails safe to the full floor.
+ */
+export function adversaryThinkingPauseMs(
+  elapsedMs: number | null,
+  reducedMotion: boolean,
+): number {
+  if (reducedMotion) return 0;
+  const elapsed = elapsedMs === null ? 0 : Math.max(0, elapsedMs);
+  return Math.max(0, RISING_ADVERSARY_TURN_MIN_DURATION_MS - elapsed);
+}
+
+/**
+ * Start the adversary round at the settle → adversary seam, after the
+ * gap-filling thinking pause (RISE-0MY63WWQP004FUXQ AC1/AC2).
+ *
+ * The round never starts before the pause elapses: with a positive pause the
+ * start rides the injected scene clock, and with a zero pause (the floor is
+ * already met, or reduced motion) it starts immediately and stacks no wait.
+ * The seam is decision-agnostic — every adversary decision (draw, play,
+ * discard, retire, moment) gets the same pacing — and no rules outcome is
+ * gated: the rules state has already settled when the seam fires.
+ */
+export function scheduleAdversaryTurnStart(options: {
+  /** Elapsed ms since the player's action settled, or `null` when unknown. */
+  readonly elapsedMs: number | null;
+  /** The scene's reduced-motion flag. */
+  readonly reducedMotion: boolean;
+  /** The scene clock's delayed-call surface. */
+  readonly delayedCall: (delayMs: number, fn: () => void) => void;
+  /** Starts the adversary round once the pause elapses. */
+  readonly startAdversaryTurn: () => void;
+}): void {
+  const pauseMs = adversaryThinkingPauseMs(
+    options.elapsedMs,
+    options.reducedMotion,
+  );
+  if (pauseMs <= 0) {
+    options.startAdversaryTurn();
+    return;
+  }
+  options.delayedCall(pauseMs, options.startAdversaryTurn);
+}
+
 // ── Discard flight (RISE-0MW18M9NJ0094BUY, AC1/AC3/AC4) ──
 //
 // A discarded card travels from its captured hand/board position to its
