@@ -1472,8 +1472,7 @@ VITE_RISING_TURN_DRAW=false \
 The scene's animator (`src/scenes/TheRisingAnimator.ts`) drives every
 player-facing card action with the shared engine movement helpers
 (`dealCard`, `placeCard`, `discardCard`) so movement is both visible and
-audible. Six
-game-specific notes:
+audible. Eight game-specific notes:
 
 - **One fight, either initiator** — an adversary-initiated face-off is
   presented and resolved **identically** to the player's
@@ -1513,6 +1512,20 @@ game-specific notes:
   with no landing flip. With the dev-only *Reveal AI Cards* toggle on, the
   flight stays face-up and adds no flip — a revealed hand is never forced back
   to a card back (RISE-0MVN2IDVL002NA9C, re-ordered by RISE-0MWBX68GF0066W77).
+- **Moment flight** — a played moment flies from its captured hand position
+  onto its target figure, for **both** sides: the player's
+  (`animateMomentPlacement`) and the adversary's (`presentAdversaryMomentFlight`)
+  both run through the one named moment-flight entry point
+  (`placeMomentOnBoard`, RISE-0MY6NIPGX0072ZSP), which is `placeOnBoard`
+  underneath — the same shared `placeCard` slide, the same
+  `RISING_ANIM_DURATION` pace and the same `SPIRIT_PLACE` beat — so **every**
+  hand → destination play (figure **and** moment, both sides) animates with
+  one rhythm and one sound. Under reduced motion the moment snaps to its slot
+  with no travel and no added delay, while the placement beat still plays
+  exactly once — the animator plays it itself because the shared helper's
+  reduced-motion branch is silent. Fire-and-forget: the rules state settles
+  independently, and a missing sprite degrades to the settled repaint instead
+  of hanging.
 - **Presentation only, never a gate** — the rules state settles first; every
   flight is safety-net fire-and-forget with a **contested** exception: a
   contested placement — **either** side — is **flown** from the hand to the
