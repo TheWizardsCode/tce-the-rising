@@ -603,6 +603,20 @@ carry it are part of the shipped look and are pinned by tests
   selection grows (AC2), survives hand repaints while the selection is held
   and clears with it (AC4), and is presentation only — placement legality and
   the drop-slot highlights are untouched (AC5). Player hand only.
+- **A moment joins the hand selection, but plays alone
+  (RISE-0MY63YK7H0082GWW).** A moment card toggles into the pending hand
+  selection like any other card, so several moments — or a mixed clog of
+  moments and spirits — can be selected together and discarded in **one**
+  atomic batch action (`discard-spirit`, one undo step, one settle, every card
+  appended to the face-up pile in hand order, each moment face painted by its
+  own ghost). The single-card **play** rule is unchanged and now explicit: a
+  play gesture (slot click or drag) over a selection holding a moment plus
+  anything else is refused atomically with one player-facing reason and the
+  selection is never narrowed silently; `selectedMomentId()` still resolves
+  only a single selected moment. Presentation follows: a selection containing
+  a moment never fires the "no legal slot for this selection" explanation,
+  its drop-slot highlights stay clear because no slot accepts it, and the
+  compatible-hand highlight remains collapsed as for any moment selection.
 - **The hand renders above the timeline (RISE-0MW7VDIAG0066NDK).** The hand
   band and the board band overlap at the bottom of the board, and a selected
   card lifts `HAND_SELECTION_LIFT` out of its row into that overlap while a
