@@ -948,6 +948,13 @@ When you next open the game and an **unfinished** session is stored, a
   shared board.
 - **New Game** clears the checkpoint and starts a fresh session.
 
+While the prompt is up the table waits for your choice: the fresh session is
+built but inert — no card is drawn, no animation plays and no turn opens — and
+the prompt's interactive backdrop keeps board clicks (the draw deck, hand,
+board slots, context menu, End turn) from reaching the table behind it. With
+no saved game the prompt is skipped and the fresh session opens straight into
+its first turn, automatic draw included.
+
 A finished game (a decided match) and choosing New Game both clear the
 checkpoint, so a completed session is never offered for resume. Replay mode
 neither reads nor writes the player's checkpoint. Persistence reuses the shared

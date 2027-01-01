@@ -35,7 +35,7 @@
     },
     {
       "heading": "Saving and Resuming",
-      "body": "Your progress is saved automatically after every card action \u2014 drawing, playing, discarding, ending a turn, an adversary play or discard, a face-off resolution, and undo or redo \u2014 to a single local save slot, so you can close the game and pick up where you left off.\n\nWhen you open the game with an unfinished session saved, a \"Resume Saved Game?\" prompt appears. Choose Resume to continue from exactly where you stopped, or New Game to abandon the checkpoint and start afresh."
+      "body": "Your progress is saved automatically after every card action \u2014 drawing, playing, discarding, ending a turn, an adversary play or discard, a face-off resolution, and undo or redo \u2014 to a single local save slot, so you can close the game and pick up where you left off.\n\nWhen you open the game with an unfinished session saved, a \"Resume Saved Game?\" prompt appears. Choose Resume to continue from exactly where you stopped, or New Game to abandon the checkpoint and start afresh. While the prompt is up the table waits for your choice \u2014 nothing is drawn and no turn opens until you pick."
     },
     {
       "heading": "Features",

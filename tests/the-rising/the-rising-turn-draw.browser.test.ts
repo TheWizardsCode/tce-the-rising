@@ -165,6 +165,19 @@ describe('TheRisingScene turn-boundary auto-draw (RISE-0MXN5P9N400284LC)', () =>
   }
 
   /**
+   * Wait for the session-boundary auto-draw to land. Since
+   * RISE-0MY63OT830083SLM the draw is gated behind the async checkpoint check,
+   * so it settles a tick after the scene boots even with no checkpoint.
+   */
+  async function waitForBootDraw(scene: TheRisingScene): Promise<void> {
+    expect(
+      await waitForCondition(
+        () => scene.risingState.hand.length === STARTING_HAND_SIZE + 1,
+      ),
+    ).toBe(true);
+  }
+
+  /**
    * Wait until the player's automatic draw presentation has settled: the
    * controller's End turn gate re-opens only once the deal's completion
    * callback has cleared the in-flight draw (the reduced-motion 50 ms beat).
@@ -177,6 +190,7 @@ describe('TheRisingScene turn-boundary auto-draw (RISE-0MXN5P9N400284LC)', () =>
 
   it('AC5 — under the flag a fresh session opens with the auto-draw done, never clicking the deck', async () => {
     const scene = await bootScene();
+    await waitForBootDraw(scene);
 
     // The starting hand of three plus exactly the front deck card drawn at the
     // session boundary — no deck click was dispatched.
@@ -205,6 +219,7 @@ describe('TheRisingScene turn-boundary auto-draw (RISE-0MXN5P9N400284LC)', () =>
 
   it('AC5 — the End turn button is visible and enabled, and a press hands the round to the adversary and auto-draws the next player turn', async () => {
     const scene = await bootScene();
+    await waitForBootDraw(scene);
     await waitForDrawSettled(scene);
     const handAfterBoot = scene.risingState.hand.length;
 
@@ -268,9 +283,10 @@ describe('TheRisingScene turn-boundary auto-draw (RISE-0MXN5P9N400284LC)', () =>
 
   it('AC2/AC3 — a resumed idle turn auto-draws once, a resumed turn parked in draw and a mid-turn checkpoint draw nothing', async () => {
     const scene = await bootScene();
-    // Let the boot session's automatic draw presentation complete before the
-    // first rebuild: a pending deal completion would repaint the torn-down
-    // session's renderer.
+    // Let the boot session's deferred automatic draw land and its presentation
+    // complete before the first rebuild: a pending deal completion would
+    // repaint the torn-down session's renderer.
+    await waitForBootDraw(scene);
     await waitForDrawSettled(scene);
     const internals = scene as unknown as {
       startSession: (state: RisingState) => void;
@@ -321,6 +337,7 @@ describe('TheRisingScene turn-boundary auto-draw (RISE-0MXN5P9N400284LC)', () =>
     localStorage.removeItem('tce-ui-reduced-motion');
     const dealSpy = vi.spyOn(TheRisingAnimator.prototype, 'dealFromMarket');
     const scene = await bootScene();
+    await waitForBootDraw(scene);
     await waitForDrawSettled(scene);
     dealSpy.mockClear();
 

@@ -237,6 +237,30 @@ export class TheRisingScene extends CardGameScene {
    */
   private sessionBoundaryAutoDrawSettleCount = -1;
   /**
+   * Whether the session-boundary auto-draw is gated pending the resume
+   * decision (RISE-0MY63OT830083SLM AC1).
+   *
+   * Set in {@link create} before the fresh session is built (outside replay
+   * mode) and released once the checkpoint check resolves: no valid checkpoint
+   * or New Game → {@link releaseResumeGate} performs the deferred draw;
+   * Resume → the gate is released and {@link startSession} rebuilds the
+   * session under the controller's guard matrix. While it is `true` the fresh
+   * session stands built but inert — no draw, no card animation, no opening
+   * turn — so nothing acts behind the "Resume Saved Game?" dialog.
+   */
+  private resumeGatePending = false;
+  /**
+   * The fresh session's state object the gate was set for, or `null` once no
+   * deferred draw is owed (RISE-0MY63OT830083SLM AC1).
+   *
+   * Every rules transition produces a new state object, so an identity match
+   * at gate release proves the fresh session is still untouched and the
+   * deferred opening draw applies; a rebuilt session or any state transition
+   * in the meantime (e.g. a player action landing while the check resolved)
+   * makes it stale and it draws nothing.
+   */
+  private resumeGateSession: RisingState | null = null;
+  /**
    * The event-time menu request the open menu was painted from.
    *
    * The engine retains the request for its own routing, but hands the host only
@@ -441,13 +465,20 @@ export class TheRisingScene extends CardGameScene {
       isOpen: () => this.contextMenuView?.isOpen === true,
     });
 
-    // Start a fresh session synchronously so the no-checkpoint path reaches
-    // the board immediately (unchanged from before the resume work).
-    this.startSession(this.createFreshState());
+    // AC1 (RISE-0MY63OT830083SLM): gate the session-boundary auto-draw until
+    // the resume decision is made. The fresh session is still built
+    // synchronously so the board is there immediately, but it must not act
+    // (no draw, no opening turn) while the checkpoint check is in flight or
+    // the resume dialog is up. Replay mode never checks checkpoints or draws.
+    this.resumeGatePending = !this.replayMode;
+    const freshState = this.createFreshState();
+    this.resumeGateSession = this.resumeGatePending ? freshState : null;
+    this.startSession(freshState);
 
     // A valid unfinished checkpoint offers the built-in resume overlay; with
-    // none, the fresh session already running stands with no overlay. Replay
-    // mode never loads a checkpoint or shows the overlay (AC4).
+    // none, the checkpoint check resolves to the fresh start and the deferred
+    // opening draw runs (AC4). Replay mode never loads a checkpoint or shows
+    // the overlay (AC4).
     if (!this.replayMode) {
       void this.offerResume();
     }
@@ -580,14 +611,14 @@ export class TheRisingScene extends CardGameScene {
     // resumed turn already parked in `draw` or a mid-turn checkpoint draws
     // nothing, and the seam skips replay mode. The session-boundary draw does
     // not autosave — see {@link sessionBoundaryAutoDrawSettleCount}.
-    this.sessionBoundaryAutoDrawSettleCount = 0;
-    try {
-      this.autoDrawForTurnBoundary();
-    } finally {
-      if (this.sessionBoundaryAutoDrawSettleCount === 0) {
-        // Nothing drew, so no settle is owed: disarm immediately.
-        this.sessionBoundaryAutoDrawSettleCount = -1;
-      }
+    if (this.resumeGatePending) {
+      // RISE-0MY63OT830083SLM AC1: the resume decision is still pending, so
+      // the opening draw is deferred — {@link releaseResumeGate} performs it
+      // once the checkpoint check resolves (no checkpoint, New Game, or the
+      // failure fallback); Resume releases the gate and calls this method
+      // again, so the resumed session draws under the guard matrix (AC3).
+    } else {
+      this.runSessionBoundaryAutoDraw();
     }
     this.sessionStarted = true;
   }
@@ -610,6 +641,49 @@ export class TheRisingScene extends CardGameScene {
   }
 
   /**
+   * Run the session-boundary auto-draw with its settle-swallowing bookkeeping
+   * (RISE-0MXN5P9N400284LC). The draw itself stays the controller's — this
+   * seam only routes it and counts the two settles it owes so
+   * {@link autosaveSettledSession} skips them (see
+   * {@link sessionBoundaryAutoDrawSettleCount}). A no-op draw settles nothing
+   * and the counter is disarmed at once.
+   */
+  private runSessionBoundaryAutoDraw(): void {
+    this.sessionBoundaryAutoDrawSettleCount = 0;
+    try {
+      this.autoDrawForTurnBoundary();
+    } finally {
+      if (this.sessionBoundaryAutoDrawSettleCount === 0) {
+        // Nothing drew, so no settle is owed: disarm immediately.
+        this.sessionBoundaryAutoDrawSettleCount = -1;
+      }
+    }
+  }
+
+  /**
+   * Release the pre-selection gate and perform the fresh session's opening
+   * draw that was deferred while the resume check was in flight
+   * (RISE-0MY63OT830083SLM AC1/AC2/AC4).
+   *
+   * Called from the checkpoint seam's `freshStart` — both when no checkpoint
+   * exists and when the player chose New Game (the checkpoint has been cleared
+   * by then) — and from the failure fallback. The controller's guard matrix
+   * still decides whether anything draws. A scene that has shut down while the
+   * check was in flight draws nothing.
+   */
+  private releaseResumeGate(): void {
+    if (!this.resumeGatePending) return;
+    this.resumeGatePending = false;
+    const gatedSession = this.resumeGateSession;
+    this.resumeGateSession = null;
+    // Only the untouched fresh session the gate was set for still owes its
+    // opening draw; a replaced session or a state transition since is stale.
+    if (gatedSession === null || this.risingState !== gatedSession) return;
+    if (!this.scene.isActive()) return;
+    this.runSessionBoundaryAutoDraw();
+  }
+
+  /**
    * Offer to resume a saved checkpoint (AC1/AC2).
    *
    * Uses the game's session seam over the shared checkpoint manager: with a
@@ -621,11 +695,20 @@ export class TheRisingScene extends CardGameScene {
   private async offerResume(): Promise<void> {
     try {
       await checkAndResumeRisingSession(this.saveStore, {
-        // A fresh session is already running, so no checkpoint needs no action.
-        freshStart: () => {
-          // The fresh session built in `create()` already stands.
+        // No checkpoint, or the player chose New Game (the checkpoint was
+        // cleared first): the fresh session built in `create()` stands, so
+        // release the pre-selection gate and let it perform its deferred
+        // opening draw (AC1/AC2/AC4).
+        freshStart: () => this.releaseResumeGate(),
+        // The player chose Resume: release the gate and rebuild the session
+        // from the checkpoint — `startSession`'s session-boundary draw then
+        // runs under the controller's guard matrix, the single source of
+        // truth for whether a draw fires (AC3).
+        resume: (state) => {
+          this.resumeGatePending = false;
+          this.resumeGateSession = null;
+          this.startSession(state);
         },
-        resume: (state) => this.startSession(state),
         createOverlay: (state, onResume, onNewGame) => {
           // The checkpoint load is asynchronous: a scene shut down (or
           // destroyed) while it was in flight must never render an overlay.
@@ -635,7 +718,9 @@ export class TheRisingScene extends CardGameScene {
       });
     } catch {
       // Offering resume is best-effort: a failed check must never interrupt
-      // play, so the fresh session that is already running stands.
+      // play, so the fresh session that is already running stands — and its
+      // deferred opening draw still runs (AC1/AC4).
+      this.releaseResumeGate();
     }
   }
 

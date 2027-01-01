@@ -41,6 +41,7 @@ import { ADVERSARIES, ROSTER } from '../../src/TheRisingContent';
 import { portraitTextureKey } from '../../src/TheRisingPortraits';
 import { ensurePortraitTextureFallbacks } from '../../src/scenes/TheRisingPortraitAssets';
 import { waitForSceneBounded } from '../helpers/sceneBoot';
+import { waitForCondition } from '@core-tests/helpers/waitForCondition';
 import { destroyPhaserGame } from '@core-tests/helpers/phaserCanvasPool';
 
 /**
@@ -157,7 +158,12 @@ describe('TheRisingScene smoke', () => {
 
     // The Spirit Row market is retired: the draw deck is a pile and the hand
     // holds the starting hand of three plus the session-boundary auto-draw's
-    // card (RISE-0MXN5P9N400284LC).
+    // card (RISE-0MXN5P9N400284LC). The draw is gated behind the async
+    // checkpoint check (RISE-0MY63OT830083SLM), so it lands after boot.
+    await waitForCondition(() => scene.risingState.hand.length === 4, {
+      label: 'the deferred session-boundary auto-draw',
+      timeoutMs: 40_000,
+    });
     expect(scene.risingState.hand).toHaveLength(4);
     const handSprites = scene.boardRenderer.handView.getSprites();
     expect(handSprites.length).toBeGreaterThan(0);
