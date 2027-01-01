@@ -43,6 +43,8 @@ import {
   formatExchangeStrength,
   formatSupportReadOut,
 } from '../../src/TheRisingDamageReadout';
+import * as damageReadoutModule from '../../src/TheRisingDamageReadout';
+import { ADVERSARY_REDUCE_MOMENT, BOOST_MOMENT } from './momentFixtures';
 import {
   resetSlot0ShiftOverride,
   setSlot0ShiftOverride,
@@ -332,6 +334,59 @@ describe('battle-panel read-out (AC3)', () => {
       }),
     ).toBe('3 → 0');
     expect(formatExchangeStrength(5, { dealt: 0, absorbed: [], discarded: 0 })).toBe('5');
+  });
+});
+
+// ── AC3: the face-off panel's moment read-out ──
+//
+// Red-pinned with `it.fails` until the face-off-record read-out slice lands
+// (RISE-0MV5QQZDD00112QN). `formatMomentReadOut` takes one side's moment
+// read-out from the face-off record — the moment id, its title and its signed
+// contribution to that side's base strength — and renders one panel line
+// `"<title> <+N|-N>"`, or `''` when that side has no moment in the contest.
+// Reached through a loose module shape so the spec fails on the missing
+// function (rather than a missing import) until the slice ships it.
+
+/** A face-off record's per-side moment read-out (the planned additive shape). */
+interface MomentReadOut {
+  readonly momentId: string;
+  readonly title: string;
+  readonly contribution: number;
+}
+
+interface MomentReadoutApi {
+  formatMomentReadOut(moment: MomentReadOut | undefined): string;
+}
+
+/** The damage-readout module as the `formatMomentReadOut`-bearing type it will become. */
+function momentReadoutModule(): MomentReadoutApi {
+  return damageReadoutModule as unknown as MomentReadoutApi;
+}
+
+describe('battle-panel moment read-out (AC3)', () => {
+  it.fails('names the moment’s title and its signed positive contribution', () => {
+    const format = momentReadoutModule().formatMomentReadOut;
+    const line = format({
+      momentId: BOOST_MOMENT.id,
+      title: BOOST_MOMENT.title,
+      contribution: 1,
+    });
+    expect(line).toBe('Fixture Boost +1');
+  });
+
+  it.fails('states a negative contribution with its sign for the side a named-enemy moment reduces', () => {
+    const format = momentReadoutModule().formatMomentReadOut;
+    const line = format({
+      momentId: ADVERSARY_REDUCE_MOMENT.id,
+      title: ADVERSARY_REDUCE_MOMENT.title,
+      contribution: -1,
+    });
+    expect(line).toBe('Fixture Adversary Reduction -1');
+  });
+
+  it.fails('reads an empty string for a side with no moment in the contest', () => {
+    const format = momentReadoutModule().formatMomentReadOut;
+    expect(format(undefined)).toBe('');
   });
 });
 

@@ -5757,6 +5757,163 @@ describe('TheRisingScene progressive duel flow (RISE-0MWC4BGC8000KMCG)', () => {
   });
 });
 
+// ── Face-off panel moment read-out (RISE-0MYABD51S003S8O4) ────────────
+//
+// Red-pinned with `it.fails` until the face-off-record and panel slices land
+// (RISE-0MV5QQZDD00112QN). The per-slot face-off panel reads each side's
+// moment read-out from the face-off record and paints it on the named display
+// objects `face-off-player-moment-<slot>` / `face-off-adversary-moment-<slot>`
+// in both the progressive and the reduced-motion presentation, and paints no
+// object for a side with no moment in the contest.
+
+describe('TheRisingScene face-off panel moment read-out (RISE-0MYABD51S003S8O4)', () => {
+  let game: Phaser.Game | null = null;
+
+  /** The contested slot of the fixture (non-zero: no slot-0 shift applies). */
+  const CONTESTED_SLOT = 2;
+  /** Strongbow's Landing at Waterford: the shipped single-person spirit moment. */
+  const MOMENT_ID = 'moment-strongbow-waterford';
+  /** Its key figure, authored strength 3 (1130–1176) — doubled by the moment. */
+  const MOMENT_KEY_FIGURE = 'richard-de-clare-strongbow';
+  /** The facing adversary, authored strength 2 (1130–1176). */
+  const FACING_ADVERSARY = 'strongbow';
+  /** A legal stack addition, contemporary with both slot-2 figures. */
+  const STACK_ADDITION = 'john-de-courcy';
+
+  beforeEach(async () => {
+    setProgressionMechanicOverride('progressiveFaceOff');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    destroyPhaserGame(game);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
+  }
+
+  /** Replace the scene's state and repaint (the controller reads via closure). */
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  /** Poll for an observable outcome, capped by the shared safety ceiling. */
+  async function waitUntil(predicate: () => boolean): Promise<boolean> {
+    return waitForCondition(predicate, SCENE_WAIT_WALL_LIMIT_MS);
+  }
+
+  /** A valid player placement for a roster spirit (era and debut year). */
+  function placementOfSpirit(spiritId: string): { spiritId: string; eraId: string; year: number } {
+    const spirit = ROSTER.spirits.find((candidate) => candidate.id === spiritId);
+    if (!spirit) throw new Error(`roster is missing spirit ${spiritId}`);
+    return { spiritId, eraId: spirit.eraId, year: spirit.dateRange.from };
+  }
+
+  /**
+   * A contested slot carrying a player moment: the moment's key figure and a
+   * facing adversary stand in slot 2, the moment is bound to the slot, and a
+   * legal stack addition waits in hand. The adversary side has no moment.
+   */
+  function momentContestState(): RisingState {
+    const board: BoardSlot[] = Array.from(
+      { length: BOARD_SLOT_COUNT },
+      (): BoardSlot => ({ player: [], adversary: [] }),
+    );
+    board[CONTESTED_SLOT] = {
+      player: [placementOfSpirit(MOMENT_KEY_FIGURE)],
+      adversary: [{ adversaryId: FACING_ADVERSARY, eraId: 'norman-lordship' }],
+      playerMomentId: MOMENT_ID,
+    };
+    return sessionState({
+      hand: [STACK_ADDITION],
+      drawDeck: [EARLIEST],
+      adversaryHand: [],
+      adversaryDeck: ['robert-fitzstephen'],
+      board,
+    });
+  }
+
+  /**
+   * Play the hand card into the moment-bearing slot through the public
+   * interaction handlers, wait for the face-off panel to paint and return its
+   * container.
+   */
+  async function paintMomentFaceOff(scene: TheRisingScene): Promise<Phaser.GameObjects.Container> {
+    setState(scene, momentContestState());
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleBoardSlotClick(CONTESTED_SLOT).legal).toBe(true);
+    expect(
+      await waitUntil(() =>
+        scene.boardRenderer.getFaceOffIndications().has(CONTESTED_SLOT),
+      ),
+    ).toBe(true);
+    return scene.boardRenderer.getFaceOffIndications().get(CONTESTED_SLOT)!.container;
+  }
+
+  it.fails('AC3/AC4 — the progressive face-off panel names the player moment line and paints no adversary line', async () => {
+    const scene = await bootScene();
+    const animator = scene.animator as unknown as { reducedMotion: boolean };
+    expect(animator.reducedMotion).toBe(false);
+    const container = await paintMomentFaceOff(scene);
+
+    const momentTitle = MOMENT_CARDS.find((card) => card.id === MOMENT_ID)!.title;
+    const playerMoment = container.getByName(
+      `face-off-player-moment-${CONTESTED_SLOT}`,
+    ) as Phaser.GameObjects.Text | null;
+    expect(playerMoment).toBeTruthy();
+    expect(playerMoment.text).toContain(momentTitle);
+    expect(playerMoment.text).toMatch(/[+-]\d+/);
+    // The adversary had no moment in the contest: no line is painted for it.
+    expect(
+      container.getByName(`face-off-adversary-moment-${CONTESTED_SLOT}`),
+    ).toBeNull();
+  });
+
+  it.fails('AC3/AC4 — the reduced-motion face-off panel paints the same named moment lines', async () => {
+    localStorage.setItem('tce-ui-reduced-motion', 'true');
+    const scene = await bootScene();
+    const animator = scene.animator as unknown as { reducedMotion: boolean };
+    expect(animator.reducedMotion).toBe(true);
+    const container = await paintMomentFaceOff(scene);
+
+    const momentTitle = MOMENT_CARDS.find((card) => card.id === MOMENT_ID)!.title;
+    const playerMoment = container.getByName(
+      `face-off-player-moment-${CONTESTED_SLOT}`,
+    ) as Phaser.GameObjects.Text | null;
+    expect(playerMoment).toBeTruthy();
+    expect(playerMoment.text).toContain(momentTitle);
+    expect(playerMoment.text).toMatch(/[+-]\d+/);
+    expect(
+      container.getByName(`face-off-adversary-moment-${CONTESTED_SLOT}`),
+    ).toBeNull();
+  });
+});
+
 // ── instantFaceOff disposal presentation (RISE-0MVPXOD4E009V20N) ──────
 //
 // The third mechanic routes through the same conveyor cascade, settle and

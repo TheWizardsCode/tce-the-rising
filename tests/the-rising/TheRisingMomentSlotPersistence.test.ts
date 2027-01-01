@@ -36,6 +36,7 @@ import {
   RISING_STATE_VERSION,
   createInitialState,
   isRisingState,
+  transition,
   type RisingState,
 } from '../../src/TheRisingState';
 import {
@@ -275,5 +276,90 @@ describe('moment slot persistence — the slot-bound state round-trips (AC5)', (
       ),
     } as unknown as RisingState;
     expect(isRisingState(wellFormed)).toBe(true);
+  });
+});
+
+// ── AC5: the purge invariant survives save/load and legacy orphans normalise ──
+//
+// Red-pinned with `it.fails` until the purge and legacy-normalisation slices
+// land (RISE-0MV5QQZDD00112QN). The load normaliser resolves an orphaned
+// moment on a character-empty slot to its owner's face-up discard pile,
+// additively and with no schema bump (parent migration risk note).
+
+describe('moment slot persistence — purge and legacy orphan normalisation (AC5)', () => {
+  it.fails('round-trips a purged slot and its discard pile unchanged through save/load', () => {
+    const base = createInitialState({
+      seed: 'purged-slot-round-trip',
+      drawDeck: [],
+      startingHand: [],
+      adversaryDeck: [],
+      adversaryHand: [],
+      spiritMoments: [],
+      adversaryMoments: [],
+    });
+    const occupied: RisingState = {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index === 2
+          ? {
+              ...slot,
+              player: [
+                { spiritId: CHAMPION_ID, eraId: 'norman-lordship', year: 1153 },
+              ],
+              playerMomentId: BOOST_MOMENT.id,
+            }
+          : slot,
+      ),
+    };
+
+    // Emptying the slot purges its moment to the owner's face-up discard pile.
+    const retired = transition(occupied, { type: 'retire-spirit', slotIndex: 2 });
+    expect(retired.result.legal).toBe(true);
+    expect(retired.state.board[2]!.playerMomentId).toBeUndefined();
+    expect(retired.state.playerDiscard).toContain(BOOST_MOMENT.id);
+
+    // The purged slot and the discard pile survive a save→load round trip
+    // unchanged.
+    const restored = deserializeRisingStateVersioned(
+      serializeRisingStateVersioned(retired.state),
+    );
+    expect(restored).toEqual(retired.state);
+    expect(restored.board[2]!.playerMomentId).toBeUndefined();
+    expect(restored.playerDiscard).toContain(BOOST_MOMENT.id);
+  });
+
+  it.fails('loads a legacy v9 payload with an orphaned moment into the owner’s discard pile, off the slot', () => {
+    const base = createInitialState({
+      seed: 'legacy-orphan-moment',
+      drawDeck: [],
+      startingHand: [],
+      adversaryDeck: [],
+      adversaryHand: [],
+      spiritMoments: [],
+      adversaryMoments: [],
+    });
+    const orphaned = {
+      ...base,
+      version: 9,
+      board: base.board.map((slot, index) => {
+        if (index === 2) return { ...slot, playerMomentId: BOOST_MOMENT.id };
+        if (index === 3) return { ...slot, adversaryMomentId: ADVERSARY_BOOST_MOMENT.id };
+        return slot;
+      }),
+    };
+
+    const restored = deserializeRisingStateVersioned({
+      schemaVersion: 9,
+      data: JSON.stringify(orphaned),
+    });
+
+    // The save loads without rejection, and neither orphan survives on its
+    // character-empty slot: each is resolved to its owner's face-up discard
+    // pile additively (no schema bump).
+    expect(isRisingState(restored)).toBe(true);
+    expect(restored.board[2]!.playerMomentId).toBeUndefined();
+    expect(restored.playerDiscard).toContain(BOOST_MOMENT.id);
+    expect(restored.board[3]!.adversaryMomentId).toBeUndefined();
+    expect(restored.adversaryDiscard).toContain(ADVERSARY_BOOST_MOMENT.id);
   });
 });
