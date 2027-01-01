@@ -361,7 +361,7 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // (RISE-0MX0J5VB7006NJHW), and again for the concession polarity and the
   // `moment-peel-emancipation` re-cast (RISE-0MY9CVSG3001I9Y5).
   'docs/balance/rising-moment-adversary-250/moment-adversary.json':
-    '153f501e823e1d49fb4b5c472c7147f94cc26068377351cc14f92b5ae5ba6d0b',
+    '325883b3a8983fdfa9a6ffe23e2cf75cf0c5d2f6c8271d09a77a1e5830bbdde7',
   // RISE-0MWX1XQJH001NUUY: the fresh 250-seed sweep the restored cadence bands
   // are derived from — deliberate corpus growth (a new payload, pinned here per
   // the AC3 note above), not a rewrite of a historical figure.
