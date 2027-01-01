@@ -1149,9 +1149,21 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
     expect(stack[stack.length - 1]).toBe(momentFace);
     const slotRect = scene.boardRenderer.getBoardSlotRects()[0]!;
     // The moment takes the fan's top (rightmost) position beside the figure,
-    // at the player half below the slot centre.
+    // at the player half below the slot centre. Since RISE-0MY6NIPGX0072ZSP
+    // the play carries the moment face from its captured hand position
+    // through the named moment flight, so the resting position is asserted
+    // once the fire-and-forget flight lands (the rules state already settled
+    // on the commit tick, asserted above).
+    const restingY = slotRect.y + RISING_BOARD_CARD_OFFSET;
+    // The shared placement tween eases with `Back.easeOut` (it overshoots and
+    // settles), so the wait stops inside the landing tolerance the assertion
+    // below checks.
+    expect(await waitForCondition(
+      () => momentFace !== null && Math.abs(momentFace.y - restingY) < 0.4,
+      SCENE_WAIT_WALL_LIMIT_MS,
+    )).toBe(true);
     expect(momentFace!.x).toBeGreaterThan(stack[0]!.x);
-    expect(momentFace!.y).toBeCloseTo(slotRect.y + RISING_BOARD_CARD_OFFSET, 6);
+    expect(momentFace!.y).toBeCloseTo(restingY, 0);
     expect(scene.boardRenderer.findBoardCard('player', 0)).toBe(momentFace);
     const figure = figureFace(scene, 'player', SINGLE_MOMENT_FIGURE);
     expect(figure.getByName(`moment-attachment-${SINGLE_MOMENT}`)).toBeNull();

@@ -509,7 +509,11 @@ describe('one undo step (AC3)', () => {
   });
 
   it('the End turn command carries foldSettle so redo replays the settled state', () => {
-    const host = { applyState: vi.fn(), animatePlacement: vi.fn(() => false) };
+    const host = {
+      applyState: vi.fn(),
+      animatePlacement: vi.fn(() => false),
+      animateMomentPlacement: vi.fn(() => false),
+    };
     const before = playerTurnState({ phase: 'draw' });
     const after: RisingState = { ...before, phase: 'idle', turn: before.turn + 1 };
     const settled: RisingState = { ...after, turn: after.turn + 1 };

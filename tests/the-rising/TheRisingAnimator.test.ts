@@ -1285,6 +1285,92 @@ describe('placement SFX under reduced motion (RISE-0MVTOOUZC006MT9X)', () => {
   });
 });
 
+describe('moment flight (RISE-0MY6NIPGX0072ZSP)', () => {
+  beforeEach(() => {
+    mocks.placeCard.mockClear();
+    mocks.safePlaySound.mockClear();
+  });
+
+  it('flies a moment through placeOnBoard at the shared placement pace (full motion)', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+    const onComplete = vi.fn();
+
+    animator.placeMomentOnBoard({
+      target: { x: 0, y: 0 } as never,
+      destination: { x: 100, y: 200 },
+      onComplete,
+    });
+
+    // The flight is the shared placement helper underneath: one `placeCard`
+    // call at the destination, the shared `RISING_ANIM_DURATION` pace and the
+    // existing `SPIRIT_PLACE` beat — no new pacing constant, no new audio key.
+    expect(mocks.placeCard).toHaveBeenCalledTimes(1);
+    const options = mocks.placeCard.mock.calls[0][0] as Record<string, unknown>;
+    expect(options.destX).toBe(100);
+    expect(options.destY).toBe(200);
+    expect(options.duration).toBe(RISING_ANIM_DURATION);
+    expect(options.reducedMotion).toBe(false);
+    expect(options.sfx).toEqual({ start: THERISING_SFX_KEYS.SPIRIT_PLACE });
+    // The animator plays no SFX itself under full motion — the beat stays
+    // sourced from placeCard's `start`, so the placement sound plays exactly
+    // once.
+    expect(soundManager.play).not.toHaveBeenCalled();
+    // The landing hook is scheduled from the shared duration (a derived
+    // window, never a hardcoded millisecond literal).
+    expect(scene.time.delayedCall).toHaveBeenCalledWith(RISING_ANIM_DURATION, onComplete);
+  });
+
+  it('delegates to placeOnBoard so both sides share one entry point', () => {
+    const scene = makeScene();
+    const animator = new TheRisingAnimator(scene as never, null);
+    const placeOnBoard = vi.spyOn(animator, 'placeOnBoard');
+    const onComplete = vi.fn();
+
+    animator.placeMomentOnBoard({
+      target: { x: 5, y: 6 } as never,
+      destination: { x: 70, y: 80 },
+      onComplete,
+    });
+
+    expect(placeOnBoard).toHaveBeenCalledTimes(1);
+    expect(placeOnBoard.mock.calls[0][0]).toEqual({
+      target: expect.objectContaining({ x: 5, y: 6 }),
+      destination: { x: 70, y: 80 },
+      onComplete,
+    });
+  });
+
+  it('snaps under reduced motion with the placement beat played exactly once', () => {
+    const scene = makeScene();
+    const soundManager = makeSoundManager();
+    const animator = new TheRisingAnimator(scene as never, soundManager);
+    animator.reducedMotion = true;
+    const onComplete = vi.fn();
+
+    animator.placeMomentOnBoard({
+      target: { x: 0, y: 0 } as never,
+      destination: { x: 100, y: 200 },
+      onComplete,
+    });
+
+    // Snap first: placeCard runs its reduced-motion branch (no travel tween).
+    expect(mocks.placeCard).toHaveBeenCalledTimes(1);
+    expect((mocks.placeCard.mock.calls[0][0] as Record<string, unknown>).reducedMotion).toBe(
+      true,
+    );
+    expect(scene.tweens.add).not.toHaveBeenCalled();
+    // The placement SFX still plays exactly once (the animator plays it
+    // itself because placeCard's reduced-motion branch is silent).
+    expect(soundManager.play).toHaveBeenCalledTimes(1);
+    expect(soundManager.play).toHaveBeenCalledWith(THERISING_SFX_KEYS.SPIRIT_PLACE);
+    // And the rules state still settles: the completion hook fires on the
+    // instant snap window, never hanging on a flight.
+    expect(scene.time.delayedCall).toHaveBeenCalledWith(50, onComplete);
+  });
+});
+
 
 // ── F1: end-of-round pacing constants (RISE-0MVCRFJ34004EHKC, re-paced RISE-0MVCFXSLO003GV6K)
 

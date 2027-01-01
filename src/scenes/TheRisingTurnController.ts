@@ -1433,6 +1433,42 @@ export class TheRisingTurnController {
   }
 
   /**
+   * Fly a just-played player moment from its captured hand position onto its
+   * target figure (RISE-0MY6NIPGX0072ZSP).
+   *
+   * Runs through the animator's **one** named moment-flight entry point
+   * (`placeMomentOnBoard`), which is `placeOnBoard` underneath: the same
+   * `RISING_ANIM_DURATION` slide and `SPIRIT_PLACE` beat as every placement on
+   * both sides, so the rules state settles independently of the fire-and-forget
+   * tween. The board sprite is located by moment id **after** the repaint that
+   * paints it; when the sprite is missing the method returns `false` and the
+   * settled repaint stands alone — nothing ever waits on the flight.
+   *
+   * @param momentId the played moment's id.
+   * @param source the moment's captured hand position; omitted when the hand
+   *        row could not resolve it, in which case the sprite simply flies
+   *        from its painted (destination) position.
+   * @returns whether a flight was started.
+   */
+  animateMomentPlacement(
+    momentId: string,
+    source: { x: number; y: number } | undefined,
+  ): boolean {
+    const sprite = this.renderer.findSpiritSprite('board', momentId);
+    if (!sprite) return false;
+    const destination = { x: sprite.x, y: sprite.y };
+    if (source) {
+      sprite.x = source.x;
+      sprite.y = source.y;
+    }
+    this.animator.placeMomentOnBoard({
+      target: sprite as unknown as Phaser.GameObjects.Container,
+      destination,
+    });
+    return true;
+  }
+
+  /**
    * Animate a drawn card being dealt from the draw deck into the hand.
    *
    * The drawn card — **a figure or a moment**, both kinds fly — is presented
@@ -2315,7 +2351,7 @@ export class TheRisingTurnController {
     // row (AC1): each card's hand slot, never its destination.
     const sources = new Map<string, { x: number; y: number }>();
     for (const card of cards) {
-      sources.set(card.id, this.captureDiscardSource(card.id, state.hand.indexOf(card.id)));
+      sources.set(card.id, this.captureHandSource(card.id, state.hand.indexOf(card.id)));
     }
 
     this.clearSelection();
@@ -2378,8 +2414,9 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Capture where a discarded card sits **before** the repaint, so its flight
-   * starts where the player saw it (RISE-0MW3MGTLS004TFFE AC1).
+   * Capture where a discarded card (or a played moment) sits **before** the
+   * repaint, so its flight starts where the player saw it
+   * (RISE-0MW3MGTLS004TFFE AC1).
    *
    * The hand row's own layout anchors are the source of truth: a selected card
    * is drawn raised out of the row ({@link HAND_SELECTION_LIFT}) and a dragged
@@ -2389,8 +2426,12 @@ export class TheRisingTurnController {
    * as the card leaving the hand. When the index cannot be resolved (a hand
    * repainted under a shorter row) the live sprite stands in, and the hand
    * row's centre is the last resort.
+   *
+   * Shared by the discard flight and the named moment flight
+   * (RISE-0MY6NIPGX0072ZSP): either card kind is captured the same way —
+   * the resting hand position before the repaint removes it from the hand.
    */
-  private captureDiscardSource(
+  private captureHandSource(
     spiritId: string,
     handIndex: number,
   ): { x: number; y: number } {
@@ -5153,15 +5194,57 @@ export class TheRisingTurnController {
       moment.slotIndex,
       card?.value ?? 0,
     );
+    // Capture the adversary hand source **before** the repaint removes the
+    // moment from the adversary hand (the shared hand-source capture idiom,
+    // RISE-0MY6NIPGX0072ZSP), so the flight starts where the player just saw
+    // the card.
+    const source = this.captureAdversaryPlacementSource(moment.momentId);
     const checked = this.applyProgressiveEndCheck(played.state);
     this.applyState(checked.state);
     this.recordAdversaryRound(result, checked.state);
+    // Present the flight on the freshly painted board sprite — fire-and-forget,
+    // on the same named entry point and rhythm as the player's side; the rules
+    // state has already settled above and never waits on the tween.
+    this.presentAdversaryMomentFlight(moment.momentId, moment.slotIndex, source);
     if (checked.over) {
       this.finishProgressiveGame(checked.state);
     } else {
       this.onRoundCompleted?.(checked.state);
     }
     return { ...result, state: checked.state };
+  }
+
+  /**
+   * Fly the adversary's played moment from its captured hand source onto its
+   * target figure (RISE-0MY6NIPGX0072ZSP).
+   *
+   * The same named moment-flight entry point the player's side uses
+   * (the animator's `placeMomentOnBoard`, `placeOnBoard` underneath), so both
+   * sides land with one rhythm and one sound. Runs **after** `applyState`, so
+   * it animates the freshly painted board sprite (never a stale one). Located
+   * by moment id first (an immediate cascade can shift the timeline between
+   * the decision and the presentation), falling back to the slot's top card.
+   *
+   * @returns whether a flight was started; `false` when neither lookup finds a
+   *          sprite, so the settled repaint stands alone instead of waiting on
+   *          a flight that never happens.
+   */
+  private presentAdversaryMomentFlight(
+    momentId: string,
+    slotIndex: number,
+    source: { x: number; y: number },
+  ): boolean {
+    const located = this.renderer.findBoardCardAtSlot('adversary', momentId)?.sprite
+      ?? this.renderer.findBoardCard('adversary', slotIndex);
+    if (!located) return false;
+    const destination = { x: located.x, y: located.y };
+    located.x = source.x;
+    located.y = source.y;
+    this.animator.placeMomentOnBoard({
+      target: located as unknown as Phaser.GameObjects.Container,
+      destination,
+    });
+    return true;
   }
 
   // ── Undo / redo ──────────────────────────────────────────
@@ -6773,11 +6856,22 @@ export class TheRisingTurnController {
       slotIndex,
       moment.value,
     );
+    // Capture the moment's resting hand position **before** the repaint
+    // removes it from the hand, so the flight the command replays starts
+    // where the player saw the card (RISE-0MY6NIPGX0072ZSP).
+    const source = this.captureHandSource(momentId, state.hand.indexOf(momentId));
     // Settle the round (with its end check) before committing, so the one undo
     // step carries the settled state a redo must restore — never stranding the
     // game in the transient `place` phase.
     const checked = this.applyProgressiveEndCheck(played.state);
-    const command = new PlayMomentCommand(this, state, checked.state, momentId, slotIndex);
+    const command = new PlayMomentCommand(
+      this,
+      state,
+      checked.state,
+      momentId,
+      slotIndex,
+      source,
+    );
     this.undoRedo.execute(command);
     if (checked.over) {
       this.finishProgressiveGame(checked.state);

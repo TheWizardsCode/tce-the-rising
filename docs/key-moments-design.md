@@ -282,6 +282,18 @@ action leaves the phase in `discard`, which allows further discard actions
 transitions back to `idle`. This turns the discard escape hatch from a
 single-swap option into a true hand-clearing tool for unwieldy hands.
 
+**The moment play flight — shipped (RISE-0MY6NIPGX0072ZSP).** A played moment
+no longer repaints silently onto its slot: both sides' moment plays hand the
+card to the animator's one named moment-flight entry point
+(`placeMomentOnBoard`, `placeOnBoard` underneath), which flies it from its
+captured hand position onto its target figure at the shared
+`RISING_ANIM_DURATION` pace and the existing `SPIRIT_PLACE` beat — one rhythm
+and one sound with every placement, and the placement SFX plays exactly once
+per play (also on redo, which replays the flight). The flight is
+fire-and-forget: the rules state settles on the commit tick and a missing
+sprite degrades to the settled repaint; under reduced motion the moment snaps
+with no travel and no added delay.
+
 **Test coverage — shipped (RISE-0MWSD365I008AC70).** Every moment surface is
 pinned by a test, so a regression that paints a moment as a figure fails the
 suite: the hand face, the hidden adversary hand, the board slot-card face and

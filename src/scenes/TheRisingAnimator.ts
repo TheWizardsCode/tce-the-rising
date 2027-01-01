@@ -817,6 +817,23 @@ export interface PlaceOnBoardOptions {
 }
 
 /**
+ * Options for the named moment-flight entry point
+ * ({@link TheRisingAnimator.placeMomentOnBoard}, RISE-0MY6NIPGX0072ZSP).
+ *
+ * The caller moves the moment's board sprite to the **captured hand
+ * position** before calling, so the flight starts where the card was seen in
+ * the hand; the flight itself is the shared placement slide.
+ */
+export interface PlaceMomentOnBoardOptions {
+  /** The moment's board sprite to animate. */
+  readonly target: RisingCardTarget;
+  /** Destination position (the target figure's slot). */
+  readonly destination: { x: number; y: number };
+  /** Called once the flight completes. */
+  readonly onComplete?: () => void;
+}
+
+/**
  * Options for flying an adversary's played card from its hand onto a
  * shared-board slot (RISE-0MVN2IDVL002NA9C, re-ordered by
  * RISE-0MWBX68GF0066W77).
@@ -2314,6 +2331,34 @@ export class TheRisingAnimator {
     }
     this.scheduleCompletion(options.onComplete, RISING_ANIM_DURATION);
     return tween;
+  }
+
+  /**
+   * Fly a played moment from its captured hand position onto its target
+   * figure — the **one** named moment-flight entry point for both sides
+   * (RISE-0MY6NIPGX0072ZSP).
+   *
+   * The flight **is** {@link placeOnBoard} underneath: the same `placeCard`
+   * slide, the same {@link RISING_ANIM_DURATION} pace and the same
+   * `SPIRIT_PLACE` beat, so a moment play lands with one rhythm and one sound
+   * on both sides and the placement SFX plays exactly once — no inline tween,
+   * no new pacing constant, no new audio key. The caller moves the board
+   * sprite to the captured hand source **before** calling (the repaint that
+   * paints the board sprite has already removed the moment from the hand), so
+   * the flight starts where the card was seen.
+   *
+   * Reduced motion needs no branch of its own: {@link placeOnBoard} snaps the
+   * card and plays the placement beat itself. Fire-and-forget — the rules
+   * state settles independently of the tween, and a missing or destroyed
+   * sprite degrades to the settled repaint instead of hanging (the existing
+   * placement pattern).
+   */
+  placeMomentOnBoard(options: PlaceMomentOnBoardOptions): Phaser.Tweens.Tween {
+    return this.placeOnBoard({
+      target: options.target,
+      destination: options.destination,
+      onComplete: options.onComplete,
+    });
   }
 
   /**

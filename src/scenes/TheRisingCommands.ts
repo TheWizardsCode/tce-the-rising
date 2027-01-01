@@ -59,6 +59,19 @@ export interface RisingCommandHost {
     source: { x: number; y: number } | undefined,
     onLanding?: () => void,
   ): boolean;
+  /**
+   * Fly a just-played moment from its captured hand source onto its target
+   * figure through the animator's one named moment-flight entry point
+   * (RISE-0MY6NIPGX0072ZSP).
+   *
+   * @returns whether a flight was started; `false` when the moment's board
+   *          sprite is unavailable, so the caller degrades to the settled
+   *          repaint instead of waiting on a flight that never happens.
+   */
+  animateMomentPlacement(
+    momentId: string,
+    source: { x: number; y: number } | undefined,
+  ): boolean;
 }
 
 /** One card of a play and the hand position it flew from. */
@@ -185,9 +198,17 @@ export class PlaceSpiritCommand implements Command {
  * board and hand through {@link RisingCommandHost.applyState}, so the moment's
  * slot-card face and bonus icon appear and disappear with the command — one undoable step,
  * on the same footing as {@link PlaceSpiritCommand}.
+ *
+ * The command also carries the moment's **captured hand source**, so
+ * `execute()` replays the named moment flight ({@link
+ * RisingCommandHost.animateMomentPlacement}) after the repaint: the commit
+ * tick and every redo animate identically, and a missing board sprite degrades
+ * to the settled repaint (the flight is fire-and-forget).
  */
 export class PlayMomentCommand implements Command {
   readonly description: string;
+
+  private readonly momentId: string;
 
   constructor(
     private readonly host: RisingCommandHost,
@@ -195,12 +216,18 @@ export class PlayMomentCommand implements Command {
     private readonly after: RisingState,
     momentId: string,
     slotIndex: number,
+    private readonly source: { x: number; y: number } | undefined = undefined,
   ) {
+    this.momentId = momentId;
     this.description = `Play moment ${momentId} on slot ${slotIndex}`;
   }
 
   execute(): void {
     this.host.applyState(this.after);
+    // Replay the named moment flight from the captured hand source — the one
+    // entry point both sides' moment plays use, so a redo lands with the same
+    // rhythm and sound as the original play.
+    this.host.animateMomentPlacement(this.momentId, this.source);
   }
 
   undo(): void {

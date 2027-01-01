@@ -247,6 +247,10 @@ class RecordingHost implements RisingCommandHost {
   animatePlacement(): boolean {
     return false;
   }
+
+  animateMomentPlacement(): boolean {
+    return false;
+  }
 }
 
 describe('The Rising — headless harness under the turn-draw flag (RISE-0MXN5PCUM002CM9Y)', () => {

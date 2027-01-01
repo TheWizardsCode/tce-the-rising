@@ -524,11 +524,11 @@ describe('key moments — the player plays a moment (AC4)', () => {
   });
 
   // RISE-0MY6NI5Z90071I7H — test-first slice of RISE-0MY63RZUR003PFM1. The
-  // moment play currently repaints onto its slot with no flight; this contract
-  // is red-pinned with `it.fails` per the repo's test-first convention
-  // (RISE-0MV5QQZDD00112QN) until the implementation slice lands and flips it
-  // to `it`.
-  it.fails(
+  // contract was red-pinned with `it.fails` per the repo's test-first
+  // convention (RISE-0MV5QQZDD00112QN); it is flipped to `it` because
+  // RISE-0MY6NIPGX0072ZSP landed the named moment-flight entry point
+  // (`placeMomentOnBoard`) and wired `commitMomentPlay` into it.
+  it(
     'RISE-0MY6NI5Z90071I7H AC3 — commitMomentPlay flies the moment from its captured hand source to the target slot',
     () => {
       const harness = makeHarness(
@@ -592,7 +592,8 @@ describe('key moments — the adversary plays a moment (AC5)', () => {
 
   // RISE-0MY6NI5Z90071I7H AC3 — the adversary's moment round hands the same
   // named moment-flight entry point its captured hand source and target slot.
-  it.fails(
+  // Flipped from `it.fails` by RISE-0MY6NIPGX0072ZSP.
+  it(
     'RISE-0MY6NI5Z90071I7H AC3 — the adversary moment round flies the moment from its hand source to the target slot',
     () => {
       const harness = makeHarness(

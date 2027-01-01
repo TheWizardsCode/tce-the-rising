@@ -4050,6 +4050,9 @@ describe('TheRisingState — final-chance grant (schema v8)', () => {
       animatePlacement() {
         return false;
       },
+      animateMomentPlacement() {
+        return false;
+      },
     };
     const command = new PlaceSpiritCommand(host, before, after, [{ spiritId: 'p1' }]);
 
