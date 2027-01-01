@@ -2553,10 +2553,13 @@ describe('TheRisingScene player placement flight (parent RISE-0MWMCVM1E005MS54)'
   // and then the synchronous automatic adversary round repaints the board on
   // the same tick, replacing the flying sprite at its destination (the card
   // teleports). This pin drives the real click-select-play gesture and watches
-  // the rendered sprite across the commit tick. It is red-pinned with
-  // `it.fails` per the repo's test-first convention (RISE-0MV5QQZDD00112QN)
-  // and turns green when the fix slice lands and flips it to `it`.
-  it.fails(
+  // the rendered sprite across the commit tick. It was red-pinned with
+  // `it.fails` per the repo's test-first convention (RISE-0MV5QQZDD00112QN);
+  // it now passes and is flipped to `it` because the adversary thinking pause
+  // (RISING_ADVERSARY_TURN_MIN_DURATION_MS, RISE-0MY63WWQP004FUXQ) defers the
+  // automatic adversary round by at least 2 s, so it no longer repaints over
+  // the player's flight on the same tick.
+  it(
     'RISE-0MY6NI5Z90071I7H AC1 — a card click-selected and played is seen travelling from the hand to its slot',
     async () => {
       const scene = await bootScene();
