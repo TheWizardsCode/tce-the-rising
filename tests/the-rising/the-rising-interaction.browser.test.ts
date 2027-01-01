@@ -2544,6 +2544,121 @@ describe('TheRisingScene player placement flight (parent RISE-0MWMCVM1E005MS54)'
       expect(scene.risingState.hand).not.toContain('john-de-courcy');
     },
   );
+
+  // ── Hand → destination flight for the click-select-play path ──────────
+  //
+  // RISE-0MY6NI5Z90071I7H — test-first slice of RISE-0MY63RZUR003PFM1. The
+  // controller-level placement specs above call the click handlers directly,
+  // so they never see what the live pointer path does: the click path commits
+  // and then the synchronous automatic adversary round repaints the board on
+  // the same tick, replacing the flying sprite at its destination (the card
+  // teleports). This pin drives the real click-select-play gesture and watches
+  // the rendered sprite across the commit tick. It is red-pinned with
+  // `it.fails` per the repo's test-first convention (RISE-0MV5QQZDD00112QN)
+  // and turns green when the fix slice lands and flips it to `it`.
+  it.fails(
+    'RISE-0MY6NI5Z90071I7H AC1 — a card click-selected and played is seen travelling from the hand to its slot',
+    async () => {
+      const scene = await bootScene();
+      setState(scene, sessionState({
+        hand: [EARLIEST],
+        adversaryHand: [],
+        // Keep the adversary mobile so its automatic round still runs; the
+        // live fault is that round repainting over the player's flight.
+        adversaryDeck: ['robert-fitzstephen'],
+      }));
+      const slot = scene.boardRenderer.boardSlots()[0]!;
+      const expected = { x: slot.x, y: slot.y + RISING_BOARD_CARD_OFFSET };
+      const source = scene.boardRenderer.handView.getBasePosition(0)!;
+      expect(source.y).toBeGreaterThan(expected.y);
+
+      // Click-select the hand card at its resting position.
+      await clickPointerAt(scene, source.x, source.y);
+      expect(scene.turnController.selectedHandIndex).toBe(0);
+
+      // Click the empty slot: the zone commits on pointerdown, so we can
+      // observe the live sprite immediately after the commit tick without
+      // waiting out the flight.
+      dispatchPointerAt(scene, 'mousedown', slot.x, slot.y);
+      expect(await waitForCondition(
+        () => !scene.risingState.hand.includes(EARLIEST),
+        SCENE_WAIT_WALL_LIMIT_MS,
+      )).toBe(true);
+
+      const airborne = playedCardOf(scene, EARLIEST)?.sprite as unknown as
+        | { x: number; y: number }
+        | undefined;
+      expect(airborne).toBeTruthy();
+      // The played card has not teleported to its slot destination ...
+      expect(
+        Math.hypot(airborne!.x - expected.x, airborne!.y - expected.y),
+      ).toBeGreaterThan(RISING_CARD_H / 2);
+      // ... it is still on the hand side of the journey (at or moving away
+      // from its captured hand source), never already at the destination.
+      expect(airborne!.y).toBeGreaterThan((source.y + expected.y) / 2);
+
+      dispatchPointerAt(scene, 'mouseup', slot.x, slot.y);
+
+      // It reaches the slot only as the flight completes.
+      expect(await waitForCondition(
+        () => {
+          const live = playedCardOf(scene, EARLIEST)?.sprite as unknown as
+            | { x: number; y: number }
+            | undefined;
+          return Boolean(
+            live
+              && Math.abs(live.x - expected.x) < 2
+              && Math.abs(live.y - expected.y) < 2,
+          );
+        },
+        SCENE_WAIT_WALL_LIMIT_MS,
+      )).toBe(true);
+    },
+  );
+
+  it(
+    'RISE-0MY6NI5Z90071I7H AC2 — a reduced-motion click play snaps to its slot and signals the placement SFX once',
+    async () => {
+      localStorage.setItem('tce-ui-reduced-motion', 'true');
+      const scene = await bootScene();
+      setState(scene, sessionState({
+        hand: [EARLIEST],
+        adversaryHand: [],
+        adversaryDeck: ['robert-fitzstephen'],
+      }));
+      const slot = scene.boardRenderer.boardSlots()[0]!;
+      const expected = { x: slot.x, y: slot.y + RISING_BOARD_CARD_OFFSET };
+      const source = scene.boardRenderer.handView.getBasePosition(0)!;
+      const playSfx = vi.spyOn(
+        scene.animator as unknown as { playSfx: (key: string) => void },
+        'playSfx',
+      );
+
+      await clickPointerAt(scene, source.x, source.y);
+      expect(scene.turnController.selectedHandIndex).toBe(0);
+
+      dispatchPointerAt(scene, 'mousedown', slot.x, slot.y);
+      expect(await waitForCondition(
+        () => !scene.risingState.hand.includes(EARLIEST),
+        SCENE_WAIT_WALL_LIMIT_MS,
+      )).toBe(true);
+      dispatchPointerAt(scene, 'mouseup', slot.x, slot.y);
+
+      // The card is already resting on its slot on the commit tick: no travel,
+      // no gate and no wait on a flight that cannot happen.
+      const landed = playedCardOf(scene, EARLIEST)?.sprite as unknown as
+        | { x: number; y: number }
+        | undefined;
+      expect(landed).toBeTruthy();
+      expect(landed!.x).toBeCloseTo(expected.x, 0);
+      expect(landed!.y).toBeCloseTo(expected.y, 0);
+      expect(scene.turnController.isResolutionSequencePlaying).toBe(false);
+      // The placement beat is still signalled exactly once.
+      expect(
+        playSfx.mock.calls.filter(([key]) => key === THERISING_SFX_KEYS.SPIRIT_PLACE),
+      ).toHaveLength(1);
+    },
+  );
 });
 
 /** Recursively collect every text object inside a Settings panel container. */

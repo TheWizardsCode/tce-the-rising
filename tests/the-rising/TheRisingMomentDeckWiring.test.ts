@@ -280,6 +280,38 @@ describe('key moments — draws (AC2)', () => {
 /** A controller harness with inert renderer/animator doubles (move test pattern). */
 function makeHarness(initial: RisingState) {
   let current = initial;
+  /** The player hand row's resting card centres. */
+  const handBase = (index: number) => ({ x: 120 + index * 140, y: 620 });
+  /** The adversary hand row's resting card centres. */
+  const adversaryHandBase = (index: number) => ({ x: 60 + index * 140, y: 120 });
+  /** The board slot centres the harness paints cards on. */
+  const boardSlotCentre = (slot: number) => ({ x: slot * 100, y: 300 });
+  /** The resting place a slot-bound moment card is painted at on its side. */
+  const momentBoardPosition = (side: 'player' | 'adversary', slot: number) => {
+    const centre = boardSlotCentre(slot);
+    return { x: centre.x, y: centre.y + (side === 'player' ? 20 : -20) };
+  };
+  const slotMomentId = (
+    state: RisingState,
+    side: 'player' | 'adversary',
+    slot: number,
+  ): string | undefined =>
+    side === 'player'
+      ? state.board[slot]?.playerMomentId
+      : state.board[slot]?.adversaryMomentId;
+  const locateMoment = (
+    side: 'player' | 'adversary',
+    momentId: string,
+  ): number | undefined => {
+    for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
+      if (slotMomentId(current, side, slot) === momentId) return slot;
+    }
+    return undefined;
+  };
+  const momentFlights: Array<{
+    readonly targetStart: { x: number; y: number };
+    readonly destination: { x: number; y: number };
+  }> = [];
   const renderer = {
     setState: vi.fn(),
     refreshAll: vi.fn(),
@@ -290,8 +322,12 @@ function makeHarness(initial: RisingState) {
       adversaryHand: { center: { x: 0, y: 0 } },
     }),
     boardSlots: () =>
-      Array.from({ length: BOARD_SLOT_COUNT }, (_c, index) => ({ x: index * 100, y: 300 })),
-    handView: { getSprites: () => [], getBasePosition: () => ({ x: 0, y: 0 }) },
+      Array.from({ length: BOARD_SLOT_COUNT }, (_c, index) => boardSlotCentre(index)),
+    handView: { getSprites: () => [], getBasePosition: (index: number) => handBase(index) },
+    adversaryHandView: {
+      getSprites: () => [],
+      getBasePosition: (index: number) => adversaryHandBase(index),
+    },
     setBoardStackSelection: vi.fn(),
     clearBoardStackSelection: vi.fn(),
     getBoardStackSelection: vi.fn(() => null),
@@ -308,12 +344,42 @@ function makeHarness(initial: RisingState) {
     // tick, so the discard batch completes inside the call.
     createDiscardFlightGhost: vi.fn(() => undefined),
     createMomentDiscardFlightGhost: vi.fn(() => undefined),
-    findSpiritSprite: vi.fn(() => undefined),
-    findBoardCardAtSlot: vi.fn(() => undefined),
+    findSpiritSprite: vi.fn((zone: 'hand' | 'board', cardId: string) => {
+      if (zone === 'hand') {
+        const index = current.hand.indexOf(cardId);
+        return index >= 0 ? { ...handBase(index) } : undefined;
+      }
+      const slot = locateMoment('player', cardId);
+      return slot === undefined ? undefined : { ...momentBoardPosition('player', slot) };
+    }),
+    findBoardCardAtSlot: vi.fn((side: 'player' | 'adversary', cardId: string) => {
+      const slot = locateMoment(side, cardId);
+      return slot === undefined
+        ? undefined
+        : { slotIndex: slot, sprite: { ...momentBoardPosition(side, slot) } };
+    }),
+    findBoardCard: vi.fn((side: 'player' | 'adversary', slot: number) => {
+      const momentId = slotMomentId(current, side, slot);
+      return momentId === undefined ? undefined : { ...momentBoardPosition(side, slot) };
+    }),
+    findAdversarySprite: vi.fn((adversaryId: string) => {
+      const index = current.adversaryHand.indexOf(adversaryId);
+      return index >= 0 ? { ...adversaryHandBase(index) } : undefined;
+    }),
   };
   const animator = {
     reducedMotion: false,
     rejectPlacement: vi.fn(),
+    placeMomentOnBoard: vi.fn((options: {
+      target: { x: number; y: number; setPosition?: (x: number, y: number) => void };
+      destination: { x: number; y: number };
+    }) => {
+      momentFlights.push({
+        targetStart: { x: options.target.x, y: options.target.y },
+        destination: { x: options.destination.x, y: options.destination.y },
+      });
+      return { stop: vi.fn() };
+    }),
     slideStackMove: vi.fn((_moves: TimelineShiftCardMove[], onComplete?: () => void) => {
       onComplete?.();
     }),
@@ -348,6 +414,11 @@ function makeHarness(initial: RisingState) {
     controller,
     renderer,
     animator,
+    momentFlights,
+    handBase,
+    adversaryHandBase,
+    boardSlotCentre,
+    momentBoardPosition,
     onSpiritTurnSettled,
     onRoundCompleted,
     state: () => current,
@@ -452,6 +523,37 @@ describe('key moments — the player plays a moment (AC4)', () => {
     expect(harness.state().board[2]?.playerMomentId).toBe(SPIRIT_SINGLE_MOMENT);
   });
 
+  // RISE-0MY6NI5Z90071I7H — test-first slice of RISE-0MY63RZUR003PFM1. The
+  // moment play currently repaints onto its slot with no flight; this contract
+  // is red-pinned with `it.fails` per the repo's test-first convention
+  // (RISE-0MV5QQZDD00112QN) until the implementation slice lands and flips it
+  // to `it`.
+  it.fails(
+    'RISE-0MY6NI5Z90071I7H AC3 — commitMomentPlay flies the moment from its captured hand source to the target slot',
+    () => {
+      const harness = makeHarness(
+        boardState([{ slot: 0, side: 'player', cardId: SPIRIT_SINGLE_FIGURE }], {
+          hand: [SPIRIT_SINGLE_MOMENT],
+        }),
+      );
+
+      const result = harness.controller.commitMomentPlay(SPIRIT_SINGLE_MOMENT, 0);
+      expect(result.legal).toBe(true);
+
+      expect(harness.momentFlights).toHaveLength(1);
+      const flight = harness.momentFlights[0]!;
+      const source = harness.handBase(0);
+      const destination = harness.momentBoardPosition('player', 0);
+      expect(flight.targetStart.x).toBeCloseTo(source.x, 5);
+      expect(flight.targetStart.y).toBeCloseTo(source.y, 5);
+      expect(flight.destination.x).toBeCloseTo(destination.x, 5);
+      expect(flight.destination.y).toBeCloseTo(destination.y, 5);
+      // The rules state settles independently of the fire-and-forget tween.
+      expect(harness.state().board[0]?.playerMomentId).toBe(SPIRIT_SINGLE_MOMENT);
+      expect(harness.state().hand).not.toContain(SPIRIT_SINGLE_MOMENT);
+    },
+  );
+
   it('refuses a moment whose year cannot join the owner’s stack', () => {
     const harness = makeHarness(
       boardState([{ slot: 0, side: 'player', cardId: SPIRIT_SINGLE_FIGURE }], {
@@ -487,6 +589,38 @@ describe('key moments — the adversary plays a moment (AC5)', () => {
     expect(state.phase).not.toBe('game-over');
     expect(harness.onRoundCompleted).toHaveBeenCalled();
   });
+
+  // RISE-0MY6NI5Z90071I7H AC3 — the adversary's moment round hands the same
+  // named moment-flight entry point its captured hand source and target slot.
+  it.fails(
+    'RISE-0MY6NI5Z90071I7H AC3 — the adversary moment round flies the moment from its hand source to the target slot',
+    () => {
+      const harness = makeHarness(
+        boardState(
+          [
+            { slot: 2, side: 'player', cardId: 'john-de-courcy' },
+            { slot: 2, side: 'adversary', cardId: 'king-john' },
+          ],
+          { adversaryHand: [ADVERSARY_BOOST_MOMENT_ID], adversaryDeck: ['william-de-burgh'] },
+        ),
+      );
+
+      const result = harness.controller.startAdversaryTurn();
+      expect(result.decision).toBe('moment');
+
+      expect(harness.momentFlights).toHaveLength(1);
+      const flight = harness.momentFlights[0]!;
+      const source = harness.adversaryHandBase(0);
+      const destination = harness.momentBoardPosition('adversary', 2);
+      expect(flight.targetStart.x).toBeCloseTo(source.x, 5);
+      expect(flight.targetStart.y).toBeCloseTo(source.y, 5);
+      expect(flight.destination.x).toBeCloseTo(destination.x, 5);
+      expect(flight.destination.y).toBeCloseTo(destination.y, 5);
+      // The rules state settles independently of the fire-and-forget tween.
+      expect(harness.state().board[2]?.adversaryMomentId).toBe(ADVERSARY_BOOST_MOMENT_ID);
+      expect(harness.state().adversaryHand).not.toContain(ADVERSARY_BOOST_MOMENT_ID);
+    },
+  );
 });
 
 describe('key moments — persistence round-trips (AC6)', () => {
