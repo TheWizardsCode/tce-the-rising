@@ -4081,6 +4081,23 @@ export function deserializeRisingState(serialized: string): RisingState {
       slot.adversary as AdversaryPlacement | null | readonly AdversaryPlacement[],
     ).map(normaliseStrengthReduction),
   }));
+  // A v9 save written before the purge slice landed may hold an orphaned
+  // moment on a slot that no longer has any characters (either side). Resolve
+  // each orphan to its owner's face-up discard pile through the shared purge
+  // helper — the same "no characters on either side ⇒ clear the bound moment"
+  // rule every emptying transition delegates to (RISE-0MYABD5X4008O9P0), so the
+  // loaded board never reintroduces a `playerMomentId` / `adversaryMomentId` on
+  // a slot emptied of people. Additive and non-destructive to every other v9
+  // field, with no schema bump (RISE-0MYABD6SI005CLLV).
+  const purge = purgeEmptySlotMoments(
+    board,
+    board.map((_, index) => index),
+  );
+  const playerDiscard = [...(parsed.playerDiscard ?? [])];
+  const adversaryDiscard = [...(parsed.adversaryDiscard ?? [])];
+  for (const purged of purge.purged) {
+    (purged.side === 'player' ? playerDiscard : adversaryDiscard).push(purged.momentId);
+  }
   // A checkpoint written before the tie rule carries `playerWon` instead of
   // `outcome`; normalise it to the current record shape (again additive — no
   // version bump) so the persisted record always expresses the three-state
@@ -4089,10 +4106,10 @@ export function deserializeRisingState(serialized: string): RisingState {
     parsed.lastFaceOff === null ? null : normaliseFaceOffRecord(parsed.lastFaceOff);
   return {
     ...parsed,
-    playerDiscard: [...(parsed.playerDiscard ?? [])],
-    adversaryDiscard: [...(parsed.adversaryDiscard ?? [])],
+    playerDiscard,
+    adversaryDiscard,
     finalChance: parsed.finalChance ?? null,
-    board,
+    board: purge.board,
     lastFaceOff,
   };
 }

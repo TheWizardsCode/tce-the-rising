@@ -233,11 +233,26 @@ describe('moment slot persistence — the slot-bound state round-trips (AC5)', (
       spiritMoments: [],
       adversaryMoments: [],
     });
+    // A moment bound to a slot that still holds its character round-trips
+    // unchanged. A moment on a character-empty slot is the legacy-orphan case
+    // the load normaliser resolves to the owner's discard pile (see the purge
+    // and legacy orphan normalisation describe below), so the round-trip here
+    // occupies both slots to pin the invariant-satisfying save.
     const state = {
       ...base,
       board: base.board.map((slot, index) => {
-        if (index === 1) return { ...slot, playerMomentId: BOOST_MOMENT.id };
-        if (index === 3) return { ...slot, adversaryMomentId: ADVERSARY_BOOST_MOMENT.id };
+        if (index === 1)
+          return {
+            ...slot,
+            player: [spiritPlacement(CHAMPION_ID)],
+            playerMomentId: BOOST_MOMENT.id,
+          };
+        if (index === 3)
+          return {
+            ...slot,
+            adversary: [adversaryPlacement(ADVERSARY_CHAMPION_ID)],
+            adversaryMomentId: ADVERSARY_BOOST_MOMENT.id,
+          };
         return slot;
       }),
     } as unknown as RisingState;
@@ -281,10 +296,9 @@ describe('moment slot persistence — the slot-bound state round-trips (AC5)', (
 
 // ── AC5: the purge invariant survives save/load and legacy orphans normalise ──
 //
-// Red-pinned with `it.fails` until the purge and legacy-normalisation slices
-// land (RISE-0MV5QQZDD00112QN). The load normaliser resolves an orphaned
-// moment on a character-empty slot to its owner's face-up discard pile,
-// additively and with no schema bump (parent migration risk note).
+// The load normaliser resolves an orphaned moment on a character-empty slot to
+// its owner's face-up discard pile, additively and with no schema bump (parent
+// migration risk note).
 
 describe('moment slot persistence — purge and legacy orphan normalisation (AC5)', () => {
   it('round-trips a purged slot and its discard pile unchanged through save/load', () => {
@@ -328,7 +342,7 @@ describe('moment slot persistence — purge and legacy orphan normalisation (AC5
     expect(restored.playerDiscard).toContain(BOOST_MOMENT.id);
   });
 
-  it.fails('loads a legacy v9 payload with an orphaned moment into the owner’s discard pile, off the slot', () => {
+  it('loads a legacy v9 payload with an orphaned moment into the owner’s discard pile, off the slot', () => {
     const base = createInitialState({
       seed: 'legacy-orphan-moment',
       drawDeck: [],

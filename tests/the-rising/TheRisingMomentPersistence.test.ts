@@ -42,6 +42,7 @@ import {
 import { buildAttritionState } from './attritionFixtures';
 import {
   ADVERSARY_BOOST_MOMENT,
+  ADVERSARY_CHAMPION_ID,
   BOOST_MOMENT,
   CHAMPION_ID,
   FIXTURE_SPIRIT_MOMENTS,
@@ -141,11 +142,25 @@ describe('moment state v7 — the moment-bearing state round-trips (AC3)', () =>
 describe('moment state — slot-bound round-trip and structural guard (AC5)', () => {
   it('round-trips slot-bound moments through serialize/deserialise', () => {
     const base = createInitialState({ seed: 'slot-moment-round-trip' });
+    // A moment bound to a slot that still holds its character round-trips
+    // unchanged; a moment on a character-empty slot is a legacy orphan the load
+    // normaliser resolves to the owner's discard pile, so both slots are
+    // occupied here to pin the invariant-satisfying save (RISE-0MYABD6SI005CLLV).
     const state = {
       ...base,
       board: base.board.map((slot, index) => {
-        if (index === 1) return { ...slot, playerMomentId: BOOST_MOMENT.id };
-        if (index === 3) return { ...slot, adversaryMomentId: ADVERSARY_BOOST_MOMENT.id };
+        if (index === 1)
+          return {
+            ...slot,
+            player: [{ spiritId: CHAMPION_ID, eraId: 'norman-lordship', year: 1153 }],
+            playerMomentId: BOOST_MOMENT.id,
+          };
+        if (index === 3)
+          return {
+            ...slot,
+            adversary: [{ adversaryId: ADVERSARY_CHAMPION_ID, eraId: 'norman-lordship' }],
+            adversaryMomentId: ADVERSARY_BOOST_MOMENT.id,
+          };
         return slot;
       }),
     } as unknown as RisingState;
