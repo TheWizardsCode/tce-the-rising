@@ -350,7 +350,7 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // `moment-peel-emancipation` re-cast (RISE-0MY9CVSG3001I9Y5), which move the
   // measured figures on the concession deck.
   'docs/balance/rising-sweep-250-key-moments/key-moments.json':
-    'a8fb08640ecc1f4f41f94404a1fae9c578c677fe63c6becc8eb5dd114e94f125',
+    '20ab4ba4ed5d3d4d81258d780a46c34b1e32d0bdb2a3b58d224759a912f581b9',
   // Re-recorded under the symmetric damage-exchange ruleset and now part of
   // the labelled corpus: the directory has no `rising-sweep-` prefix, so the
   // name-based enumeration used to skip it entirely (RISE-0MWT9SM3M0003GC3).
