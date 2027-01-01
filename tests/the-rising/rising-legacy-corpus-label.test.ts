@@ -349,8 +349,11 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // (RISE-0MY7JYPLR007U5Y6), and again for the concession polarity and the
   // `moment-peel-emancipation` re-cast (RISE-0MY9CVSG3001I9Y5), which move the
   // measured figures on the concession deck.
+  // Re-recorded again for the emptied-slot moment purge
+  // (RISE-0MYABD5X4008O9P0): a moment is purged to its owner's discard pile
+  // when its slot loses its last character, moving the measured moment figures.
   'docs/balance/rising-sweep-250-key-moments/key-moments.json':
-    '20ab4ba4ed5d3d4d81258d780a46c34b1e32d0bdb2a3b58d224759a912f581b9',
+    '1498a3a93e6891b24d2b954d926ac692a8aef00d2a54e3ec70247db0404c7cda',
   // Re-recorded under the symmetric damage-exchange ruleset and now part of
   // the labelled corpus: the directory has no `rising-sweep-` prefix, so the
   // name-based enumeration used to skip it entirely (RISE-0MWT9SM3M0003GC3).
@@ -359,9 +362,10 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // again for the no-battle sweep rule (RISE-0MX0J5U5Y001ZI8G), and again for
   // the slot-targeted adversary pricing / re-tuned threshold
   // (RISE-0MX0J5VB7006NJHW), and again for the concession polarity and the
-  // `moment-peel-emancipation` re-cast (RISE-0MY9CVSG3001I9Y5).
+  // `moment-peel-emancipation` re-cast (RISE-0MY9CVSG3001I9Y5), and again for
+  // the emptied-slot moment purge (RISE-0MYABD5X4008O9P0).
   'docs/balance/rising-moment-adversary-250/moment-adversary.json':
-    '325883b3a8983fdfa9a6ffe23e2cf75cf0c5d2f6c8271d09a77a1e5830bbdde7',
+    'c702f119a42b385ca5fedb10eb5d44717b118eca96c2c6fb8528a4403aab094b',
   // RISE-0MWX1XQJH001NUUY: the fresh 250-seed sweep the restored cadence bands
   // are derived from — deliberate corpus growth (a new payload, pinned here per
   // the AC3 note above), not a rewrite of a historical figure.
