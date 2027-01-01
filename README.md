@@ -1550,6 +1550,20 @@ audible. Eight game-specific notes:
   reduced-motion branch is silent. Fire-and-forget: the rules state settles
   independently, and a missing sprite degrades to the settled repaint instead
   of hanging.
+- **Drag-drop flight origin** — an accepted drag-drop placement's landing
+  flight starts at the pointer's release position (the drop position), not at
+  the card's pre-drag resting seat, so the card the player dragged is the card
+  that lands: a hand card dragged onto a timeline slot or the discard pile
+  flies from where it was released, a multi-card fan flies each card from its
+  own position in the drop-time fan (the pressed card at the drop position,
+  followers at their fan offsets), and a dragged timeline stack slides from
+  the drop position (the held member; its fanned siblings keep their
+  source-slot seats). The drop position reuses `DragDropPayload.pointer` — the
+  same pointer the hand reorder already reads. A click/menu path with no
+  pointer keeps the captured resting-hand origin, a refused drop still
+  snap-backs to its captured origin with the usual illegal-move feedback and
+  toast, and reduced motion still snaps to the destination with no flight
+  tween (RISE-0MY6442S0002MTIK).
 - **Presentation only, never a gate** — the rules state settles first; every
   flight is safety-net fire-and-forget with a **contested** exception: a
   contested placement — **either** side — is **flown** from the hand to the

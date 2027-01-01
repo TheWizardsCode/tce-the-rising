@@ -547,6 +547,48 @@ export function pointerScreenPosition(pointer: unknown): PointerScreenPosition |
   return null;
 }
 
+/** A scene-space point a drag was released at (the pointer's drop position). */
+export interface RisingDropPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+/**
+ * The scene-space drop point a drag payload's `pointer` carries, or
+ * `undefined` when there is no pointer (a programmatic/click path or a test
+ * double without one).
+ *
+ * The pointer's world position is the coordinate space the dragged sprite
+ * lives in, so it wins; the game-space `x`/`y` is the fallback for a synthetic
+ * pointer without world coordinates — the same precedence the hand-reorder
+ * target uses.
+ */
+export function pointerDropPoint(pointer: unknown): RisingDropPoint | undefined {
+  if (typeof pointer !== 'object' || pointer === null) return undefined;
+  const fields = pointer as {
+    readonly worldX?: unknown;
+    readonly worldY?: unknown;
+    readonly x?: unknown;
+    readonly y?: unknown;
+  };
+  const x = typeof fields.worldX === 'number' ? fields.worldX : fields.x;
+  const y = typeof fields.worldY === 'number' ? fields.worldY : fields.y;
+  if (typeof x !== 'number' || !Number.isFinite(x)) return undefined;
+  if (typeof y !== 'number' || !Number.isFinite(y)) return undefined;
+  return { x, y };
+}
+
+/**
+ * Where a dragged board stack was released: the pointer's drop position and
+ * the stack member it held, when known.
+ */
+export interface StackDropOrigin {
+  /** The pointer's release position in scene space. */
+  readonly point: RisingDropPoint;
+  /** The stack member the pointer held at release, when known. */
+  readonly cardId?: string;
+}
+
 /** The gesture handlers a card face's pointer wiring calls. */
 export interface CardPointerHandlers {
   /** A primary press: begin the click/drag gesture. */
@@ -1930,8 +1972,18 @@ export class TheRisingTurnController {
    * The drag is the same play the click flow performs: when the pressed card is
    * part of the pending selection the **whole** selection lands, otherwise the
    * pressed card is the whole play.
+   *
+   * `dropPoint` is the pointer's release position for a drag: each card's
+   * landing flight starts from its own position in the drop-time fan (the
+   * pressed card at the drop point, followers at their fan offsets). Omitted on
+   * the click/menu paths, which keep the captured resting-hand origin
+   * (RISE-0MY6442S0002MTIK).
    */
-  handleHandDrop(handIndex: number, slotIndex: number): LegalityResult {
+  handleHandDrop(
+    handIndex: number,
+    slotIndex: number,
+    dropPoint?: RisingDropPoint,
+  ): LegalityResult {
     const state = this.getState();
     if (this.resolutionSequenceActive) {
       return illegalAction('The end-of-round resolution is still playing.');
@@ -1956,14 +2008,22 @@ export class TheRisingTurnController {
       // Dragging a lone moment onto a slot is the same play as clicking the
       // slot.
       this.setSelection(playIndexes);
-      return this.commitMomentPlayOnSlot(cardId, slotIndex);
+      return this.commitMomentPlayOnSlot(cardId, slotIndex, dropPoint);
     }
     const play = this.spiritsAt(playIndexes);
     if (play.length === 0) {
       return illegalAction(`Unknown spirit "${cardId}".`);
     }
     this.setSelection(playIndexes);
-    return this.commitPlay(play, slotIndex, this.sourcesAt(playIndexes));
+    // A drag release flies each card from the position it was released at (the
+    // drop-time fan: the pressed card under the pointer, followers at their
+    // fan offsets). A click/menu path has no drop point and keeps the resting
+    // hand position, so each gesture's flight starts where the player saw the
+    // card (RISE-0MY6442S0002MTIK).
+    const sources = dropPoint
+      ? this.dropSourcesAt(playIndexes, handIndex, dropPoint)
+      : this.sourcesAt(playIndexes);
+    return this.commitPlay(play, slotIndex, sources);
   }
 
   // ── Timeline stack interaction: move or retire (RISE-0MWJNMYZ4002CK5V,
@@ -2056,21 +2116,27 @@ export class TheRisingTurnController {
    * can disagree.
    *
    * A release anywhere else names both destinations instead of guessing.
+   *
+   * `dropOrigin` is the pointer's release position and held member for a drag
+   * release, so the dragged card's landing flight starts where the player let
+   * go; omitted on the tap/menu paths, which keep the slot-derived origin
+   * (RISE-0MY6442S0002MTIK).
    */
   handleBoardStackDrop(
     sourceSlot: number,
     target: RisingDropZoneData | undefined,
+    dropOrigin?: StackDropOrigin,
   ): LegalityResult {
     if (this.resolutionSequenceActive) {
       return illegalAction('The end-of-round resolution is still playing.');
     }
     if (target === 'discard') {
-      return this.handleRetireDrop(sourceSlot);
+      return this.handleRetireDrop(sourceSlot, dropOrigin);
     }
     if (typeof target !== 'number') {
       return illegalAction(TIMELINE_STACK_DESTINATION_REASON);
     }
-    return this.commitStackMove(sourceSlot, target);
+    return this.commitStackMove(sourceSlot, target, dropOrigin);
   }
 
   /** The legality of a stack move, with the rules layer's explanation. */
@@ -2118,7 +2184,11 @@ export class TheRisingTurnController {
    * the consumed action), slides every member as a unit and notifies the
    * settled turn once the slide lands (immediately under reduced motion).
    */
-  private commitStackMove(sourceSlot: number, targetSlot: number): LegalityResult {
+  private commitStackMove(
+    sourceSlot: number,
+    targetSlot: number,
+    dropOrigin?: StackDropOrigin,
+  ): LegalityResult {
     const before = this.getState();
     const moved = transition(before, {
       type: 'move-timeline-card',
@@ -2148,14 +2218,16 @@ export class TheRisingTurnController {
     );
     // The board was repainted at its post-move slots, so the shared collector
     // can derive each member's pre-move position from the slot delta and slide
-    // the whole fan as one unit.
+    // the whole fan as one unit. A drag drop overrides the held member's origin
+    // with the pointer's release position so the dragged card does not leap
+    // back to its source slot before sliding (RISE-0MY6442S0002MTIK).
     this.slideBoardStackMove(before, settled, () => {
       if (checked?.over) {
         this.finishProgressiveGame(settled);
         return;
       }
       this.notifyTurnSettled(settled, settled.phase);
-    });
+    }, dropOrigin);
     return legalAction();
   }
 
@@ -2288,11 +2360,11 @@ export class TheRisingTurnController {
    * the transition re-derives the stack from the board, so the gesture can never
    * disagree with the rules about what was retired.
    */
-  handleRetireDrop(slotIndex: number): LegalityResult {
+  handleRetireDrop(slotIndex: number, dropOrigin?: StackDropOrigin): LegalityResult {
     if (this.resolutionSequenceActive) {
       return illegalAction('The end-of-round resolution is still playing.');
     }
-    return this.commitRetire(slotIndex);
+    return this.commitRetire(slotIndex, dropOrigin);
   }
 
   /**
@@ -2305,8 +2377,13 @@ export class TheRisingTurnController {
    * resolved through the same legality seam, so the drop highlight and the
    * click rejection reason can never disagree for a batch
    * (RISE-0MW3UHNTF00958JQ AC1/AC4).
+   *
+   * `dropPoint` is the pointer's release position for a drag release: each
+   * card's flight starts at its own position in the drop-time fan. Omitted on
+   * the click/menu paths, which keep the captured resting-hand origin
+   * (RISE-0MY6442S0002MTIK).
    */
-  handleDiscardDrop(handIndex: number): LegalityResult {
+  handleDiscardDrop(handIndex: number, dropPoint?: RisingDropPoint): LegalityResult {
     const state = this.getState();
     if (this.resolutionSequenceActive) {
       return illegalAction('The end-of-round resolution is still playing.');
@@ -2327,7 +2404,13 @@ export class TheRisingTurnController {
     if (cards.length !== discardIndexes.length) {
       return illegalAction('The selected hand card is no longer available.');
     }
-    return this.commitDiscard(cards);
+    // A drag release flies each card from the drop-time fan (the pressed card
+    // under the pointer, followers at their fan offsets); a click/menu path
+    // keeps its captured hand position (RISE-0MY6442S0002MTIK).
+    const dropSources = dropPoint
+      ? this.dropSourcesAt(discardIndexes, handIndex, dropPoint)
+      : undefined;
+    return this.commitDiscard(cards, dropSources);
   }
 
   /**
@@ -2360,7 +2443,10 @@ export class TheRisingTurnController {
    * the in-flight cards, and the settled state is folded into the same undo
    * step when it is applied.
    */
-  private commitDiscard(cards: readonly (Spirit | MomentCard)[]): LegalityResult {
+  private commitDiscard(
+    cards: readonly (Spirit | MomentCard)[],
+    dropSources?: ReadonlyMap<string, { x: number; y: number }>,
+  ): LegalityResult {
     if (this.discardPresentationActive) {
       return illegalAction('The discarded card is still settling.');
     }
@@ -2373,10 +2459,16 @@ export class TheRisingTurnController {
     }
 
     // Capture every flight's start **before** the repaint destroys the hand
-    // row (AC1): each card's hand slot, never its destination.
+    // row (AC1): each card's hand slot, never its destination. A drag drop
+    // supplies the drop-time fan positions instead, so the flight starts
+    // where the player released the card (RISE-0MY6442S0002MTIK).
     const sources = new Map<string, { x: number; y: number }>();
     for (const card of cards) {
-      sources.set(card.id, this.captureHandSource(card.id, state.hand.indexOf(card.id)));
+      sources.set(
+        card.id,
+        dropSources?.get(card.id)
+          ?? this.captureHandSource(card.id, state.hand.indexOf(card.id)),
+      );
     }
 
     this.clearSelection();
@@ -2841,7 +2933,7 @@ export class TheRisingTurnController {
    * offer, one autosave), and the settled state is folded into the same undo
    * step.
    */
-  private commitRetire(slotIndex: number): LegalityResult {
+  private commitRetire(slotIndex: number, dropOrigin?: StackDropOrigin): LegalityResult {
     const state = this.getState();
     const result = this.retireResult(slotIndex);
     if (!result.legal) {
@@ -2856,10 +2948,13 @@ export class TheRisingTurnController {
     );
 
     // Capture every flight's start **before** the repaint destroys the board
-    // sprites: each card's own board position, never the pile.
+    // sprites: each card's own board position, never the pile. A drag drop's
+    // held member starts at the pointer's release position instead
+    // (RISE-0MY6442S0002MTIK).
     const sources = new Map<string, { x: number; y: number }>();
     for (const cardId of cardIds) {
-      sources.set(cardId, this.captureRetireSource(slotIndex, cardId));
+      const dropped = dropOrigin?.cardId === cardId ? dropOrigin.point : undefined;
+      sources.set(cardId, dropped ?? this.captureRetireSource(slotIndex, cardId));
     }
 
     // The selection has named exactly one stack; it is consumed by the commit
@@ -2956,7 +3051,9 @@ export class TheRisingTurnController {
    *
    * @param play    The cards laid together, in hand order.
    * @param slotIndex The single slot every card lands in.
-   * @param sources Each card's captured hand position, keyed by card id.
+   * @param sources Each card's flight origin, keyed by card id: the drop-time
+   *        fan position for a drag release, the captured resting hand position
+   *        otherwise.
    */
   private commitPlay(
     play: readonly Spirit[],
@@ -4895,9 +4992,10 @@ export class TheRisingTurnController {
     before: RisingState,
     settled: RisingState,
     onComplete?: () => void,
+    dropOrigin?: StackDropOrigin,
   ): void {
     this.animator.slideStackMove(
-      this.collectSlotSlideMoves(before, settled),
+      this.collectSlotSlideMoves(before, settled, dropOrigin),
       onComplete,
     );
   }
@@ -4912,10 +5010,17 @@ export class TheRisingTurnController {
    * delta — which keeps a fanned member's own horizontal offset intact. A
    * member that did not move (including a card the shift left in place) yields
    * no move.
+   *
+   * A **drag-originated** stack move supplies its drop origin: the held member
+   * was visually at the pointer's release position, not at the source slot's
+   * fan position, so its slide starts from the drop point instead of leaping
+   * back to the source slot and then sliding (RISE-0MY6442S0002MTIK). The
+   * conveyor shift never passes one and keeps its slot-derived origins.
    */
   private collectSlotSlideMoves(
     before: RisingState,
     settled: RisingState,
+    dropOrigin?: StackDropOrigin,
   ): TimelineShiftCardMove[] {
     const oldSlots = new Map<string, number>();
     before.board.forEach((_slot, index) => {
@@ -4946,10 +5051,16 @@ export class TheRisingTurnController {
         const to = slotCentres[index];
         if (!sprite || !from || !to) continue;
         // The sprite already rests at its post-move fan position, so its
-        // pre-move position is that position less the slot-to-slot delta.
+        // pre-move position is that position less the slot-to-slot delta —
+        // unless this is the member a drag held, which was released at the
+        // pointer's drop position.
+        const heldByDrag =
+          dropOrigin?.cardId === entry.id && entry.side === 'player';
         moves.push({
           target: sprite as unknown as RisingCardTarget,
-          from: { x: sprite.x - (to.x - from.x), y: sprite.y - (to.y - from.y) },
+          from: heldByDrag
+            ? { x: dropOrigin.point.x, y: dropOrigin.point.y }
+            : { x: sprite.x - (to.x - from.x), y: sprite.y - (to.y - from.y) },
           to: { x: sprite.x, y: sprite.y },
         });
       }
@@ -5750,15 +5861,19 @@ export class TheRisingTurnController {
         const dragged = payload.data as HandDragData | undefined;
         if (!dragged) return;
         const zone = payload.zoneData as RisingDropZoneData | undefined;
+        // The pointer's release position is the flight origin for the
+        // accepted placement (RISE-0MY6442S0002MTIK); a payload with no
+        // pointer keeps the captured resting-hand origin.
+        const dropPoint = pointerDropPoint(payload.pointer);
         if (zone === 'discard') {
-          this.handleDiscardDrop(dragged.handIndex);
+          this.handleDiscardDrop(dragged.handIndex, dropPoint);
         } else if (zone === 'hand-row') {
           // A release inside the player's hand row on a different slot: the
           // reorder owns the gesture, and the engine has already animated the
           // row by the time `commitReorder` returns (AC1/AC2).
           this.commitHandReorder(dragged.handIndex, payload.pointer);
         } else if (typeof zone === 'number') {
-          this.handleHandDrop(dragged.handIndex, zone);
+          this.handleHandDrop(dragged.handIndex, zone, dropPoint);
         }
       },
     });
@@ -5934,7 +6049,19 @@ export class TheRisingTurnController {
         // shifted between pickup and release still acts from its real slot; the
         // zone — never the payload — names the action.
         const live = this.liveBoardStackSlot(gameObject, slot);
-        this.handleBoardStackDrop(live, payload.zoneData as RisingDropZoneData | undefined);
+        // The held member's landing flight starts at the pointer's release
+        // position (RISE-0MY6442S0002MTIK); a payload with no pointer keeps
+        // the slot-derived origin.
+        const point = pointerDropPoint(payload.pointer);
+        const dragged = payload.data as BoardStackDragData | undefined;
+        const dropOrigin = point
+          ? { point, cardId: dragged?.spiritId }
+          : undefined;
+        this.handleBoardStackDrop(
+          live,
+          payload.zoneData as RisingDropZoneData | undefined,
+          dropOrigin,
+        );
       },
     });
     this.registeredDraggables.push(gameObject);
@@ -6887,8 +7014,12 @@ export class TheRisingTurnController {
   /**
    * Play the selected moment onto a clicked slot as the turn's single action.
    */
-  private commitMomentPlayOnSlot(momentId: string, slotIndex: number): LegalityResult {
-    return this.commitMomentPlay(momentId, slotIndex);
+  private commitMomentPlayOnSlot(
+    momentId: string,
+    slotIndex: number,
+    dropPoint?: RisingDropPoint,
+  ): LegalityResult {
+    return this.commitMomentPlay(momentId, slotIndex, dropPoint);
   }
 
   /**
@@ -6902,7 +7033,11 @@ export class TheRisingTurnController {
    * {@link PlayMomentCommand} undo step, recorded in the transcript/live feed,
    * and settled (with its end check) like a placement.
    */
-  commitMomentPlay(momentId: string, slotIndex: number): LegalityResult {
+  commitMomentPlay(
+    momentId: string,
+    slotIndex: number,
+    dropPoint?: RisingDropPoint,
+  ): LegalityResult {
     const state = this.getState();
     const moment = findMomentById(momentId);
     if (!moment) {
@@ -6925,8 +7060,10 @@ export class TheRisingTurnController {
     );
     // Capture the moment's resting hand position **before** the repaint
     // removes it from the hand, so the flight the command replays starts
-    // where the player saw the card (RISE-0MY6NIPGX0072ZSP).
-    const source = this.captureHandSource(momentId, state.hand.indexOf(momentId));
+    // where the player saw the card (RISE-0MY6NIPGX0072ZSP). A drag release
+    // starts at the pointer's drop position instead (RISE-0MY6442S0002MTIK).
+    const source =
+      dropPoint ?? this.captureHandSource(momentId, state.hand.indexOf(momentId));
     // Settle the round (with its end check) before committing, so the one undo
     // step carries the settled state a redo must restore — never stranding the
     // game in the transient `place` phase.
@@ -6964,6 +7101,37 @@ export class TheRisingTurnController {
       const base = this.renderer.handView.getBasePosition(handIndex);
       if (spiritId && base) sources.set(spiritId, base);
     }
+    return sources;
+  }
+
+  /**
+   * Each listed hand card's position in the **drop-time drag fan**, keyed by
+   * card id, for a release at `dropPoint` (RISE-0MY6442S0002MTIK).
+   *
+   * The pressed card sits under the pointer at release; every other selected
+   * card is drawn at its fan offset from the pressed card
+   * ({@link dragFanOffsets}), the same geometry the drag fan was moved with.
+   * So a multi-card landing flight starts at each card's own fan position, not
+   * at its old hand seat.
+   */
+  private dropSourcesAt(
+    handIndexes: readonly number[],
+    leaderHandIndex: number,
+    dropPoint: RisingDropPoint,
+  ): ReadonlyMap<string, { x: number; y: number }> {
+    const state = this.getState();
+    const sources = new Map<string, { x: number; y: number }>();
+    const offsets = dragFanOffsets(handIndexes, leaderHandIndex);
+    handIndexes.forEach((handIndex, position) => {
+      const cardId = state.hand[handIndex];
+      const offset = offsets[position];
+      if (cardId && offset) {
+        sources.set(cardId, {
+          x: dropPoint.x + offset.x,
+          y: dropPoint.y + offset.y,
+        });
+      }
+    });
     return sources;
   }
 

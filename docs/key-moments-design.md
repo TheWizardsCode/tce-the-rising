@@ -321,7 +321,9 @@ and one sound with every placement, and the placement SFX plays exactly once
 per play (also on redo, which replays the flight). The flight is
 fire-and-forget: the rules state settles on the commit tick and a missing
 sprite degrades to the settled repaint; under reduced motion the moment snaps
-with no travel and no added delay.
+with no travel and no added delay. A **dragged** moment starts its flight at
+the pointer's release position (the drop position), the same drag-drop
+flight-origin rule every placement follows (RISE-0MY6442S0002MTIK).
 
 **Test coverage — shipped (RISE-0MWSD365I008AC70).** Every moment surface is
 pinned by a test, so a regression that paints a moment as a figure fails the

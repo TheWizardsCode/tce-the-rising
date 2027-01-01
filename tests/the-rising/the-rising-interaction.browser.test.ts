@@ -79,6 +79,7 @@ import {
   RISING_CASCADE_HOLD,
   RISING_CASCADE_STEP_INTERVAL,
   RISING_DRAG_FAN_DEPTH,
+  RISING_DRAG_FAN_GAP,
   arenaDuelSequence,
   composeArenaRows,
 } from '../../src/scenes/TheRisingAnimator';
@@ -2677,6 +2678,190 @@ describe('TheRisingScene player placement flight (parent RISE-0MWMCVM1E005MS54)'
       ).toHaveLength(1);
     },
   );
+});
+
+// ── Drag-drop placement flight origin (RISE-0MY6442S0002MTIK) ────────
+//
+// The accepted drag-drop placement's landing flight starts at the pointer's
+// release position (the drop position), never at the card's pre-drag resting
+// seat. These specs drive the real pointer gesture through the shared
+// completion-driven drag helper and observe the flight the animator is asked
+// to run:
+//
+//   - hand card → timeline slot (AC1);
+//   - hand card → discard pile (AC1);
+//   - timeline stack → adjacent slot (AC1);
+//   - multi-card fan → each card from its own drop-time fan position (AC2).
+
+describe('TheRisingScene drag-drop placement flight origin (RISE-0MY6442S0002MTIK)', () => {
+  let game: Phaser.Game | null = null;
+
+  beforeEach(async () => {
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  afterEach(async () => {
+    destroyPhaserGame(game);
+    game = null;
+    const container = document.getElementById('game-container');
+    if (container) container.remove();
+    vi.restoreAllMocks();
+    localStorage.removeItem('tce-ui-reduced-motion');
+    await clearTurnCheckpoint(new SaveLoadStore());
+  });
+
+  async function bootScene(): Promise<TheRisingScene> {
+    const container = document.createElement('div');
+    container.id = 'game-container';
+    document.body.appendChild(container);
+    game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      width: 1280,
+      height: 720,
+      parent: 'game-container',
+      backgroundColor: '#10141d',
+      audio: { noAudio: true },
+      scene: [TheRisingScene],
+    });
+    await waitForSceneBounded(game, THERISING_SCENE_KEY, 90_000);
+    const scene = game.scene.getScene(THERISING_SCENE_KEY) as TheRisingScene;
+    acceptFaceOffsDirectly(scene);
+    return scene;
+  }
+
+  /** Replace the state and repaint; the adversary deck cannot contest a slot. */
+  function setState(scene: TheRisingScene, state: RisingState): void {
+    scene.risingState = state;
+    scene.turnController.uiPhase = 'idle';
+    scene.turnController.selectedHandIndex = null;
+    scene.turnController.refresh();
+  }
+
+  /** A state whose auto adversary round can only draw, never contest. */
+  function sessionWithoutAdversaryPlays(overrides: Partial<RisingState> = {}): RisingState {
+    return sessionState({
+      adversaryHand: [],
+      adversaryDeck: ['robert-fitzstephen'],
+      ...overrides,
+    });
+  }
+
+  /** A point within `tolerance` px of both coordinates. */
+  function isNear(point: { x: number; y: number }, target: { x: number; y: number }, tolerance = 2): boolean {
+    return Math.abs(point.x - target.x) <= tolerance
+      && Math.abs(point.y - target.y) <= tolerance;
+  }
+
+  it('AC1 — a dragged hand card starts its landing flight at the drop position, not the hand seat', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionWithoutAdversaryPlays({ hand: [EARLIEST] }));
+    const source = scene.boardRenderer.handView.getBasePosition(0)!;
+    const slot = scene.boardRenderer.boardSlots()[2]!;
+    // Release off the slot centre, inside its cell: the drop position is
+    // distinguishable from both the hand seat and the slot's resting spot.
+    const drop = { x: slot.x + 18, y: slot.y + 34 };
+    expect(Math.abs(drop.y - source.y)).toBeGreaterThan(10);
+
+    const placeOnBoard = vi.spyOn(scene.animator, 'placeOnBoard');
+    await dragGesture(scene, { x: source.x, y: source.y }, drop);
+
+    expect(placeOnBoard).toHaveBeenCalled();
+    const options = placeOnBoard.mock.calls[0]![0] as unknown as {
+      target: { x: number; y: number };
+    };
+    expect(isNear(options.target, drop)).toBe(true);
+    // Not the pre-drag resting hand seat.
+    expect(isNear(options.target, { x: source.x, y: source.y })).toBe(false);
+    // The play itself landed in the slot.
+    expect(topOfStack(scene.risingState.board, 2, 'player')?.spiritId).toBe(EARLIEST);
+  });
+
+  it('AC1 — a dragged hand card starts its discard flight at the drop position', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionWithoutAdversaryPlays({ hand: [EARLIEST] }));
+    const source = scene.boardRenderer.handView.getBasePosition(0)!;
+    const layout = scene.boardRenderer.getLayout();
+    // Inside the discard zone, well off its centre.
+    const drop = { x: layout.discard.center.x + 14, y: layout.discard.center.y + 20 };
+
+    const discardToPile = vi.spyOn(scene.animator, 'discardToPile');
+    await dragGesture(scene, { x: source.x, y: source.y }, drop);
+
+    expect(discardToPile).toHaveBeenCalled();
+    const options = discardToPile.mock.calls[0]![0] as unknown as {
+      source: { x: number; y: number };
+    };
+    expect(isNear(options.source, drop)).toBe(true);
+    expect(isNear(options.source, { x: source.x, y: source.y })).toBe(false);
+    expect(scene.risingState.playerDiscard).toContain(EARLIEST);
+  });
+
+  it('AC1 — a dragged timeline stack starts its slide at the drop position', async () => {
+    const scene = await bootScene();
+    const base = sessionWithoutAdversaryPlays({ hand: [] });
+    setState(scene, {
+      ...base,
+      board: base.board.map((slot, index) =>
+        index === 2
+          ? {
+              ...slot,
+              player: [
+                { spiritId: EARLIEST, eraId: 'norman-lordship', year: 1110 },
+                { spiritId: LATEST, eraId: 'norman-lordship', year: 1145 },
+              ],
+              adversary: [],
+            }
+          : { ...slot, player: [], adversary: [] },
+      ),
+    });
+    const stackTop = scene.boardRenderer.findBoardCard('player', 2)!;
+    const target = scene.boardRenderer.boardSlots()[1]!;
+    const drop = { x: target.x + 12, y: target.y + 20 };
+
+    const slideStackMove = vi.spyOn(scene.animator, 'slideStackMove');
+    await dragGesture(scene, { x: stackTop.x, y: stackTop.y }, drop);
+
+    expect(slideStackMove).toHaveBeenCalled();
+    const moves = slideStackMove.mock.calls[0]![0] as unknown as ReadonlyArray<{
+      from: { x: number; y: number };
+      to: { x: number; y: number };
+    }>;
+    // The held member's flight starts at the drop position.
+    expect(moves.some((move) => isNear(move.from, drop))).toBe(true);
+    // No member still starts at the source slot's centre.
+    const sourceSlot = scene.boardRenderer.boardSlots()[2]!;
+    expect(moves.some((move) => isNear(move.from, { x: sourceSlot.x, y: sourceSlot.y }))).toBe(false);
+    expect(topOfStack(scene.risingState.board, 1, 'player')?.spiritId).toBeDefined();
+  });
+
+  it('AC2 — a multi-card fan flies each card from its own drop-time fan position', async () => {
+    const scene = await bootScene();
+    setState(scene, sessionWithoutAdversaryPlays({ hand: [EARLIEST, MIDDLE] }));
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleHandCardClick(1).legal).toBe(true);
+    const pressed = scene.boardRenderer.handView.getBasePosition(0)!;
+    const slot = scene.boardRenderer.boardSlots()[2]!;
+    const drop = { x: slot.x + 8, y: slot.y + 26 };
+
+    const placeOnBoard = vi.spyOn(scene.animator, 'placeOnBoard');
+    await dragGesture(scene, { x: pressed.x, y: pressed.y }, drop);
+
+    expect(placeOnBoard).toHaveBeenCalledTimes(2);
+    const origins = placeOnBoard.mock.calls.map(([options]) => {
+      const target = (options as unknown as { target: { x: number; y: number } }).target;
+      return { x: target.x, y: target.y };
+    });
+    // The pressed card starts at the drop point; its follower sits one fan gap
+    // to the right — each at its own position in the drop-time fan.
+    expect(origins.some((origin) => isNear(origin, drop))).toBe(true);
+    expect(origins.some((origin) => isNear(origin, {
+      x: drop.x + RISING_DRAG_FAN_GAP,
+      y: drop.y,
+    }))).toBe(true);
+    // Never the resting hand seats.
+    expect(origins.some((origin) => isNear(origin, pressed))).toBe(false);
+    expect(topOfStack(scene.risingState.board, 2, 'player')?.spiritId).toBeDefined();
+  });
 });
 
 /** Recursively collect every text object inside a Settings panel container. */

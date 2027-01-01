@@ -2279,7 +2279,8 @@ export class TheRisingAnimator {
    *
    * Deliberately instant rather than tweened: on a successful drop the state
    * swap repaints (and destroys) these sprites on the same tick — each card's
-   * own landing flight starts from its captured hand position — and on a
+   * own landing flight starts from its drop-time fan position (the pointer's
+   * release position, fan-offset per member, RISE-0MY6442S0002MTIK) — and on a
    * refused drop the pressed card's snap-back tween would otherwise leave the
    * followers drifting separately. Reduced motion behaves identically because
    * there is no motion to suppress.
