@@ -430,16 +430,22 @@ describe('moment card tooltip composition (RISE-0MWJ74HD700475S1)', () => {
       }
       // The polarity rule is present.
       expect(content).toContain(
-        moment.polarity === 'single' ? 'Single-person' : 'Two-person',
+        moment.polarity === 'single'
+          ? 'Single-person'
+          : moment.polarity === 'concession'
+            ? 'Concession'
+            : 'Two-person',
       );
       // The value line uses the shared authored-value read, restated from the
       // card's own side: the key figure doubles and the named enemy is reduced.
       expect(lines).toContain(
         moment.polarity === 'single'
           ? `Value: +${moment.value} strength`
-          : moment.side === 'spirit'
-            ? `Value: allies +${moment.value} / key figure spirit doubled / named enemy adversary ${MOMENT_MINUS_SIGN}${moment.value}`
-            : `Value: allies +${moment.value} / key figure adversary doubled / named enemy spirit ${MOMENT_MINUS_SIGN}${moment.value}`,
+          : moment.polarity === 'concession'
+            ? `Value: allies +${moment.value} / adversaries ${MOMENT_MINUS_SIGN}${moment.value} on the slot`
+            : moment.side === 'spirit'
+              ? `Value: allies +${moment.value} / key figure spirit doubled / named enemy adversary ${MOMENT_MINUS_SIGN}${moment.value}`
+              : `Value: allies +${moment.value} / key figure adversary doubled / named enemy spirit ${MOMENT_MINUS_SIGN}${moment.value}`,
       );
     }
   });
@@ -463,6 +469,15 @@ describe('moment card tooltip composition (RISE-0MWJ74HD700475S1)', () => {
   it('mirrors the two-person rule for an adversary card (RISE-0MXSTT9P7006MGNO AC1)', () => {
     expect(momentPolarityRule('two-person', 2, 'adversary')).toBe(
       `Two-person: place on a timeline slot — every allied character on that slot adds +2 strength; the key figure (adversary participant) doubles its printed strength in place of the bonus, and the named enemy (spirit participant) is reduced by 2 strength.`,
+    );
+  });
+
+  it('states the concession rule as a slot-wide debuff of every adversary (RISE-0MY9CVSG3001I9Y5)', () => {
+    expect(momentPolarityRule('concession', 1, 'spirit')).toBe(
+      'Concession: place on a timeline slot — every allied character on that slot adds +1 strength, and every adversary on the slot (the named actor and every other adversary there) is reduced by 1 strength.',
+    );
+    expect(momentPolarityRule('concession', 2, 'spirit')).toContain(
+      'every adversary on the slot (the named actor and every other adversary there) is reduced by 2 strength',
     );
   });
 

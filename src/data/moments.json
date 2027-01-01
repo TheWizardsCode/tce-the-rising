@@ -204,8 +204,8 @@
     "year": 1829,
     "figures": ["sir-robert-peel"],
     "value": 1,
-    "polarity": "single",
-    "side": "adversary",
+    "polarity": "concession",
+    "side": "spirit",
     "primaryReference": { "id": "macdonagh-oconnell" }
   },
   {

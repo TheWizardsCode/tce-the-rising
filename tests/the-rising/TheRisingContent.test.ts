@@ -31,6 +31,9 @@ import {
   isMomentId,
   lifetimesOverlap,
   momentParticipants,
+  momentSignedValue,
+  momentSignedValueForCard,
+  momentSlotAdjustment,
   seedToNumber,
   selectSpirits,
   validateAdversaries,
@@ -1558,7 +1561,7 @@ describe('TheRisingContent — moment deck content (RISE-0MWJ74D7Z001TDJ3)', () 
       expect(card.text.trim().length, `moment "${card.id}" has blank text`).toBeGreaterThan(0);
       expect(card.value).toBeGreaterThanOrEqual(MIN_MOMENT_VALUE);
       expect(card.value).toBeLessThanOrEqual(MAX_MOMENT_VALUE);
-      expect(['single', 'two-person']).toContain(card.polarity);
+      expect(['single', 'two-person', 'concession']).toContain(card.polarity);
       expect(['spirit', 'adversary']).toContain(card.side);
       expect(card.figures.length, `moment "${card.id}" has no figures`).toBeGreaterThan(0);
       expect(card.primaryReference.id.trim().length).toBeGreaterThan(0);
@@ -1601,12 +1604,23 @@ describe('TheRisingContent — moment deck content (RISE-0MWJ74D7Z001TDJ3)', () 
     }
   });
 
-  it('resolves every moment card’s key figure and named enemy from figures and side', () => {
+  it('resolves every moment card’s key figure, named enemy and named actor from figures and side', () => {
     const spiritIds = new Set(SPIRITS.map((spirit) => spirit.id));
     const adversaryIds = new Set(ADVERSARIES.map((adversary) => adversary.id));
     for (const card of MOMENT_CARDS) {
-      const { keyFigure, namedEnemy } = momentParticipants(card);
+      const { keyFigure, namedEnemy, namedActor } = momentParticipants(card);
+      if (card.polarity === 'concession') {
+        // A concession card is spirit-side and names one opposing-side actor:
+        // no key figure, no named enemy, and the actor is an adversary.
+        expect(keyFigure, `${card.id} concession names no key figure`).toBeNull();
+        expect(namedEnemy, `${card.id} concession names no named enemy`).toBeNull();
+        expect(namedActor, `${card.id} concession names an actor`).not.toBeNull();
+        expect(adversaryIds.has(namedActor!)).toBe(true);
+        expect(namedActor).toBe(card.figures[0]);
+        continue;
+      }
       expect(keyFigure, `${card.id} must name a key figure`).not.toBeNull();
+      expect(namedActor, `${card.id} is not a concession card`).toBeNull();
       const keyIsSpirit = spiritIds.has(keyFigure!);
       const keyIsAdversary = adversaryIds.has(keyFigure!);
       expect(keyIsSpirit || keyIsAdversary, `${card.id} key figure must resolve`).toBe(true);
@@ -1786,6 +1800,113 @@ describe('TheRisingContent — moment validation failures (RISE-0MWJ74D7Z001TDJ3
     const result = validateMomentCards(oneSided, SPIRITS, ADVERSARIES, SOURCES);
     expect(result.ok).toBe(false);
     expect(momentErrorCodes(result)).toContain('side-count-out-of-range');
+  });
+
+  it('rejects a concession moment whose named figure is a spirit (concession-sides-mismatch)', () => {
+    const namingSpirit = mutableMoments();
+    const peel = namingSpirit.find((card) => card.id === 'moment-peel-emancipation')!;
+    // A spirit figure on a concession card is a side mismatch, whatever else is wrong with it.
+    Object.assign(peel, { figures: ['daniel-oconnell'] });
+    expect(
+      momentErrorCodes(validateMomentCards(namingSpirit, SPIRITS, ADVERSARIES, SOURCES)),
+    ).toContain('concession-sides-mismatch');
+  });
+
+  it('rejects an adversary-side concession moment (concession-sides-mismatch)', () => {
+    const adversarySide = mutableMoments();
+    const peel = adversarySide.find((card) => card.id === 'moment-peel-emancipation')!;
+    Object.assign(peel, { side: 'adversary' });
+    expect(
+      momentErrorCodes(validateMomentCards(adversarySide, SPIRITS, ADVERSARIES, SOURCES)),
+    ).toContain('concession-sides-mismatch');
+  });
+
+  it('accepts the shipped concession card and keeps the deck inside the per-side envelope', () => {
+    expect(
+      momentErrorCodes(validateMomentCards(MOMENT_CARDS, SPIRITS, ADVERSARIES, SOURCES)),
+    ).not.toContain('concession-sides-mismatch');
+    expect(validateMomentCards().ok).toBe(true);
+  });
+});
+
+describe('TheRisingContent — concession polarity and the Peel re-cast (RISE-0MY9CVSG3001I9Y5)', () => {
+  const peel = MOMENT_CARDS.find((card) => card.id === 'moment-peel-emancipation')!;
+
+  it('re-casts moment-peel-emancipation on the spirit side at value 1, keeping id, title, text, year and reference', () => {
+    expect(peel).toBeDefined();
+    expect(peel.side).toBe('spirit');
+    expect(peel.polarity).toBe('concession');
+    expect(peel.value).toBe(1);
+    expect(peel.figures).toEqual(['sir-robert-peel']);
+    expect(peel.title).toBe("Peel's Change of Heart");
+    expect(peel.year).toBe(1829);
+    expect(peel.primaryReference.id).toBe('macdonagh-oconnell');
+    expect(peel.text.length).toBeGreaterThan(0);
+    expect(findMomentById('moment-peel-emancipation')).toBe(peel);
+  });
+
+  it('ships 13 spirit / 11 adversary moment cards, both inside the 10–15 envelope', () => {
+    const spiritCount = MOMENT_CARDS.filter((card) => card.side === 'spirit').length;
+    const adversaryCount = MOMENT_CARDS.filter((card) => card.side === 'adversary').length;
+    expect(spiritCount).toBe(13);
+    expect(adversaryCount).toBe(11);
+    expect(spiritCount).toBeGreaterThanOrEqual(MIN_MOMENT_CARDS_PER_SIDE);
+    expect(spiritCount).toBeLessThanOrEqual(MAX_MOMENT_CARDS_PER_SIDE);
+    expect(adversaryCount).toBeGreaterThanOrEqual(MIN_MOMENT_CARDS_PER_SIDE);
+    expect(adversaryCount).toBeLessThanOrEqual(MAX_MOMENT_CARDS_PER_SIDE);
+  });
+
+  it('names the historical adversary actor as the concession card’s subject', () => {
+    expect(momentParticipants(peel)).toEqual({
+      keyFigure: null,
+      namedEnemy: null,
+      namedActor: 'sir-robert-peel',
+    });
+  });
+
+  it('lifts every allied spirit by +value with no key-figure doubling', () => {
+    // Any allied spirit on the moment's side gains +value, never doubled.
+    expect(momentSlotAdjustment(peel, 'daniel-oconnell', 'spirit', 3)).toBe(1);
+    expect(momentSlotAdjustment(peel, 'cathal-crobhdearg', 'spirit', 2)).toBe(1);
+  });
+
+  it('shaves value from the named actor and every other adversary on the opposing side', () => {
+    expect(momentSlotAdjustment(peel, 'sir-robert-peel', 'adversary', 3)).toBe(-1);
+    // Every other adversary there too, not only the named actor.
+    expect(momentSlotAdjustment(peel, 'king-john', 'adversary', 3)).toBe(-1);
+    expect(momentSlotAdjustment(peel, 'duke-of-wellington', 'adversary', 2)).toBe(-1);
+  });
+
+  it('reads +value on the spirit side and −value on the adversary side from the card’s own side', () => {
+    expect(momentSignedValue(peel, 'spirit')).toBe(1);
+    expect(momentSignedValue(peel, 'adversary')).toBe(-1);
+    expect(momentSignedValueForCard(peel, 'spirit')).toBe(1);
+    expect(momentSignedValueForCard(peel, 'adversary')).toBe(-1);
+  });
+
+  it('keeps single-person and two-person arithmetic byte-identical (regression)', () => {
+    // A single-person spirit card: allies +value, no key-figure doubling for
+    // a non-figure ally, key figure doubled, opposing side untouched.
+    const single = MOMENT_CARDS.find((card) => card.id === 'moment-oconnell-emancipation')!;
+    expect(single.polarity).toBe('single');
+    expect(momentSlotAdjustment(single, 'daniel-oconnell', 'spirit', 2)).toBe(2);
+    expect(momentSlotAdjustment(single, 'cathal-crobhdearg', 'spirit', 2)).toBe(single.value);
+    expect(momentSlotAdjustment(single, 'sir-robert-peel', 'adversary', 3)).toBe(0);
+
+    // A two-person spirit card: key figure doubled, named enemy −value, other
+    // adversaries untouched.
+    const twoPerson = MOMENT_CARDS.find((card) => card.id === 'moment-ruaidri-submission')!;
+    expect(twoPerson.polarity).toBe('two-person');
+    const [spiritFigure, adversaryFigure] = momentParticipants(twoPerson).keyFigure !== null
+      ? [momentParticipants(twoPerson).keyFigure!, momentParticipants(twoPerson).namedEnemy!]
+      : ['', ''];
+    expect(
+      momentSlotAdjustment(twoPerson, spiritFigure, 'spirit', 3),
+    ).toBe(3);
+    expect(momentSlotAdjustment(twoPerson, adversaryFigure, 'adversary', 3)).toBe(
+      -twoPerson.value,
+    );
+    expect(momentSlotAdjustment(twoPerson, 'sir-robert-peel', 'adversary', 3)).toBe(0);
   });
 });
 

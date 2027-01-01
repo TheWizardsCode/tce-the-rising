@@ -454,8 +454,7 @@ export const MOMENT_MINUS_SIGN = '\u2212';
  *
  * @param value The moment's strength magnitude.
  * @param negative Whether the value is written on the adversary participant.
- */
-export function formatSignedMomentValue(value: number, negative = false): string {
+ */export function formatSignedMomentValue(value: number, negative = false): string {
   const magnitude = momentMagnitude(value);
   return `${negative ? MOMENT_MINUS_SIGN : '+'}${magnitude}`;
 }
@@ -476,13 +475,15 @@ function momentMagnitude(value: number): number {
 export interface MomentValueFace {
   /** The moment's strength magnitude (the shipped range is 1–2). */
   readonly value: number;
-  /** Whether the moment is single-person (positive-only) or two-person. */
-  readonly polarity: 'single' | 'two-person';
+  /** Whether the moment is single-person, two-person or concession. */
+  readonly polarity: 'single' | 'two-person' | 'concession';
   /**
    * The deck side the card is authored on. A two-person moment's polarity copy
    * reads from this side (`RISE-0MXSTT9P7006MGNO` AC1/AC3): the card's own
    * side receives `+N`, the opposing side `−N`, mirroring
-   * `momentSignedValueForCard` in `TheRisingContent`.
+   * `momentSignedValueForCard` in `TheRisingContent`. A concession moment is
+   * spirit-side, so the same reading gives its allied spirits `+N` and the
+   * opposing adversaries `−N`.
    */
   readonly side: MomentSide;
 }
@@ -493,13 +494,13 @@ export interface MomentValueFace {
  *
  * The presentation-side twin of `momentSignedValueForCard` (`TheRisingContent`)
  * for the structural {@link MomentValueFace} subset: a single-person moment is
- * positive-only, a two-person moment gives `+moment.value` to the participant
- * on the card's own side and `−moment.value` to the opposing one — the mirror
- * `momentSignedValueForCard` folds (`RISE-0MXSTT9P7006MGNO` AC3). Every moment
- * polarity label routes through here and through
- * {@link formatSignedMomentValue}, so no copy path re-derives a sign locally;
- * `tests/the-rising/MomentPolarityAgreement.test.ts` pins the agreement with
- * the rules helper on every shipped card.
+ * positive-only, and a two-person or concession moment gives `+moment.value` to
+ * the participant on the card's own side and `−moment.value` to the opposing
+ * one — the mirror `momentSignedValueForCard` folds
+ * (`RISE-0MXSTT9P7006MGNO` AC3). Every moment polarity label routes through
+ * here and through {@link formatSignedMomentValue}, so no copy path re-derives
+ * a sign locally; `tests/the-rising/MomentPolarityAgreement.test.ts` pins the
+ * agreement with the rules helper on every shipped card.
  */
 export function momentSignedValueForParticipant(
   moment: MomentValueFace,
@@ -525,9 +526,10 @@ function formatParticipantSignedValue(
  * two-person moment strengthens one participant and weakens the other, so its
  * badge is `±N` (`±1`) — the compact at-a-glance read — while the per-participant
  * `+N` / `−N` labels attach to the two portrait sides
- * ({@link momentParticipantValueLabel}). Both forms derive from
- * {@link formatSignedMomentValue}'s magnitude, so the badge can never contradict
- * the text.
+ * ({@link momentParticipantValueLabel}). A concession moment lifts every allied
+ * spirit and weakens every adversary on the slot, so it badges `±N` the same
+ * way. Both forms derive from {@link formatSignedMomentValue}'s magnitude, so
+ * the badge can never contradict the text.
  *
  * @param moment The moment whose value is badged.
  */
@@ -544,8 +546,9 @@ export function momentBadgeLabel(moment: MomentValueFace): string {
  * ({@link momentSignedValueForParticipant}): a spirit two-person card puts
  * `+N` on the **spirit** participant and `−N` on the **adversary** participant
  * (`RISE-0MWJ74HD700475S1` AC4), while an adversary two-person card mirrors
- * the reading (`RISE-0MXSTT9P7006MGNO` AC1). A single-person moment is
- * positive-only on either side.
+ * the reading (`RISE-0MXSTT9P7006MGNO` AC1). A concession card has no key
+ * figure, so its allied spirit reads `+N` and its named adversary actor `−N`. A
+ * single-person moment is positive-only on either side.
  *
  * @param moment The moment whose value is labelled.
  * @param participantSide Which participant the label sits beside.
@@ -570,15 +573,22 @@ export function momentParticipantValueLabel(
  * participant's signed value from the card's own side
  * ({@link momentSignedValueForParticipant}): a spirit card reads
  * `+N spirit / −N adversary`, an adversary card mirrors it
- * `+N adversary / −N spirit` (`RISE-0MXSTT9P7006MGNO` AC1). Every number
- * comes from {@link formatSignedMomentValue}, the same helper the badge
- * consumes.
+ * `+N adversary / −N spirit` (`RISE-0MXSTT9P7006MGNO` AC1). A concession moment
+ * states its slot-wide rule: every allied spirit gains `+N` and every adversary
+ * on the slot loses `−N`. Every number comes from
+ * {@link formatSignedMomentValue}, the same helper the badge consumes.
  *
  * @param moment The moment whose value is described.
  */
 export function momentValuePhrase(moment: MomentValueFace): string {
   if (moment.polarity === 'single') {
     return `${formatSignedMomentValue(moment.value)} strength`;
+  }
+  if (moment.polarity === 'concession') {
+    return `allies ${formatSignedMomentValue(moment.value)} / adversaries ${formatSignedMomentValue(
+      moment.value,
+      true,
+    )} on the slot`;
   }
   // The aura is side-neutral; the key figure and named enemy roles read from
   // the card's own side, so an adversary card mirrors the spirit wording.

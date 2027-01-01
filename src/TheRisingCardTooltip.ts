@@ -449,18 +449,20 @@ export interface MomentTooltipSource {
   readonly figures: readonly string[];
   /** The moment's strength magnitude. */
   readonly value: number;
-  /** Whether the moment is single-person or two-person. */
-  readonly polarity: 'single' | 'two-person';
+  /** Whether the moment is single-person, two-person or concession. */
+  readonly polarity: 'single' | 'two-person' | 'concession';
   /**
-   * The deck side the card is authored on. The two-person polarity copy reads
-   * from this side (`RISE-0MXSTT9P7006MGNO` AC1/AC3), mirroring the rules
-   * layer's slot-aura read.
+   * The deck side the card is authored on. The two-person and concession
+   * polarity copy reads from this side (`RISE-0MXSTT9P7006MGNO` AC1/AC3),
+   * mirroring the rules layer's slot-aura read.
    */
   readonly side: MomentSide;
   /** The key figure's display name (own-side participant whose strength doubles). */
   readonly keyFigure?: string;
   /** The named enemy's display name (opposing participant that loses `value`). */
   readonly namedEnemy?: string;
+  /** The named actor's display name (the opposing adversary a concession moment names). */
+  readonly namedActor?: string;
 }
 
 /**
@@ -482,6 +484,7 @@ export function momentTooltipSource(
   };
   const keyFigure = nameOf(roles.keyFigure);
   const namedEnemy = nameOf(roles.namedEnemy);
+  const namedActor = nameOf(roles.namedActor);
   return {
     title: moment.title,
     text: moment.text,
@@ -491,6 +494,7 @@ export function momentTooltipSource(
     side: moment.side,
     ...(keyFigure === undefined ? {} : { keyFigure }),
     ...(namedEnemy === undefined ? {} : { namedEnemy }),
+    ...(namedActor === undefined ? {} : { namedActor }),
   };
 }
 
@@ -509,20 +513,25 @@ export function momentTooltipSource(
  * A two-person rule reads from the card's own side (`RISE-0MXSTT9P7006MGNO`
  * AC1): the card's own participant is the doubled key figure and the opposing
  * participant the reduced named enemy, so an adversary card mirrors the
- * spirit wording.
+ * spirit wording. A **concession** rule states the slot-wide conversion: every
+ * allied character on the slot adds `+value` and every adversary there (the
+ * named actor and every other adversary) is reduced by `value`.
  *
- * @param polarity Whether the moment is single-person or two-person.
+ * @param polarity Whether the moment is single-person, two-person or concession.
  * @param value The moment's authored strength magnitude.
  * @param side The deck side the card is authored on.
  */
 export function momentPolarityRule(
-  polarity: 'single' | 'two-person',
+  polarity: 'single' | 'two-person' | 'concession',
   value: number,
   side: MomentSide,
 ): string {
   const signed = formatSignedMomentValue(value);
   if (polarity === 'single') {
     return `Single-person: place on a timeline slot — every allied character on that slot adds ${signed} strength; its key figure doubles its printed strength in place of the bonus (positive only, no named enemy).`;
+  }
+  if (polarity === 'concession') {
+    return `Concession: place on a timeline slot — every allied character on that slot adds ${signed} strength, and every adversary on the slot (the named actor and every other adversary there) is reduced by ${value} strength.`;
   }
   const opposing: MomentSide = side === 'spirit' ? 'adversary' : 'spirit';
   return `Two-person: place on a timeline slot — every allied character on that slot adds ${signed} strength; the key figure (${side} participant) doubles its printed strength in place of the bonus, and the named enemy (${opposing} participant) is reduced by ${value} strength.`;
@@ -545,6 +554,7 @@ export function momentTooltipLines(source: MomentTooltipSource): readonly string
   const roleParts: string[] = [];
   if (source.keyFigure !== undefined) roleParts.push(`${source.keyFigure} (key figure)`);
   if (source.namedEnemy !== undefined) roleParts.push(`${source.namedEnemy} (named enemy)`);
+  if (source.namedActor !== undefined) roleParts.push(`${source.namedActor} (named actor)`);
   const figures =
     roleParts.length > 0
       ? roleParts.join(', ')

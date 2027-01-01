@@ -246,3 +246,25 @@ export const ADVERSARY_REDUCE_NAMED_ENEMY = CHAMPION_ID;
 
 /** A second spirit ally alive at the fixture year 1200 (`hugh-de-lacy`, strength 2). */
 export const SECOND_ALLY_ID = 'hugh-de-lacy';
+
+/**
+ * A spirit-side **concession** `+1` moment naming the adversary actor
+ * {@link CONCESSION_ACTOR_ID} (`william-marshal`, authored strength 2): every
+ * allied spirit on the slot gains `+1` (no key figure doubles) and **every**
+ * adversary on the slot — the named actor and any other adversary there —
+ * loses `1` (RISE-0MY9CVSG3001I9Y5).
+ */
+export const CONCESSION_MOMENT: ContractMomentCard = {
+  id: 'moment-fixture-concession',
+  title: 'Fixture Concession',
+  text: 'A fixture spirit-side concession moment naming an adversary actor.',
+  figures: ['william-marshal'],
+  year: 1200,
+  value: 1,
+  polarity: 'concession',
+  side: 'spirit',
+  primaryReference: { id: 'dib' },
+};
+
+/** The adversary actor a concession fixture names (`william-marshal`, strength 2). */
+export const CONCESSION_ACTOR_ID = 'william-marshal';

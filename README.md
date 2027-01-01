@@ -761,7 +761,11 @@ bonus, and a two-person moment's **named enemy** — the other participant —
 loses the authored value from its base strength when it stands on that slot's
 opposing side. A **single-person** moment is **positive-only**: every allied
 character on its slot gains its value and never loses strength, and a
-single-person moment names no enemy, so it debuffs no one.
+single-person moment names no enemy, so it debuffs no one. A **concession**
+moment is a spirit-side card naming one **adversary actor**: every allied
+character on its slot gains `+N` strength, and **every adversary on the slot**
+— the named actor and every other adversary there — loses `N` strength from
+base.
 
 **A moment is not a character.** It never counts towards the whole-timeline
 wall victory and it never lends support. It is **not a face-off modifier** and
@@ -786,7 +790,9 @@ of the bonus, and the opposing participant is the **named enemy**, which
 loses the authored value when it stands on the slot's opposing side — so a
 **spirit card** reads key figure spirit doubled / named enemy adversary `−N`
 and an **adversary card** mirrors it key figure adversary doubled / named
-enemy spirit `−N`.
+enemy spirit `−N`. A **concession** moment is spirit-side and has no key
+figure: its allied spirits on the slot read `+N` and its adversaries there
+(the named actor among them) read `−N`.
 
 The adversary plays moments too, under its existing win-first deterministic
 policy: it never passes over a winning placement to play a moment, and
@@ -796,17 +802,20 @@ named-enemy debuff and a sweep penalty on an undefended slot), with the
 moment's **mirrored polarity** read from the card as written.
 
 **The shipped decks.** Each side's moments deck ships a curated 10–15 sourced
-moment cards (24 in total) spanning all seven era chapters — see
+moment cards (24 in total — 13 spirit / 11 adversary until the two replacement
+adversary cards land) spanning all seven era chapters — see
 `src/data/moments.json`, mirrored as `MOMENT_CARDS` in `src/TheRisingContent.ts`
 and validated by `validateMomentCards`. The deck is deliberately scarcer than
 the 68 figures per side: mostly single-person `+1` boosts, with a minority of
-`+2` and a few two-person `+N`/`−N` cards, and no figure appears on more than
+`+2`, a few two-person `+N`/`−N` cards and one spirit-side **concession** card
+(`moment-peel-emancipation`), and no figure appears on more than
 one card.
 
 **In play.** A session's deck is a composed draw stream: a side's seeded figure
 shuffle with that side's moments interleaved at deterministic seeded positions
-(`composeDrawStream`). Because the deck is 68 figures plus 12 moments per side,
-roughly **one draw in six** yields a moment, so the second card type is a real
+(`composeDrawStream`). Because each side's deck is 68 figures plus its own
+moments deck (13 spirit / 11 adversary until the replacement adversary cards
+land), roughly **one draw in six** yields a moment, so the second card type is a real
 presence in every match rather than a rules-only concept. The same seed
 reproduces the same composed deck, and filtering the moments out restores the
 figure order unchanged.
@@ -814,7 +823,7 @@ figure order unchanged.
 **The card face and tooltip.** A moment card reuses the figure card's 132×163
 face and badge/portrait/text-band anatomy, but has **no dates band** — a moment
 is an event, not a lifespan. Its top-left badge shows the signed value (`+N`,
-or `±N` for a two-person moment); its art region shows the participant
+or `±N` for a two-person or concession moment); its art region shows the participant
 portrait(s), with a single participant filling the region and a two-person
 moment splitting it into side-by-side portraits — spirit left with `+N`,
 adversary right with `−N`. The text band carries the moment text with the value

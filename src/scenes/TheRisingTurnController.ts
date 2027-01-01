@@ -104,6 +104,7 @@ import {
   adultWindow,
   adultWindowsOverlap,
   findMomentById,
+  momentSignedValueForCard,
   isMomentId,
   type AdultWindow,
   type Spirit,
@@ -5216,7 +5217,7 @@ export class TheRisingTurnController {
       moment.momentId,
       card?.title ?? moment.momentId,
       moment.slotIndex,
-      card?.value ?? 0,
+      card === undefined ? 0 : momentSignedValueForCard(card, card.side),
     );
     // Capture the adversary hand source **before** the repaint removes the
     // moment from the adversary hand (the shared hand-source capture idiom,
@@ -6920,7 +6921,7 @@ export class TheRisingTurnController {
       momentId,
       moment.title,
       slotIndex,
-      moment.value,
+      momentSignedValueForCard(moment, moment.side),
     );
     // Capture the moment's resting hand position **before** the repaint
     // removes it from the hand, so the flight the command replays starts

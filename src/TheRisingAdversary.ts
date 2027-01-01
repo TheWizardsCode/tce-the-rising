@@ -270,7 +270,10 @@
  * board slot, prices it with {@link scoreMomentPlay} — a weighted score over
  * the **verdict flip**, the **strength delta**, the **denial-like value** and
  * the no-battle **sweep penalty**, built from the summed allied slot buff and
- * the named-enemy debuff ({@link momentSlotAuraTerms}) — and the best
+ * the opposing-side debuff ({@link momentSlotAuraTerms}) — which for a
+ * slot-bound **concession** moment shaves every rival figure on the slot, read
+ * through the same {@link momentSlotAdjustment} the resolver uses — and the
+ * best
  * admissible play (`net > {@link MOMENT_NET_THRESHOLD}`) becomes the turn's
  * single action.
  * A moment in hand is never a placement candidate, and a winning placement
@@ -352,7 +355,6 @@ import {
   RISING_START_YEAR,
   canDraw,
   drawCard,
-  effectiveStrength,
   isValidSlotIndex,
   retireRejection,
   stackDepth,
@@ -370,13 +372,11 @@ import {
   evaluatePlacementGate,
   evaluateSupportBonus,
   evaluateTimelineControl,
-  figureToBoardCard,
   loopBoardToStateBoard,
   resolveBoardFaceOffs,
   resolveImmediateFaceOffs,
   stateBoardToLoopBoard,
   type FaceOffResolution,
-  type BoardCard,
   type LoopBoard,
 } from './TheRisingRules';
 import { enumerateHandPlays } from './TheRisingPlays';
@@ -1044,10 +1044,10 @@ export const MOMENT_STRENGTH_DELTA_WEIGHT = 1;
  * A two-person moment's **named enemy** on the slot's opposing side loses the
  * authored value — the denial-like half of the mirrored polarity, read from
  * the same {@link momentSlotAdjustment} the resolver uses. The term prices
- * that magnitude (`1` or `2` when the named enemy is present, `0` otherwise);
+ * that magnitude (`1` or `2` when a debuffed enemy is present, `0` otherwise);
  * it is the same kind of term as the denial price's enemy-stack weight, but
- * for a moment the shave is a single named figure rather than a whole removed
- * stack.
+ * for a moment the shave is the named enemy (or, for a concession moment, every
+ * opposing-side figure on the slot) rather than a whole removed stack.
  *
  * **250-seed re-tune (RISE-0MX0J5VB7006NJHW).** Retained at `1`: a candidate
  * grid at `2` and `3` left the chosen threshold-1 batch unchanged (the named
@@ -1431,6 +1431,7 @@ export function scoreTimelinePlay(
     evaluation.adversaryIds,
     deck,
     roster,
+    options.momentDeck ?? MOMENT_CARDS,
   );
   const candidateDeathYear = evaluation.representativeDeathYear;
 
@@ -2096,6 +2097,7 @@ export function scoreDenialAttack(
     evaluation.adversaryIds,
     deck,
     roster,
+    options.momentDeck ?? MOMENT_CARDS,
   );
   const faceOff = resolveBoardFaceOffs(boardWithPlay).faceOffs.find(
     (candidate) => candidate.slotIndex === slotIndex,
@@ -2276,8 +2278,9 @@ export function scoreSacrificePlacement(
  * The play targets a **slot**, not a figure: the moment's aura is read from
  * the rules layer's own `momentSlotAdjustment`, so every allied character on
  * the slot gains the authored value, the key figure doubles its printed
- * strength in place of that bonus, and a two-person moment's named enemy loses
- * the authored value. The three priced terms keep their established weights:
+ * strength in place of that bonus, and a two-person moment's named enemy (or
+ * **every** opposing-side figure facing a concession moment) loses the authored
+ * value. The three priced terms keep their established weights:
  * a **verdict flip** (the swing in the slot's three-state outcome), a
  * **strength delta** (the movement in the adversary's margin across the
  * resolved slot, carrying the doubled key figure and the debuff), and a
@@ -2301,7 +2304,7 @@ export interface MomentPlayScore {
   readonly alliedBuff: number;
   /** The key figure's doubling adjustment (included in {@link alliedBuff}), or `0`. */
   readonly keyFigureBonus: number;
-  /** The enemy base strength the named-enemy debuff shaves (`value` or `0`). */
+  /** The enemy base strength the opposing-side debuff shaves (`value` per debuffed figure, or `0`). */
   readonly namedEnemyDebuff: number;
   /** The slot's verdict before the moment, or `null` when it is uncontested. */
   readonly outcomeBefore: AdversarySlotOutcome | null;
@@ -2394,8 +2397,9 @@ function momentSlotTotals(board: LoopBoard, slotIndex: number): MomentSlotTotals
  *   place of that bonus);
  * - `keyFigureBonus` — the key figure's doubling share of `alliedBuff`, or
  *   `0` when the key figure is not on the slot;
- * - `namedEnemyDebuff` — the enemy base strength the two-person moment's named
- *   enemy loses when it stands on the slot's player side, or `0`.
+ * - `namedEnemyDebuff` — the enemy base strength the opposing side loses when
+ *   it stands on the slot's player side: the named enemy of a two-person
+ *   moment, or every adversary facing a concession moment, or `0`.
  */
 function momentSlotAuraTerms(
   state: RisingState,
@@ -2972,7 +2976,14 @@ function evaluateSlotWithPlay(
 ): AdversaryPlayEvaluation {
   const deck = options.deck ?? ADVERSARIES;
   const roster = options.roster ?? ROSTER;
-  const board = loopBoardWithPlay(state, slotIndex, orderedIds, deck, roster);
+  const board = loopBoardWithPlay(
+    state,
+    slotIndex,
+    orderedIds,
+    deck,
+    roster,
+    options.momentDeck ?? MOMENT_CARDS,
+  );
   const playerCards = boardCardsAt(board, 'player', slotIndex);
   const adversaryCards = boardCardsAt(board, 'adversary', slotIndex);
   const playerTotal =
@@ -3067,6 +3078,12 @@ export function evaluateAdversaryPlacement(
  * `stateBoardToLoopBoard` applies), so the policy's totals, support bonus and
  * attrition damage match the resolver's for a damaged board. A freshly played
  * card is authored strength — it has no reduction yet.
+ *
+ * The projection routes through the rules layer's own
+ * {@link stateBoardToLoopBoard}, so a slot-bound moment (including a
+ * player-played **concession** moment that shaves every adversary on the slot)
+ * is folded into the policy's totals exactly as the resolver folds it — the
+ * rival never walks into a slot a moment has turned against it.
  */
 function loopBoardWithPlay(
   state: RisingState,
@@ -3074,71 +3091,23 @@ function loopBoardWithPlay(
   cardIds: readonly string[],
   deck: AdversaryDeck,
   roster: Roster,
+  momentDeck: MomentDeck = MOMENT_CARDS,
 ): LoopBoard {
-  const cards: BoardCard[] = [];
-  const withReduction = (card: BoardCard, strengthReduction: number | undefined): BoardCard =>
-    strengthReduction === undefined || strengthReduction <= 0
-      ? card
-      : { ...card, strength: effectiveStrength(card.strength, strengthReduction) };
-  for (let slot = 0; slot < BOARD_SLOT_COUNT; slot += 1) {
-    if (slot === slotIndex) {
-      continue; // the target slot is rebuilt below, existing stack plus play
-    }
-    stackMembers(state.board, slot, 'player').forEach((member, stackIndex) => {
-      const spirit = roster.spirits.find((candidate) => candidate.id === member.spiritId);
-      if (spirit) {
-        cards.push(
-          withReduction(
-            figureToBoardCard(spirit, 'player', slot, stackIndex),
-            member.strengthReduction,
-          ),
-        );
-      }
-    });
-    stackMembers(state.board, slot, 'adversary').forEach((member, stackIndex) => {
-      const adversary = deck.find((candidate) => candidate.id === member.adversaryId);
-      if (adversary) {
-        cards.push(
-          withReduction(
-            figureToBoardCard(adversary, 'adversary', slot, stackIndex),
-            member.strengthReduction,
-          ),
-        );
-      }
-    });
-  }
-  stackMembers(state.board, slotIndex, 'player').forEach((member, stackIndex) => {
-    const spirit = roster.spirits.find((candidate) => candidate.id === member.spiritId);
-    if (spirit) {
-      cards.push(
-        withReduction(
-          figureToBoardCard(spirit, 'player', slotIndex, stackIndex),
-          member.strengthReduction,
-        ),
-      );
-    }
-  });
-  const existing = stackMembers(state.board, slotIndex, 'adversary');
-  existing.forEach((member, stackIndex) => {
-    const adversary = deck.find((candidate) => candidate.id === member.adversaryId);
-    if (adversary) {
-      cards.push(
-        withReduction(
-          figureToBoardCard(adversary, 'adversary', slotIndex, stackIndex),
-          member.strengthReduction,
-        ),
-      );
-    }
-  });
-  cardIds.forEach((id, index) => {
-    const adversary = deck.find((candidate) => candidate.id === id);
-    if (adversary) {
-      cards.push(
-        figureToBoardCard(adversary, 'adversary', slotIndex, existing.length + index),
-      );
-    }
-  });
-  return { cards };
+  const withPlay: RisingState = {
+    ...state,
+    board: state.board.map((slot, index) =>
+      index === slotIndex
+        ? {
+            ...slot,
+            adversary: [
+              ...slot.adversary,
+              ...cardIds.map((adversaryId) => ({ adversaryId, eraId: 'adversary-play' })),
+            ],
+          }
+        : slot,
+    ),
+  };
+  return stateBoardToLoopBoard(withPlay, roster, deck, momentDeck);
 }
 
 /**

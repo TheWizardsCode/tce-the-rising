@@ -335,8 +335,10 @@ export type RisingFaceOffInput = Omit<
  * A moment is bound to the owner's side of the slot it was played on rather than
  * attaching to a figure, so the record names the **slot** it was bound to.
  * `signedValue` is the authored value of the moment's aura, read from the
- * card's own side, so a balance pass can read the effect without re-deriving
- * the polarity.
+ * card's own side through `momentSignedValueForCard` (so a spirit-side
+ * **concession** moment reads `+value` for its allied spirits, with the
+ * opposing-side `−value` debuff carried by the slot aura), so a balance pass
+ * can read the effect without re-deriving the polarity.
  */
 export interface RisingMomentPlayedEvent {
   readonly type: 'moment-played';

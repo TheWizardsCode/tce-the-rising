@@ -107,12 +107,14 @@
  * allied character on that slot**, the card's own-side **key figure** doubling
  * its printed base strength in place of that bonus, and a two-person moment's
  * opposing **named enemy** losing the authored value (a single-person moment
- * names no enemy) — so it raises the victory points a losing card concedes and
+ * names no enemy), a **concession** moment being a spirit-side card naming one
+ * adversary actor whose slot aura lifts every allied spirit and shaves the
+ * value from **every adversary on the slot** — so it raises the victory points a losing card concedes and
  * is consumed by the face-off damage exchange like authored base strength,
  * and a figure reduced to zero leaves the board — a moment's
  * **not-a-character** status (it never counts towards the whole-timeline wall
  * victory and never enters the support bonus), the **single-person
- * positive-only** and **two-person** polarity, the one-moment-per-slot cap, the
+ * positive-only**, **two-person** and **concession** polarity, the one-moment-per-slot cap, the
  * **no-battle sweep** (an enemy placement onto a slot holding a moment and no
  * allied characters moves it face-up to its owner's discard pile with no
  * face-off; a moment on a defended slot is not swept, and a moment whose last

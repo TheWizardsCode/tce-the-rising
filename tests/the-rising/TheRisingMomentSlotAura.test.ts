@@ -56,6 +56,9 @@ import {
   EARLY_MOMENT,
   LATE_MOMENT,
   ADVERSARY_BOOST_MOMENT,
+  ADVERSARY_HELPER_ID,
+  CONCESSION_MOMENT,
+  CONCESSION_ACTOR_ID,
 } from './momentFixtures';
 
 /** The fixture moment deck every rules read resolves ids against. */
@@ -68,6 +71,7 @@ const MOMENT_DECK: readonly MomentCard[] = [
   LATE_MOMENT,
   ADVERSARY_BOOST_MOMENT,
   ADVERSARY_REDUCE_MOMENT,
+  CONCESSION_MOMENT,
 ];
 
 /** A state whose hands are exactly the supplied cards and whose decks are empty. */
@@ -263,6 +267,107 @@ describe('moment slot aura — excluded from the support bonus and the wall (AC3
   });
 });
 
+
+describe('moment slot aura — concession moment (RISE-0MY9CVSG3001I9Y5 AC3)', () => {
+  it('lifts every allied spirit on the slot by +value with no key-figure doubling', () => {
+    const base = handState([CHAMPION_ID, HELPER_ID, CONCESSION_MOMENT.id]);
+    const placed = placeSpirits(base, 2, [CHAMPION_ID, HELPER_ID]);
+    const played = playMoment(placed, 'player', CONCESSION_MOMENT.id, 2);
+
+    // Champion (authored 2) reads 2 + 1 = 3, never doubled to 4; the helper
+    // (authored 3) reads 4.
+    expect(foldedCard(played, CHAMPION_ID)?.strength).toBe(3);
+    expect(foldedCard(played, CHAMPION_ID)?.momentStrength).toBe(1);
+    expect(foldedCard(played, HELPER_ID)?.strength).toBe(4);
+    expect(foldedCard(played, HELPER_ID)?.momentStrength).toBe(1);
+  });
+
+  it('shaves value from the named actor and every other adversary on the slot', () => {
+    const base = handState(
+      [CHAMPION_ID, CONCESSION_MOMENT.id],
+      [CONCESSION_ACTOR_ID, ADVERSARY_HELPER_ID],
+    );
+    const placed = placeSpirits(base, 2, [CHAMPION_ID]);
+    const momentPlayed = playMoment(placed, 'player', CONCESSION_MOMENT.id, 2);
+    const contested = placeAdversaries(momentPlayed, 2, [
+      CONCESSION_ACTOR_ID,
+      ADVERSARY_HELPER_ID,
+    ]);
+
+    // The named actor (William Marshal, strength 2) reads 1; the other
+    // adversary on the slot (William de Burgh, strength 3) reads 2.
+    expect(foldedCard(contested, CONCESSION_ACTOR_ID)?.strength).toBe(1);
+    expect(foldedCard(contested, CONCESSION_ACTOR_ID)?.momentStrength).toBe(-1);
+    expect(foldedCard(contested, ADVERSARY_HELPER_ID)?.strength).toBe(2);
+    expect(foldedCard(contested, ADVERSARY_HELPER_ID)?.momentStrength).toBe(-1);
+    // The allied spirit keeps its +1 aura.
+    expect(foldedCard(contested, CHAMPION_ID)?.strength).toBe(3);
+  });
+
+  it('applies the debuff before any persisted reduction, flooring at zero', () => {
+    const base = handState([CHAMPION_ID, CONCESSION_MOMENT.id], [CONCESSION_ACTOR_ID]);
+    const placed = placeSpirits(base, 2, [CHAMPION_ID]);
+    const momentPlayed = playMoment(placed, 'player', CONCESSION_MOMENT.id, 2);
+    const contested = placeAdversaries(momentPlayed, 2, [CONCESSION_ACTOR_ID]);
+    // Give the adversary actor a persisted reduction of 2: max(0, 2 − 1 − 2) = 0.
+    const damaged: RisingState = {
+      ...contested,
+      board: contested.board.map((slot, index) =>
+        index === 2
+          ? {
+              ...slot,
+              adversary: slot.adversary.map((member) =>
+                member.adversaryId === CONCESSION_ACTOR_ID
+                  ? { ...member, strengthReduction: 2 }
+                  : member,
+              ),
+            }
+          : slot,
+      ),
+    };
+    expect(foldedCard(damaged, CONCESSION_ACTOR_ID)?.strength).toBe(0);
+    expect(foldedCard(damaged, CONCESSION_ACTOR_ID)?.momentStrength).toBe(-1);
+  });
+
+  it('reports the concession contribution to every figure on the slot through the shared aura read', () => {
+    const base = handState(
+      [CHAMPION_ID, CONCESSION_MOMENT.id],
+      [CONCESSION_ACTOR_ID, ADVERSARY_HELPER_ID],
+    );
+    const placed = placeSpirits(base, 2, [CHAMPION_ID]);
+    const momentPlayed = playMoment(placed, 'player', CONCESSION_MOMENT.id, 2);
+    const contested = placeAdversaries(momentPlayed, 2, [
+      CONCESSION_ACTOR_ID,
+      ADVERSARY_HELPER_ID,
+    ]);
+
+    expect(
+      slotMomentContributionForFigure(
+        contested,
+        2,
+        'player',
+        CHAMPION_ID,
+        ROSTER,
+        ADVERSARIES,
+        MOMENT_DECK,
+      ),
+    ).toEqual({ momentId: CONCESSION_MOMENT.id, value: 1 });
+    for (const adversaryId of [CONCESSION_ACTOR_ID, ADVERSARY_HELPER_ID]) {
+      expect(
+        slotMomentContributionForFigure(
+          contested,
+          2,
+          'adversary',
+          adversaryId,
+          ROSTER,
+          ADVERSARIES,
+          MOMENT_DECK,
+        ),
+        adversaryId,
+      ).toEqual({ momentId: CONCESSION_MOMENT.id, value: -1 });
+    }
+  });
+});
 
 describe('slot-moment aura read consumed by the renderer (RISE-0MX2DW63R0026YEP AC1/AC2)', () => {
   it('reports the plain +value for every allied character when the key figure is absent', () => {

@@ -206,6 +206,21 @@ describe('key-moments docs — the confirmed rule invariants are pinned (AC4)', 
     expect(section).toMatch(/mirrored polarity/i);
   });
 
+  it('the design page § The rule states the concession polarity (RISE-0MY9CVSG3001I9Y5)', () => {
+    const section = ruleSection();
+    expect(section).toMatch(/concession`?\*?\*?\s+moment/i);
+    expect(section).toMatch(/spirit-side/i);
+    expect(section).toMatch(/every adversary on the slot/i);
+    expect(section).toMatch(/concession-sides-mismatch/);
+  });
+
+  it('the README Key moments copy states the concession polarity (RISE-0MY9CVSG3001I9Y5)', () => {
+    const section = readmeKeyMoments();
+    expect(section).toMatch(/concession`?\*?\*?\s+moment/i);
+    expect(section).toMatch(/spirit-side/i);
+    expect(section).toMatch(/every adversary on the slot/i);
+  });
+
   it('the design page § The rule states the same invariants', () => {
     const section = ruleSection();
     expect(section).toMatch(/\*\*own moments deck\*\*/i);

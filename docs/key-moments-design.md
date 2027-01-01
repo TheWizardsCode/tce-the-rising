@@ -79,7 +79,13 @@ design decision** rather than locking a number.
   (printed strength doubled in place of the bonus) and its opposing participant
   is the **named enemy** (loses `value` on the slot's opposing side) — so a
   spirit card reads key figure spirit doubled / named enemy adversary `−N`, and
-  an adversary card mirrors it.
+  an adversary card mirrors it. A **concession** moment is a spirit-side card
+  naming exactly one **adversary actor** (the historical figure whose change of
+  heart the moment records, `figures[0]`): it has no key figure, every allied
+  spirit on the slot gains `+value`, and **every adversary on the slot** — the
+  named actor and every other adversary there — loses `value` (RISE-0MY9CVSG3001I9Y5).
+  `validateMomentCards` rejects a concession card that is not spirit-side or
+  whose named figure is not an adversary (`concession-sides-mismatch`).
 - **No-battle sweep of an undefended moment.** When an enemy character is
   placed onto a slot that holds a moment and **no allied characters** of the
   moment's owner, the moment is **swept** from play to its owner's face-up
@@ -103,10 +109,11 @@ design decision** rather than locking a number.
 | One action | Playing a moment consumes the turn's single action (replaces draw/play/discard). |
 | Binding | A moment stays bound to the slot it was played on; it is not a figure and does not move between slots. |
 | Cap | At most one moment per slot, across both sides. |
-| Aura | Every allied character on the moment's side of the slot gains `+value`; the card's own-side key figure doubles its printed strength in place of the bonus; a two-person moment's named enemy loses `value` on the opposing side. |
+| Aura | Every allied character on the moment's side of the slot gains `+value`; the card's own-side key figure doubles its printed strength in place of the bonus; a two-person moment's named enemy loses `value` on the opposing side; a concession moment shaves `value` from every adversary on the opposing side. |
 | Not a character | A moment does not count towards the whole-timeline wall (or any "character in every slot" end condition) and never lends support. |
 | Sweep | An enemy character placement onto a slot with the other side's moment and no allied characters of the moment's owner sweeps the moment face-up to its owner's discard pile with no battle. |
 | Single-person polarity | Positive-only: adds strength to allied characters, never reduces, and names no enemy. |
+| Concession polarity | Spirit-side, naming exactly one adversary actor; allies `+value`, every adversary on the slot `−value`, no key-figure doubling. |
 
 **One-moment-per-slot cap (shipped).** A slot holds at most **one** moment,
 across both sides (RISE-0MX0J5RV4003ZQDF): a second moment played onto the same
@@ -132,11 +139,13 @@ ones, produced by the three design forks the producer resolved:
   **badge** like the figure strength badge *and* as part of the moment text. One
   shared formatter (`formatSignedMomentValue`, `+N` / `−N` with U+2212) feeds
   the badge, the moment text and the tooltip, so they can never disagree. A
-  single-person moment badges `+N`; a two-person moment badges `±N` and writes
-  its polarity phrase into its text **read from the card's own side**
-  (RISE-0MXSTT9P7006MGNO): a spirit card writes `+N spirit / −N adversary`,
-  an adversary card mirrors it `+N adversary / −N spirit`, agreeing with the
-  rules reading (`momentSignedValueForCard`).
+  single-person moment badges `+N`; a two-person moment (and a concession
+  moment) badges `±N` and writes its polarity phrase into its text **read from
+  the card's own side** (RISE-0MXSTT9P7006MGNO): a spirit card writes
+  `+N spirit / −N adversary`, an adversary card mirrors it
+  `+N adversary / −N spirit`, and a concession card writes
+  `allies +N / adversaries −N on the slot` — all agreeing with the rules reading
+  (`momentSignedValueForCard`).
 - **Art (producer Q2: reuse manifest).** The art region shows the involved
   figure's portrait from the existing portrait manifest
   (`src/TheRisingPortraits.ts`, `src/data/portraits.json`) — a sourced portrait
@@ -148,7 +157,8 @@ ones, produced by the three design forks the producer resolved:
   strength doubles in place of the `+N` bonus and so reads `×2`, while the
   opposing participant (the named enemy) reads `−N`; a single-person moment is
   positive-only and reads `+N` on either side (RISE-0MXSTT9P7006MGNO), so the
-  polarity fork reads on the face. Each side-by-side region keeps
+  polarity fork reads on the face. A concession moment has one figure (its
+  named adversary actor), whose portrait fills the region and reads `−N`. Each side-by-side region keeps
   the canonical 140:190 portrait aspect ratio.
 - **Tooltip fields.** The tooltip composes the **full historical text**, the
   **figures involved** (each tagged as the key figure or the named enemy where
@@ -158,7 +168,9 @@ ones, produced by the three design forks the producer resolved:
   enemy; two-person: the key figure — the card's own-side participant — doubles
   its printed strength in place of the bonus and the named enemy — the opposing
   participant — is reduced by the value, so an adversary card mirrors the spirit
-  wording, RISE-0MXSTT9P7006MGNO), width-wrapped inside the shared
+  wording, RISE-0MXSTT9P7006MGNO; concession: every allied character on the slot
+  adds `+value` and every adversary on the slot is reduced by `value`,
+  RISE-0MY9CVSG3001I9Y5), width-wrapped inside the shared
   `CARD_TOOLTIP_MAX_WIDTH_PX` budget. The composition lives in `src/TheRisingCardTooltip.ts`
   (`momentTooltipContent` / `momentPolarityRule`).
 - **Slot-moment tooltip block on allied figures (RISE-0MWTXTO86004BKXJ).**
@@ -243,7 +255,9 @@ explicit deck/hand overrides still bypass composition for a figures-only
 fixture. The **opening hand** is dealt from the figure front of the composed
 stream (moments skipped, keeping their deck positions), so the first turn is
 always a playable placement hand; a moment reaches the hand through the normal
-draw. With 68 figures and 12 moments per side, **roughly one draw in six is a
+draw. With 68 figures and each side's own moments deck (13 spirit / 11
+adversary until the replacement adversary cards land, RISE-0MYAI57RU000WDQC),
+**roughly one draw in six is a
 moment** — the "scarcer than figures" cadence above. The historical headless
 balance baselines (cadence, evidence, legacy) are still measured on figures-only
 decks and are re-baselined **with** moments by the balance sweep
@@ -320,10 +334,13 @@ scene), and the renderer-free routing behind them — each surface's display nam
 routing — by `tests/the-rising/TheRisingMomentFaceRouting.test.ts`.
 
 **Card counts and strength values — shipped.** Each side's moments deck ships
-**10–15** sourced moment cards (24 in total, `src/data/moments.json`), moments
+**10–15** sourced moment cards (24 in total, `src/data/moments.json` — 13
+spirit / 11 adversary until the two replacement adversary cards land,
+RISE-0MYAI57RU000WDQC), moments
 scarcer than the 68 figures per side. Strength values stay in the **1–2**
 range on the existing **1–3** figure scale — mostly single-person `+1` boosts,
-a minority of `+2`, and a few two-person `+N`/`−N` cards — so a `+3` moment
+a minority of `+2`, a few two-person `+N`/`−N` cards and one spirit-side
+concession card — so a `+3` moment
 never duplicates the top of the figure scale and inflates face-off totals. The
 concrete values are shipped deck, not an open decision; the balance sweep for
 the 1–2 range (RISE-0MWJ74OJI001RR53) measures whether they stay (see
@@ -466,6 +483,16 @@ accumulated exchange reduction is subtracted.
   separate removal rule — consistent with the damage exchange's "reduced to
   zero leaves play". Sweeps for the 1–2 range should measure both the VP effect
   and the removal rate.
+- **Concession polarity and the Peel re-cast.** `moment-peel-emancipation`
+  ("Peel's Change of Heart") was the least-played adversary moment (×5 of 263
+  in [`rising-sweep-250-key-moments`](balance/rising-sweep-250-key-moments/key-moments.md)),
+  and it told a spirit victory from the adversary's side. It is now a
+  spirit-side **concession** card at `value: 1` (allied spirits `+1`, every
+  adversary on the slot `−1`, no key-figure doubling) — a stronger swing than a
+  two-person named-enemy shave, kept at value 1 so it stays inside the 1–2
+  envelope; the adversary deck drops to 11 cards (inside the 10–15 contract)
+  until RISE-0MYAI57RU000WDQC restores 13/13 parity. A committed balance sweep
+  should confirm the adversary's win rate does not collapse.
 - **Adversary fairness.** The slot-targeted moment judgement ships (see
   [The adversary's moments](#the-adversarys-moments)); its weights and
   threshold were re-tuned on the 250-seed batch (RISE-0MX0J5VB7006NJHW), and the
@@ -481,6 +508,7 @@ accumulated exchange reduction is subtracted.
 | Per-slot moment cap | **One moment per slot**, across both sides (RISE-0MX0J5RV4003ZQDF) | Shipped |
 | Slot placement and no-battle sweep | Single-year window `[year, year]`; enemy placement onto an undefended moment slot sweeps it with no battle (RISE-0MX0J5RV4003ZQDF, RISE-0MX0J5U5Y001ZI8G) | Shipped |
 | Key-figure doubling and named-enemy debuff | Key figure doubles its printed strength in place of the bonus; the two-person named enemy loses `value` on the opposing side (RISE-0MX0J5T04005WR00) | Shipped |
+| Concession polarity | Spirit-side card naming one adversary actor: allies `+value` / every adversary on the slot `−value`; re-casts `moment-peel-emancipation` (RISE-0MY9CVSG3001I9Y5) | Shipped |
 | Card face layout and tooltip fields | Implemented (see [Card face and tooltip](#card-face-and-tooltip-implemented)) | Shipped |
 | Adversary moment policy detail | Win-first, deterministic; mirrored polarity, weighted-score judgement, rung below the winning rung (RISE-0MWJHR4IQ000MHPU) | Shipped |
 
@@ -531,5 +559,7 @@ The shipped slices are listed with their item; the remaining follow-up is the
 | In-game Help → Key Moments copy | Player-facing help section mirroring this design (RISE-0MWJ74O1E009NYXW) | Shipped |
 | Board moment card + bonus icon | Slot-bound moment paints as a card face in its side's stack/fan (replacing the figure attachment chip), and each affected figure paints a signed `+N`/`−N` bonus icon below its strength badge from the rules-layer per-character aura read; badge keeps `authored − reduction` (RISE-0MX2DW63R0026YEP) | Shipped |
 | Mirrored polarity copy | Two-person face phrase, tooltip value line, polarity rule and portrait labels read from the card's own side, pinned against `momentSignedValueForCard` (RISE-0MXSTT9P7006MGNO) | Shipped |
+| Concession polarity and Peel re-cast | Third polarity (spirit-side, allies `+value` / every adversary on the slot `−value`), `moment-peel-emancipation` re-cast on the spirit side, face/tooltip/help/doc copy through the shared signed helpers (RISE-0MY9CVSG3001I9Y5) | Shipped |
+| Replacement adversary moment cards | Two new adversary moments restoring 13 / 13 deck parity after the Peel re-cast (RISE-0MYAI57RU000WDQC) | Follow-on |
 | Documentation sweep | README, design pages, help copy and docs contract test moved onto the slot-bound rule (RISE-0MX0J5WGE003P3L6) | Shipped |
 | Balance sweeps for the 1–2 range | Measure ties, the damage exchange, VP inflation, removal rate and adversary fairness (RISE-0MWJ74OJI001RR53) | Shipped — [`rising-sweep-250-key-moments`](balance/rising-sweep-250-key-moments/key-moments.md) |

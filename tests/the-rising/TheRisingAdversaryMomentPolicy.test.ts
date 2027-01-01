@@ -140,12 +140,13 @@ describe('The Rising — the adversary’s slot-targeted moment policy (RISE-0MX
     fxAdversary('fx-adversary-5', 1, 1230, 1280),
   ];
 
-  /** A fixture moment card (the adversary's own moments deck). */
+  /** A fixture moment card (the adversary's own moments deck, or a spirit card). */
   function fxMoment(options: {
     readonly id: string;
     readonly figures: readonly string[];
     readonly value: 1 | 2;
     readonly polarity: MomentPolarity;
+    readonly side?: 'spirit' | 'adversary';
   }): MomentCard & { readonly year: number } {
     return {
       id: options.id,
@@ -155,7 +156,7 @@ describe('The Rising — the adversary’s slot-targeted moment policy (RISE-0MX
       year: 1160,
       value: options.value,
       polarity: options.polarity,
-      side: 'adversary',
+      side: options.side ?? 'adversary',
       primaryReference: { id: 'dib' },
     };
   }
@@ -187,6 +188,14 @@ describe('The Rising — the adversary’s slot-targeted moment policy (RISE-0MX
     figures: ['fx-adversary-1'],
     value: 1,
     polarity: 'single',
+  });
+  /** Spirit-side `concession` `+1` naming adversary actor `fx-adversary-1`. */
+  const FX_PLAYER_CONCESSION = fxMoment({
+    id: 'moment-fixture-player-concession',
+    figures: ['fx-adversary-1'],
+    value: 1,
+    polarity: 'concession',
+    side: 'spirit',
   });
 
   const FX_ADVERSARY_MOMENTS: readonly MomentCard[] = [
@@ -407,6 +416,41 @@ describe('The Rising — the adversary’s slot-targeted moment policy (RISE-0MX
     expect(single?.keyFigureBonus).toBe(2);
     expect(single?.namedEnemyDebuff).toBe(0);
     expect(single?.denialValue).toBe(0);
+  });
+
+  it('folds a player-played concession moment into the rival’s slot projection (RISE-0MY9CVSG3001I9Y5 AC5)', () => {
+    const options = fxOptions({
+      momentDeck: [...FX_ADVERSARY_MOMENTS, FX_PLAYER_CONCESSION],
+    });
+    const baseBoard = boardWith([
+      [2, { player: 'fx-spirit-2', adversary: 'fx-adversary-1' }],
+    ]);
+    const withoutMoment = momentPolicyState({ board: baseBoard, hand: ['fx-adversary-2'], deck: [] });
+    const withMoment = momentPolicyState({
+      board: baseBoard.map((slot, index) =>
+        index === 2 ? { ...slot, playerMomentId: FX_PLAYER_CONCESSION.id } : slot,
+      ),
+      hand: ['fx-adversary-2'],
+      deck: [],
+    });
+
+    // Without the moment: fx-adversary-1 (2) + fx-adversary-2 (1) = 3 against
+    // fx-spirit-2's 2 — the rival projects this placement as a win.
+    const before = evaluateAdversaryPlay(withoutMoment, 2, ['fx-adversary-2'], options);
+    expect(before?.playerTotal).toBe(2);
+    expect(before?.adversaryTotal).toBe(3);
+    expect(before?.winning).toBe(true);
+
+    // A player-played concession moment on the slot lifts the spirit by +1
+    // (2 → 3) and shaves every adversary there by 1 (fx-adversary-1 2 → 1,
+    // fx-adversary-2 1 → 0), so the rival's projection of the same play falls
+    // to 1 vs 3 — a loss it must not walk into.
+    const after = evaluateAdversaryPlay(withMoment, 2, ['fx-adversary-2'], options);
+    expect(after?.playerTotal).toBe(3);
+    expect(after?.adversaryTotal).toBe(1);
+    expect(after?.winning).toBe(false);
+    expect(after?.losing).toBe(true);
+    expect(after?.outcome).toBe('player');
   });
 
   it('penalises a moment bound to a slot with no allied characters (AC2)', () => {

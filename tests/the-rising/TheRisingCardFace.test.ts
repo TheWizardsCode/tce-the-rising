@@ -772,6 +772,10 @@ describe('moment card face metrics and value formatting (RISE-0MWJ74HD700475S1)'
     expect(momentBadgeLabel({ value: 2, polarity: 'single', side: 'adversary' })).toBe('+2');
     expect(momentBadgeLabel({ value: 1, polarity: 'two-person', side: 'spirit' })).toBe('±1');
     expect(momentBadgeLabel({ value: 1, polarity: 'two-person', side: 'adversary' })).toBe('±1');
+    // A concession moment lifts allies and shaves adversaries on the slot, so it
+    // badges the same ±N fork.
+    expect(momentBadgeLabel({ value: 1, polarity: 'concession', side: 'spirit' })).toBe('±1');
+    expect(momentBadgeLabel({ value: 2, polarity: 'concession', side: 'spirit' })).toBe('±2');
   });
 
   it('labels each participant from the card’s own side — key figure doubled, named enemy reduced', () => {
@@ -831,6 +835,24 @@ describe('moment card face metrics and value formatting (RISE-0MWJ74HD700475S1)'
       `allies +2 / key figure adversary doubled / named enemy spirit ${MOMENT_MINUS_SIGN}2`,
     );
     expect(momentBadgeLabel(mirrored)).toBe('±2');
+  });
+
+  it('reads a concession moment as +N on allied spirits and −N on adversaries (no ×2)', () => {
+    const concession: MomentValueFace & { text: string } = {
+      value: 1,
+      polarity: 'concession',
+      side: 'spirit',
+      text: 'A change of heart happened.',
+    };
+    expect(momentParticipantValueLabel(concession, 'spirit')).toBe('+1');
+    expect(momentParticipantValueLabel(concession, 'adversary')).toBe(`${MOMENT_MINUS_SIGN}1`);
+    expect(momentValuePhrase(concession)).toBe(
+      `allies +1 / adversaries ${MOMENT_MINUS_SIGN}1 on the slot`,
+    );
+    expect(momentFaceText(concession)).toBe(
+      `allies +1 / adversaries ${MOMENT_MINUS_SIGN}1 on the slot — A change of heart happened.`,
+    );
+    expect(momentBadgeLabel(concession)).toBe('±1');
   });
 
   it('fits a portrait inside each split region without distortion', () => {

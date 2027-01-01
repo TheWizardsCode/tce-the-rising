@@ -244,10 +244,12 @@ export interface Adversary {
 export type AdversaryDeck = readonly Adversary[];
 
 /**
- * Whether a moment is single-person (positive-only) or two-person (played on
- * either participant, with `+N` on the spirit and `−N` on the adversary).
+ * Whether a moment is single-person (positive-only), two-person (played on
+ * either participant, with `+N` on the spirit and `−N` on the adversary), or
+ * concession (a spirit-side moment naming one adversary actor: every allied
+ * spirit on the slot gains `+value` and every adversary there loses `−value`).
  */
-export type MomentPolarity = 'single' | 'two-person';
+export type MomentPolarity = 'single' | 'two-person' | 'concession';
 
 /** Which side's moments deck a moment card belongs to. */
 export type MomentSide = 'spirit' | 'adversary';
@@ -284,9 +286,11 @@ export const MAX_MOMENT_CARDS_PER_SIDE = 15;
  * (`docs/key-moments-design.md`). Bound to a slot, it lifts every allied
  * character there by its authored `value`, doubles the printed strength of its
  * own-side key figure in place of that bonus, and shaves the value from a
- * two-person moment's named enemy on the opposing side. Played as the turn's
- * single action under the single-year placement window; a single-person moment
- * is positive-only.
+ * two-person moment's named enemy on the opposing side. A **concession** moment
+ * is a spirit-side card naming one adversary actor: every allied spirit on the
+ * slot gains `+value` (no key figure doubles) and every adversary on the slot
+ * loses `value`. Played as the turn's single action under the single-year
+ * placement window; a single-person moment is positive-only.
  */
 export interface MomentCard {
   /** Stable identifier (unique across the deck). */
@@ -305,8 +309,10 @@ export interface MomentCard {
    * The figure(s) involved, resolved against the shared spirit/adversary id
    * namespace: exactly one for a {@link MomentPolarity.single} moment, two —
    * one spirit and one adversary — for a {@link MomentPolarity.two-person}
-   * moment (so the card's `+N` spirit / `−N` adversary polarity is always
-   * meaningful). A figure may appear on at most one moment card.
+   * moment, and exactly one **adversary** actor for a
+   * {@link MomentPolarity.concession} moment (a spirit-side card naming the
+   * historical adversary whose change of heart the moment records). A figure
+   * may appear on at most one moment card.
    */
   readonly figures: readonly string[];
   /**
@@ -316,7 +322,7 @@ export interface MomentCard {
    * named enemy loses `value` when it stands on the slot's opposing side.
    */
   readonly value: MomentValue;
-  /** Single-person (positive-only) or two-person (`+N` spirit / `−N` adversary). */
+  /** Single-person (positive-only), two-person (`+N` spirit / `−N` adversary), or concession (allies `+N` / adversaries `−N` on the slot). */
   readonly polarity: MomentPolarity;
   /** Which side's moments deck this card belongs to (spirit or adversary). */
   readonly side: MomentSide;
@@ -514,21 +520,28 @@ export function figureSideById(
  * place of the `+value` slot aura. A two-person moment's **named enemy** is its
  * other participant (the opposing side), which loses the authored `value` when
  * it stands on the slot's opposing side; a single-person moment names no enemy.
+ * A **concession** moment is spirit-side and names one opposing-side (adversary)
+ * **actor** — the historical figure whose change of heart the card records;
+ * because that figure sits off-side, the card has no key figure, and the whole
+ * opposing side (the actor and every other adversary there) is debuffed by the
+ * slot aura.
  *
  * This is the one helper the rules layer, the tooltip and the adversary policy
- * share to turn a card's declared figures into those two roles, so no consumer
+ * share to turn a card's declared figures into those roles, so no consumer
  * re-derives a role from the figure list order or a hard-coded side.
  *
  * @param moment The moment card whose participants are resolved.
  * @param roster The roster to search (defaults to {@link ROSTER}).
  * @param deck   The adversary deck to search (defaults to {@link ADVERSARIES}).
- * @returns The key-figure and named-enemy ids, or `null` when a role is absent.
+ * @returns The key-figure, named-enemy and named-actor ids, or `null` when a role is absent.
  */
 export interface MomentParticipants {
   /** The participant on the card's own side whose printed strength doubles. */
   readonly keyFigure: string | null;
   /** The opposing participant of a two-person moment that loses `value`. */
   readonly namedEnemy: string | null;
+  /** The opposing-side adversary actor a concession moment names as its subject. */
+  readonly namedActor: string | null;
 }
 
 export function momentParticipants(
@@ -538,6 +551,7 @@ export function momentParticipants(
 ): MomentParticipants {
   let keyFigure: string | null = null;
   let namedEnemy: string | null = null;
+  let namedActor: string | null = null;
   for (const figureId of moment.figures) {
     const side = figureSideById(figureId, roster, deck);
     if (side === null) continue;
@@ -545,9 +559,11 @@ export function momentParticipants(
       if (keyFigure === null) keyFigure = figureId;
     } else if (moment.polarity === 'two-person' && namedEnemy === null) {
       namedEnemy = figureId;
+    } else if (moment.polarity === 'concession' && namedActor === null) {
+      namedActor = figureId;
     }
   }
-  return { keyFigure, namedEnemy };
+  return { keyFigure, namedEnemy, namedActor };
 }
 
 /**
@@ -561,6 +577,10 @@ export function momentParticipants(
  *   `authoredStrength` in place of that bonus;
  * - an **opposing** figure receives `-value` only when it is the two-person
  *   moment's **named enemy**, and `0` otherwise;
+ * - a **concession** moment (spirit-side, naming one adversary actor) has no
+ *   key figure, so every allied spirit on the slot gains `+value`, and **every**
+ *   adversary on the opposing side (the named actor and every other adversary
+ *   there) receives `-value`;
  * - a single-person moment names no enemy, so no opposing figure is adjusted.
  *
  * The result is the delta applied **before** any persisted reduction, so the
@@ -585,6 +605,9 @@ export function momentSlotAdjustment(
   if (figureSide === moment.side) {
     return figureId === keyFigure ? authoredStrength : moment.value;
   }
+  if (moment.polarity === 'concession') {
+    return -moment.value;
+  }
   return figureId === namedEnemy ? -moment.value : 0;
 }
 
@@ -593,18 +616,18 @@ export function momentSlotAdjustment(
  * given side (see `docs/key-moments-design.md`).
  *
  * A **single-person** moment is positive-only: it always reads `+value`, never
- * reduces. A **two-person** moment reads the polarity as written on the card —
- * `+value` on the spirit participant, `−value` on the adversary participant —
- * so the sign is fixed by the participant's side, not the player's choice. A
- * slot-bound moment is applied to each figure through
+ * reduces. A **two-person** moment and a **concession** moment read the
+ * polarity as written on the card — `+value` on the spirit side, `−value` on
+ * the adversary side — so the sign is fixed by the participant's side, not the
+ * player's choice. A slot-bound moment is applied to each figure through
  * {@link momentSlotAdjustment}.
  *
  * @param moment     The moment card.
  * @param targetSide The side of the participant the reading is taken against
  *   (`spirit` for the player's side, `adversary` for the adversary's).
- * @returns `+moment.value` for a single-person moment or a spirit-side
- *   participant, `−moment.value` for an adversary-side participant of a
- *   two-person moment.
+ * @returns `+moment.value` for a single-person moment or the spirit side,
+ *   `−moment.value` for the adversary side of a two-person or concession
+ *   moment.
  */
 export function momentSignedValue(moment: MomentCard, targetSide: MomentSide): number {
   if (moment.polarity === 'single') {
@@ -623,10 +646,11 @@ export function momentSignedValue(moment: MomentCard, targetSide: MomentSide): n
  * deck carries the **mirror** (producer Q1 = A): an `side: 'adversary'`
  * two-person moment reads `+value` on the **adversary** participant and
  * `−value` on the spirit participant, while a single-person moment stays
- * positive-only on either side. This helper collapses both readings into one
- * by honouring the card's own side, so the card face and the moment bubble
- * fold one consistent polarity copy; the slot-bound strength effect is applied
- * by {@link momentSlotAdjustment}.
+ * positive-only on either side. A spirit-side **concession** moment reads its
+ * own (spirit) side as `+value` and the opposing (adversary) side as `−value`.
+ * This helper collapses all readings into one by honouring the card's own side,
+ * so the card face and the moment bubble fold one consistent polarity copy; the
+ * slot-bound strength effect is applied by {@link momentSlotAdjustment}.
  *
  * @param moment     The moment card.
  * @param targetSide Which side the participant sits on (`spirit` for the
@@ -3412,6 +3436,7 @@ export type MomentErrorCode =
   | 'empty-figures'
   | 'invalid-figure-count'
   | 'two-person-sides-mismatch'
+  | 'concession-sides-mismatch'
   | 'unknown-figure'
   | 'duplicate-figure'
   | 'invalid-value'
@@ -3454,9 +3479,11 @@ function pushMomentError(
  * with a figure id (the moment namespace is separate from the spirit/adversary
  * namespace); non-empty titles and
  * texts; figure lists sized to the polarity (one figure for a single-person
- * moment, two for a two-person moment); a two-person moment that pairs
- * exactly one spirit with one adversary (so the card's `+N` spirit / `−N`
- * adversary polarity is always meaningful); every figure resolved against the
+ * moment, two for a two-person moment, one adversary actor for a concession
+ * moment); a two-person moment that pairs exactly one spirit with one
+ * adversary (so the card's `+N` spirit / `−N` adversary polarity is always
+ * meaningful); a concession moment that is `side: 'spirit'` and names an
+ * adversary figure (the historical actor); every figure resolved against the
  * shared spirit/adversary id namespace; no figure appearing on more than one
  * card (the one-moment-per-figure cap); values within
  * {@link MIN_MOMENT_VALUE}–{@link MAX_MOMENT_VALUE}; a known polarity and
@@ -3549,12 +3576,15 @@ export function validateMomentCards(
       );
     }
 
-    const validPolarity = card.polarity === 'single' || card.polarity === 'two-person';
+    const validPolarity =
+      card.polarity === 'single' ||
+      card.polarity === 'two-person' ||
+      card.polarity === 'concession';
     if (!validPolarity) {
       pushMomentError(
         errors,
         'invalid-polarity',
-        `Moment "${card.id}" has unknown polarity "${card.polarity}"; expected "single" or "two-person".`,
+        `Moment "${card.id}" has unknown polarity "${card.polarity}"; expected "single", "two-person" or "concession".`,
         { momentId: card.id },
       );
     }
@@ -3585,6 +3615,27 @@ export function validateMomentCards(
           errors,
           'two-person-sides-mismatch',
           `Two-person moment "${card.id}" must name exactly one spirit and one adversary; it names ${spiritCount} spirit(s) and ${adversaryCount} adversary(ies).`,
+          { momentId: card.id },
+        );
+      }
+    }
+
+    if (card.polarity === 'concession') {
+      // A concession moment is a spirit-side card naming an opposing-side
+      // (adversary) actor: the conversion is a spirit victory, and the named
+      // figure is the historical actor the card's slot-wide debuff targets.
+      const actorCount = card.figures.filter((figureId) => adversaryIds.has(figureId)).length;
+      const spiritFigureCount = card.figures.filter((figureId) => spiritIds.has(figureId)).length;
+      if (
+        card.side !== 'spirit' ||
+        card.figures.length !== 1 ||
+        actorCount !== 1 ||
+        spiritFigureCount !== 0
+      ) {
+        pushMomentError(
+          errors,
+          'concession-sides-mismatch',
+          `Concession moment "${card.id}" must be spirit-side and name exactly one adversary actor; it is side "${card.side}" and names ${actorCount} adversary(ies) and ${spiritFigureCount} spirit(s).`,
           { momentId: card.id },
         );
       }

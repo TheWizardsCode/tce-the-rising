@@ -903,9 +903,11 @@ function slotMomentAura(
  * Every allied character on the owning side's slot gains the authored
  * `+value` aura, except the moment's **key figure**, whose own printed base
  * strength is **doubled** in place of the bonus. A two-person moment's
- * **named enemy** on the opposing side loses the authored `value`. A card that
- * is neither an ally on a moment-bearing slot nor a named enemy gets `null`,
- * leaving it byte-identical.
+ * **named enemy** on the opposing side loses the authored `value`; a
+ * **concession** moment has no key figure and shaves `value` from **every**
+ * adversary on the slot's opposing side. A card that is neither an ally on a
+ * moment-bearing slot nor a debuffed adversary gets `null`, leaving it
+ * byte-identical.
  */
 interface SlotMomentAdjustment {
   readonly momentId: string;
@@ -1002,9 +1004,10 @@ export interface SlotMomentContribution {
  * face's adjacent bonus icon: the renderer never re-derives the arithmetic. It
  * folds the slot's own-side moment aura (plain `+value` for an allied figure;
  * the key figure's authored strength in place of the bonus, i.e. its printed
- * strength doubled) and an opposing two-person moment's named-enemy debuff
- * (`-value`), through the same helper `stateBoardToLoopBoard` uses for the
- * resolved strength. A figure the slot's moments do not affect — or an unknown
+ * strength doubled) and an opposing moment's debuff (`-value` for a two-person
+ * moment's named enemy, or for **every** adversary facing a concession moment),
+ * through the same helper `stateBoardToLoopBoard` uses for the resolved
+ * strength. A figure the slot's moments do not affect — or an unknown
  * slot/figure id — yields `null`, so no icon is painted.
  *
  * @param state The live state whose slot holds the moment(s).

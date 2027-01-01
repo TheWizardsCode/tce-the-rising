@@ -473,6 +473,15 @@ describe('help content — Key Moments states doubling, named-enemy debuff and o
     expect(sentence).not.toMatch(/opposing participant `−N`/i);
   });
 
+  it('states the concession polarity as a spirit-side actor card debuffing every adversary', () => {
+    const sentence = polaritySentence();
+
+    expect(sentence).toMatch(/concession moment[\s\S]{0,80}spirit-side/i);
+    expect(sentence).toMatch(/naming one adversary actor/i);
+    expect(sentence).toMatch(/every adversary on the slot/i);
+    expect(sentence).toMatch(/reduced by `N` strength/i);
+  });
+
   it('agrees with the shipped tooltip polarity rule for both deck sides', () => {
     const sentence = polaritySentence();
 

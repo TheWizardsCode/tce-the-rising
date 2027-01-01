@@ -44,6 +44,9 @@ function expectedLabel(signed: number): string {
 /** The `Value:` line the rules reading spells for a card, derived independently. */
 function expectedValueLine(moment: MomentCard): string {
   if (moment.polarity === 'single') return `Value: +${moment.value} strength`;
+  if (moment.polarity === 'concession') {
+    return `Value: allies +${moment.value} / adversaries ${expectedLabel(-moment.value)} on the slot`;
+  }
   const otherSide: MomentSide = moment.side === 'spirit' ? 'adversary' : 'spirit';
   return `Value: allies +${moment.value} / key figure ${moment.side} doubled / named enemy ${otherSide} ${expectedLabel(
     -moment.value,
@@ -55,6 +58,9 @@ function expectedPolarityRule(moment: MomentCard): string {
   if (moment.polarity === 'single') {
     return `Single-person: place on a timeline slot — every allied character on that slot adds +${moment.value} strength; its key figure doubles its printed strength in place of the bonus (positive only, no named enemy).`;
   }
+  if (moment.polarity === 'concession') {
+    return `Concession: place on a timeline slot — every allied character on that slot adds +${moment.value} strength, and every adversary on the slot (the named actor and every other adversary there) is reduced by ${moment.value} strength.`;
+  }
   const otherSide: MomentSide = moment.side === 'spirit' ? 'adversary' : 'spirit';
   return `Two-person: place on a timeline slot — every allied character on that slot adds +${moment.value} strength; the key figure (${moment.side} participant) doubles its printed strength in place of the bonus, and the named enemy (${otherSide} participant) is reduced by ${moment.value} strength.`;
 }
@@ -62,15 +68,21 @@ function expectedPolarityRule(moment: MomentCard): string {
 /** The face value phrase the rules reading spells for a card. */
 function expectedValuePhrase(moment: MomentCard): string {
   if (moment.polarity === 'single') return `+${moment.value} strength`;
+  if (moment.polarity === 'concession') {
+    return `allies +${moment.value} / adversaries ${expectedLabel(-moment.value)} on the slot`;
+  }
   const otherSide: MomentSide = moment.side === 'spirit' ? 'adversary' : 'spirit';
   return `allies +${moment.value} / key figure ${moment.side} doubled / named enemy ${otherSide} ${expectedLabel(
     -moment.value,
   )}`;
 }
 
-/** The portrait label on one participant side: key figure doubled, enemy −N. */
+/** The portrait label on one participant side: key figure doubled, enemy −N; concession has no ×2. */
 function expectedParticipantLabel(moment: MomentCard, participantSide: MomentSide): string {
   if (moment.polarity === 'single') return `+${moment.value}`;
+  if (moment.polarity === 'concession') {
+    return participantSide === moment.side ? `+${moment.value}` : expectedLabel(-moment.value);
+  }
   return participantSide === moment.side ? '\u00d72' : expectedLabel(-moment.value);
 }
 
@@ -135,6 +147,34 @@ describe('moment polarity copy agrees with the rules reading on every shipped ca
     expect(momentValuePhrase(spiritCard)).toBe(
       `allies +${spiritCard.value} / key figure spirit doubled / named enemy adversary ${MOMENT_MINUS_SIGN}${spiritCard.value}`,
     );
+  });
+
+  it('states the concession rule for the shipped Peel card — allies +N / adversaries −N, no doubling, named actor −N', () => {
+    const peel = MOMENT_CARDS.find((card) => card.id === 'moment-peel-emancipation')!;
+    expect(peel.side).toBe('spirit');
+    expect(peel.polarity).toBe('concession');
+    expect(momentValuePhrase(peel)).toBe(
+      `allies +${peel.value} / adversaries ${MOMENT_MINUS_SIGN}${peel.value} on the slot`,
+    );
+    expect(momentParticipantValueLabel(peel, 'spirit')).toBe(`+${peel.value}`);
+    expect(momentParticipantValueLabel(peel, 'adversary')).toBe(
+      `${MOMENT_MINUS_SIGN}${peel.value}`,
+    );
+    expect(momentPolarityRule(peel.polarity, peel.value, peel.side)).toContain(
+      `every adversary on the slot (the named actor and every other adversary there) is reduced by ${peel.value} strength`,
+    );
+
+    // The tooltip value line and role tag name the concession shape.
+    const source = momentTooltipSource(
+      peel,
+      peel.figures.map((figureId) => figureNameById(figureId)),
+    );
+    expect(source.namedActor).toBe(figureNameById('sir-robert-peel'));
+    const lines = momentTooltipLines(source);
+    expect(lines).toContain(
+      `Value: allies +${peel.value} / adversaries ${MOMENT_MINUS_SIGN}${peel.value} on the slot`,
+    );
+    expect(lines.join('\n')).toContain('(named actor)');
   });
 
   it('keeps single-person moments positive-only and byte-identical on either side (regression)', () => {
