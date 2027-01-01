@@ -276,6 +276,21 @@ flight paints the moment face. A moment is unplayable until a timeline slot
 accepts its single-year window, so this is what keeps a moment-heavy hand from
 having no legal action.
 
+**Multiple moments can be discarded together — shipped (RISE-0MY63YK7H0082GWW).**
+A moment joins the pending hand selection like any other card: `handleHandCardClick`
+toggles it in and out, so several moments — or a mixed clog of moments and
+spirits — can be selected at once and thrown away in **one** discard action (one
+`discard-spirit` transition, one undo step, one settle, every card appended to
+the face-up pile in hand order, each moment face painted by its own ghost). The
+play gate is unchanged in spirit and now explicit: `selectedMomentId` still
+resolves only a **single** selected moment, and a play gesture (slot click or
+drag) over a selection holding a moment plus anything else is refused
+atomically with one player-facing reason through the rejection choke point —
+the selection is never silently narrowed. The presentation seams follow: a
+selection containing a moment never fires the "no legal slot" explanation,
+the compatible-hand highlight stays collapsed, and a mixed selection clears the
+drop-slot highlights because no slot can accept it.
+
 **Multiple discards per turn — shipped (RISE-0MX0HTUAO0023VIJ).** A discard
 action leaves the phase in `discard`, which allows further discard actions
 (spirits and moments) in the same turn without ending it. Only `end-turn`

@@ -31,11 +31,11 @@ every card of the play and every member of the opposing stack are contemporaries
 date order. Every **occupied slot** shows, in its **empty half**, the
 years every one of its occupants shares as an adult — `YYYY–YYYY`, or
 `No contemporaries` when a legal contest leaves no single common year. The **discard** action is the escape hatch
-when no card in hand can be legally placed: **selecting several cards and
-discarding discards them all as one action**, via a pile click or by dragging any
-selected card onto the pile — the drag carries the selection exactly as it does
-for a play — and
-you may discard again (spirits or moments) before ending your turn. A contested slot resolves **the moment it is formed**, inside the same action:
+when no card in hand can be legally placed: **selecting several cards —
+moments included — and discarding discards them all as one action**, via a pile
+click or by dragging any selected card onto the pile — the drag carries the
+selection exactly as it does for a play — and you may discard again (spirits or
+moments) before ending your turn. A contested slot resolves **the moment it is formed**, inside the same action:
 both sides deal damage equal to their total strength, incoming damage is
 absorbed champion-first and then by the contributing supporters, and the higher
 total wins. The winner's side scores the summed base strength of the opposing
@@ -252,7 +252,10 @@ are:
 3. **Discard** — select one or more hand cards and click your **discard pile**
    (to the right of your hand), or drag **any selected card** onto it: **selecting
    several cards and discarding discards them all as one action**, and the drag
-   carries the selection exactly as it does for a play. A discard does **not**
+   carries the selection exactly as it does for a play. A moment joins the
+   selection like any other card, so several moments — or a mixed clog of
+   moments and spirits — can be discarded in one action (a moment is still
+   **played** alone, never as part of a multi-card play). A discard does **not**
    consume your turn: the cards move face-up to your discard pile, where they
    stay — never reshuffled into the deck and never counted towards deck
    exhaustion — so your next turn can draw normally, including after discarding
@@ -736,7 +739,12 @@ full design, its card anatomy, the worked arithmetic and the adversary's
 moment judgement).
 
 Playing a moment is the turn's **single action** — it replaces draw, play or
-discard. A moment is placed under the same **year** rules as a character: its
+discard, and a play gesture over a selection holding a moment plus anything else
+is refused (a moment is never stacked into a multi-card play). A moment still
+joins the pending hand selection like any other card, though, so several
+unusable moments (or a mixed clog of moments and spirits) can be **discarded**
+together in one action. A moment is placed under the same **year** rules as a
+character: its
 authored year is a **single-year window** (`[year, year]`, with no maturity
 offset), so it may open an empty **timeline slot** in shared timeline order or
 join a slot its owner already holds, but it may **not** be placed into a slot

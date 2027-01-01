@@ -253,6 +253,20 @@ export const MULTI_CARD_ONE_SLOT_REASON =
   'A multi-card play must land in one slot — move the whole selection over a single timeline slot.';
 
 /**
+ * The toast shown when a play gesture carries a moment together with another
+ * card.
+ *
+ * A moment is its own single-card play (never stacked with figures or another
+ * moment: RISE-0MWR1A414003RSF3 AC4), but it joins the pending hand selection
+ * like any other card so a group of moments (or a mixed clog) can be
+ * **discarded** in one action (RISE-0MY63YK7H0082GWW AC1/AC3). A play is
+ * therefore refused whole — never silently narrowed to the moment or to the
+ * spirits — and the copy names the two ways forward.
+ */
+export const MIXED_MOMENT_PLAY_REASON =
+  'A moment is always played alone — select it by itself to play it, or discard the selection.';
+
+/**
  * The toast naming **both** destinations of a dragged timeline stack
  * (RISE-0MWJNMYZ4002CK5V, RISE-0MWKLL30H008RCHX).
  *
@@ -1853,27 +1867,20 @@ export class TheRisingTurnController {
     if (handIndex < 0 || handIndex >= state.hand.length) {
       return illegalAction(`No card at hand slot ${handIndex}.`);
     }
-    const cardId = state.hand[handIndex]!;
-    if (isMomentId(cardId)) {
-      // A moment is its own single-card play (never stacked with figures):
-      // select it alone (or toggle it off), highlight the slots it can be
-      // played to under the shared placement gate, and skip the placement
-      // explanation — a moment targets a board slot, not a figure
-      // (RISE-0MX0HMVWT002YPMC).
-      const alreadySelected =
-        this.selection.length === 1 && this.selection[0] === handIndex;
-      this.setSelection(alreadySelected ? [] : [handIndex]);
-      return legalAction();
-    }
-    // Toggle: a card already in the pending play is removed from it, a new one
-    // joins it. The list stays in hand order so it reads (and drags) in row
-    // order regardless of the click sequence.
+    // Toggle: a card already in the pending selection is removed from it, a new
+    // one joins it — a moment toggles in and out exactly like a figure, so
+    // several moments (or a mixed clog of moments and spirits) can be selected
+    // together and discarded in one action (RISE-0MY63YK7H0082GWW AC1). The
+    // single-card moment **play** rule is enforced at the play gate, never by
+    // narrowing the selection here. The list stays in hand order so it reads
+    // (and drags) in row order regardless of the click sequence.
     const next = this.selection.includes(handIndex)
       ? this.selection.filter((index) => index !== handIndex)
       : [...this.selection, handIndex].sort((left, right) => left - right);
     this.setSelection(next);
     // A card no slot can take is explained immediately, and the slots that
-    // accept the whole selection highlight (RISE-0MVN2GP71001C6M5 AC2/AC3).
+    // accept the whole selection highlight (RISE-0MVN2GP71001C6M5 AC2/AC3). A
+    // selection containing a moment is exempt (RISE-0MY63YK7H0082GWW AC4).
     this.explainNoLegalSlotForSelection();
     return legalAction();
   }
@@ -1903,6 +1910,12 @@ export class TheRisingTurnController {
     if (momentId !== null) {
       return this.commitMomentPlayOnSlot(momentId, slotIndex);
     }
+    // A selection carrying a moment plus anything else is refused atomically:
+    // a moment is its own single-card play and is never silently narrowed
+    // (RISE-0MY63YK7H0082GWW AC3).
+    if (this.selectionContainsMoment()) {
+      return this.rejectMixedMomentPlay();
+    }
     const play = this.selectionSpirits();
     if (play.length === 0) {
       return illegalAction('The selected hand card is no longer available.');
@@ -1922,20 +1935,31 @@ export class TheRisingTurnController {
     if (this.resolutionSequenceActive) {
       return illegalAction('The end-of-round resolution is still playing.');
     }
-    const spiritId = state.hand[handIndex];
-    if (!spiritId) {
+    const cardId = state.hand[handIndex];
+    if (!cardId) {
       return illegalAction(`No card at hand slot ${handIndex}.`);
     }
-    if (isMomentId(spiritId)) {
-      // Dragging a moment onto a slot is the same play as clicking the slot: a
-      // moment is never placed as its own card (RISE-0MWR1A414003RSF3 AC4).
-      this.setSelection([handIndex]);
-      return this.commitMomentPlayOnSlot(spiritId, slotIndex);
-    }
     const playIndexes = this.playHandIndexes(handIndex);
+    const playHasMoment = playIndexes.some((index) => {
+      const id = state.hand[index];
+      return id !== undefined && isMomentId(id);
+    });
+    if (playHasMoment) {
+      // A moment is never placed as part of a multi-card play: a drag whose
+      // play set holds a moment plus anything else is refused atomically, and
+      // the selection is never narrowed silently
+      // (RISE-0MWR1A414003RSF3 AC4, RISE-0MY63YK7H0082GWW AC3).
+      if (playIndexes.length !== 1) {
+        return this.rejectMixedMomentPlay();
+      }
+      // Dragging a lone moment onto a slot is the same play as clicking the
+      // slot.
+      this.setSelection(playIndexes);
+      return this.commitMomentPlayOnSlot(cardId, slotIndex);
+    }
     const play = this.spiritsAt(playIndexes);
     if (play.length === 0) {
-      return illegalAction(`Unknown spirit "${spiritId}".`);
+      return illegalAction(`Unknown spirit "${cardId}".`);
     }
     this.setSelection(playIndexes);
     return this.commitPlay(play, slotIndex, this.sourcesAt(playIndexes));
@@ -6334,6 +6358,17 @@ export class TheRisingTurnController {
     if (!state.hand.includes(spiritId)) {
       return illegalAction('That card is no longer in hand.');
     }
+    // A play carrying a moment plus anything else is refused atomically — the
+    // same refusal the click and drop paths give, so the highlight, the drop
+    // acceptance and the toast can never disagree (RISE-0MY63YK7H0082GWW AC3).
+    const playIndexes = this.playHandIndexes(state.hand.indexOf(spiritId));
+    const playContainsMoment = playIndexes.some((index) => {
+      const cardId = state.hand[index];
+      return cardId !== undefined && isMomentId(cardId);
+    });
+    if (playContainsMoment && playIndexes.length > 1) {
+      return illegalAction(MIXED_MOMENT_PLAY_REASON);
+    }
     const play = this.playSpiritIdsFor(spiritId);
     return applyPlay(state, play, slotIndex).result;
   }
@@ -6446,6 +6481,13 @@ export class TheRisingTurnController {
       this.renderer.clearBoardSlotHighlights();
       return;
     }
+    // A selection holding a moment plus anything else can never be played
+    // (a moment is its own single-card play), so no slot advertises it as a
+    // legal drop (RISE-0MY63YK7H0082GWW AC4).
+    if (this.selection.length > 1 && this.selectionContainsMoment()) {
+      this.renderer.clearBoardSlotHighlights();
+      return;
+    }
     const pressed = this.selection[this.selection.length - 1]!;
     const cardId = this.getState().hand[pressed];
     if (!cardId) {
@@ -6478,13 +6520,15 @@ export class TheRisingTurnController {
    */
   private explainNoLegalSlotForSelection(): boolean {
     if (this.selection.length === 0) return false;
+    // A moment is never explained by the "no legal slot for this selection"
+    // path — it targets a board slot under the placement gate and its
+    // rejection is explained when a slot is clicked. A selection containing a
+    // moment is likewise exempt (RISE-0MWR1A414003RSF3 AC4,
+    // RISE-0MY63YK7H0082GWW AC4).
+    if (this.selectionContainsMoment()) return false;
     const pressed = this.selection[this.selection.length - 1]!;
     const spiritId = this.getState().hand[pressed];
     if (!spiritId) return false;
-    // A moment's rejection is explained when a target slot is clicked
-    // (commitMomentPlayOnSlot), so the generic "no legal slot" explanation
-    // never applies to it (RISE-0MWR1A414003RSF3 AC4).
-    if (isMomentId(spiritId)) return false;
     const slots = this.getValidDropSlots({ kind: 'hand', handIndex: pressed, spiritId });
     if (slots.length > 0) return false;
     this.animator.rejectPlacement(null, this.noLegalSlotReasonForSelection());
@@ -6791,6 +6835,28 @@ export class TheRisingTurnController {
   /** The pending selection resolved to spirits, in hand order. */
   private selectionSpirits(): Spirit[] {
     return this.spiritsAt(this.selection);
+  }
+
+  /** Whether the pending selection holds a moment card. */
+  private selectionContainsMoment(): boolean {
+    const hand = this.getState().hand;
+    return this.selection.some((index) => {
+      const cardId = hand[index];
+      return cardId !== undefined && isMomentId(cardId);
+    });
+  }
+
+  /**
+   * Refuse a play gesture over a selection holding a moment plus anything else.
+   *
+   * Atomic: one player-facing reason through the rejection choke point, the
+   * hand, board and selection untouched — the selection is never silently
+   * narrowed to the moment or to the spirits
+   * (RISE-0MWR1A414003RSF3 AC4, RISE-0MY63YK7H0082GWW AC3).
+   */
+  private rejectMixedMomentPlay(): LegalityResult {
+    this.animator.rejectPlacement(null, MIXED_MOMENT_PLAY_REASON);
+    return illegalAction(MIXED_MOMENT_PLAY_REASON);
   }
 
   /**

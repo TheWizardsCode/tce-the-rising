@@ -692,20 +692,21 @@ describe('key moments — a moment can be discarded (RISE-0MWSJOXOJ004S00L)', ()
     expect(harness.onSpiritTurnSettled).toHaveBeenCalledTimes(1);
   });
 
-  it('discards only the moment the click selects (a moment never joins a figure batch)', () => {
-    // A moment selects alone (`handleHandCardClick`), so the batch the discard
-    // commits is exactly that one moment — the figure beside it stays in hand.
+  it('discards a moment together with the spirit it is selected with (one batch)', () => {
+    // A moment joins the pending selection like any card
+    // (RISE-0MY63YK7H0082GWW AC1), so clicking both selects both in hand order
+    // and the discard commits the whole batch.
     const harness = makeHarness(
       boardState([], { hand: [SPIRIT_SINGLE_FIGURE, SPIRIT_SINGLE_MOMENT] }),
     );
     harness.controller.handleHandCardClick(0);
     harness.controller.handleHandCardClick(1);
-    expect(harness.controller.selectedHandIndexes).toEqual([1]);
+    expect(harness.controller.selectedHandIndexes).toEqual([0, 1]);
 
     expect(harness.controller.handleDiscardZoneClick().legal).toBe(true);
     const state = harness.state();
-    expect(state.playerDiscard).toEqual([SPIRIT_SINGLE_MOMENT]);
-    expect(state.hand).toContain(SPIRIT_SINGLE_FIGURE);
+    expect(state.playerDiscard).toEqual([SPIRIT_SINGLE_FIGURE, SPIRIT_SINGLE_MOMENT]);
+    expect(state.hand).toEqual([]);
   });
 
   it('discards a moment by the drag path too', () => {

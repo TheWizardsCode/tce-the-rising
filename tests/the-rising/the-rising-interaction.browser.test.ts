@@ -1062,9 +1062,12 @@ describe('TheRisingScene draw-or-play interaction (F9, AC1/AC2)', () => {
     expect(sprites[1]!.getByName(`card-name-${SINGLE_MOMENT}`)).toBeTruthy();
     expect(sprites[1]!.getByName(`card-dates-${SINGLE_MOMENT}`)).toBeNull();
 
-    // Selectable, and it selects alone (a moment never joins a figure play).
+    // Selectable, and it joins the pending selection like any card rather than
+    // replacing it (RISE-0MY63YK7H0082GWW AC1).
     expect(scene.turnController.handleHandCardClick(1).legal).toBe(true);
     expect(scene.turnController.selectedHandIndexes).toEqual([1]);
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.selectedHandIndexes).toEqual([0, 1]);
   });
 
   it('AC2 — the hidden adversary hand hides a moment, and a reveal paints its face', async () => {
@@ -3394,7 +3397,7 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
     setState(scene, discardableState({ hand: [EARLIEST, SPIRIT_MOMENT] }));
     const layout = scene.boardRenderer.getLayout();
 
-    // Select the moment (a moment selects alone) and click the discard zone.
+    // Select the moment and click the discard zone.
     expect(scene.turnController.handleHandCardClick(1).legal).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 120));
     await dispatchClick(scene, layout.discard.center.x, layout.discard.center.y);
@@ -3447,6 +3450,86 @@ describe('TheRisingScene discard interaction (AC2/AC3/AC6)', () => {
 
     expect(scene.risingState.hand).not.toContain(SPIRIT_MOMENT);
     expect(scene.risingState.playerDiscard).toContain(SPIRIT_MOMENT);
+  });
+
+  // ── Discarding multiple moment cards (RISE-0MY63YK7H0082GWW) ─────────────
+  //
+  // Moments join the pending hand selection like any card, so a hand holding
+  // several unusable moments can select them together and clear the whole clog
+  // in one discard action — while a play still refuses a mixed selection.
+
+  it('AC1/AC2/AC6 — two selected moments are discarded together in one gesture', async () => {
+    const secondMoment = MOMENT_CARDS.find(
+      (moment) => moment.side === 'spirit' && moment.id !== SPIRIT_MOMENT,
+    )!.id;
+    const scene = await bootScene();
+    setState(scene, discardableState({ hand: [SPIRIT_MOMENT, secondMoment] }));
+    const layout = scene.boardRenderer.getLayout();
+
+    // Select both moments (the second click joins the first, both in hand order)
+    // and click the discard pile once.
+    expect(scene.turnController.handleHandCardClick(1).legal).toBe(true);
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.selectedHandIndexes).toEqual([0, 1]);
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    await dispatchClick(scene, layout.discard.center.x, layout.discard.center.y);
+
+    // Both left the hand and joined the face-up pile in hand order.
+    expect(scene.risingState.hand).toEqual([]);
+    expect(scene.risingState.playerDiscard).toEqual([SPIRIT_MOMENT, secondMoment]);
+
+    // Two discard records landed (one per card) and the pile repainted both.
+    const events = scene.transcriptRecorder.getTranscript().events as ReadonlyArray<{
+      type: string;
+      cardId?: string;
+      side?: string;
+    }>;
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'discard', side: 'player', cardId: SPIRIT_MOMENT }),
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'discard', side: 'player', cardId: secondMoment }),
+    );
+    const landingDeadline = Date.now() + 5000;
+    while (
+      scene.boardRenderer.playerDiscardPile.getCountText().text !== '2'
+      && Date.now() < landingDeadline
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(scene.boardRenderer.playerDiscardPile.getCountText().text).toBe('2');
+    // The pile top paints the last-discarded moment's own face.
+    expect(scene.boardRenderer.discardMomentFace('player')?.name).toBe(
+      `discard-moment-player-${secondMoment}`,
+    );
+
+    // One undo step restores the whole batch (one action, one settle).
+    const settled = Date.now() + 5000;
+    while (scene.turnController.isResolutionSequencePlaying && Date.now() < settled) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(scene.turnController.undo()).toBe(true);
+    expect(scene.risingState.hand).toContain(SPIRIT_MOMENT);
+    expect(scene.risingState.hand).toContain(secondMoment);
+    expect(scene.risingState.playerDiscard).not.toContain(SPIRIT_MOMENT);
+    expect(scene.risingState.playerDiscard).not.toContain(secondMoment);
+  });
+
+  it('AC3 — a play gesture over a moment + spirit selection is refused, unchanged', async () => {
+    const scene = await bootScene();
+    setState(scene, discardableState({ hand: [SPIRIT_MOMENT, EARLIEST] }));
+    const before = scene.risingState;
+
+    expect(scene.turnController.handleHandCardClick(0).legal).toBe(true);
+    expect(scene.turnController.handleHandCardClick(1).legal).toBe(true);
+    const play = scene.turnController.handleBoardSlotClick(0);
+
+    expect(play.legal).toBe(false);
+    if (play.legal) throw new Error('expected a rejection');
+    expect(play.reason).toMatch(/moment/i);
+    // The hand, board and selection are untouched — never silently narrowed.
+    expect(scene.risingState).toBe(before);
+    expect(scene.turnController.selectedHandIndexes).toEqual([0, 1]);
   });
 });
 
