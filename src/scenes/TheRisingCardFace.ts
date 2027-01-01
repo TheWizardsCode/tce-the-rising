@@ -34,8 +34,7 @@
  * no `×N` count pill is drawn on a card face (`RISE-0MW122SOF006HFB7`
  * supersedes the summed-badge and count-pill card-face presentation of
  * `RISE-0MVSRUEZ0009O4QG`). The stack's summed total stays a rules value,
- * surfaced by the card tooltip's stack summary and by the face-off panel's
- * per-side counts and totals (`formatStackCountLabel`). The space the pill
+ * surfaced by the card tooltip's stack summary. The space the pill
  * vacated below the badge is deliberately left empty, so the badge, art and
  * text-band geometry are unchanged.
  *
@@ -423,9 +422,9 @@ export const BADGE_NUMERAL_FONT_SIZE = Math.round(11 * CARD_FACE_SCALE_X);
  * The multiplication sign (U+00D7) is the conventional "how many" marker and
  * reads unambiguously at card size. A non-positive depth still renders a
  * well-formed `×0` rather than `×NaN`, so a defensive caller never paints
- * garbage. It is **not** painted on a card face (the card-face count pill was
- * removed, `RISE-0MW122SOF006HFB7`): the face-off panel uses it for each
- * side's member count, which is where a stack's depth now reads.
+ * garbage. It was painted on the face-off summary card's per-side member
+ * count, but that card is retired (RISE-0MY645K3P000CRV1) and the builder is
+ * no longer painted anywhere in the shipped presentation.
  *
  * @param depth The number of cards in the stack.
  */
@@ -753,8 +752,7 @@ export function formatStrengthLabel(strength: number): string {
  * A card that has absorbed attrition damage must never show its authored
  * strength: the badge renders the **effective** value (`authored − reduction`,
  * floored at `0`) through the one shared helper the rules and state layers use,
- * so the face, the tooltip and the face-off panel can never disagree about a
- * damaged card. An undamaged card (absent or non-positive reduction) reads its
+ * so the face and the tooltip can never disagree about a damaged card. An undamaged card (absent or non-positive reduction) reads its
  * authored strength unchanged, so the flag-off build is byte-identical.
  *
  * The result feeds {@link formatStrengthLabel} and {@link badgeStrengthValue}
@@ -785,7 +783,7 @@ export function cardBadgeStrength(
  *   never advertises more than the card really has);
  * - the `displayed` value is that authored strength through the one shared
  *   {@link cardBadgeStrength} helper, so the re-paint can never disagree with
- *   the face, tooltip or face-off panel;
+ *   the face or tooltip;
  * - `damaged` is `true` when a real reduction was applied, so the badge gains
  *   the same distinct stroke a card that absorbed attrition already shows.
  */

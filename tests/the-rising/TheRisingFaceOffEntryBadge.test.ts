@@ -59,6 +59,7 @@ import {
   createTheRisingLayout,
 } from '../../src/scenes/TheRisingLayoutAdapter';
 import { TheRisingTurnController } from '../../src/scenes/TheRisingTurnController';
+import { TheRisingRenderer } from '../../src/scenes/TheRisingRenderer';
 import type { ImmediateFaceOffStep } from '../../src/TheRisingRules';
 import {
   resetFaceOffSupportSweepOverride,
@@ -203,10 +204,9 @@ function makeHarness(initial: RisingState, options: HarnessOptions) {
     showSpiritCardBack: vi.fn(),
     showAdversaryCardBack: vi.fn(),
     showSpiritFace: vi.fn(),
-    showFaceOffIndication: vi.fn(() => ({ container: {} })),
     showBothCardVpIndication: vi.fn(() => ({ container: {} })),
     showTimelineShiftIndication: vi.fn(() => ({ container: {}, label: {} })),
-    clearFaceOffIndications: vi.fn(),
+    clearResolutionIndications: vi.fn(),
     holdDiscardPile: vi.fn(),
     releaseDiscardPile: vi.fn(),
     setBoardSlotHighlights: vi.fn(),
@@ -401,9 +401,15 @@ describe('face-off entry badge (RISE-0MWNE4ZH3008AACX)', () => {
     expect(harness.log).not.toContain('duelPairs');
     expect(harness.log).not.toContain('stageClear');
 
-    // The step's indication still presents and the resolution gate released.
-    expect(harness.renderer.showFaceOffIndication as ReturnType<typeof vi.fn>)
-      .toHaveBeenCalledTimes(1);
+    // No summary card is painted (RISE-0MY645K3P000CRV1): the face-off is read
+    // from its animation alone, and the gate still released so the turn cannot
+    // hang.
+    expect(
+      'showFaceOffIndication' in (harness.renderer as unknown as Record<string, unknown>),
+      'the face-off summary card renderer entry point is retired',
+    ).toBe(false);
+    expect(harness.animator.revealFaceOffIndication as ReturnType<typeof vi.fn>)
+      .not.toHaveBeenCalled();
     expect(harness.controller.isResolutionSequencePlaying).toBe(false);
 
     // Nothing repaints the winner's badge on this path, so it keeps the
@@ -464,5 +470,30 @@ describe('face-off entry badge — full-participant staging (parent AC4, RISE-0M
     expect(stageReveal).toHaveBeenCalledTimes(1);
     const lifts = (stageReveal.mock.calls[0]![0] as { lifts?: readonly unknown[] }).lifts ?? [];
     expect(lifts, 'every participant is staged in the reveal').toHaveLength(3);
+  });
+});
+
+describe('face-off summary card removal (RISE-0MY645K3P000CRV1)', () => {
+  it('AC1 — the renderer paints no face-off summary card and exposes no panel API', () => {
+    const proto = TheRisingRenderer.prototype as unknown as Record<string, unknown>;
+    // The panel entry points are retired: no per-slot face-off container, no
+    // strength totals, `×N` counts, support/damage read-outs, verdict label or
+    // `+N VP` badge can be painted.
+    expect(proto.showFaceOffIndication, 'showFaceOffIndication is retired').toBeUndefined();
+    expect(proto.getFaceOffIndications, 'getFaceOffIndications is retired').toBeUndefined();
+    expect(proto.clearFaceOffIndications, 'clearFaceOffIndications is retired')
+      .toBeUndefined();
+  });
+
+  it('AC4 — the other slot indications that shared the panel constants remain', () => {
+    const proto = TheRisingRenderer.prototype as unknown as Record<string, unknown>;
+    for (const method of [
+      'showAutoWinIndication',
+      'showBothCardVpIndication',
+      'showFinalChanceIndication',
+      'clearResolutionIndications',
+    ]) {
+      expect(typeof proto[method], `${method} still exists`).toBe('function');
+    }
   });
 });

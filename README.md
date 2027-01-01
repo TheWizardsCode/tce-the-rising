@@ -402,11 +402,10 @@ strength** in its top-left badge, and no card face carries a count pill, so each
 card reads as its own contributor instead of part of a summed blob. The stack's
 **summed strength** and its depth stay discoverable in the card **tooltip**
 (hover any member: every member's strength, the total and the representative
-year) and in the **face-off panel**, which states each side's total, its `×N`
-member count and its **support read-out** — the per-member form `+5 (3+1+1)`
-when a 3/3/1 neighbour stack lends +2, naming each contributing card exactly
-as the arena stages every member of that stack — so dropping the
-face total loses no face-off information.
+year), and the events log names each contributing helper the same per-member
+way — `+5 (3+1+1)` when a 3/3/1 neighbour stack lends +2 — so dropping the face
+total loses no face-off information. (The per-slot face-off summary card that
+used to repeat these totals is removed, RISE-0MY645K3P000CRV1.)
 At rest every overlapping grouping follows one pinned **z-order contract**:
 **left → right = back → front** — a hand row (either side) steps its depth by
 index, a stack fan's members ascend left → right with the top member painted
@@ -645,11 +644,12 @@ totals 3 and wins, yet the attacker's 2 damage takes the defending champion to
 zero, so **both champions leave**, the untouched helper stays in its own slot,
 and neither side scores.
 
-**How the read-out names a helper.** The face-off panel's support line and the
-events log name each contributing helper's **per-member** strengths in stack
-order — `+5 (3+1+1)` for a 3/1/1 neighbour stack — rather than one summed figure,
-so the help shown matches the arena, which stages every member of that stack
-(RISE-0MWJPCUQY001WV1G). A stacked neighbour still contributes
+**How the read-out names a helper.** The events log names each contributing
+helper's **per-member** strengths in stack order — `+5 (3+1+1)` for a 3/1/1
+neighbour stack — rather than one summed figure, so the recorded read-out
+matches the arena, which stages every member of that stack
+(RISE-0MWJPCUQY001WV1G; the face-off panel's support line was removed with the
+summary card, RISE-0MY645K3P000CRV1). A stacked neighbour still contributes
 **once** with its **summed base strength**, and a one-member helper still reads
 exactly its own strength. The read-out is presentation only — the totals, the
 victory points and every removal rule are unchanged.
@@ -1865,27 +1865,27 @@ enough that each stage can be followed:
 - **Withdraw** — after a second 250 ms pause the winner returns to its rest
   position over `RISING_ATTACK_RETURN_DURATION` (~320 ms). The whole fight is
   `RISING_ATTACK_BEAT_DURATION` (1,460 ms).
-- **Indication reveal** — the slot's face-off panel scales in over
-  `RISING_END_ROUND_REVEAL_DURATION` (600 ms) to show the contest: both sides'
-  total strength (base + support), a divider, the winning
-  side highlighted and a `+N VP` badge on the winner. Each pair's beat ends
-  exactly as its panel reveals, so the panel backdrop never covers the hit, and
-  the beat stays inside the per-slot interval
-  (`RISING_END_ROUND_PAIR_BEAT_BUDGET`, 1,800 ms); the final pair may also
-  borrow the read hold (`RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET`). The
-  sequence never grows to make room for the fight.
+- **Indication reveal** — the per-slot face-off summary card that used to scale
+  in over `RISING_END_ROUND_REVEAL_DURATION` (600 ms) — both sides' totals
+  (base + support), a divider, the winner highlight and a `+N VP` badge — is
+  **removed** (RISE-0MY645K3P000CRV1): the duel animation is the presentation
+  and the transcript/events log the written record. The reveal tween still
+  scales in the slot-0 both-card VP indication
+  (`RISING_END_ROUND_REVEAL_DURATION`, 600 ms). Each pair's beat still stays
+  inside the per-slot interval (`RISING_END_ROUND_PAIR_BEAT_BUDGET`, 1,800 ms);
+  the final pair may also borrow the read hold
+  (`RISING_END_ROUND_FINAL_PAIR_BEAT_BUDGET`). The sequence never grows to make
+  room for the fight.
 - **Damage exchange** — every decided contest reports the symmetric exchange, not
-  just the winner: each side's panel row states the strength it held before the
-  exchange and the strength the damage left it (`3 → 1`,
-  `face-off-<side>-strength-<slot>`) plus a `-N STR` read-out
-  (`face-off-attrition-<slot>`), a side wiped to nothing reads `→ 0`, and a
-  mutual wipe's badge reads `WIPED` instead of `DRAWN` (the contest had a winner
-  even though neither side scored). On the settled board a survivor's badge
-  paints its **reduced** strength with a damage-coloured stroke, and the card
-  tooltip states `reduced from N` beside it. In the retained measurement-only
-  `instantFaceOff` path the panel read-out is the
-  only on-screen report, because the resolved cards leave the board on the same
-  beat.
+  just the winner: the `face-off` and `immediate-face-off` events record each
+  side's dealt damage and every absorption (the per-slot summary card that also
+  stated each side's before/after strength and a `-N STR` read-out is removed,
+  RISE-0MY645K3P000CRV1), and the duel animation plays the exchange. On the
+  settled board a survivor's badge paints its **reduced** strength with a
+  damage-coloured stroke, and the card tooltip states `reduced from N` beside
+  it. In the retained measurement-only `instantFaceOff` path the events log and
+  the settled state are the record, because the resolved cards leave the board
+  on the same beat.
 - **Cascade** — when the slot-0 shift ruleset is on, a slot-0 resolution whose
   exchange cleared both stacks also removes them and compacts every remaining
   card to the front (shifting to the first occupied slot, closing the whole
@@ -2114,10 +2114,9 @@ helper call (`TheRisingEventLog`), never from an animation callback.
 are the resolver's own `SupportBonus` record, so beside the helper ids, the
 summed `totalStrength` and the capped `bonus` they also carry the per-member
 `helpers[].memberStrengths` in stack order. That is the same detail the
-panel's read-out paints (and the transcript's `playerSupport` /
-`adversarySupport` inherit the identical shape), so replay and transcript
-readers are documented alongside the panel instead of re-deriving the sum
-(RISE-0MWJP9I3F002SR5B).
+events log records (and the transcript's `playerSupport` / `adversarySupport`
+inherit the identical shape), so replay and transcript readers read the record
+instead of re-deriving the sum (RISE-0MWJP9I3F002SR5B).
 
 **Where to see it.** In a development build open the Settings panel → Debug
 Tools → **Game Events**. The overlay reads the engine's `GlobalEventBuffer`,

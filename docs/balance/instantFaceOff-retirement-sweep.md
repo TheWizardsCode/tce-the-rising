@@ -189,7 +189,6 @@ measurement.
 | `src/scenes/TheRisingTurnController.ts` | 18 | Retained internal measurement-only code — not reachable from a shipped build (module docs + decision record). |
 | `src/TheRisingAdversary.ts` | 66 | Retained internal measurement-only code — not reachable from a shipped build (module docs + decision record). |
 | `src/TheRisingBalanceEnvelope.ts` | 1 | Retained internal measurement-only code — not reachable from a shipped build (module docs + decision record). |
-| `src/TheRisingDamageReadout.ts` | 1 | Retained internal measurement-only code — not reachable from a shipped build (module docs + decision record). |
 | `src/TheRisingEvents.ts` | 1 | Retained internal measurement-only code — not reachable from a shipped build (module docs + decision record). |
 | `src/TheRisingHelpContent.ts` | 2 | Retained internal measurement-only code — not reachable from a shipped build (module docs + decision record). |
 | `src/TheRisingProgression.ts` | 10 | Retained internal measurement-only code — not reachable from a shipped build (module docs + decision record). |

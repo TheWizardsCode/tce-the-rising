@@ -227,7 +227,7 @@ function makeHarness(initial: RisingState) {
     createDiscardFlightGhost: vi.fn(() => undefined),
     createMomentDiscardFlightGhost: vi.fn(() => undefined),
     showTimelineShiftIndication: vi.fn(),
-    clearFaceOffIndications: vi.fn(),
+    clearResolutionIndications: vi.fn(),
   };
 
   const animator = {

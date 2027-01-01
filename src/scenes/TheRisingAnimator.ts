@@ -228,9 +228,9 @@ export const RISING_DISCARD_REVEAL_MS =
 //
 // Every contested pair gets one fight beat: the winning card lunges at the
 // losing card, a slash stroke crosses it, and the winner withdraws to its
-// rest position — all before that slot's face-off indication panel reveals
-// (producer answer Q2-A). The beat shares the per-slot cadence with the
-// panel, so its durations are fixed and small enough to fit
+// rest position (producer answer Q2-A). The beat shares the per-slot cadence
+// with the rest of the slot's face-off presentation, so its durations are
+// fixed and small enough to fit
 // `RISING_END_ROUND_PAIR_BEAT_BUDGET` ({@link pairBeatFits} asserts it); no
 // cadence step is ever grown to make room for the fight (Q3-A).
 //
@@ -282,7 +282,7 @@ export const RISING_ATTACK_LUNGE_FRACTION = 0.45;
  * duration: 320 + 250 + 320 + 250 + 320 = 1,460 ms
  * (RISE-0MVOHUSQB000BVD6 AC3). It must stay inside
  * {@link RISING_END_ROUND_PAIR_BEAT_BUDGET} — the same per-slot interval the
- * face-off panel already owns (AC4).
+ * face-off presentation already owns (AC4).
  */
 export const RISING_ATTACK_BEAT_DURATION =
   RISING_ATTACK_LUNGE_DURATION +
@@ -295,8 +295,7 @@ export const RISING_ATTACK_BEAT_DURATION =
 //    slowed to ~2× by RISE-0MVOHUSQB000BVD6)
 //
 // One contested pair is presented beat-by-beat: the placement lands, the pair's
-// attack beat plays, the face-off indication panel reveals, and the VP pops
-// settle. The per-slot interval below is the read time between successive
+// attack beat plays, and the VP pops settle. The per-slot interval below is the read time between successive
 // beats — the cascade after a slot-0 resolution is sequenced through the very
 // same interval (see {@link RISING_CASCADE_STEP_INTERVAL}), so a multi-step
 // cascade plays out beat by beat instead of as a single jump-cut.
@@ -346,7 +345,7 @@ export const RISING_TIMELINE_SHIFT_DURATION = 760;
  * Beat budget (ms) for one contested pair's fight on a non-final slot.
  *
  * The pair's attack beat shares this slot's cadence interval with the face-off
- * indication, so its combined duration must not exceed it (AC5). This is the
+ * presentation, so its combined duration must not exceed it (AC5). This is the
  * value later slices assert against through {@link pairBeatFits}; growing a
  * beat past it fails loudly instead of silently lengthening the presentation.
  */
@@ -2659,13 +2658,13 @@ export class TheRisingAnimator {
   }
 
   /**
-   * Reveal the per-slot face-off indication with a brief scale-in pulse.
+   * Reveal a slot indication with a brief scale-in pulse.
    *
-   * The face-off indication is static information (strength totals, divider,
-   * winner highlight and `+N VP` badge), so under reduced motion it appears
-   * instantly at full scale — the outcome is never hidden, just unmoved
-   * (AC4). Under full motion the panel scales in so the reveal reads as the
-   * start of the resolved-slot presentation.
+   * Used by the slot-0 both-card VP indication (the per-slot face-off summary
+   * card was retired by RISE-0MY645K3P000CRV1). Under reduced motion it
+   * appears instantly at full scale — the outcome is never hidden, just
+   * unmoved (AC4). Under full motion the panel scales in so the reveal reads
+   * as the start of the resolved-slot presentation.
    */
   revealFaceOffIndication(
     target: Phaser.GameObjects.Components.Transform & Phaser.GameObjects.GameObject,
@@ -2709,7 +2708,7 @@ export class TheRisingAnimator {
    *
    * The beats compose to {@link RISING_ATTACK_BEAT_DURATION}, which fits the
    * per-slot beat budget ({@link pairBeatFits}); the caller schedules the beat
-   * so it ends when this slot's face-off indication reveals.
+   * so it ends when this slot's face-off presentation settles.
    */
   attackCard(options: AttackCardOptions): void {
     const { attacker, target } = options;

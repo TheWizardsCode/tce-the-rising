@@ -828,8 +828,9 @@ export class TheRisingEventLog {
    * Each step forwards its `playerSupport` / `adversarySupport` record
    * unchanged, so the emitted payload carries the **per-member** support detail
    * (`helpers[].memberStrengths`) alongside the summed `totalStrength` and the
-   * capped `bonus` — the same detail the face-off panel's read-out paints, so
-   * the log and the panel cannot explain one duel differently
+   * capped `bonus` — the written record of the duel's support (the per-slot
+   * summary card's read-out is retired, RISE-0MY645K3P000CRV1), so the log is
+   * the reference the transcript and replay share
    * (RISE-0MWJPCUQY001WV1G, documented RISE-0MWJP9I3F002SR5B).
    *
    * The recording is the transcript recorder's own single implementation; the

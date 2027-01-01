@@ -210,8 +210,8 @@ export interface CardStackSummaryMember {
  *
  * The member list and the summed total come from the rules' resolution and
  * stack accessors (`stackMembers` / `stackStrength`), never from arithmetic in
- * the renderer, so the tooltip, the face badge and the face-off panel can never
- * disagree about a stack.
+ * the renderer, so the tooltip and the face badge can never disagree about a
+ * stack.
  */
 export interface CardStackSummary {
   /** Every member, bottom → top. */

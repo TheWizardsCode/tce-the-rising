@@ -140,7 +140,7 @@ function makeHarness(initial: RisingState) {
     findBoardCard: vi.fn(() => undefined),
     createDiscardFlightGhost: vi.fn(() => undefined),
     createMomentDiscardFlightGhost: vi.fn(() => undefined),
-    clearFaceOffIndications: vi.fn(),
+    clearResolutionIndications: vi.fn(),
     showTimelineShiftIndication: vi.fn(),
   };
   const animator = {

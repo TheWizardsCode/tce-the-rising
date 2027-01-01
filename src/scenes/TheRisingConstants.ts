@@ -82,7 +82,10 @@ export const RISING_CARD_W = CARD_FACE_WIDTH;
 /** Height of a rendered spirit card, in logical pixels. */
 export const RISING_CARD_H = CARD_FACE_HEIGHT;
 
-/** Depth of the per-slot face-off indication overlay (above the board cards). */
+/**
+ * Depth of the slot resolution indication layer (above the board cards) — the
+ * auto-win, both-card VP, timeline-shift and final-chance indications.
+ */
 export const RISING_FACE_OFF_DEPTH = 20;
 
 /**
@@ -271,8 +274,8 @@ export const RISING_SLOT_TARGET_GLOW_DEPTH = RISING_HELPER_TUCK_DEPTH + 0.1;
 // The glow marks **which card** in a legal occupied slot the incoming card will
 // face off against; the chevron marks **which cell** accepts the move. One
 // downward chevron is painted over every legal occupied slot, above the card
-// faces (so a card never hides it) and below the face-off panel (so a duel panel
-// always wins). Its position is derived from the resolved board band and the
+// faces (so a card never hides it) and below the resolution indication layer
+// (so a slot indication always wins). Its position is derived from the resolved board band and the
 // card face (`targetChevronY`, `boardSlotCellWidth`); the constants below are
 // the mark's own size and styling and all fit inside the slot cell.
 
@@ -377,9 +380,9 @@ export const RISING_SLOT_YEAR_SPAN_SIDE_OFFSET = RISING_CARD_H / 4;
  *
  * Above the slot placeholder ({@link RISING_SLOT_DEPTH}) and every board card
  * face (default depth `0`), and strictly below the legal-target chevron
- * ({@link RISING_SLOT_TARGET_CHEVRON_DEPTH}) and the face-off panel
- * ({@link RISING_FACE_OFF_DEPTH}), so a target mark or a duel always wins over
- * the span.
+ * ({@link RISING_SLOT_TARGET_CHEVRON_DEPTH}) and the resolution indication
+ * layer ({@link RISING_FACE_OFF_DEPTH}), so a target mark or a slot indication
+ * always wins over the span.
  */
 export const RISING_SLOT_YEAR_SPAN_DEPTH = RISING_SLOT_TARGET_CHEVRON_DEPTH - 1;
 
@@ -398,10 +401,11 @@ export const RISING_SLOT_YEAR_SPAN_NAME_PREFIX = 'board-slot-year-span';
  * The raised face must sit above every stack-mate and above the whole
  * legal-target indicator band — the glow ({@link RISING_SLOT_TARGET_GLOW_DEPTH})
  * and the chevron ({@link RISING_SLOT_TARGET_CHEVRON_DEPTH}) — while staying
- * strictly **below** the face-off panel ({@link RISING_FACE_OFF_DEPTH}) and the
- * drag fan (`RISING_DRAG_FAN_DEPTH`), so a duel panel always wins and a drag
- * keeps its depth. Half a step below the face-off panel is above the chevron and
- * leaves room for a future indicator without moving the raised card.
+ * strictly **below** the resolution indication layer
+ * ({@link RISING_FACE_OFF_DEPTH}) and the drag fan (`RISING_DRAG_FAN_DEPTH`),
+ * so a slot indication always wins and a drag keeps its depth. Half a step
+ * below the indication layer is above the chevron and leaves room for a future
+ * indicator without moving the raised card.
  *
  * Hover-only: the value is applied when a covered member is raised and reverted
  * to the card's resting depth on leave.
@@ -476,9 +480,10 @@ export const RISING_CARD_TOOLTIP_TOUCH_DELAY_MS = 500;
  * Both hand rows keep their left-to-right stacking order — a card to the right
  * still renders above its left neighbour — but the whole row must fit inside
  * the narrow band above the board's hover raise ({@link RISING_CARD_RAISE_DEPTH})
- * and below the face-off panel ({@link RISING_FACE_OFF_DEPTH}). The `HAND_CAP`
- * of five cards therefore steps by this fraction of a depth unit, not by a
- * whole unit, so `RISING_HAND_DEPTH + 4 × step` stays below the panel.
+ * and below the resolution indication layer ({@link RISING_FACE_OFF_DEPTH}).
+ * The `HAND_CAP` of five cards therefore steps by this fraction of a depth
+ * unit, not by a whole unit, so `RISING_HAND_DEPTH + 4 × step` stays below the
+ * panel.
  */
 export const RISING_HAND_DEPTH_STEP = 0.05;
 
@@ -504,7 +509,7 @@ export const RISING_HAND_DEPTH = RISING_CARD_RAISE_DEPTH + RISING_HAND_DEPTH_STE
  * hand card (the row's band tops out at
  * `RISING_HAND_DEPTH + (HAND_CAP − 1) × RISING_HAND_DEPTH_STEP`) and above
  * the board cards — otherwise a neighbouring hand card would hide the
- * turn-over. It sits a hair below the face-off panel
+ * turn-over. It sits a hair below the resolution indication layer
  * ({@link RISING_FACE_OFF_DEPTH}) so a turn-over never covers a resolved
  * slot's indication. The depth is presentation only: the animator restores
  * the card's captured resting depth once it lands on the slot, and a settled
@@ -556,14 +561,15 @@ export const RISING_ARENA_BACKDROP_DEPTH = 30;
 export const RISING_ARENA_ROW_DEPTH = 40;
 
 /**
- * Depth of a face-off **result marker** — the slash stroke per struck card and
- * the face-off indication panel (the `WON` / `LOST` / `DRAWN` read-out).
+ * Depth of a face-off **result marker** — the slash stroke per struck card (the
+ * per-slot summary card the depth also covered was removed by
+ * RISE-0MY645K3P000CRV1).
  *
  * The result markers are shared by the in-place and arena presentations, so
  * this one depth must be visible on **both**: it sits above the arena backdrop
  * ({@link RISING_ARENA_BACKDROP_DEPTH}) and the row cards
  * ({@link RISING_ARENA_ROW_DEPTH}), so the opaque stage never hides a draw's
- * slash strokes or its `DRAWN` read-out, and below the drag fan
+ * slash strokes, and below the drag fan
  * (`RISING_DRAG_FAN_DEPTH`, 999) and the game-over modal root (2000), so it can
  * never re-order against an overlay it must not cover (RISE-0MX0HVOMS0079JFA
  * AC2). Separate from {@link RISING_FACE_OFF_DEPTH} on purpose: raising that

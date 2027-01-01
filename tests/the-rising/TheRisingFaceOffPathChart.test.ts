@@ -212,10 +212,9 @@ function makeChartHarness(
     showSpiritCardBack: vi.fn(),
     showAdversaryCardBack: vi.fn(),
     showSpiritFace: vi.fn(),
-    showFaceOffIndication: vi.fn(() => ({ container: {} })),
     showBothCardVpIndication: vi.fn(() => ({ container: {} })),
     showTimelineShiftIndication: vi.fn(() => ({ container: {}, label: {} })),
-    clearFaceOffIndications: vi.fn(),
+    clearResolutionIndications: vi.fn(),
     holdDiscardPile: discardHolds,
     releaseDiscardPile: discardReleases,
     setBoardSlotHighlights: vi.fn(),
@@ -347,12 +346,10 @@ type ChartHarness = ReturnType<typeof makeChartHarness>;
  */
 const STRUCTURAL_BEATS = [
   'presentProgressiveCascade',
-  'showFaceOffIndication',
-  'revealFaceOffIndication',
   'stageReveal',
   'duelPairs',
   'stageClear',
-  'clearFaceOffIndications',
+  'clearResolutionIndications',
   'hand-off',
   'gate-release',
 ] as const;
@@ -488,10 +485,9 @@ function driveCell(options: {
     return realDuelPairs.apply(animatorRecord, args);
   };
   for (const method of [
-    'showFaceOffIndication',
     'showBothCardVpIndication',
     'showTimelineShiftIndication',
-    'clearFaceOffIndications',
+    'clearResolutionIndications',
     'holdDiscardPile',
     'releaseDiscardPile',
   ]) wrap(harness.renderer as unknown as object, method);
@@ -838,8 +834,8 @@ describe('face-off path chart (RISE-0MWMPAW9P002DGZF, parent AC2/AC4)', () => {
       expect(row.content, `${row.archetype} — no VP pop`).not.toContain('popVp');
       expect(row.log, `${row.archetype} — no both-card award`)
         .not.toContain('showBothCardVpIndication');
-      expect(row.log.filter((entry) => entry === 'showFaceOffIndication').length,
-        `${row.archetype} — one DRAWN panel`).toBe(1);
+      expect(row.log, `${row.archetype} — no face-off summary card`)
+        .not.toContain('showFaceOffIndication');
     }
 
     // The decided rows still pass, and still take the arena path: deepening the

@@ -96,7 +96,6 @@ import {
   type ImmediateFaceOffStep,
   type ImmediatePlacement,
   type ProgressiveEndConditionEvaluation,
-  type SlotFaceOff,
 } from '../TheRisingRules';
 import {
   ROSTER,
@@ -4001,8 +4000,9 @@ export class TheRisingTurnController {
   }
 
   /**
-   * Paint one cascade step: the face-off indication, the slot-0 both-card
-   * indication and the beat for the step's **outcome** (AC1).
+   * Paint one cascade step: the slot-0 both-card indication and the beat for
+   * the step's **outcome** (AC1). The per-slot face-off summary card was
+   * retired (RISE-0MY645K3P000CRV1) — the duel animation is the presentation.
    *
    * `outcome` is the branch key (RISE-0MVRMID1B0098HAY): a decided step plays
    * the winner's fight beat and, on a slot-0 both-card resolution, its VP pop;
@@ -4017,12 +4017,12 @@ export class TheRisingTurnController {
    *
    * The attacker sprite is resolved against the **settled** board by card id
    * (a later shift may have moved or removed the winner), so a removed winner
-   * simply skips the attack travel while its indication and VP award still
-   * present. Presentation only: no rules state is touched.
+   * simply skips the attack travel while its VP award still presents.
+   * Presentation only: no rules state is touched.
    *
    * Under reduced motion (parent AC8, RISE-0MWC4CA23006YAD7) the step's
-   * presentation snaps: the indication above already carries every strength
-   * value and outcome on the commit tick, the decided fight beat collapses to
+   * presentation snaps to the settled board: the decided fight beat collapses
+   * to
    * its audio (slash SFX and VP pop) delivered through the retained
    * {@link TheRisingAnimator.attackCard} no-travel mode and
    * {@link TheRisingAnimator.popVp} beats, and the tie strokes and the
@@ -4044,44 +4044,11 @@ export class TheRisingTurnController {
     onArenaSettled?: () => void,
     preResolution?: RisingState,
   ): boolean {
-    const battle: SlotFaceOff = {
-      slotIndex: step.slotIndex,
-      playerId: step.playerId,
-      adversaryId: step.adversaryId,
-      playerStrength: step.playerStrength,
-      adversaryStrength: step.adversaryStrength,
-      playerMembers: step.playerMembers,
-      adversaryMembers: step.adversaryMembers,
-      playerBaseStrength: step.playerBaseStrength,
-      adversaryBaseStrength: step.adversaryBaseStrength,
-      playerSupport: step.playerSupport,
-      adversarySupport: step.adversarySupport,
-      playerTotal: step.playerTotal,
-      adversaryTotal: step.adversaryTotal,
-      tie: step.tie,
-      // The immediate step carries its own three-state outcome
-      // (RISE-0MVRMI9F0007HXBW): a tied slot has no winner or loser, so both
-      // are `null` rather than a side being invented.
-      outcome: step.outcome,
-      winner: step.outcome === 'tie' ? null : step.outcome,
-      loser: step.outcome === 'tie' ? null : step.outcome === 'player' ? 'adversary' : 'player',
-      loserCardId: step.loserCardId,
-      removedCardIds: step.removedCardIds,
-      playerVp: step.playerVp,
-      adversaryVp: step.adversaryVp,
-      playerRemovedStrength: step.playerRemovedStrength ?? 0,
-      adversaryRemovedStrength: step.adversaryRemovedStrength ?? 0,
-      // The symmetric exchange rides along to the presentation layer: each
-      // side's dealt damage and every absorption, so the renderer animates the
-      // collapse from this record alone — the controller re-derives nothing.
-      // The state fold receives the same step record, where the **persistable**
-      // half is `strengthReductions` (the surviving members' reduced strength).
-      exchange: step.exchange,
-    };
-    const indication = this.renderer.showFaceOffIndication(battle);
-    if (indication) {
-      this.animator.revealFaceOffIndication(indication.container);
-    }
+    // The face-off summary card is retired (RISE-0MY645K3P000CRV1): the slot
+    // is read from the duel animation alone — the arena reveal, the exchange,
+    // the VP fly-in and the discard flight — and the transcript stays the
+    // written record. Only the legacy both-card award still stages an
+    // indication here.
 
     // The both-card award belonged to the legacy slot-0 own-stack rule, retired
     // by Q9/AC4 (RISE-0MWKP0U1U008KN6T): `step.bothCardVp` is always `false`, so
@@ -4113,19 +4080,18 @@ export class TheRisingTurnController {
 
     if (this.animator.reducedMotion) {
       // Reduced-motion snap (parent AC8): the face-off resolves on this tick
-      // — no flights, no slash strokes, no crumble. The face-off indication
-      // (and the both-card indication above) landed instantly and already
-      // carries every strength value and outcome, so the decided step's fight
-      // beat collapses to its **audio** — the slash SFX and the VP pop still
-      // play (the animator's reduced-motion contract), so nothing is lost
-      // (AC3/AC6). The audio is delivered on the **retained** beats because
-      // the retired in-place beat used to carry it (RISE-0MWR0QDFW002I4LZ AC5):
-      // `attackCard` plays the slash in its no-travel reduced-motion mode and
-      // `popVp` the slot-0 both-card award. The tie strokes and the disposal
-      // flights are pure travel that carries nothing the
-      // panel's read-outs and the settled repaint do not already paint, so
-      // they are skipped outright (AC4/AC5). The choreographed duel never runs
-      // here.
+      // — no flights, no slash strokes, no crumble. The settled repaint is the
+      // record (the transcript and events log carry the strengths and the
+      // result — RISE-0MY645K3P000CRV1 retired the summary card), so the
+      // decided step's fight beat collapses to its **audio** — the slash SFX
+      // and the VP pop still play (the animator's reduced-motion contract), so
+      // nothing is lost (AC3/AC6). The audio is delivered on the **retained**
+      // beats because the retired in-place beat used to carry it
+      // (RISE-0MWR0QDFW002I4LZ AC5): `attackCard` plays the slash in its
+      // no-travel reduced-motion mode and `popVp` the slot-0 both-card award.
+      // The tie strokes and the disposal flights are pure travel that carries
+      // nothing the settled repaint does not already paint, so they are
+      // skipped outright (AC4/AC5). The choreographed duel never runs here.
       if (duel) {
         if (step.ownStrengthVp > 0) {
           this.animator.popVp(step.ownStrengthVp, duel.winner, slotCentre
@@ -4935,7 +4901,7 @@ export class TheRisingTurnController {
   private releaseResolutionGate(): void {
     if (!this.resolutionSequenceActive) return;
     this.pendingGateRelease = null;
-    this.renderer.clearFaceOffIndications?.();
+    this.renderer.clearResolutionIndications?.();
     // Safety net: a pile held for a disposal flight is released at the latest
     // by the gate release, so an interrupted flight can never strand a
     // pending top card on the pile (AC7).

@@ -297,7 +297,8 @@ neighbour never covers, so a fanned board stack keeps every member's badge
 readable. Every face badges **its own** strength — the top card of a stack
 too — and no card face paints a stack total or a `×N` count pill
 (`RISE-0MW122SOF006HFB7`); a stack's summed strength and depth read from the
-card tooltip's stack summary and the face-off panel.
+card tooltip's stack summary (the face-off summary card that also printed them
+was removed by RISE-0MY645K3P000CRV1).
 
 | Strength | Badge background | Numeral | Contrast ratio |
 |----------|------------------|---------|----------------|
@@ -456,13 +457,14 @@ strength 3 with two strength-1 helpers → `3 + 2 = 5`; player champion strength
 with one strength-3 helper → `2 + 3 = 5`. A champion of 3 with a single
 strength-3 helper totals **6**, not the retired `ceil(3 / 2) = 2`.
 
-**How the read-out names a helper.** The face-off panel's support line and the
-events log name a stacked helper card by card — `+5 (3+1+1)` for a 3/1/1
-helper — matching the arena, which stages every member of that stack, while
-the contribution still reads the stack's summed base strength
-once and a one-member helper still reads exactly its own figure. The read-out is
-presentation only: the totals, the VP basis and the removal rules are unchanged
-(RISE-0MWJPCUQY001WV1G, documented RISE-0MWJP9I3F002SR5B).
+**How the read-out names a helper.** The events log names a stacked helper
+card by card — `+5 (3+1+1)` for a 3/1/1 helper — matching the arena, which
+stages every member of that stack, while the contribution still reads the
+stack's summed base strength once and a one-member helper still reads exactly
+its own figure. The face-off panel's support line was removed with the summary
+card (RISE-0MY645K3P000CRV1); the read-out is presentation only: the totals, the
+VP basis and the removal rules are unchanged (RISE-0MWJPCUQY001WV1G, documented
+RISE-0MWJP9I3F002SR5B).
 
 **Balance impact.** Full-strength support adds every helper's full base strength
 to the totals and to the damage dealt, so the pre-cap tuning evidence no longer

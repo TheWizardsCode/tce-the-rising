@@ -75,7 +75,7 @@ import {
   type AdversaryPlacement,
   type SpiritPlacement,
 } from '../TheRisingState';
-import type { BoardSide, SlotFaceOff } from '../TheRisingRules';
+import type { BoardSide } from '../TheRisingRules';
 import {
   formatSlotYearSpanLabel,
   slotAdultWindowSpan,
@@ -131,7 +131,6 @@ import {
   badgeStrengthValue,
   cardBadgeStrength,
   fitScaleWithinRegion,
-  formatStackCountLabel,
   formatStrengthLabel,
   momentBadgeLabel,
   momentBubbleCentre,
@@ -151,7 +150,6 @@ import {
 } from '../TheRisingPortraits';
 import { ensureRisingArenaBackdrop } from './TheRisingArenaBackdrop';
 import { portraitAttribution } from '../TheRisingAttribution';
-import { formatDamageReadout, formatExchangeStrength, formatSupportReadOut } from '../TheRisingDamageReadout';
 import {
   adversaryTooltipSource,
   attachedMomentLines,
@@ -176,7 +174,6 @@ import {
   RISING_DISCARD_FLIGHT_DEPTH,
   RISING_DISCARD_MOMENT_DEPTH,
   RISING_FACE_OFF_DEPTH,
-  RISING_FACE_OFF_RESULT_DEPTH,
   RISING_HAND_DEPTH,
   RISING_HAND_DEPTH_STEP,
   RISING_SLOT_DEPTH,
@@ -213,7 +210,8 @@ import {
 } from './TheRisingConstants';
 
 /**
- * Depth of the per-slot face-off indication overlay (above the board cards).
+ * Depth of the resolution indication overlay (above the board cards): the
+ * auto-win, both-card VP, timeline-shift and final-chance indications.
  *
  * Defined in {@link ./TheRisingConstants} so the card animations (slash stroke)
  * can share it without importing this renderer; re-exported here for the
@@ -221,13 +219,7 @@ import {
  */
 export { RISING_FACE_OFF_DEPTH };
 
-/** Winner highlight colour for a face-off indication (a warm gold). */
-export const RISING_FACE_OFF_WINNER_COLOR = 0xf5c542;
-
-/** Divider colour for a face-off indication (the parchment slot stroke). */
-export const RISING_FACE_OFF_DIVIDER_COLOR = 0xb9a97f;
-
-/** Backdrop colour of a face-off indication panel. */
+/** Backdrop colour shared by the resolution indication panels. */
 export const RISING_FACE_OFF_BACKDROP_COLOR = 0x0e1320;
 
 /**
@@ -369,27 +361,6 @@ export const RISING_BOTH_CARD_VP_LABEL = 'BOTH CARDS';
 export const RISING_BOTH_CARD_VP_COLOUR = 0x7ad7f0;
 
 /**
- * Label painted on a **drawn** face-off indication (RISE-0MVRMID1B0098HAY).
- *
- * An exact-strength tie is a mutual destruction: both tied cards leave and
- * neither side scores, so the panel states the draw instead of highlighting a
- * "winner" that does not exist.
- */
-export const RISING_TIE_LABEL = 'DRAWN';
-
-/**
- * Label painted on an **attrition-wiped** face-off indication (parent
- * RISE-0MVWWBT8Y009FMZ6 AC5).
- *
- * A wipe is resolved exactly like an exact-strength tie — both stacks leave and
- * neither side scores — but it is not a level contest: the higher total won the
- * battle and the damage the victor paid destroyed it too. The panel says
- * `WIPED` instead of `DRAWN` so a player can tell the two apart, which is the
- * same distinction the resolution record draws (`wipedSlots` vs `tiedSlots`).
- */
-export const RISING_WIPE_LABEL = 'WIPED';
-
-/**
  * Label painted on the timeline-shift banner when slot 0 resolves and the
  * surviving board compacts to the front (AC1).
  */
@@ -450,7 +421,7 @@ export interface BoardFaceOffMarker {
  * strength badge and no stack summary. Every face — stacked or not — badges
  * **its own** strength (`RISE-0MW122SOF006HFB7`): no face carries a stack total
  * or an `×N` count pill, and the summed total and depth read from the tooltip's
- * stack summary and the face-off panel.
+ * stack summary.
  */
 interface FaceSurfacingOptions {
   /**
@@ -641,9 +612,9 @@ interface CardTooltipEntry {
  * (RISE-0MVCQUDRE005G9B6 AC6).
  *
  * A slot that auto-wins paints a compact `AUTO WIN` badge with its `+N VP`
- * award on the winning side. Reuses the face-off panel constants and depth,
- * and lives in the same indications map so it clears with
- * {@link clearFaceOffIndications} once the previewed end-of-round settles
+ * award on the winning side. Uses the shared resolution-indication depth and
+ * backdrop, and lives in the shared indications map so it clears with
+ * {@link clearResolutionIndications} once the previewed end-of-round settles
  * (AC6: "the previewed end-of-round shows the auto-wins").
  */
 export interface AutoWinIndicationView {
@@ -664,7 +635,7 @@ export interface AutoWinIndicationView {
  * (`progressiveFaceOff`, AC1).
  *
  * A slot-0 resolution scores the winner for both cards, so the indication is
- * deliberately distinct from a normal face-off panel: a `BOTH CARDS` caption
+ * deliberately distinct from a plain `+N VP` badge: a `BOTH CARDS` caption
  * plus the winner's `+N VP` award on a cyan backdrop. Every part is named so
  * tests can locate it via `getByName`.
  */
@@ -707,69 +678,6 @@ export interface FinalChanceIndicationView {
   readonly container: Phaser.GameObjects.Container;
   /** The banner label (`final-chance-label`). */
   readonly label: Phaser.GameObjects.Text;
-}
-
-/**
- * Format a side's support read-out for the face-off panel (parent AC5).
- *
- * **Moved** to `TheRisingDamageReadout` so the pure text builder can be
- * unit-tested without Phaser; re-exported here for existing importers.
- */
-export { formatSupportReadOut } from '../TheRisingDamageReadout';
-
-/**
- * The display objects of one painted per-slot face-off indication (AC1).
- *
- * Every part is named so tests can locate it via `getByName` (AC3).
- */
-export interface FaceOffIndicationView {
-  /** The board slot this battle took place at. */
-  readonly slotIndex: number;
-  /** The container holding the whole indication (named `face-off-indicator-<slot>`). */
-  readonly container: Phaser.GameObjects.Container;
-  /** The player's total strength text (`face-off-player-strength-<slot>`). */
-  readonly playerStrength: Phaser.GameObjects.Text;
-  /** The adversary's total strength text (`face-off-adversary-strength-<slot>`). */
-  readonly adversaryStrength: Phaser.GameObjects.Text;
-  /**
-   * The player stack's member count (`face-off-player-count-<slot>`), painted as
-   * `×N` so a total is never read as the strength of one card
-   * (RISE-0MVSRUEZ0009O4QG, parent AC5).
-   */
-  readonly playerCountText: Phaser.GameObjects.Text;
-  /** The adversary stack's member count (`face-off-adversary-count-<slot>`). */
-  readonly adversaryCountText: Phaser.GameObjects.Text;
-  /**
-   * The player's support read-out (`face-off-player-support-<slot>`): the
-   * eligible helper strengths plus that side's support bonus, straight from
-   * the record (parent AC5). Empty when the player had no support.
-   */
-  readonly playerSupportText: Phaser.GameObjects.Text;
-  /**
-   * The adversary's support read-out (`face-off-adversary-support-<slot>`):
-   * the eligible helper strengths plus that side's support bonus, straight
-   * from the record (parent AC5). Empty when the adversary had no support.
-   */
-  readonly adversarySupportText: Phaser.GameObjects.Text;
-  /** The contest divider (`face-off-divider-<slot>`). */
-  readonly divider: Phaser.GameObjects.Rectangle;
-  /** The highlight behind the winning side's strength (`face-off-winner-highlight-<slot>`). */
-  readonly winnerHighlight: Phaser.GameObjects.Rectangle;
-  /** The `+N VP` badge on the winning side (`face-off-vp-badge-<slot>`). */
-  readonly vpBadge: Phaser.GameObjects.Text;
-  /**
-   * The damage the **player** took (`face-off-player-damage-<slot>`), painted
-   * on the player's row.
-   *
-   * Present only when the symmetric exchange cost the player at least one
-   * point, so a damage-free panel paints no extra object.
-   */
-  readonly playerDamageText?: Phaser.GameObjects.Text;
-  /**
-   * The damage the **adversary** took (`face-off-adversary-damage-<slot>`),
-   * painted on the adversary's row (see {@link playerDamageText}).
-   */
-  readonly adversaryDamageText?: Phaser.GameObjects.Text;
 }
 
 /**
@@ -1199,8 +1107,8 @@ export class TheRisingRenderer {
    * without reaching into private state.
    */
   public handSelectionCountText: Phaser.GameObjects.Text | null = null;
-  /** Painted per-slot resolution indications, keyed by board slot (AC1). */
-  private faceOffIndications = new Map<number, FaceOffIndicationView | AutoWinIndicationView>();
+  /** Painted per-slot resolution indications (auto-win badges), keyed by board slot. */
+  private slotIndications = new Map<number, AutoWinIndicationView>();
   /** Slot-0 both-card VP indications (`progressiveFaceOff`, AC1). */
   private bothCardVpIndications = new Map<number, BothCardVpIndicationView>();
   /** The live timeline-shift banner, or `null` when no shift is presented. */
@@ -3070,7 +2978,7 @@ export class TheRisingRenderer {
    * 2. While the raise is **suppressed** (a hand drag owns depth, or a gated
    *    presentation beat owns the board) any raise is dropped and the ordinary
    *    front-most face rule answers, so a raised card can never hide the drag
-   *    fan, the legal-slot glow or a face-off panel (AC4).
+   *    fan, the legal-slot glow or a slot resolution indication (AC4).
    * 3. Otherwise the shipped front-most rule ({@link cardTooltipEntryAt}) picks
    *    the face the player can see, and a **covered** board member is raised
    *    along its fan axis. The previous owner is always restored first, so at
@@ -3583,7 +3491,7 @@ export class TheRisingRenderer {
    * are named (`strength-badge-<id>` / `strength-badge-numeral-<id>`) so unit
    * and browser tests can locate them. No `×N` count pill is painted on a card
    * face (the `CARD_STACK_COUNT_*` geometry and `createStackCountBadge` were
-   * removed): a stack's depth reads in the face-off panel and the tooltip.
+   * removed): a stack's depth reads in the card tooltip.
    */
   private createStrengthBadge(
     strength: number,
@@ -3968,7 +3876,7 @@ export class TheRisingRenderer {
    * strength: `displayedStrength` is the card's **effective** strength at the
    * moment it is staged (authored minus attrition absorbed). When supplied, the
    * badge is painted with that reduced numeral and the damaged stroke through
-   * the one shared helper the face, tooltip and face-off panel use. Absent for
+   * the one shared helper the face and tooltip use. Absent for
    * a caller that has no mid-game strength to state, which keeps the authored
    * badge (a hand-flight copy, say) byte-identical.
    *
@@ -4010,7 +3918,7 @@ export class TheRisingRenderer {
    * The truthful surfacing for a duel/disposal ghost: the card's **effective**
    * strength and the attrition damage it stands for, derived through the shared
    * {@link strengthBadgeRepaint} helper so the ghost can never disagree with
-   * the face, tooltip or face-off panel (RISE-0MWJNHO9O000C8C1 AC1/AC3).
+   * the face or tooltip (RISE-0MWJNHO9O000C8C1 AC1/AC3).
    *
    * Returns an empty surfacing when no effective strength was supplied or the
    * card's authored strength is unknown — the badge then paints its authored
@@ -4793,294 +4701,14 @@ export class TheRisingRenderer {
     (sprite as Phaser.GameObjects.GameObject).setData?.('faceOff', marker);
   }
 
-  /**
-   * Paint a visible per-slot face-off indication (AC1).
-   *
-   * For one resolved slot this paints both sides' **total strength** (base +
-   * support), a divider marking the contest, a highlight behind
-   * the winning side's strength and a `+N VP` badge for the award. A **drawn**
-   * battle (an exact-strength tie) has no winning side, so it highlights
-   * neither and shows the {@link RISING_TIE_LABEL} instead of a VP badge —
-   * both tied cards left and nobody scored (RISE-0MVRMID1B0098HAY). Each side
-   * that received **support** additionally gets a compact read-out line
-   * (`+contribution (helper+strengths)`) taken straight from the record's
-   * support bonus — the renderer never re-derives the support
-   * arithmetic (parent AC5). The
-   * layout mirrors the stacked cards: the adversary strength sits above the
-   * divider, the player strength below it. The indication is presentation
-   * only — it is driven by the pure {@link SlotFaceOff} resolution data and
-   * never mutates rules state (AC2).
-   *
-   * Every display object is named (`face-off-<slot>-<part>`) and the
-   * container carries the `faceOff` data marker, so unit and browser tests
-   * can inspect the painted comparison via `getByName`/`getData` (AC3). The
-   * container is added above the board cards and clears with
-   * {@link clearFaceOffIndications} once the presentation settles (AC5).
-   *
-   * @returns the view of the painted indication, or `undefined` when the
-   * slot could not be resolved (no slot centre available).
-   */
-  showFaceOffIndication(battle: SlotFaceOff): FaceOffIndicationView | undefined {
-    const centre = this.boardSlotPosition(battle.slotIndex);
-    // `outcome` is the branch key (RISE-0MVRMID1B0098HAY): a **drawn** battle
-    // has no winning side, so it highlights neither side and shows no VP —
-    // the panel says `DRAWN` instead.
-    const tie = battle.outcome === 'tie';
-    const winner: BoardSide | null = tie ? null : battle.outcome;
-    const gainedVp = winner === 'adversary' ? battle.adversaryVp : winner === 'player' ? battle.playerVp : 0;
-    const slot = battle.slotIndex;
-    // Damage read-out (RISE-0MWKP0SOS003607R): the panel states what **each**
-    // side took and the strength the exchange left it with, straight from the
-    // resolver's simultaneous exchange record, so the renderer derives nothing —
-    // a surviving card is the only one on screen that shows the cost, and under
-    // `instantFaceOff` it leaves the board before its reduced badge can be read
-    // at all. The losing side is shown too, because both sides deal and take
-    // damage on a win and on a loss alike.
-    const highlightSide: BoardSide | null = tie ? null : winner;
-    const highlightExchange =
-      highlightSide === null ? undefined : battle.exchange?.[highlightSide];
-    const playerExchange = battle.exchange?.player;
-    const adversaryExchange = battle.exchange?.adversary;
-    // The damage each side **took** (`-N STR`), on both rows because both sides
-    // deal and take damage. The **survivor's** reduced strength (`3 → 1`) is
-    // shown on the winning row; the losing contested stack leaves wholesale, so
-    // its row keeps the contest total that decided the slot.
-    const playerDamage = formatDamageReadout(playerExchange);
-    const adversaryDamage = formatDamageReadout(adversaryExchange);
-    const playerStrengthValue = formatExchangeStrength(
-      battle.playerTotal,
-      highlightSide === 'player' ? playerExchange : undefined,
-    );
-    const adversaryStrengthValue = formatExchangeStrength(
-      battle.adversaryTotal,
-      highlightSide === 'adversary' ? adversaryExchange : undefined,
-    );
-    // A side whose contested stack the exchange removed entirely is shown as a
-    // wiped victor even though it still won the totals comparison.
-    const highlightMembers =
-      highlightSide === 'player'
-        ? battle.playerMembers
-        : highlightSide === 'adversary'
-          ? battle.adversaryMembers
-          : [];
-    const wiped =
-      highlightSide !== null
-      && highlightMembers.length > 0
-      && highlightMembers.every((member) =>
-        highlightExchange?.absorbed.some(
-          (entry) =>
-            entry.removed
-            && entry.slotIndex === slot
-            && entry.cardId === member.cardId
-            && entry.stackIndex === member.stackIndex,
-        ),
-      );
-
-    const container = this.scene.add.container(centre.x, centre.y);
-    container.setName(`face-off-indicator-${slot}`);
-    // The `WON`/`LOST`/`DRAWN` read-out is a result marker: above the arena
-    // backdrop and row cards so a draw's panel stays readable while the stage
-    // is up (RISE-0MX0HVOMS0079JFA AC2).
-    container.setDepth(RISING_FACE_OFF_RESULT_DEPTH);
-    container.setData('faceOff', {
-      won: !tie,
-      tie,
-      wiped,
-      gainedVp,
-      slotIndex: slot,
-    });
-
-    const backdrop = this.scene.add.rectangle(
-      0,
-      0,
-      RISING_CARD_W,
-      108,
-      RISING_FACE_OFF_BACKDROP_COLOR,
-      0.85,
-    );
-    backdrop.setName(`face-off-backdrop-${slot}`);
-    container.add(backdrop);
-
-    const adversaryStrength = this.scene.add
-      .text(
-        0,
-        -26,
-        adversaryStrengthValue,
-        {
-          fontSize: '15px',
-          fontStyle: 'bold',
-          color: '#ff8888',
-          fontFamily: FONT_FAMILY,
-        },
-      )
-      .setOrigin(0.5);
-    adversaryStrength.setName(`face-off-adversary-strength-${slot}`);
-    container.add(adversaryStrength);
-
-    // Each side's **member count** rides beside its total (parent AC5): a
-    // stacked side's total is a sum, so the panel states how many cards make
-    // it. Straight from the record's membership — never re-derived.
-    const adversaryCount = this.scene.add
-      .text(40, -26, formatStackCountLabel(battle.adversaryMembers.length), {
-        fontSize: '11px',
-        color: '#c9b9a0',
-        fontFamily: FONT_FAMILY,
-      })
-      .setOrigin(0.5);
-    adversaryCount.setName(`face-off-adversary-count-${slot}`);
-    container.add(adversaryCount);
-
-    const divider = this.scene.add.rectangle(0, 0, 48, 2, RISING_FACE_OFF_DIVIDER_COLOR);
-    divider.setName(`face-off-divider-${slot}`);
-    container.add(divider);
-
-    // Supporting actors' read-out (parent AC5): one line per side, naming the
-    // eligible helpers' base strengths and the side's support bonus, sourced
-    // straight from the record — the renderer never re-derives the support
-    // arithmetic. Painted just inside the backdrop edge so the compact panel
-    // carries the contribution without crowding the totals.
-    const adversarySupport = this.scene.add
-      .text(0, -44, formatSupportReadOut(battle.adversarySupport), {
-        fontSize: '11px',
-        color: '#c9b9a0',
-        fontFamily: FONT_FAMILY,
-      })
-      .setOrigin(0.5);
-    adversarySupport.setName(`face-off-adversary-support-${slot}`);
-    container.add(adversarySupport);
-
-    const playerSupport = this.scene.add
-      .text(0, 44, formatSupportReadOut(battle.playerSupport), {
-        fontSize: '11px',
-        color: '#c9b9a0',
-        fontFamily: FONT_FAMILY,
-      })
-      .setOrigin(0.5);
-    playerSupport.setName(`face-off-player-support-${slot}`);
-    container.add(playerSupport);
-
-    const playerStrength = this.scene.add
-      .text(
-        0,
-        26,
-        playerStrengthValue,
-        {
-          fontSize: '15px',
-          fontStyle: 'bold',
-          color: '#88ff88',
-          fontFamily: FONT_FAMILY,
-        },
-      )
-      .setOrigin(0.5);
-    playerStrength.setName(`face-off-player-strength-${slot}`);
-    container.add(playerStrength);
-
-    const playerCount = this.scene.add
-      .text(40, 26, formatStackCountLabel(battle.playerMembers.length), {
-        fontSize: '11px',
-        color: '#c9b9a0',
-        fontFamily: FONT_FAMILY,
-      })
-      .setOrigin(0.5);
-    playerCount.setName(`face-off-player-count-${slot}`);
-    container.add(playerCount);
-
-    // Highlight behind the winning side's strength (AC1 winner highlight).
-    // A **drawn** battle has no winning side, so the highlight is painted out
-    // of the way and hidden rather than being pinned on one of the two tied
-    // sides (RISE-0MVRMID1B0098HAY) — except an attrition **wipe**, where the
-    // record still names the side that won the contest (AC5).
-    const highlightY =
-      highlightSide === 'player' ? 26 : highlightSide === 'adversary' ? -26 : 0;
-    const winnerHighlight = this.scene.add.rectangle(
-      0,
-      highlightY,
-      56,
-      24,
-      RISING_FACE_OFF_WINNER_COLOR,
-      highlightSide === null ? 0 : 0.35,
-    );
-    winnerHighlight.setName(`face-off-winner-highlight-${slot}`);
-    if (highlightSide === null) winnerHighlight.setVisible(false);
-    container.add(winnerHighlight);
-
-    // The award badge: the winning side's `+N VP`, or `DRAWN` — with no points
-    // — when neither side scored. An attrition wipe says `WIPED` instead: it
-    // scores nothing either, but it is not a level contest (AC5).
-    const badgeY = highlightSide === 'player' ? 56 : highlightSide === 'adversary' ? -56 : 0;
-    const vpBadge = this.scene.add
-      .text(
-        0,
-        badgeY,
-        tie ? (wiped ? RISING_WIPE_LABEL : RISING_TIE_LABEL) : `+${gainedVp} VP`,
-        {
-          fontSize: '13px',
-          fontStyle: 'bold',
-          color: tie ? (wiped ? '#ff9d5c' : '#c9b9a0') : '#f5c542',
-          fontFamily: FONT_FAMILY,
-        },
-      )
-      .setOrigin(0.5);
-    vpBadge.setName(`face-off-vp-badge-${slot}`);
-    container.add(vpBadge);
-
-    // The damage **each side took**, on that side's own row — mirroring the
-    // member count on the other side of the row's total. Painted only for a
-    // side the exchange actually cost points, so a damage-free panel gains no
-    // object and stays byte-identical.
-    const damageText = (readout: string, y: number, name: string): Phaser.GameObjects.Text | undefined => {
-      if (readout === '') {
-        return undefined;
-      }
-      const text = this.scene.add
-        .text(-40, y, readout, {
-          fontSize: '11px',
-          fontStyle: 'bold',
-          color: '#ff9d5c',
-          fontFamily: FONT_FAMILY,
-        })
-        .setOrigin(0.5);
-      text.setName(name);
-      container.add(text);
-      return text;
-    };
-    const adversaryDamageText = damageText(
-      adversaryDamage,
-      -26,
-      `face-off-adversary-damage-${slot}`,
-    );
-    const playerDamageText = damageText(
-      playerDamage,
-      26,
-      `face-off-player-damage-${slot}`,
-    );
-
-    const view: FaceOffIndicationView = {
-      slotIndex: slot,
-      container,
-      playerStrength,
-      adversaryStrength,
-      playerCountText: playerCount,
-      adversaryCountText: adversaryCount,
-      playerSupportText: playerSupport,
-      adversarySupportText: adversarySupport,
-      divider,
-      winnerHighlight,
-      vpBadge,
-      ...(playerDamageText ? { playerDamageText } : {}),
-      ...(adversaryDamageText ? { adversaryDamageText } : {}),
-    };
-    this.faceOffIndications.set(slot, view);
-    return view;
-  }
 
   /**
    * Paint a compact `AUTO WIN +N VP` badge on an unopposed slot.
    *
    * Paints a side-coloured `AUTO WIN` label with the winning card's own
-   * strength as the `+N VP` badge. The badge is tracked in the same
-   * indications map as the face-off panels, so it clears with
-   * {@link clearFaceOffIndications} when the previewed resolution settles (no
+   * strength as the `+N VP` badge. The badge is tracked in the shared
+   * resolution-indications map, so it clears with
+   * {@link clearResolutionIndications} when the previewed resolution settles (no
    * lingering sprites). Presentation only — the rules state was settled by the
    * controller before this runs.
    *
@@ -5142,7 +4770,7 @@ export class TheRisingRenderer {
       label,
       vpBadge,
     };
-    this.faceOffIndications.set(slotIndex, view);
+    this.slotIndications.set(slotIndex, view);
     return view;
   }
 
@@ -5150,7 +4778,7 @@ export class TheRisingRenderer {
    * Paint a visible slot-0 both-card VP indication (`progressiveFaceOff`, AC1).
    *
    * A slot-0 resolution scores the winner for **both** cards, so this panel is
-   * deliberately distinct from a normal face-off indication: a cyan backdrop, a
+   * deliberately distinct from a plain auto-win badge: a cyan backdrop, a
    * `BOTH CARDS` caption and the winner's own-card `+N VP` award. Presentation
    * only — it is driven by the rules-computed `ownStrengthVp` / step data and
    * never mutates state.
@@ -5332,15 +4960,15 @@ export class TheRisingRenderer {
    * Remove every painted resolution indication (AC5: no lingering sprites once
    * the resolution presentation settles).
    *
-   * Covers the end-of-round face-off / auto-win panels **and** the
-   * `progressiveFaceOff` both-card and timeline-shift overlays, so a single
-   * clear settles any resolution presentation.
+   * Covers the end-of-round auto-win panels **and** the `progressiveFaceOff`
+   * both-card and timeline-shift overlays, so a single clear settles any
+   * resolution presentation.
    */
-  clearFaceOffIndications(): void {
-    for (const view of this.faceOffIndications.values()) {
+  clearResolutionIndications(): void {
+    for (const view of this.slotIndications.values()) {
       view.container.destroy(true);
     }
-    this.faceOffIndications.clear();
+    this.slotIndications.clear();
     for (const view of this.bothCardVpIndications.values()) {
       view.container.destroy(true);
     }
@@ -5349,8 +4977,8 @@ export class TheRisingRenderer {
   }
 
   /** The painted resolution indications, keyed by board slot. */
-  getFaceOffIndications(): ReadonlyMap<number, FaceOffIndicationView | AutoWinIndicationView> {
-    return this.faceOffIndications;
+  getResolutionIndications(): ReadonlyMap<number, AutoWinIndicationView> {
+    return this.slotIndications;
   }
 
   private clearBoard(): void {
@@ -5359,7 +4987,7 @@ export class TheRisingRenderer {
     // rebuild (RISE-0MX2DW63R0026YEP AC2), and the raise state is dropped with
     // them: the pointer path re-derives it on the next move (AC2).
     this.raisedCard = undefined;
-    this.clearFaceOffIndications();
+    this.clearResolutionIndications();
     // A repaint rebuilds every board sprite, so the retire rings must be
     // withdrawn with them; the controller re-applies a still-valid selection
     // through `reapplySelection` after the repaint (RISE-0MWKLL30H008RCHX).
@@ -5529,7 +5157,7 @@ export class TheRisingRenderer {
    * cell, and anchored vertically by {@link targetChevronY} so it marks the top
    * card's upper edge from above while staying inside the board band. The mark
    * is static (no tween, so reduced motion needs no separate state) and sits
-   * above the cards but below the face-off panel
+   * above the cards but below the resolution indication layer
    * ({@link RISING_SLOT_TARGET_CHEVRON_DEPTH}); it is never made interactive.
    */
   private paintSlotTargetChevron(slot: number): void {
@@ -5595,7 +5223,7 @@ export class TheRisingRenderer {
     this.unwireCardTooltipPointer();
     this.hideCardTooltip();
     this.cardTooltipCards = [];
-    this.clearFaceOffIndications();
+    this.clearResolutionIndications();
     this.clearHandSelection();
     this.clearTimelineSelectionPaint();
     this.arenaBackdrop.destroy();

@@ -160,7 +160,7 @@ function makeHarness(initial: RisingState) {
     releaseDiscardPile: vi.fn(),
     createDiscardFlightGhost: vi.fn(() => ({ ghost: true })),
     createMomentDiscardFlightGhost: vi.fn(() => ({ ghost: true })),
-    clearFaceOffIndications: vi.fn(),
+    clearResolutionIndications: vi.fn(),
     showTimelineShiftIndication: vi.fn(),
     findSpiritSprite: (zone: 'hand' | 'board', cardId: string) => {
       if (zone !== 'board') return undefined;

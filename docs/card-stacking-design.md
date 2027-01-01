@@ -293,15 +293,18 @@ Worked examples (pinned by the rules tests):
 | adversary `3 + 2` vs spirit `3` | adversary deals 5, spirit deals 3 | The adversary wins **3 VP**; its strength-`2` member absorbs 2 and is removed, its strength-`3` member absorbs the last 1 and survives at **2**; the player contested stack is removed whole. |
 | spirit `3` with a strength-`1` supporter (total 4) vs adversary `5` | 4 vs 5 | The adversary wins **4 VP** (the removed champion 3 plus the removed supporter 1); the adversary champion survives at **1**. |
 
-**How the damage is shown.** The face-off panel states each side's strength
-before and after the exchange (`3 → 1`, `face-off-<side>-strength-<slot>`) plus a
-`-N STR` read-out (`face-off-attrition-<slot>`), both read straight from the
-resolution's exchange record, so the row can never suggest the winner kept its
-full strength. On the settled board a surviving member's badge paints its
-**reduced** strength and carries a damage-coloured stroke, and its tooltip
-states `reduced from N`; a mutual wipe's badge reads `WIPED` rather than
-`DRAWN`. Under `instantFaceOff` every resolved card leaves the board on the same
-beat, so the panel read-out is the only on-screen report.
+**How the damage is shown.** The per-slot face-off summary card that used to
+state each side's strength before and after the exchange (`3 → 1`) plus a
+`-N STR` read-out was **removed** by RISE-0MY645K3P000CRV1: the producer ruled
+the duel animation is the presentation and the transcript/events log the written
+record. The exchange is still recorded in full — the `face-off` and
+`immediate-face-off` events carry each side's dealt damage and every absorption
+— and the duel animation plays it (the arena reveal, the exchange, the VP
+fly-in, the discard flight and the SFX). On the settled board a surviving
+member's badge paints its **reduced** strength and carries a damage-coloured
+stroke, and its tooltip states `reduced from N`. Under `instantFaceOff` every
+resolved card leaves the board on the same beat, so the events log and the
+settled state are the record.
 
 **A drawn clash is shown, not just resolved (RISE-0MX0HVOMS0079JFA).** A mutual
 destruction presents on the same arena stage as a decided stand-off: the two
@@ -323,7 +326,7 @@ the first exchange. The existing per-exchange repaint then carries the badge
 down to the recorded reduced strength at the exchange that applies the damage.
 So a `2`-strength winner that will survive at `1` reads `2` when the Skirmish
 opens and drops to `1` only when the blow lands, never the other way around, and
-the badge can never contradict the panel's `2 → 1` read-out. The rule holds on
+the badge can never contradict the recorded `2 → 1` exchange. The rule holds on
 the single face-off path: the full-screen arena when the renderer can stage it,
 and the static settlement onto the resolved board when it cannot — the retired
 in-place duel beat no longer exists.
@@ -536,7 +539,8 @@ selection.
   flag-gated support sweep's decision (RISE-0MW0VQ6NL0017E5T — see
   `balance/support-sweep-ruleset-decision.md`).
   The **presentation** names the stack's cards individually — `+5 (3+1+1)` for
-  a 3/1/1 helper — in both the panel read-out and the events log, while the
+  a 3/1/1 helper — in the events log (the face-off summary card's support line
+  is retired with the card, RISE-0MY645K3P000CRV1), while the
   bonus still reads the summed strength once per stack and the arena stages
   every member of the stack. Naming the members is what keeps the read-out
   honest and one-to-one with the cards the arena stages, so a summed figure
@@ -578,7 +582,7 @@ carry it are part of the shipped look and are pinned by tests
   RISE-0MW11SN8O005WV49): a covered member is raised to the front under the
   pointer and restored to its exact resting fan transform on leave, and the
   raise never changes another section's at-rest order. Transient overlays
-  (the drag fan, discard flight, face-off panel, illegal-move toast,
+  (the drag fan, discard flight, resolution indications, illegal-move toast,
   game-over modal, hand turn-over) keep their deliberate z-overrides — the
   contract governs at-rest rendering only. Presentation only: no rule, state
   or save behaviour reads the z-order.
@@ -627,9 +631,10 @@ carry it are part of the shipped look and are pinned by tests
   **above** every board card and its indicators (the resting card, the
   legal-target glow/chevron and the hover raise `RISING_CARD_RAISE_DEPTH`) yet
   strictly **below** every transient overlay that must win over the hand (the
-  face-off panel, the discard flight, the multi-card drag fan, the illegal-move
-  toast and the game-over modal). The step is a fraction of a depth unit so a
-  full five-card row still fits under the face-off panel while keeping its own
+  resolution indications, the discard flight, the multi-card drag fan, the
+  illegal-move toast and the game-over modal). The step is a fraction of a depth
+  unit so a full five-card row still fits under the resolution indication layer
+  while keeping its own
   left-to-right order (a card to the right still renders above its left
   neighbour). The depth is re-applied after every `HandView.setCards` rebuild,
   so a repaint never drops a hand card back onto the board's depth. Presentation
@@ -703,7 +708,7 @@ depth fans one card either side of the centre. Every member is **tilted** in
   only collide with a stack-mate); the **top** member — which is never covered
   — does not lift at all (its hover is a z-order no-op). The tuned lift and the
   raised depth (`RISING_CARD_RAISE_DEPTH`, above the legal-target glow and
-  chevron and below the face-off panel and drag fan) are exported, documented
+  chevron and below the resolution indication layer and drag fan) are exported, documented
   constants, not literals in the renderer.
 - **The raise restores exactly and owns the hover.** Once raised, the card
   **owns** the hover while the pointer stays inside the **overlap of the
@@ -777,9 +782,11 @@ appear after the interaction ended. **Leaving always restores**: on
 - **The stack total stays discoverable off the face (AC4).** The stack's
   summed strength and depth remain rules values, surfaced by the card
   **tooltip**'s stack summary (every member's strength, the `totalStrength` and
-  the representative year) and by the **face-off panel**, which paints each
-  side's total plus its `×N` member count (`formatStackCountLabel`) — so
-  removing the face total loses no face-off information.
+  the representative year). The face-off summary card that also painted each
+  side's total plus its `×N` member count was **removed** by
+  RISE-0MY645K3P000CRV1 — the duel animation is the presentation and the
+  transcript/events log the written record — so the tooltip is the on-board
+  strength surface and removing the face total loses no information.
 - **A slot-bound moment is a card face on the slot (RISE-0MX2DW63R0026YEP).**
   A moment bound to a slot is not a rules stack member (it never counts towards
   depth, strength or the end-condition wall), but visually it joins its side's
@@ -796,15 +803,15 @@ appear after the interaction ended. **Leaving always restores**: on
   cleared and rebuilt on every repaint. Presentation only — no rules, state or
   save-format change.
 - **The support read-out names a helper's members (RISE-0MWJP9I3F002SR5B).**
-  When a contributing neighbour is a **stack**, the face-off panel's support
-  line and the events log name its cards individually in stack order —
-  `+5 (3+1+1)` for a 3/1/1 helper — with the arena staging **every member** of
-  that stack. The bonus still reads the stack's summed
-  base strength **once**, and the summed `strength` remains the fallback for a
-  record without per-member detail, so a one-member helper still reads exactly
-  its own figure. The panel and the log derive their text from the same
-  `SupportBonus` record (`formatSupportReadOut`), so they cannot explain one
-  duel differently (RISE-0MWJPCUQY001WV1G).
+  When a contributing neighbour is a **stack**, the events log names its cards
+  individually in stack order — `+5 (3+1+1)` for a 3/1/1 helper — with the arena
+  staging **every member** of that stack. The bonus still reads the stack's
+  summed base strength **once**, and the summed `strength` remains the fallback
+  for a record without per-member detail, so a one-member helper still reads
+  exactly its own figure. The face-off panel's support line was removed with the
+  summary card (RISE-0MY645K3P000CRV1) and its now-unused text builder
+  (`formatSupportReadOut`, `src/TheRisingDamageReadout.ts`) was retired; the
+  `SupportBonus` record stays the events log's source (RISE-0MWJPCUQY001WV1G).
 - **The strength badge sits top-left.** Every card face (player hand, board,
   adversary hand and adversary board) paints the circular strength badge in the
   **top-left** corner — the one an overlapping stack neighbour never covers —
@@ -814,8 +821,8 @@ appear after the interaction ended. **Leaving always restores**: on
   dates bands and the stack-fan geometry are unchanged.
 
 All of this is presentation only: the stack arithmetic, the play order and the
-summed totals the rules and the face-off panel use stay exactly as the rules
-above describe.
+summed totals the rules and the tooltip use stay exactly as the rules above
+describe.
 
 ## The face-off stage is presentation only
 
@@ -824,6 +831,18 @@ all-participant arena rows (RISE-0MXUB0ULW007RC7A, RISE-0MXUB0TD90093OOV,
 RISE-0MXUB0V7M0068KB9, RISE-0MXUB0VTY000H4T8; parent RISE-0MXU9ZQ8Q004QFNP)
 change what the player **sees** before and during a face-off, and nothing about
 what it **means**.
+
+**The face-off summary card is removed (RISE-0MY645K3P000CRV1).** The per-slot
+face-off indication panel — the container named `face-off-indicator-<slot>` that
+printed both sides' totals, each stack's `×N` member count, the per-side support
+and damage read-outs, the `WON` / `LOST` / `DRAWN` verdict and the `+N VP`
+badge — is gone in normal and reduced motion alike. The producer ruled the duel
+animation (the arena reveal, the exchange, the VP fly-in, the discard flight
+and the ToneForge SFX) is the presentation and the transcript/events log the
+written record. `showFaceOffIndication`, `clearFaceOffIndications` and
+`FaceOffIndicationView` are retired; the resolution-indication clear path is
+`clearResolutionIndications`, and the shared depth/backdrop constants stay for
+the auto-win, both-card VP and final-chance indications, which are unchanged.
 
 **Where the participants come from.** The arena rows and the confirmation preview
 read the resolution's own records rather than the display list. A side's

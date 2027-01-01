@@ -401,7 +401,6 @@ function makeGateHarness(initial: RisingState) {
     },
     findSpiritSprite: vi.fn(() => undefined),
     findBoardCard: vi.fn(() => undefined),
-    showFaceOffIndication: vi.fn(() => undefined),
     releaseDiscardPile: vi.fn(),
     setBoardStackSelection: vi.fn(),
     clearBoardStackSelection: vi.fn(),

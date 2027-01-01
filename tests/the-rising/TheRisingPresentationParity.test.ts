@@ -14,9 +14,6 @@
  * - **AC2 — Slot-0 semantics.** The documented assumption: a shift happens only
  *   when **neither** contested side survives, so a surviving contested stack
  *   holds slot 0 and no shift occurs.
- * - **AC3 — Read-out.** The battle-panel text builders state each side's
- *   uncapped support contribution, the damage each side took and the survivor's
- *   reduced strength, with no `+2` cap language.
  * - **AC4 — Transcript/events.** The `immediate-face-off` entry carries the
  *   symmetric exchange (per-side dealt damage, absorptions, removals) while an
  *   older entry **without** the field still parses.
@@ -36,15 +33,7 @@ import {
   resolveImmediateFaceOffs,
   type SlotDamageExchange,
   type SlotSideDamage,
-  type SupportBonus,
 } from '../../src/TheRisingRules';
-import {
-  formatDamageReadout,
-  formatExchangeStrength,
-  formatSupportReadOut,
-} from '../../src/TheRisingDamageReadout';
-import * as damageReadoutModule from '../../src/TheRisingDamageReadout';
-import { ADVERSARY_REDUCE_MOMENT, BOOST_MOMENT } from './momentFixtures';
 import {
   resetSlot0ShiftOverride,
   setSlot0ShiftOverride,
@@ -235,161 +224,6 @@ describe('slot-0 semantics (AC2)', () => {
   });
 });
 
-// ── AC3: the battle-panel read-out (uncapped, both sides) ──
-
-describe('battle-panel read-out (AC3)', () => {
-  it('states each side’s support contribution in full, with no cap language', () => {
-    const support: SupportBonus = {
-      helpers: [
-        { cardId: 'h1', slotIndex: 0, strength: 1, memberStrengths: [1] },
-        { cardId: 'h2', slotIndex: 2, strength: 4, memberStrengths: [3, 1] },
-      ],
-      helperIds: ['h1', 'h2'],
-      totalStrength: 5,
-      bonus: 5,
-    };
-
-    const readout = formatSupportReadOut(support);
-
-    // Full strength: 1 + 3 + 1 = 5, named per member. The retired +2 cap and
-    // the ceil(sum / 2) halving are gone.
-    expect(readout).toBe('+5 (1+3+1)');
-    expect(readout).not.toContain('cap');
-  });
-
-  it('reads an empty string for a side with no support', () => {
-    expect(
-      formatSupportReadOut({ helpers: [], helperIds: [], totalStrength: 0, bonus: 0 }),
-    ).toBe('');
-  });
-
-  it('states the damage a side took as `-N STR`', () => {
-    const took: SlotSideDamage = {
-      dealt: 6,
-      absorbed: [
-        {
-          cardId: 'p-champ-weak',
-          side: 'player',
-          slotIndex: CONTESTED_SLOT,
-          stackIndex: 1,
-          strengthBefore: 1,
-          strengthAfter: 0,
-          removed: true,
-        },
-        {
-          cardId: 'p-champ-strong',
-          side: 'player',
-          slotIndex: CONTESTED_SLOT,
-          stackIndex: 0,
-          strengthBefore: 4,
-          strengthAfter: 1,
-          removed: false,
-        },
-      ],
-      discarded: 0,
-    };
-
-    expect(formatDamageReadout(took)).toBe('-4 STR');
-    expect(formatDamageReadout(undefined)).toBe('');
-    expect(formatDamageReadout({ dealt: 3, absorbed: [], discarded: 0 })).toBe('');
-  });
-
-  it('states a survivor’s reduced strength from the damage the side actually took', () => {
-    // A weakest member is removed while a stronger stack-mate survives
-    // untouched: the panel must report the true remainder (5 − 1 = 4), not the
-    // sum of only the touched members.
-    const partial: SlotSideDamage = {
-      dealt: 3,
-      absorbed: [
-        {
-          cardId: 'p-weak',
-          side: 'player',
-          slotIndex: CONTESTED_SLOT,
-          stackIndex: 1,
-          strengthBefore: 1,
-          strengthAfter: 0,
-          removed: true,
-        },
-      ],
-      discarded: 0,
-    };
-    expect(formatExchangeStrength(5, partial)).toBe('5 → 4');
-
-    // A wiped side reads `→ 0`; an untouched side stays bare.
-    expect(
-      formatExchangeStrength(3, {
-        dealt: 3,
-        absorbed: [
-          {
-            cardId: 'a-champ',
-            side: 'adversary',
-            slotIndex: CONTESTED_SLOT,
-            stackIndex: 0,
-            strengthBefore: 3,
-            strengthAfter: 0,
-            removed: true,
-          },
-        ],
-        discarded: 0,
-      }),
-    ).toBe('3 → 0');
-    expect(formatExchangeStrength(5, { dealt: 0, absorbed: [], discarded: 0 })).toBe('5');
-  });
-});
-
-// ── AC3: the face-off panel's moment read-out ──
-//
-// Red-pinned with `it.fails` until the face-off-record read-out slice lands
-// (RISE-0MV5QQZDD00112QN). `formatMomentReadOut` takes one side's moment
-// read-out from the face-off record — the moment id, its title and its signed
-// contribution to that side's base strength — and renders one panel line
-// `"<title> <+N|-N>"`, or `''` when that side has no moment in the contest.
-// Reached through a loose module shape so the spec fails on the missing
-// function (rather than a missing import) until the slice ships it.
-
-/** A face-off record's per-side moment read-out (the planned additive shape). */
-interface MomentReadOut {
-  readonly momentId: string;
-  readonly title: string;
-  readonly contribution: number;
-}
-
-interface MomentReadoutApi {
-  formatMomentReadOut(moment: MomentReadOut | undefined): string;
-}
-
-/** The damage-readout module as the `formatMomentReadOut`-bearing type it will become. */
-function momentReadoutModule(): MomentReadoutApi {
-  return damageReadoutModule as unknown as MomentReadoutApi;
-}
-
-describe('battle-panel moment read-out (AC3)', () => {
-  it.fails('names the moment’s title and its signed positive contribution', () => {
-    const format = momentReadoutModule().formatMomentReadOut;
-    const line = format({
-      momentId: BOOST_MOMENT.id,
-      title: BOOST_MOMENT.title,
-      contribution: 1,
-    });
-    expect(line).toBe('Fixture Boost +1');
-  });
-
-  it.fails('states a negative contribution with its sign for the side a named-enemy moment reduces', () => {
-    const format = momentReadoutModule().formatMomentReadOut;
-    const line = format({
-      momentId: ADVERSARY_REDUCE_MOMENT.id,
-      title: ADVERSARY_REDUCE_MOMENT.title,
-      contribution: -1,
-    });
-    expect(line).toBe('Fixture Adversary Reduction -1');
-  });
-
-  it.fails('reads an empty string for a side with no moment in the contest', () => {
-    const format = momentReadoutModule().formatMomentReadOut;
-    expect(format(undefined)).toBe('');
-  });
-});
-
 // ── AC4: the transcript and event feed carry the symmetric exchange ──
 
 describe('transcript and event feed (AC4)', () => {
@@ -497,7 +331,6 @@ describe('transcript and event feed (AC4)', () => {
     };
 
     expect(legacy.exchange).toBeUndefined();
-    expect(formatDamageReadout(legacy.exchange?.player)).toBe('');
   });
 });
 
