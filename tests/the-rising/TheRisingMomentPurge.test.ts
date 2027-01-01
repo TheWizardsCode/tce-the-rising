@@ -170,7 +170,7 @@ function resolveAndFold(
 // ── AC1: every emptying transition purges the slot's moment ──
 
 describe('moment purge — resolve-slot immediate face-off (AC1)', () => {
-  it.fails('purges a player moment to the player discard on a tie that empties the slot, leaving a moment-only slot untouched', () => {
+  it('purges a player moment to the player discard on a tie that empties the slot, leaving a moment-only slot untouched', () => {
     const momentOnlySlot = 4;
     const state = withSlotMoment(
       withSlotMoment(
@@ -207,7 +207,7 @@ describe('moment purge — resolve-slot immediate face-off (AC1)', () => {
     expect(next.playerDiscard).not.toContain(SECOND_BOOST_MOMENT.id);
   });
 
-  it.fails('purges an adversary moment to the adversary discard when a decided exchange empties the slot', () => {
+  it('purges an adversary moment to the adversary discard when a decided exchange empties the slot', () => {
     const state = withSlotMoment(
       buildAttritionState([
         { side: 'player', slotIndex: 1, members: [HELPER, SECOND_ALLY] },
@@ -231,7 +231,7 @@ describe('moment purge — resolve-slot immediate face-off (AC1)', () => {
     expect(next.adversaryDiscard).toContain(ADVERSARY_BOOST_MOMENT.id);
   });
 
-  it.fails('purges the moment on a swept supporter slot to its owner’s discard', () => {
+  it('purges the moment on a swept supporter slot to its owner’s discard', () => {
     const state = withSlotMoment(
       buildAttritionState([
         { side: 'player', slotIndex: 1, members: [HELPER] },
@@ -256,7 +256,7 @@ describe('moment purge — resolve-slot immediate face-off (AC1)', () => {
 });
 
 describe('moment purge — retire and timeline transitions (AC1)', () => {
-  it.fails('purges a player moment to the player discard when retire-spirit clears the slot', () => {
+  it('purges a player moment to the player discard when retire-spirit clears the slot', () => {
     const state = withSlotMoment(
       buildAttritionState([
         { side: 'player', slotIndex: CONTESTED_SLOT, members: [CHAMPION] },
@@ -278,7 +278,7 @@ describe('moment purge — retire and timeline transitions (AC1)', () => {
     expect(retired.state.playerDiscard).toContain(BOOST_MOMENT.id);
   });
 
-  it.fails('purges an adversary moment to the adversary discard when adversary-retire clears the slot', () => {
+  it('purges an adversary moment to the adversary discard when adversary-retire clears the slot', () => {
     const state = withSlotMoment(
       buildAttritionState([
         { side: 'adversary', slotIndex: CONTESTED_SLOT, members: [ADVERSARY_CHAMPION] },
@@ -299,7 +299,7 @@ describe('moment purge — retire and timeline transitions (AC1)', () => {
     expect(retired.state.adversaryDiscard).toContain(ADVERSARY_BOOST_MOMENT.id);
   });
 
-  it.fails('purges a player moment when move-timeline-card moves the last stack out of its slot', () => {
+  it('purges a player moment when move-timeline-card moves the last stack out of its slot', () => {
     const targetSlot = CONTESTED_SLOT + 1;
     const state = withSlotMoment(
       buildAttritionState([
@@ -324,7 +324,7 @@ describe('moment purge — retire and timeline transitions (AC1)', () => {
     expect(moved.state.playerDiscard).toContain(BOOST_MOMENT.id);
   });
 
-  it.fails('purges a moment on a character-empty leading slot before the timeline shift drops it', () => {
+  it('purges a moment on a character-empty leading slot before the timeline shift drops it', () => {
     const state = withSlotMoment(
       buildAttritionState([{ side: 'player', slotIndex: 2, members: [CHAMPION] }]),
       0,
@@ -353,7 +353,7 @@ describe('moment purge — retire and timeline transitions (AC1)', () => {
 // ── AC1: the purge and the discard append are one undoable step ──
 
 describe('moment purge — undo parity (AC1)', () => {
-  it.fails('restores the slot moment and the discard pile together in one whole-state undo', () => {
+  it('restores the slot moment and the discard pile together in one whole-state undo', () => {
     const before = withSlotMoment(
       buildAttritionState([
         { side: 'player', slotIndex: CONTESTED_SLOT, members: [CHAMPION] },
@@ -408,7 +408,7 @@ describe('moment purge — undo parity (AC1)', () => {
 // ── AC2: a moment-only slot is not an emptying event ──
 
 describe('moment purge — moment-only slot non-trigger (AC2)', () => {
-  it.fails('keeps a moment played onto an empty slot bound, and purges it only once a character has occupied and left the slot', () => {
+  it('keeps a moment played onto an empty slot bound, and purges it only once a character has occupied and left the slot', () => {
     const base = createInitialState({
       seed: 'moment-only-purge',
       drawDeck: [],

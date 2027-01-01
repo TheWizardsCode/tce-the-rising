@@ -1624,6 +1624,86 @@ function boardWithSweptMoment(
 }
 
 /**
+ * A moment purged from a slot an emptying transition just cleared, bound for
+ * its owner's face-up discard pile.
+ *
+ * Mirrors {@link MomentSweepInfo}: the owner side names the discard pile that
+ * receives the purged moment, so the state and the presentation can never
+ * route the same purge to different destinations.
+ */
+export interface PurgedMoment {
+  /** The side that owns the purged moment (and whose discard receives it). */
+  readonly side: BoardSide;
+  /** The purged moment card id. */
+  readonly momentId: string;
+  /** The slot the moment was bound to. */
+  readonly slotIndex: number;
+}
+
+/**
+ * Purge the moments bound to the slots an emptying transition just cleared
+ * (RISE-0MYABD5X4008O9P0).
+ *
+ * A moment is bound to a slot, not to a character, so a slot that loses its
+ * last character on **either** side would otherwise leave an inert orphan
+ * moment behind. This helper is the one shared rule every emptying transition
+ * (`resolve-slot`, `retire-spirit` / `adversary-retire`,
+ * `move-timeline-card` and `shift-timeline`) delegates to: for each candidate
+ * slot the transition emptied, a slot with **no characters on either side**
+ * has any bound moment cleared, and the purged moment id is returned with its
+ * owner so the caller can append it to the owner's face-up discard pile in the
+ * same undoable step.
+ *
+ * The purge is an **emptying event**, never a "no characters ⇒ delete" sweep:
+ * a moment legally played onto a slot that was already empty stays bound,
+ * because the caller names only the slots its own transition actually emptied
+ * (a moment-only slot elsewhere on the board is never a candidate).
+ *
+ * @param board      The board after the emptying transition has applied its
+ *                   removals (pre-shift for `shift-timeline`).
+ * @param candidates The slots the transition just emptied. A slot outside this
+ *                   set is returned untouched, whether or not it is empty.
+ * @returns The board with any bound moment cleared from the candidate slots
+ *          that now hold no characters, plus the purged moment(s) with their
+ *          owner for the discard append.
+ */
+export function purgeEmptySlotMoments(
+  board: readonly BoardSlot[],
+  candidates: readonly number[],
+): {
+  readonly board: readonly BoardSlot[];
+  readonly purged: readonly PurgedMoment[];
+} {
+  const candidateSet = new Set(candidates);
+  const purged: PurgedMoment[] = [];
+  const nextBoard = board.map((slot, index) => {
+    if (!candidateSet.has(index)) {
+      return slot;
+    }
+    const { playerMomentId, adversaryMomentId } = slot;
+    // An emptying event only: a slot that still holds a character on either
+    // side keeps its bound moment.
+    if (
+      stackDepth(board, index, 'player') > 0 ||
+      stackDepth(board, index, 'adversary') > 0
+    ) {
+      return slot;
+    }
+    if (playerMomentId !== undefined) {
+      purged.push({ side: 'player', momentId: playerMomentId, slotIndex: index });
+    }
+    if (adversaryMomentId !== undefined) {
+      purged.push({ side: 'adversary', momentId: adversaryMomentId, slotIndex: index });
+    }
+    if (playerMomentId === undefined && adversaryMomentId === undefined) {
+      return slot;
+    }
+    return { player: slot.player, adversary: slot.adversary };
+  });
+  return { board: nextBoard, purged };
+}
+
+/**
  * The authored value a slot-bound moment adds to **every allied character**
  * on that slot, read from the slot's owning-side field. `0` when the slot
  * carries no moment for that side or the id is unknown — the same tolerance
@@ -2773,21 +2853,34 @@ export function transition(
           ? { ...slot, player: [] }
           : { ...slot, adversary: [] };
       });
+      // The purge rule (RISE-0MYABD5X4008O9P0): a retire only ever applies to
+      // an uncontested slot, so the slot is now empty on both sides and any
+      // moment bound to it leaves to its owner's discard in the same
+      // transition. The purged moment is appended after the retired cards.
+      const purge = purgeEmptySlotMoments(board, [event.slotIndex]);
+      const purgedPlayerMoments = purge.purged
+        .filter((purgeInfo) => purgeInfo.side === 'player')
+        .map((purgeInfo) => purgeInfo.momentId);
+      const purgedAdversaryMoments = purge.purged
+        .filter((purgeInfo) => purgeInfo.side === 'adversary')
+        .map((purgeInfo) => purgeInfo.momentId);
       // A retire reuses the `discard` phase and its settle (plan decision
       // PD1) but never emits a `shift-timeline`: a retire leaves a gap, and the
       // shift is a slot-0 *resolution* mechanic (PD3).
       return accept({
         ...state,
         phase: 'discard',
-        board,
-        playerDiscard:
-          side === 'player'
-            ? [...state.playerDiscard, ...cardIds]
-            : state.playerDiscard,
-        adversaryDiscard:
-          side === 'adversary'
-            ? [...state.adversaryDiscard, ...cardIds]
-            : state.adversaryDiscard,
+        board: purge.board,
+        playerDiscard: [
+          ...state.playerDiscard,
+          ...(side === 'player' ? cardIds : []),
+          ...purgedPlayerMoments,
+        ],
+        adversaryDiscard: [
+          ...state.adversaryDiscard,
+          ...(side === 'adversary' ? cardIds : []),
+          ...purgedAdversaryMoments,
+        ],
       });
     }
 
@@ -3329,45 +3422,71 @@ export function transition(
         adversaryDeck = nextAdversaryDeck;
         adversaryDiscard = nextAdversaryDiscard;
       }
+      const foldedBoard = state.board.map((slot, index) => {
+        const playerRemovals = removalsBySideSlot.get(`player:${index}`);
+        const adversaryRemovals = removalsBySideSlot.get(`adversary:${index}`);
+        // A reduction names the slot its member occupies: the resolving
+        // contested slot **or** an adjacent supporter slot (the damage spill),
+        // so apply the reductions whose effective slot is this one.
+        const slotReductions = reductions.filter(
+          (reduction) => (reduction.slotIndex ?? resolution.slotIndex) === index,
+        );
+        if (
+          playerRemovals === undefined
+          && adversaryRemovals === undefined
+          && slotReductions.length === 0
+        ) {
+          return slot;
+        }
+        // A side is emptied at a slot only when **every** member there was
+        // removed; a partially removed stack keeps its survivors in order.
+        const player = playerRemovals === undefined
+          ? slot.player
+          : slot.player.filter((member) => !playerRemovals.has(memberId(member)));
+        const adversary = adversaryRemovals === undefined
+          ? slot.adversary
+          : slot.adversary.filter((member) => !adversaryRemovals.has(memberId(member)));
+        return {
+          ...slot,
+          // Reductions are persisted on the surviving members of their own
+          // slot: the damage at the resolving slot, and a survivor (contested
+          // or supporter) at its slot.
+          player: slotReductions.length === 0
+            ? player
+            : withStrengthReductions(player, 'player', slotReductions),
+          adversary: slotReductions.length === 0
+            ? adversary
+            : withStrengthReductions(adversary, 'adversary', slotReductions),
+        };
+      });
+      // The purge rule (RISE-0MYABD5X4008O9P0): a slot the fold emptied of
+      // characters on both sides loses its bound moment to its owner's face-up
+      // discard pile in the same transition. Only slots this step removed a
+      // card from are candidates, so a moment-only slot elsewhere is never
+      // touched.
+      const emptiedSlots = [
+        ...new Set(
+          [...removalsBySideSlot.keys()].map((key) => Number(key.split(':')[1])),
+        ),
+      ];
+      const purge = purgeEmptySlotMoments(foldedBoard, emptiedSlots);
+      if (purge.purged.length > 0) {
+        playerDiscard = [
+          ...playerDiscard,
+          ...purge.purged
+            .filter((purgeInfo) => purgeInfo.side === 'player')
+            .map((purgeInfo) => purgeInfo.momentId),
+        ];
+        adversaryDiscard = [
+          ...adversaryDiscard,
+          ...purge.purged
+            .filter((purgeInfo) => purgeInfo.side === 'adversary')
+            .map((purgeInfo) => purgeInfo.momentId),
+        ];
+      }
       return accept({
         ...state,
-        board: state.board.map((slot, index) => {
-          const playerRemovals = removalsBySideSlot.get(`player:${index}`);
-          const adversaryRemovals = removalsBySideSlot.get(`adversary:${index}`);
-          // A reduction names the slot its member occupies: the resolving
-          // contested slot **or** an adjacent supporter slot (the damage spill),
-          // so apply the reductions whose effective slot is this one.
-          const slotReductions = reductions.filter(
-            (reduction) => (reduction.slotIndex ?? resolution.slotIndex) === index,
-          );
-          if (
-            playerRemovals === undefined
-            && adversaryRemovals === undefined
-            && slotReductions.length === 0
-          ) {
-            return slot;
-          }
-          // A side is emptied at a slot only when **every** member there was
-          // removed; a partially removed stack keeps its survivors in order.
-          const player = playerRemovals === undefined
-            ? slot.player
-            : slot.player.filter((member) => !playerRemovals.has(memberId(member)));
-          const adversary = adversaryRemovals === undefined
-            ? slot.adversary
-            : slot.adversary.filter((member) => !adversaryRemovals.has(memberId(member)));
-          return {
-            ...slot,
-            // Reductions are persisted on the surviving members of their own
-            // slot: the damage at the resolving slot, and a survivor (contested
-            // or supporter) at its slot.
-            player: slotReductions.length === 0
-              ? player
-              : withStrengthReductions(player, 'player', slotReductions),
-            adversary: slotReductions.length === 0
-              ? adversary
-              : withStrengthReductions(adversary, 'adversary', slotReductions),
-          };
-        }),
+        board: purge.board,
         playerVp: state.playerVp + resolution.playerVp,
         adversaryVp: state.adversaryVp + resolution.adversaryVp,
         drawDeck,
@@ -3424,13 +3543,27 @@ export function transition(
       if (distance === 0) {
         return accept(state);
       }
+      // The purge rule (RISE-0MYABD5X4008O9P0): the leading `distance` slots are
+      // empty of characters and about to be dropped by the compaction. A moment
+      // bound to one of them is purged to its owner's discard **before** the
+      // shift, so it is never silently dropped with the compacted slot.
+      const leadingSlots = Array.from({ length: distance }, (_unused, index) => index);
+      const purge = purgeEmptySlotMoments(state.board, leadingSlots);
+      const purgedPlayerMoments = purge.purged
+        .filter((purgeInfo) => purgeInfo.side === 'player')
+        .map((purgeInfo) => purgeInfo.momentId);
+      const purgedAdversaryMoments = purge.purged
+        .filter((purgeInfo) => purgeInfo.side === 'adversary')
+        .map((purgeInfo) => purgeInfo.momentId);
       const emptySlots = Array.from({ length: distance }, () => ({
         player: [],
         adversary: [],
       }));
       return accept({
         ...state,
-        board: [...state.board.slice(distance), ...emptySlots],
+        board: [...purge.board.slice(distance), ...emptySlots],
+        playerDiscard: [...state.playerDiscard, ...purgedPlayerMoments],
+        adversaryDiscard: [...state.adversaryDiscard, ...purgedAdversaryMoments],
       });
     }
 
@@ -3472,11 +3605,28 @@ export function transition(
         event.sourceSlot,
         event.targetSlot,
       );
+      // The purge rule (RISE-0MYABD5X4008O9P0): the moving stack leaves its
+      // source slot behind, so a source slot now empty of characters on both
+      // sides loses its bound moment to its owner's discard in the same
+      // transition. The moment is purged, never carried with the stack.
+      const purge = purgeEmptySlotMoments(moved.state.board, [event.sourceSlot]);
+      const purgedPlayerMoments = purge.purged
+        .filter((purgeInfo) => purgeInfo.side === 'player')
+        .map((purgeInfo) => purgeInfo.momentId);
+      const purgedAdversaryMoments = purge.purged
+        .filter((purgeInfo) => purgeInfo.side === 'adversary')
+        .map((purgeInfo) => purgeInfo.momentId);
       // Committing the move **consumes the turn action**: the phase settles to
       // `place` exactly as a placement does, and no cascade/resolution is
       // triggered — repositioning is a pure board rewrite, so a face-off
       // cannot form from it (the target is completely empty by definition).
-      return accept({ ...moved.state, phase: 'place' });
+      return accept({
+        ...moved.state,
+        phase: 'place',
+        board: purge.board,
+        playerDiscard: [...moved.state.playerDiscard, ...purgedPlayerMoments],
+        adversaryDiscard: [...moved.state.adversaryDiscard, ...purgedAdversaryMoments],
+      });
     }
 
     case 'end-game': {

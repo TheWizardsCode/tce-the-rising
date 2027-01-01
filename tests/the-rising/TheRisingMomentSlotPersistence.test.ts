@@ -287,7 +287,7 @@ describe('moment slot persistence — the slot-bound state round-trips (AC5)', (
 // additively and with no schema bump (parent migration risk note).
 
 describe('moment slot persistence — purge and legacy orphan normalisation (AC5)', () => {
-  it.fails('round-trips a purged slot and its discard pile unchanged through save/load', () => {
+  it('round-trips a purged slot and its discard pile unchanged through save/load', () => {
     const base = createInitialState({
       seed: 'purged-slot-round-trip',
       drawDeck: [],
