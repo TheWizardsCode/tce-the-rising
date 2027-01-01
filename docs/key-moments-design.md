@@ -491,8 +491,11 @@ accumulated exchange reduction is subtracted.
   adversary on the slot `−1`, no key-figure doubling) — a stronger swing than a
   two-person named-enemy shave, kept at value 1 so it stays inside the 1–2
   envelope; the adversary deck drops to 11 cards (inside the 10–15 contract)
-  until RISE-0MYAI57RU000WDQC restores 13/13 parity. A committed balance sweep
-  should confirm the adversary's win rate does not collapse.
+  until RISE-0MYAI57RU000WDQC restores 13/13 parity. The committed sweeps
+  re-recorded for this item confirm the adversary's win rate does not collapse:
+  in the moments arm of the key-moments sweep the adversary's win rate moved
+  from 14.8% to 20.8% (player 85.2% → 79.2%), and the moment-adversary batch
+  from 11.6% to 10.8% (player 88.4% → 89.2%).
 - **Adversary fairness.** The slot-targeted moment judgement ships (see
   [The adversary's moments](#the-adversarys-moments)); its weights and
   threshold were re-tuned on the 250-seed batch (RISE-0MX0J5VB7006NJHW), and the

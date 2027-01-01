@@ -346,9 +346,11 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // re-tuned threshold (RISE-0MX0J5VB7006NJHW), which moves the measured
   // adversary moment figures.
   // Re-recorded again for the widened contested gate
-  // (RISE-0MY7JYPLR007U5Y6).
+  // (RISE-0MY7JYPLR007U5Y6), and again for the concession polarity and the
+  // `moment-peel-emancipation` re-cast (RISE-0MY9CVSG3001I9Y5), which move the
+  // measured figures on the concession deck.
   'docs/balance/rising-sweep-250-key-moments/key-moments.json':
-    'cdc6c9daaf1804cfc06b8a2ba0f9a80b2a84c94488e3c2859e7c969045a6b073',
+    'a8fb08640ecc1f4f41f94404a1fae9c578c677fe63c6becc8eb5dd114e94f125',
   // Re-recorded under the symmetric damage-exchange ruleset and now part of
   // the labelled corpus: the directory has no `rising-sweep-` prefix, so the
   // name-based enumeration used to skip it entirely (RISE-0MWT9SM3M0003GC3).
@@ -356,9 +358,10 @@ const PRE_ANNOTATION_FIGURES: Readonly<Record<string, string>> = {
   // for key-figure doubling / named-enemy debuff (RISE-0MX0J5T04005WR00), and
   // again for the no-battle sweep rule (RISE-0MX0J5U5Y001ZI8G), and again for
   // the slot-targeted adversary pricing / re-tuned threshold
-  // (RISE-0MX0J5VB7006NJHW).
+  // (RISE-0MX0J5VB7006NJHW), and again for the concession polarity and the
+  // `moment-peel-emancipation` re-cast (RISE-0MY9CVSG3001I9Y5).
   'docs/balance/rising-moment-adversary-250/moment-adversary.json':
-    '166811dc1d709cfc3069deca26522ad23d2c46cab5c36534451a851b8b4afaea',
+    '153f501e823e1d49fb4b5c472c7147f94cc26068377351cc14f92b5ae5ba6d0b',
   // RISE-0MWX1XQJH001NUUY: the fresh 250-seed sweep the restored cadence bands
   // are derived from — deliberate corpus growth (a new payload, pinned here per
   // the AC3 note above), not a rewrite of a historical figure.
